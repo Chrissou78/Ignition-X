@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables — never commit real secrets
+.env
+.env.local
+.env.*.local
+**/.env
+**/.env.local
+
+# Hardhat
+cache/
+artifacts/
+**/cache/
+**/artifacts/
+typechain-types/
+
+# Next.js
+frontend/.next/
+frontend/out/
+
+# Uniswap deploy-v3 state (chain-specific addresses — keep or ignore depending on preference)
+deploy-v3/state.json
+
+# Misc
+.DS_Store
+*.log
+npm-debug.log*

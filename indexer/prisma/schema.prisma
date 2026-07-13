@@ -1,0 +1,94 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")      // pooled, port 6543 — used at runtime
+  directUrl = env("DIRECT_URL")        // direct, port 5432 — used for migrations only
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Chain {
+  id               Int      @id @default(autoincrement())
+  slug             String   @unique // "robinhood-testnet"
+  chainId          Int      @unique
+  name             String
+  rpcUrl           String
+  factoryAddress   String
+  wethAddress      String
+  confirmations    Int      @default(1)
+  lastIndexedBlock BigInt   @default(0)
+  createdAt        DateTime @default(now())
+
+  launches Launch[]
+  swaps    Swap[]
+}
+
+model Launch {
+  id            Int      @id @default(autoincrement())
+  chain         Chain    @relation(fields: [chainId], references: [id])
+  chainId       Int
+  positionId    BigInt
+  tokenAddress  String
+  poolAddress   String
+  creator       String
+  name          String
+  symbol        String
+  nftTokenId    BigInt
+  txHash        String
+  blockNumber   BigInt
+  timestamp     DateTime
+
+  feeLockerPosition FeeLockerPosition?
+  swaps             Swap[]
+
+  @@unique([chainId, positionId])
+  @@index([chainId, poolAddress])
+  @@index([chainId, tokenAddress])
+  @@index([creator])
+}
+
+model FeeLockerPosition {
+  id                 Int      @id @default(autoincrement())
+  launch             Launch   @relation(fields: [launchId], references: [id])
+  launchId           Int      @unique
+  creatorOwner       String
+  creatorRecipient   String
+  recipientRenounced Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+
+  collections FeeCollection[]
+}
+
+model FeeCollection {
+  id               Int      @id @default(autoincrement())
+  position         FeeLockerPosition @relation(fields: [positionId], references: [id])
+  positionId       Int
+  amountToCreator  String   // stored as string to avoid BigInt precision issues in JSON
+  amountToPlatform String
+  txHash           String
+  blockNumber      BigInt
+  timestamp        DateTime
+
+  @@index([positionId])
+}
+
+model Swap {
+  id           Int      @id @default(autoincrement())
+  chain        Chain    @relation(fields: [chainId], references: [id])
+  chainId      Int
+  launch       Launch   @relation(fields: [launchId], references: [id])
+  launchId     Int
+  poolAddress  String
+  sender       String
+  amount0      String
+  amount1      String
+  sqrtPriceX96 String
+  tick         Int
+  txHash       String
+  blockNumber  BigInt
+  timestamp    DateTime
+
+  @@index([chainId, poolAddress, blockNumber])
+  @@index([launchId, blockNumber])
+}

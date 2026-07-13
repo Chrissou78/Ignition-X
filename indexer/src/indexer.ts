@@ -1,0 +1,215 @@
+import "dotenv/config";
+import { createPublicClient, http, getAddress } from "viem";
+import { chains } from "./config/chains.js";
+import { factoryEventsAbi, feeLockerEventsAbi, poolEventsAbi } from "./abis/events.js";
+import { supabase } from "./lib/supabase.js";
+
+const POLL_INTERVAL_MS = 8000;
+const MAX_BLOCK_RANGE = 5000n;
+
+async function ensureChainRow(cfg: (typeof chains)[number]) {
+  const { data, error } = await supabase
+    .from("chains")
+    .upsert(
+      {
+        slug: cfg.slug,
+        chain_id: cfg.chainId,
+        name: cfg.name,
+        rpc_url: cfg.rpcUrl,
+        factory_address: cfg.factoryAddress,
+        weth_address: cfg.wethAddress,
+        confirmations: cfg.confirmations,
+        last_indexed_block: cfg.startBlock.toString(),
+      },
+      { onConflict: "slug", ignoreDuplicates: false }
+    )
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+async function indexChain(cfg: (typeof chains)[number]) {
+  const client = createPublicClient({ transport: http(cfg.rpcUrl) });
+  const chainRow = await ensureChainRow(cfg);
+
+  const latest = await client.getBlockNumber();
+  const safeBlock = latest - BigInt(cfg.confirmations);
+  let fromBlock = BigInt(chainRow.last_indexed_block) + 1n;
+
+  if (fromBlock > safeBlock) return;
+
+  const toBlock = fromBlock + MAX_BLOCK_RANGE < safeBlock ? fromBlock + MAX_BLOCK_RANGE : safeBlock;
+
+  // --- 1. New launches from the factory ---
+  const launchLogs = await client.getLogs({
+    address: cfg.factoryAddress,
+    events: factoryEventsAbi,
+    fromBlock,
+    toBlock,
+  });
+
+  for (const log of launchLogs) {
+    if (log.eventName !== "TokenLaunched") continue;
+    const { positionId, token, creator, name, symbol, nftTokenId, pool } = log.args as any;
+    const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+    const { error } = await supabase.from("launches").upsert(
+      {
+        chain_id: chainRow.id,
+        position_id: (positionId as bigint).toString(),
+        token_address: getAddress(token),
+        pool_address: getAddress(pool),
+        creator: getAddress(creator),
+        name,
+        symbol,
+        nft_token_id: (nftTokenId as bigint).toString(),
+        tx_hash: log.transactionHash!,
+        block_number: log.blockNumber!.toString(),
+        timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+      },
+      { onConflict: "chain_id,position_id" }
+    );
+    if (error) console.error(`[${cfg.slug}] launch upsert error:`, error);
+  }
+
+  // --- 2. FeeLocker events ---
+  const feeLockerAddress = (await client.readContract({
+    address: cfg.factoryAddress,
+    abi: [
+      {
+        type: "function",
+        name: "feeLocker",
+        inputs: [],
+        outputs: [{ type: "address" }],
+        stateMutability: "view",
+      },
+    ],
+    functionName: "feeLocker",
+  })) as `0x${string}`;
+
+  const feeLockerLogs = await client.getLogs({
+    address: feeLockerAddress,
+    events: feeLockerEventsAbi,
+    fromBlock,
+    toBlock,
+  });
+
+  for (const log of feeLockerLogs) {
+    const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+    if (log.eventName === "PositionLocked") {
+      const { positionId, creator } = log.args as any;
+      const { data: launch } = await supabase
+        .from("launches")
+        .select("id")
+        .eq("chain_id", chainRow.id)
+        .eq("position_id", (positionId as bigint).toString())
+        .maybeSingle();
+      if (!launch) continue;
+
+      const { error } = await supabase.from("fee_locker_positions").upsert(
+        {
+          launch_id: launch.id,
+          creator_owner: getAddress(creator),
+          creator_recipient: getAddress(creator),
+        },
+        { onConflict: "launch_id" }
+      );
+      if (error) console.error(`[${cfg.slug}] fee_locker_positions upsert error:`, error);
+    }
+
+    if (log.eventName === "FeesCollected") {
+      const { positionId, amountToCreator, amountToPlatform } = log.args as any;
+      const { data: launch } = await supabase
+        .from("launches")
+        .select("id, fee_locker_positions(id)")
+        .eq("chain_id", chainRow.id)
+        .eq("position_id", (positionId as bigint).toString())
+        .maybeSingle();
+
+      const feeLockerPosition = (launch as any)?.fee_locker_positions;
+      if (!feeLockerPosition) continue;
+
+      const { error } = await supabase.from("fee_collections").upsert(
+        {
+          position_id: feeLockerPosition.id,
+          amount_to_creator: (amountToCreator as bigint).toString(),
+          amount_to_platform: (amountToPlatform as bigint).toString(),
+          tx_hash: log.transactionHash!,
+          log_index: log.logIndex!,
+          block_number: log.blockNumber!.toString(),
+          timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+        },
+        { onConflict: "tx_hash,log_index" }
+      );
+      if (error) console.error(`[${cfg.slug}] fee_collections upsert error:`, error);
+    }
+  }
+
+  // --- 3. Swap events across every pool discovered so far ---
+  const { data: knownLaunches } = await supabase
+    .from("launches")
+    .select("id, pool_address")
+    .eq("chain_id", chainRow.id);
+
+  if (knownLaunches && knownLaunches.length > 0) {
+    const poolAddresses = knownLaunches.map((l) => getAddress(l.pool_address) as `0x${string}`);
+    const poolToLaunchId = new Map(knownLaunches.map((l) => [getAddress(l.pool_address), l.id]));
+
+    const swapLogs = await client.getLogs({
+      address: poolAddresses,
+      events: poolEventsAbi,
+      fromBlock,
+      toBlock,
+    });
+
+    for (const log of swapLogs) {
+      if (log.eventName !== "Swap") continue;
+      const { sender, amount0, amount1, sqrtPriceX96, tick } = log.args as any;
+      const launchId = poolToLaunchId.get(getAddress(log.address));
+      if (!launchId) continue;
+
+      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+      const { error } = await supabase.from("swaps").upsert(
+        {
+          chain_id: chainRow.id,
+          launch_id: launchId,
+          pool_address: getAddress(log.address),
+          sender: getAddress(sender),
+          amount0: (amount0 as bigint).toString(),
+          amount1: (amount1 as bigint).toString(),
+          sqrt_price_x96: (sqrtPriceX96 as bigint).toString(),
+          tick: Number(tick),
+          tx_hash: log.transactionHash!,
+          log_index: log.logIndex!,
+          block_number: log.blockNumber!.toString(),
+          timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+        },
+        { onConflict: "tx_hash,log_index" }
+      );
+      if (error) console.error(`[${cfg.slug}] swap upsert error:`, error);
+    }
+  }
+
+  // --- 4. Advance the checkpoint ---
+  await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
+
+  console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
+}
+
+async function main() {
+  console.log(`Starting indexer for ${chains.length} chain(s)...`);
+  while (true) {
+    await Promise.all(
+      chains.map((cfg) =>
+        indexChain(cfg).catch((err) => console.error(`[${cfg.slug}] indexing error:`, err))
+      )
+    );
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+  }
+}
+
+main();

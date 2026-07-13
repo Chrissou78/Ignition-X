@@ -1,0 +1,17 @@
+{
+  "name": "launchpad-indexer",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "indexer": "tsx watch src/indexer.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.110.3",
+    "dotenv": "^16.6.1",
+    "viem": "^2.55.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3"
+  }
+}
