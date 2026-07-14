@@ -8,26 +8,32 @@ const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
-  const { data, error } = await supabase
+  const { data: existing, error: selectError } = await supabase
     .from("chains")
-    .upsert(
-      {
-        slug: cfg.slug,
-        chain_id: cfg.chainId,
-        name: cfg.name,
-        rpc_url: cfg.rpcUrl,
-        factory_address: cfg.factoryAddress,
-        weth_address: cfg.wethAddress,
-        confirmations: cfg.confirmations,
-        last_indexed_block: cfg.startBlock.toString(),
-      },
-      { onConflict: "slug", ignoreDuplicates: false }
-    )
+    .select("*")
+    .eq("slug", cfg.slug)
+    .maybeSingle();
+
+  if (selectError) throw selectError;
+  if (existing) return existing;
+
+  const { data: inserted, error: insertError } = await supabase
+    .from("chains")
+    .insert({
+      slug: cfg.slug,
+      chain_id: cfg.chainId,
+      name: cfg.name,
+      rpc_url: cfg.rpcUrl,
+      factory_address: cfg.factoryAddress,
+      weth_address: cfg.wethAddress,
+      confirmations: cfg.confirmations,
+      last_indexed_block: cfg.startBlock.toString(),
+    })
     .select()
     .single();
 
-  if (error) throw error;
-  return data;
+  if (insertError) throw insertError;
+  return inserted;
 }
 
 async function indexChain(cfg: (typeof chains)[number]) {

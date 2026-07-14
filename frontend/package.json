@@ -12,6 +12,8 @@
     "@supabase/supabase-js": "^2.110.3",
     "@tanstack/react-query": "^5.101.2",
     "@tanstack/react-virtual": "^3.14.6",
+    "lightweight-charts": "^5.2.0",
+    "lodash.merge": "^4.6.2",
     "next": "^15.5.20",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
@@ -20,6 +22,7 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@types/lodash.merge": "^4.6.9",
     "@types/node": "^22.20.1",
     "@types/react": "^19.2.17",
     "autoprefixer": "^10.5.2",

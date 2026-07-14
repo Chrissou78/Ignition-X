@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { ChainUiConfig } from "@/config/chains";
 import { LaunchRow } from "@/lib/api";
+import { Panel } from "@/components/ui/Panel";
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -8,26 +8,18 @@ function shortenAddress(addr: string) {
 
 export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: LaunchRow }) {
   return (
-    <Link
-      href={`/${chain.slug}/token/${launch.token_address}`}
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "16px",
-        borderBottom: "1px solid #222",
-        textDecoration: "none",
-        color: "inherit",
-      }}
-    >
+    <Panel href={`/${chain.slug}/token/${launch.token_address}`} className="flex items-center justify-between">
       <div>
-        <div style={{ fontWeight: 600 }}>
-          {launch.name} <span style={{ opacity: 0.6 }}>({launch.symbol})</span>
+        <div className="font-display font-bold text-lg">
+          {launch.name} <span className="text-gold">({launch.symbol})</span>
         </div>
-        <div style={{ fontSize: 13, opacity: 0.6 }}>
+        <div className="text-sm text-muted mt-1">
           by {shortenAddress(launch.creator)} · {new Date(launch.timestamp).toLocaleString()}
         </div>
       </div>
-    </Link>
+      <span className="text-xs font-mono uppercase tracking-wide text-gold-lite border border-line rounded-full px-3 py-1">
+        View →
+      </span>
+    </Panel>
   );
 }

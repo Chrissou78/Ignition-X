@@ -1,9 +1,10 @@
 import "dotenv/config";
 import { defineConfig, configVariable } from "hardhat/config";
 import hardhatToolboxMochaEthers from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
+import hardhatVerify from "@nomicfoundation/hardhat-verify";
 
 export default defineConfig({
-  plugins: [hardhatToolboxMochaEthers],
+  plugins: [hardhatToolboxMochaEthers, hardhatVerify],
   solidity: {
     compilers: [
       {
@@ -33,8 +34,20 @@ export default defineConfig({
       type: "http",
       chainType: "l1",
       url: configVariable("RH_MAINNET_RPC_URL"),
-      accounts: [configVariable("PRIVATE_KEY")],
+      accounts: [configVariable("MAINNET_PRIVATE_KEY")],
       chainId: 4663,
+    },
+  },
+  chainDescriptors: {
+    4663: {
+      name: "Robinhood Chain",
+      blockExplorers: {
+        blockscout: {
+          name: "Robinhood Chain Explorer",
+          url: "https://robinhoodchain.blockscout.com",
+          apiUrl: "https://robinhoodchain.blockscout.com/api",
+        },
+      },
     },
   },
 });

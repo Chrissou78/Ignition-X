@@ -43,3 +43,108 @@ export async function getCreatorLeaderboard(chain: ChainUiConfig, limit = 20): P
   if (error) throw error;
   return data ?? [];
 }
+
+export interface LaunchMetadataRow {
+  description: string | null;
+  logo_url: string | null;
+  banner_url: string | null;
+  website_url: string | null;
+  twitter_url: string | null;
+  telegram_url: string | null;
+  discord_url: string | null;
+}
+
+export interface TokenDetailRow extends LaunchRow {
+  fee_locker_positions: {
+    id: number;
+    creator_owner: string;
+    creator_recipient: string;
+    recipient_renounced: boolean;
+    fee_collections: {
+      amount_to_creator: string;
+      amount_to_platform: string;
+      timestamp: string;
+    }[];
+  } | null;
+  swaps: {
+    id: number;
+    sender: string;
+    amount0: string;
+    amount1: string;
+    sqrt_price_x96: string;
+    tick: number;
+    tx_hash: string;
+    block_number: string;
+    timestamp: string;
+  }[];
+  launch_metadata: LaunchMetadataRow | null;
+}
+
+export async function getToken(chain: ChainUiConfig, tokenAddress: string): Promise<TokenDetailRow | null> {
+  const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
+  if (!chainRow) return null;
+
+  const { data, error } = await supabase
+    .from("launches")
+    .select(
+      `
+      *,
+      fee_locker_positions ( *, fee_collections ( amount_to_creator, amount_to_platform, timestamp ) ),
+      swaps ( * ),
+      launch_metadata ( description, logo_url, banner_url, website_url, twitter_url, telegram_url, discord_url )
+      `
+    )
+    .eq("chain_id", chainRow.id)
+    .ilike("token_address", tokenAddress)
+    .order("block_number", { referencedTable: "swaps", ascending: true })
+    .limit(500, { referencedTable: "swaps" })
+    .maybeSingle();
+
+  if (error) throw error;
+  return data as TokenDetailRow | null;
+}
+
+export interface CreateMetadataInput {
+  chainId: number;
+  tokenAddress: string;
+  description?: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  websiteUrl?: string;
+  twitterUrl?: string;
+  telegramUrl?: string;
+  discordUrl?: string;
+}
+
+export async function saveLaunchMetadata(input: CreateMetadataInput): Promise<void> {
+  const { error } = await supabase.from("launch_metadata").insert({
+    chain_id: input.chainId,
+    token_address: input.tokenAddress.toLowerCase(),
+    description: input.description || null,
+    logo_url: input.logoUrl || null,
+    banner_url: input.bannerUrl || null,
+    website_url: input.websiteUrl || null,
+    twitter_url: input.twitterUrl || null,
+    telegram_url: input.telegramUrl || null,
+    discord_url: input.discordUrl || null,
+  });
+  if (error) throw error;
+}
+
+export async function uploadTokenMedia(file: File, tokenAddress: string, kind: "logo" | "banner"): Promise<string> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch("/api/upload-media", {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? "Upload failed");
+  }
+
+  const data = await res.json();
+  return data.url as string; // e.g. https://gateway.pinata.cloud/ipfs/bafy...
+}
