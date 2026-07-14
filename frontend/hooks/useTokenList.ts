@@ -12,7 +12,7 @@ export interface TokenListEntry {
   symbol: string;
   name: string;
   decimals: number;
-  logoUrl?: string;
+  logoURI?: string;
 }
 
 export function useTokenList(chain: ChainUiConfig | undefined) {

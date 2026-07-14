@@ -143,7 +143,7 @@ export default function SwapPage() {
           <div className="border border-line rounded-xl p-3 mb-3">
             <div className="flex justify-between items-center mb-2">
               <span className="text-xs text-muted">You pay</span>
-              <TokenSelector chain={chainConfig} value={tokenIn} onSelect={setTokenIn} />
+              <TokenSelector tokens={tokenList} selected={tokenIn} onSelect={setTokenIn} isNative={!!isEthIn} />
             </div>
             <input
               className="w-full bg-transparent text-2xl outline-none"
@@ -156,7 +156,7 @@ export default function SwapPage() {
           <div className="border border-line rounded-xl p-3 mb-3">
             <div className="flex justify-between items-center mb-2">
               <span className="text-xs text-muted">You receive</span>
-              <TokenSelector chain={chainConfig} value={tokenOut} onSelect={setTokenOut} />
+              <TokenSelector tokens={tokenList} selected={tokenOut} onSelect={setTokenOut} isNative={false} />
             </div>
             <div className="text-2xl text-muted">
               {netOut ? formatUnits(netOut, tokenOut?.decimals ?? 18) : "0.0"}
