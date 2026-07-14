@@ -1,125 +1,192 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useParams } from "next/navigation";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseUnits, formatUnits } from "viem";
 import { getChainConfig } from "@/config/chains";
-import { quoterAbi, swapRouterAbi, factoryAbi, erc20Abi } from "@/config/abis";
+import { quoterAbi, factoryAbi, poolAbi, platformFeeRouterAbi } from "@/config/abis";
+import { useTokenList, TokenListEntry } from "@/hooks/useTokenList";
+import { PageChrome } from "@/components/ui/PageChrome";
+import { Nav } from "@/components/Nav";
+import { Panel } from "@/components/ui/Panel";
+import { Button } from "@/components/ui/Button";
+import { PriceChart } from "@/components/swap/PriceChart";
+import { AdBanner } from "@/components/AdBanner";
+import { TokenSelector } from "@/components/swap/TokenSelector";
+import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 
-const FEE_TIER = 3000; // 0.3%, matches LaunchFactory single-sided seed tier
+const FEE_TIERS = [500, 3000, 10000] as const;
 
 export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(chain);
   const { address } = useAccount();
+  const { slippage, setSlippage } = useSlippage();
+  const { tokens: tokenList } = useTokenList(chainConfig);
 
-  const [tokenOut, setTokenOut] = useState("");
+  const nativeEntry = tokenList.find((t) => t.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase()) ?? null;
+  const [tokenIn, setTokenIn] = useState<TokenListEntry | null>(null);
+  const [tokenOut, setTokenOut] = useState<TokenListEntry | null>(null);
   const [amountIn, setAmountIn] = useState("");
-  const [pool, setPool] = useState<`0x${string}` | undefined>();
 
-  const { data: poolAddress } = useReadContract({
-    address: chainConfig?.uniswapFactory,
-    abi: factoryAbi,
-    functionName: "getPool",
-    args: [chainConfig?.wethAddress, tokenOut as `0x${string}`, FEE_TIER],
-    query: { enabled: !!tokenOut },
+  useMemo(() => {
+    if (!tokenIn && nativeEntry) setTokenIn(nativeEntry);
+    if (!tokenOut && tokenList.length > 1) setTokenOut(tokenList.find((t) => t.address !== nativeEntry?.address) ?? null);
+  }, [tokenList, nativeEntry]);
+
+  const isEthIn = tokenIn?.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase();
+
+  const { data: poolResults } = useReadContracts({
+    contracts: tokenIn && tokenOut && chainConfig
+      ? FEE_TIERS.map((fee) => ({
+          address: chainConfig.uniswapFactoryAddress,
+          abi: factoryAbi,
+          functionName: "getPool" as const,
+          args: [tokenIn.address, tokenOut.address, fee] as const,
+        }))
+      : [],
+    query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig },
   });
 
-  useEffect(() => {
-    if (poolAddress && poolAddress !== "0x0000000000000000000000000000000000000000") {
-      setPool(poolAddress as `0x${string}`);
-    } else {
-      setPool(undefined);
+  const foundTier = useMemo(() => {
+    if (!poolResults) return null;
+    for (let i = 0; i < FEE_TIERS.length; i++) {
+      const r = poolResults[i];
+      if (r?.status === "success" && r.result !== "0x0000000000000000000000000000000000000000") {
+        return { pool: r.result as `0x${string}`, fee: FEE_TIERS[i] };
+      }
     }
-  }, [poolAddress]);
+    return null;
+  }, [poolResults]);
+
+  const poolAddress = foundTier?.pool;
+  const hasPool = !!foundTier;
+  const activeFee = foundTier?.fee ?? 3000;
+
+  const { data: slot0 } = useReadContract({
+    address: poolAddress as `0x${string}`, abi: poolAbi, functionName: "slot0",
+    query: { enabled: hasPool, refetchInterval: 6000 },
+  });
 
   const parsedAmountIn = useMemo(() => {
-    try {
-      return amountIn ? parseUnits(amountIn, 18) : 0n;
-    } catch {
-      return 0n;
-    }
-  }, [amountIn]);
+    try { return amountIn && tokenIn ? parseUnits(amountIn, tokenIn.decimals) : 0n; } catch { return 0n; }
+  }, [amountIn, tokenIn]);
 
   const { data: quote } = useReadContract({
-    address: chainConfig?.quoterAddress,
+    address: chainConfig?.quoterV2Address,
     abi: quoterAbi,
     functionName: "quoteExactInputSingle",
-    args: [{
-      tokenIn: chainConfig?.wethAddress as `0x${string}`,
-      tokenOut: tokenOut as `0x${string}`,
-      amountIn: parsedAmountIn,
-      fee: FEE_TIER,
-      sqrtPriceLimitX96: 0n,
-    }],
-    query: { enabled: !!pool && parsedAmountIn > 0n },
+    args: tokenIn && tokenOut ? [{
+      tokenIn: tokenIn.address, tokenOut: tokenOut.address, amountIn: parsedAmountIn,
+      fee: activeFee, sqrtPriceLimitX96: 0n,
+    }] : undefined,
+    query: { enabled: hasPool && parsedAmountIn > 0n },
   });
 
-  const amountOut = quote?.[0];
+  const { data: feeBps } = useReadContract({
+    address: chainConfig?.platformFeeRouterAddress, abi: platformFeeRouterAbi, functionName: "swapFeeBps",
+    query: { enabled: !!chainConfig?.platformFeeRouterAddress },
+  });
+
+  const grossOut = quote?.[0] ?? 0n;
+  const platformFeeAmount = feeBps ? (grossOut * feeBps) / 10000n : 0n;
+  const netOut = grossOut - platformFeeAmount;
+  const minOut = netOut ? (netOut * BigInt(Math.floor((100 - slippage) * 100))) / 10000n : 0n;
+
+  const rate = grossOut && parsedAmountIn ? Number(formatUnits(grossOut, tokenOut?.decimals ?? 18)) / Number(formatUnits(parsedAmountIn, tokenIn?.decimals ?? 18)) : null;
 
   const { writeContract, data: hash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
   const handleSwap = () => {
-    if (!chainConfig || !amountOut) return;
-    const minOut = (amountOut * 99n) / 100n; // 1% slippage
-    writeContract({
-      address: chainConfig.swapRouterAddress,
-      abi: swapRouterAbi,
-      functionName: "exactInputSingle",
-      args: [{
-        tokenIn: chainConfig.wethAddress,
-        tokenOut: tokenOut as `0x${string}`,
-        fee: FEE_TIER,
-        recipient: address as `0x${string}`,
-        amountIn: parsedAmountIn,
-        amountOutMinimum: minOut,
-        sqrtPriceLimitX96: 0n,
-      }],
-      value: parsedAmountIn, // ETH -> token swap; router wraps internally if configured, else pre-wrap WETH
-    });
+    if (!chainConfig || !tokenIn || !tokenOut || !chainConfig.platformFeeRouterAddress) return;
+    if (isEthIn) {
+      writeContract({
+        address: chainConfig.platformFeeRouterAddress,
+        abi: platformFeeRouterAbi,
+        functionName: "swapExactETHForToken",
+        args: [tokenOut.address, activeFee, minOut, 0n, chainConfig.wethAddress],
+        value: parsedAmountIn,
+      });
+    } else {
+      writeContract({
+        address: chainConfig.platformFeeRouterAddress,
+        abi: platformFeeRouterAbi,
+        functionName: "swapExactTokenForETH",
+        args: [tokenIn.address, activeFee, parsedAmountIn, minOut, 0n, chainConfig.wethAddress],
+      });
+    }
   };
 
+  if (!chainConfig) return null;
+
   return (
-    <div className="max-w-md mx-auto p-6">
-      <h1 className="text-xl font-semibold mb-4">Swap</h1>
+    <PageChrome>
+      <Nav activeChainSlug={chainConfig.slug} />
+      <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-4">
+        <AdBanner chainId={chainConfig.chainId} />
 
-      <label className="block text-sm mb-1">Token address</label>
-      <input
-        className="w-full border rounded p-2 mb-4"
-        placeholder="0x..."
-        value={tokenOut}
-        onChange={(e) => setTokenOut(e.target.value)}
-      />
+        <Panel>
+          <PriceChart poolAddress={hasPool ? (poolAddress as `0x${string}`) : undefined} />
+          {slot0 && (
+            <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-line pt-3">
+              <div><span className="text-muted">Current tick</span><div className="font-mono text-cream">{slot0[1]}</div></div>
+              <div><span className="text-muted">Fee tier</span><div className="font-mono text-cream">{(activeFee / 10000).toFixed(2)}%</div></div>
+            </div>
+          )}
+        </Panel>
 
-      <label className="block text-sm mb-1">Amount (ETH)</label>
-      <input
-        className="w-full border rounded p-2 mb-4"
-        placeholder="0.0"
-        value={amountIn}
-        onChange={(e) => setAmountIn(e.target.value)}
-      />
+        <Panel>
+          <h1 className="font-display text-2xl text-gold-lite mb-4">Swap</h1>
 
-      {amountOut !== undefined && (
-        <p className="text-sm text-gray-500 mb-4">
-          Est. output: {formatUnits(amountOut, 18)}
-        </p>
-      )}
+          <div className="border border-line rounded-xl p-3 mb-3">
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-xs text-muted">You pay</span>
+              <TokenSelector chain={chainConfig} value={tokenIn} onSelect={setTokenIn} />
+            </div>
+            <input
+              className="w-full bg-transparent text-2xl outline-none"
+              placeholder="0.0"
+              value={amountIn}
+              onChange={(e) => setAmountIn(e.target.value)}
+            />
+          </div>
 
-      {!pool && tokenOut && (
-        <p className="text-sm text-red-500 mb-4">No pool found for this token/fee tier.</p>
-      )}
+          <div className="border border-line rounded-xl p-3 mb-3">
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-xs text-muted">You receive</span>
+              <TokenSelector chain={chainConfig} value={tokenOut} onSelect={setTokenOut} />
+            </div>
+            <div className="text-2xl text-muted">
+              {netOut ? formatUnits(netOut, tokenOut?.decimals ?? 18) : "0.0"}
+            </div>
+          </div>
 
-      <button
-        className="w-full bg-black text-white rounded p-2 disabled:opacity-50"
-        disabled={!pool || parsedAmountIn === 0n || isPending || isConfirming}
-        onClick={handleSwap}
-      >
-        {isPending || isConfirming ? "Swapping..." : "Swap"}
-      </button>
+          <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>
 
-      {isSuccess && <p className="text-green-600 text-sm mt-2">Swap confirmed.</p>}
-    </div>
+          {rate !== null && tokenIn && tokenOut && (
+            <p className="text-xs text-muted mb-2">
+              1 {tokenIn.symbol} ≈ {rate.toFixed(6)} {tokenOut.symbol}
+            </p>
+          )}
+
+          {feeBps !== undefined && grossOut > 0n && (
+            <div className="text-xs text-muted mb-4 space-y-0.5">
+              <div>Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatUnits(platformFeeAmount, tokenOut?.decimals ?? 18)} {tokenOut?.symbol}</div>
+              <div>Min received: {formatUnits(minOut, tokenOut?.decimals ?? 18)} {tokenOut?.symbol}</div>
+            </div>
+          )}
+
+          {!hasPool && tokenIn && tokenOut && <p className="text-sm text-red-400 mb-4">No pool found for this pair (checked 0.05%, 0.3%, 1%).</p>}
+
+          <Button onClick={handleSwap} disabled={!hasPool || parsedAmountIn === 0n || isPending || isConfirming}>
+            {isPending || isConfirming ? "Swapping..." : "Swap"}
+          </Button>
+
+          {isSuccess && <p className="text-green-lite text-sm mt-3">Swap confirmed.</p>}
+        </Panel>
+      </main>
+    </PageChrome>
   );
 }

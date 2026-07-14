@@ -12,6 +12,15 @@ export interface ChainUiConfig {
   positionManagerAddress: `0x${string}`;
   quoterV2Address: `0x${string}`;
   explorerUrl: string;
+  // Uniswap V4
+  v4PoolManager: `0x${string}`;
+  v4PositionManager: `0x${string}`;
+  v4StateView: `0x${string}`;
+  v4Quoter: `0x${string}`;
+  permit2: `0x${string}`;
+  // Platform fees
+  platformFeeRouterAddress: `0x${string}`;
+  platformFeeRecipient: `0x${string}`;
   isTestnet: boolean;
 }
 
@@ -30,6 +39,15 @@ export const chains: ChainUiConfig[] = [
     positionManagerAddress: "0x73991a25c818bf1f1128deaab1492d45638de0d3",
     quoterV2Address: "0x33e885Ed0Ec9BF04ECFB19341582AAdCB4c8a9e7",
     explorerUrl: "https://robinhoodchain.blockscout.com",
+    // Uniswap V4
+    v4PoolManager: "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+    v4PositionManager: "0x58daec3116aae6D93017bAAea7749052E8a04fA7",
+    v4StateView: "0xF3334192D15450CdD385c8B70e03f9A6bD9E673b",
+    v4Quoter: "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94",
+    permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    // Platform fees
+    platformFeeRouterAddress: "0xCA8eD933fB09762d36b6dA017b226A395C778408",
+    platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: false,
   },
   {
@@ -46,6 +64,15 @@ export const chains: ChainUiConfig[] = [
     positionManagerAddress: "0x7C9A1a734CC321B2fA96064733a2b74d748EFa2e",
     quoterV2Address: "0x5d5704D1aA18e1CE570cA697BE6230b47b9f65De",
     explorerUrl: "https://explorer.testnet.chain.robinhood.com",
+    // Uniswap V4 — not yet deployed/verified on testnet, placeholders
+    v4PoolManager: "0x0000000000000000000000000000000000000000",
+    v4PositionManager: "0x0000000000000000000000000000000000000000",
+    v4StateView: "0x0000000000000000000000000000000000000000",
+    v4Quoter: "0x0000000000000000000000000000000000000000",
+    permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    // Platform fees — not yet deployed on testnet
+    platformFeeRouterAddress: "0x0000000000000000000000000000000000000000",
+    platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: true,
   },
 ];

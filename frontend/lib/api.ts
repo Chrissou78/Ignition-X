@@ -148,3 +148,40 @@ export async function uploadTokenMedia(file: File, tokenAddress: string, kind: "
   const data = await res.json();
   return data.url as string; // e.g. https://gateway.pinata.cloud/ipfs/bafy...
 }
+
+export interface SwapPoint {
+  timestamp: string;
+  price: number;
+}
+
+export async function getSwapHistory(poolAddress: string, hours = 24): Promise<SwapPoint[]> {
+  const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  const { data, error } = await supabase
+    .from("swaps")
+    .select("timestamp, price")
+    .eq("pool_address", poolAddress.toLowerCase())
+    .gte("timestamp", since)
+    .order("timestamp", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export interface AdSlot {
+  id: number;
+  image_url: string;
+  link_url: string;
+  advertiser: string;
+}
+
+export async function getActiveAd(chainId: number): Promise<AdSlot | null> {
+  const { data } = await supabase
+    .from("ad_slots")
+    .select("*")
+    .eq("chain_id", chainId)
+    .lte("starts_at", new Date().toISOString())
+    .gte("ends_at", new Date().toISOString())
+    .order("price_paid", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ?? null;
+}

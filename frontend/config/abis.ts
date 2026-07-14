@@ -242,3 +242,133 @@ export const poolAbi = [
     type: "function",
   },
 ] as const;
+
+export const positionManagerAbi = [
+  {
+    inputs: [{
+      components: [
+        { name: "token0", type: "address" },
+        { name: "token1", type: "address" },
+        { name: "fee", type: "uint24" },
+        { name: "tickLower", type: "int24" },
+        { name: "tickUpper", type: "int24" },
+        { name: "amount0Desired", type: "uint256" },
+        { name: "amount1Desired", type: "uint256" },
+        { name: "amount0Min", type: "uint256" },
+        { name: "amount1Min", type: "uint256" },
+        { name: "recipient", type: "address" },
+        { name: "deadline", type: "uint256" },
+      ],
+      name: "params",
+      type: "tuple",
+    }],
+    name: "mint",
+    outputs: [
+      { name: "tokenId", type: "uint256" },
+      { name: "liquidity", type: "uint128" },
+      { name: "amount0", type: "uint256" },
+      { name: "amount1", type: "uint256" },
+    ],
+    stateMutability: "payable",
+    type: "function",
+  },
+] as const;
+
+export const v4PoolManagerAbi = [
+  {
+    type: "function", name: "initialize", stateMutability: "nonpayable",
+    inputs: [
+      { name: "key", type: "tuple", components: [
+        { name: "currency0", type: "address" },
+        { name: "currency1", type: "address" },
+        { name: "fee", type: "uint24" },
+        { name: "tickSpacing", type: "int24" },
+        { name: "hooks", type: "address" },
+      ]},
+      { name: "sqrtPriceX96", type: "uint160" },
+    ],
+    outputs: [{ name: "tick", type: "int24" }],
+  },
+] as const;
+
+export const v4PositionManagerAbi = [
+  {
+    type: "function", name: "modifyLiquidities", stateMutability: "payable",
+    inputs: [
+      { name: "unlockData", type: "bytes" },
+      { name: "deadline", type: "uint256" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+export const v4StateViewAbi = [
+  {
+    type: "function", name: "getSlot0", stateMutability: "view",
+    inputs: [{ name: "poolId", type: "bytes32" }],
+    outputs: [
+      { name: "sqrtPriceX96", type: "uint160" },
+      { name: "tick", type: "int24" },
+      { name: "protocolFee", type: "uint24" },
+      { name: "lpFee", type: "uint24" },
+    ],
+  },
+  {
+    type: "function", name: "getLiquidity", stateMutability: "view",
+    inputs: [{ name: "poolId", type: "bytes32" }],
+    outputs: [{ name: "liquidity", type: "uint128" }],
+  },
+] as const;
+
+export const permit2Abi = [
+  {
+    type: "function", name: "allowance", stateMutability: "view",
+    inputs: [
+      { name: "owner", type: "address" },
+      { name: "token", type: "address" },
+      { name: "spender", type: "address" },
+    ],
+    outputs: [
+      { name: "amount", type: "uint160" },
+      { name: "expiration", type: "uint48" },
+      { name: "nonce", type: "uint48" },
+    ],
+  },
+  {
+    type: "function", name: "approve", stateMutability: "nonpayable",
+    inputs: [
+      { name: "token", type: "address" },
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint160" },
+      { name: "expiration", type: "uint48" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+export const platformFeeRouterAbi = [
+  { type: "function", name: "swapFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  {
+    type: "function", name: "swapExactETHForToken", stateMutability: "payable",
+    inputs: [
+      { name: "tokenOut", type: "address" },
+      { name: "fee", type: "uint24" },
+      { name: "amountOutMinimum", type: "uint256" },
+      { name: "sqrtPriceLimitX96", type: "uint160" },
+      { name: "weth", type: "address" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+  {
+    type: "function", name: "swapExactTokenForETH", stateMutability: "nonpayable",
+    inputs: [
+      { name: "tokenIn", type: "address" },
+      { name: "fee", type: "uint24" },
+      { name: "amountIn", type: "uint256" },
+      { name: "amountOutMinimum", type: "uint256" },
+      { name: "sqrtPriceLimitX96", type: "uint160" },
+      { name: "weth", type: "address" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+] as const;
