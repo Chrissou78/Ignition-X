@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { getChainConfig } from "@/config/chains";
 import { useLaunches } from "@/hooks/useLaunches";
+import { useTokenMarketCaps } from "@/hooks/useTokenMarketCap";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { TokenCard } from "@/components/TokenCard";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -18,13 +20,33 @@ export default function ChainListingPage() {
   if (!chainConfig) return notFound();
 
   const { data: launches, isLoading, isError } = useLaunches(chainConfig);
+
+  // Reuse the swap page's WETH-pricing hook just for the one WETH/USD figure
+  // needed to convert each card's MC from WETH terms into a dollar figure.
+  const { data: prices } = useTokenPrices(
+    launches ? [{ address: chainConfig.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any] : []
+  );
+  const wethUsdPrice = prices?.[chainConfig.wethAddress.toLowerCase()];
+
+  const marketCaps = useTokenMarketCaps(chainConfig, launches, wethUsdPrice);
+
   const parentRef = useRef<HTMLDivElement>(null);
+  const [columns, setColumns] = useState(1);
+
+  useEffect(() => {
+    const update = () => setColumns(window.innerWidth >= 1024 ? 2 : 1);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  const rowCount = launches ? Math.ceil(launches.length / columns) : 0;
 
   const virtualizer = useVirtualizer({
-    count: launches?.length ?? 0,
+    count: rowCount,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 108,
-    overscan: 8,
+    estimateSize: () => 112,
+    overscan: 6,
   });
 
   return (
@@ -72,14 +94,15 @@ export default function ChainListingPage() {
           )}
 
           {launches && launches.length > 0 && (
-            <div ref={parentRef} className="h-[70vh] overflow-auto">
+            <div ref={parentRef} className="h-[75vh] overflow-auto">
               <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
                 {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const launch = launches[virtualRow.index];
+                  const rowStart = virtualRow.index * columns;
+                  const rowItems = launches.slice(rowStart, rowStart + columns);
                   return (
                     <div
-                      key={launch.id}
-                      className="pb-3"
+                      key={virtualRow.index}
+                      className={`grid gap-3 pb-3 ${columns === 2 ? "grid-cols-2" : "grid-cols-1"}`}
                       style={{
                         position: "absolute",
                         top: 0,
@@ -89,7 +112,14 @@ export default function ChainListingPage() {
                         transform: `translateY(${virtualRow.start}px)`,
                       }}
                     >
-                      <TokenCard chain={chainConfig} launch={launch} />
+                      {rowItems.map((launch) => (
+                        <TokenCard
+                          key={launch.id}
+                          chain={chainConfig}
+                          launch={launch}
+                          marketCap={marketCaps.get(launch.token_address.toLowerCase())}
+                        />
+                      ))}
                     </div>
                   );
                 })}

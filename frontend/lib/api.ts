@@ -21,21 +21,6 @@ export interface CreatorRankRow {
   launch_count: number;
 }
 
-export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchRow[]> {
-  const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
-  if (!chainRow) return [];
-
-  const { data, error } = await supabase
-    .from("launches")
-    .select("*")
-    .eq("chain_id", chainRow.id)
-    .order("timestamp", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-  return data ?? [];
-}
-
 export async function getCreatorLeaderboard(chain: ChainUiConfig, limit = 20): Promise<CreatorRankRow[]> {
   const { data, error } = await supabase.rpc("get_creator_leaderboard", {
     p_chain_slug: chain.slug,
@@ -194,4 +179,37 @@ export async function getActiveAd(chainId: number): Promise<AdSlot | null> {
     .limit(1)
     .maybeSingle();
   return data ?? null;
+}
+
+export interface LaunchListRow extends LaunchRow {
+  launch_metadata: { logo_url: string | null; description: string | null } | null;
+}
+
+export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchRow[]> {
+  const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
+  if (!chainRow) return [];
+
+  const { data: launches, error } = await supabase
+    .from("launches")
+    .select("*")
+    .eq("chain_id", chainRow.id)
+    .order("timestamp", { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  if (!launches || launches.length === 0) return [];
+
+  const addresses = launches.map((l) => l.token_address.toLowerCase());
+  const { data: metadata } = await supabase
+    .from("launch_metadata")
+    .select("token_address, logo_url, description")
+    .eq("chain_id", chainRow.id)
+    .in("token_address", addresses);
+
+  const metaByAddress = new Map((metadata ?? []).map((m) => [m.token_address.toLowerCase(), m]));
+
+  return launches.map((l) => ({
+    ...l,
+    launch_metadata: metaByAddress.get(l.token_address.toLowerCase()) ?? null,
+  }));
 }
