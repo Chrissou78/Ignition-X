@@ -5,8 +5,9 @@ import { useParams } from "next/navigation";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseUnits, formatUnits } from "viem";
 import { getChainConfig } from "@/config/chains";
-import { quoterAbi, factoryAbi, poolAbi, platformFeeRouterAbi } from "@/config/abis";
-import { useTokenList, TokenListEntry } from "@/hooks/useTokenList";
+import { quoterAbi, factoryAbi, poolAbi, platformFeeRouterAbi, wethAbi } from "@/config/abis";
+import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
+import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -17,6 +18,7 @@ import { TokenSelector } from "@/components/swap/TokenSelector";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
+const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
 
 export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
@@ -25,20 +27,38 @@ export default function SwapPage() {
   const { slippage, setSlippage } = useSlippage();
   const { tokens: tokenList } = useTokenList(chainConfig);
 
-  const nativeEntry = tokenList.find((t) => t.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase()) ?? null;
+  const nativeEntry = tokenList.find((t) => t.isNative) ?? null;
+  const wethEntry = tokenList.find((t) => t.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase()) ?? null;
+
   const [tokenIn, setTokenIn] = useState<TokenListEntry | null>(null);
   const [tokenOut, setTokenOut] = useState<TokenListEntry | null>(null);
   const [amountIn, setAmountIn] = useState("");
 
   useMemo(() => {
     if (!tokenIn && nativeEntry) setTokenIn(nativeEntry);
-    if (!tokenOut && tokenList.length > 1) setTokenOut(tokenList.find((t) => t.address !== nativeEntry?.address) ?? null);
-  }, [tokenList, nativeEntry]);
+    if (!tokenOut && tokenList.length > 1) {
+      setTokenOut(tokenList.find((t) => !t.isNative && t.address !== wethEntry?.address) ?? null);
+    }
+  }, [tokenList, nativeEntry, wethEntry]);
 
-  const isEthIn = tokenIn?.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase();
+  const tokenInBalance = useTokenBalance(tokenIn);
+
+  // --- Wrap/unwrap detection (native ETH <-> WETH), fully separate from pool swaps ---
+  const isWethTarget = (t: TokenListEntry | null) => t?.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase();
+  const isWrapPair =
+    (!!tokenIn?.isNative && isWethTarget(tokenOut)) ||
+    (!!tokenOut?.isNative && isWethTarget(tokenIn));
+  const isWrapping = !!tokenIn?.isNative; // true = ETH -> WETH (deposit), false = WETH -> ETH (withdraw)
+
+  // --- Regular pool-swap plumbing (skipped entirely when isWrapPair) ---
+  const isEthIn = !!tokenIn?.isNative; // native ETH pays via msg.value through the fee router
+  const projectToken = tokenIn?.isNative ? tokenOut : tokenOut?.isNative ? tokenIn : tokenOut;
+  const wethSideToken = tokenIn?.isNative || tokenOut?.isNative ? wethEntry : (isEthIn ? tokenIn : tokenOut);
+  const projectTokenIsToken0 =
+    !!projectToken && !!wethSideToken && BigInt(projectToken.address) < BigInt(wethSideToken.address);
 
   const { data: poolResults } = useReadContracts({
-    contracts: tokenIn && tokenOut && chainConfig
+    contracts: tokenIn && tokenOut && chainConfig && !isWrapPair
       ? FEE_TIERS.map((fee) => ({
           address: chainConfig.uniswapFactoryAddress,
           abi: factoryAbi,
@@ -46,7 +66,7 @@ export default function SwapPage() {
           args: [tokenIn.address, tokenOut.address, fee] as const,
         }))
       : [],
-    query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig },
+    query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig && !isWrapPair },
   });
 
   const foundTier = useMemo(() => {
@@ -66,14 +86,14 @@ export default function SwapPage() {
 
   const { data: slot0 } = useReadContract({
     address: poolAddress as `0x${string}`, abi: poolAbi, functionName: "slot0",
-    query: { enabled: hasPool, refetchInterval: 6000 },
+    query: { enabled: hasPool && !isWrapPair, refetchInterval: 6000 },
   });
 
   const parsedAmountIn = useMemo(() => {
     try { return amountIn && tokenIn ? parseUnits(amountIn, tokenIn.decimals) : 0n; } catch { return 0n; }
   }, [amountIn, tokenIn]);
 
-  const { data: quote } = useReadContract({
+  const { data: quote, error: quoteError } = useReadContract({
     address: chainConfig?.quoterV2Address,
     abi: quoterAbi,
     functionName: "quoteExactInputSingle",
@@ -81,12 +101,12 @@ export default function SwapPage() {
       tokenIn: tokenIn.address, tokenOut: tokenOut.address, amountIn: parsedAmountIn,
       fee: activeFee, sqrtPriceLimitX96: 0n,
     }] : undefined,
-    query: { enabled: hasPool && parsedAmountIn > 0n },
+    query: { enabled: hasPool && parsedAmountIn > 0n && !isWrapPair },
   });
 
   const { data: feeBps } = useReadContract({
     address: chainConfig?.platformFeeRouterAddress, abi: platformFeeRouterAbi, functionName: "swapFeeBps",
-    query: { enabled: !!chainConfig?.platformFeeRouterAddress },
+    query: { enabled: !!chainConfig?.platformFeeRouterAddress && !isWrapPair },
   });
 
   const grossOut = quote?.[0] ?? 0n;
@@ -119,6 +139,51 @@ export default function SwapPage() {
     }
   };
 
+  const handleWrap = () => {
+    if (!chainConfig || parsedAmountIn === 0n) return;
+    if (isWrapping) {
+      writeContract({
+        address: chainConfig.wethAddress,
+        abi: wethAbi,
+        functionName: "deposit",
+        value: parsedAmountIn,
+      });
+    } else {
+      writeContract({
+        address: chainConfig.wethAddress,
+        abi: wethAbi,
+        functionName: "withdraw",
+        args: [parsedAmountIn],
+      });
+    }
+  };
+
+  const flipTokens = () => {
+    const nextIn = tokenOut;
+    const nextOut = tokenIn;
+    setTokenIn(nextIn);
+    setTokenOut(nextOut);
+    if (isWrapPair) {
+      setAmountIn(amountIn);
+    } else if (netOut > 0n && tokenOut) {
+      setAmountIn(formatUnits(netOut, tokenOut.decimals));
+    } else {
+      setAmountIn("");
+    }
+  };
+
+  const setPercentAmount = (pct: number) => {
+    if (!tokenIn || tokenInBalance === 0n) return;
+    let amount = (tokenInBalance * BigInt(pct)) / 100n;
+    // Leave a small buffer of native ETH for gas when the user hits MAX on the gas token,
+    // otherwise the transaction itself would have nothing left to pay fees with.
+    if (pct === 100 && tokenIn.isNative) {
+      const buffer = parseUnits(NATIVE_GAS_BUFFER, tokenIn.decimals);
+      amount = amount > buffer ? amount - buffer : 0n;
+    }
+    setAmountIn(formatUnits(amount, tokenIn.decimals));
+  };
+
   if (!chainConfig) return null;
 
   return (
@@ -128,7 +193,10 @@ export default function SwapPage() {
         <AdBanner chainId={chainConfig.chainId} />
 
         <Panel>
-          <PriceChart poolAddress={hasPool ? (poolAddress as `0x${string}`) : undefined} />
+          <PriceChart
+            poolAddress={hasPool && !isWrapPair ? (poolAddress as `0x${string}`) : undefined}
+            projectTokenIsToken0={projectTokenIsToken0}
+          />
           {slot0 && (
             <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-line pt-3">
               <div><span className="text-muted">Current tick</span><div className="font-mono text-cream">{slot0[1]}</div></div>
@@ -138,12 +206,12 @@ export default function SwapPage() {
         </Panel>
 
         <Panel>
-          <h1 className="font-display text-2xl text-gold-lite mb-4">Swap</h1>
+          <h1 className="font-display text-2xl text-gold-lite mb-4">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}</h1>
 
           <div className="border border-line rounded-xl p-3 mb-3">
             <div className="flex justify-between items-center mb-2">
               <span className="text-xs text-muted">You pay</span>
-              <TokenSelector tokens={tokenList} selected={tokenIn} onSelect={setTokenIn} isNative={!!isEthIn} />
+              <TokenSelector chain={chainConfig} value={tokenIn} onSelect={setTokenIn} />
             </div>
             <input
               className="w-full bg-transparent text-2xl outline-none"
@@ -151,40 +219,91 @@ export default function SwapPage() {
               value={amountIn}
               onChange={(e) => setAmountIn(e.target.value)}
             />
+            <div className="flex gap-2 mt-2">
+              {[10, 25, 50].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={() => setPercentAmount(pct)}
+                  disabled={!tokenIn || tokenInBalance === 0n}
+                  className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-gold hover:text-gold-lite disabled:opacity-40"
+                >
+                  {pct}%
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setPercentAmount(100)}
+                disabled={!tokenIn || tokenInBalance === 0n}
+                className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-gold hover:text-gold-lite disabled:opacity-40"
+              >
+                MAX
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-center -my-2 relative z-10">
+            <button
+              type="button"
+              onClick={flipTokens}
+              disabled={!tokenIn || !tokenOut}
+              className="bg-bg-2 border border-line rounded-full p-2 hover:border-gold hover:rotate-180 transition-transform disabled:opacity-40"
+              aria-label="Flip tokens"
+            >
+              ↓↑
+            </button>
           </div>
 
           <div className="border border-line rounded-xl p-3 mb-3">
             <div className="flex justify-between items-center mb-2">
               <span className="text-xs text-muted">You receive</span>
-              <TokenSelector tokens={tokenList} selected={tokenOut} onSelect={setTokenOut} isNative={false} />
+              <TokenSelector chain={chainConfig} value={tokenOut} onSelect={setTokenOut} />
             </div>
             <div className="text-2xl text-muted">
-              {netOut ? formatUnits(netOut, tokenOut?.decimals ?? 18) : "0.0"}
+              {isWrapPair
+                ? (amountIn || "0.0")
+                : (netOut ? formatUnits(netOut, tokenOut?.decimals ?? 18) : "0.0")}
             </div>
           </div>
 
-          <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>
+          {!isWrapPair && <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>}
 
-          {rate !== null && tokenIn && tokenOut && (
+          {!isWrapPair && rate !== null && tokenIn && tokenOut && (
             <p className="text-xs text-muted mb-2">
               1 {tokenIn.symbol} ≈ {rate.toFixed(6)} {tokenOut.symbol}
             </p>
           )}
 
-          {feeBps !== undefined && grossOut > 0n && (
+          {isWrapPair && (
+            <p className="text-xs text-muted mb-2">
+              1:1 conversion, no slippage, no platform fee — this calls the WETH contract directly.
+            </p>
+          )}
+
+          {!isWrapPair && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatUnits(platformFeeAmount, tokenOut?.decimals ?? 18)} {tokenOut?.symbol}</div>
               <div>Min received: {formatUnits(minOut, tokenOut?.decimals ?? 18)} {tokenOut?.symbol}</div>
             </div>
           )}
 
-          {!hasPool && tokenIn && tokenOut && <p className="text-sm text-red-400 mb-4">No pool found for this pair (checked 0.05%, 0.3%, 1%).</p>}
+          {!isWrapPair && quoteError && parsedAmountIn > 0n && (
+            <p className="text-sm text-red-400 mb-4">Quote failed: {quoteError.message}</p>
+          )}
 
-          <Button onClick={handleSwap} disabled={!hasPool || parsedAmountIn === 0n || isPending || isConfirming}>
-            {isPending || isConfirming ? "Swapping..." : "Swap"}
-          </Button>
+          {!isWrapPair && !hasPool && tokenIn && tokenOut && <p className="text-sm text-red-400 mb-4">No pool found for this pair (checked 0.05%, 0.3%, 1%).</p>}
 
-          {isSuccess && <p className="text-green-lite text-sm mt-3">Swap confirmed.</p>}
+          {isWrapPair ? (
+            <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
+              {isPending || isConfirming ? "Processing..." : isWrapping ? "Wrap ETH" : "Unwrap WETH"}
+            </Button>
+          ) : (
+            <Button onClick={handleSwap} disabled={!hasPool || parsedAmountIn === 0n || isPending || isConfirming}>
+              {isPending || isConfirming ? "Swapping..." : "Swap"}
+            </Button>
+          )}
+
+          {isSuccess && <p className="text-green-lite text-sm mt-3">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"} confirmed.</p>}
         </Panel>
       </main>
     </PageChrome>

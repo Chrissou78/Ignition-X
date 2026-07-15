@@ -1,5 +1,6 @@
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
+import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 
 export interface LaunchRow {
   id: number;
@@ -154,16 +155,25 @@ export interface SwapPoint {
   price: number;
 }
 
-export async function getSwapHistory(poolAddress: string, hours = 24): Promise<SwapPoint[]> {
+export async function getSwapHistory(
+  poolAddress: string,
+  projectTokenIsToken0: boolean,
+  hours = 24
+): Promise<SwapPoint[]> {
   const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
   const { data, error } = await supabase
     .from("swaps")
-    .select("timestamp, price")
+    .select("timestamp, sqrt_price_x96")
     .eq("pool_address", poolAddress.toLowerCase())
     .gte("timestamp", since)
     .order("timestamp", { ascending: true });
+
   if (error) throw error;
-  return data ?? [];
+
+  return (data ?? []).map((row) => ({
+    timestamp: row.timestamp,
+    price: sqrtPriceX96ToPrice(BigInt(row.sqrt_price_x96), projectTokenIsToken0),
+  }));
 }
 
 export interface AdSlot {

@@ -3,10 +3,16 @@ import { useQuery } from "@tanstack/react-query";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { getSwapHistory } from "@/lib/api";
 
-export function PriceChart({ poolAddress }: { poolAddress?: `0x${string}` }) {
+export function PriceChart({
+  poolAddress,
+  projectTokenIsToken0,
+}: {
+  poolAddress?: `0x${string}`;
+  projectTokenIsToken0: boolean;
+}) {
   const { data } = useQuery({
-    queryKey: ["swapHistory", poolAddress],
-    queryFn: () => getSwapHistory(poolAddress!),
+    queryKey: ["swapHistory", poolAddress, projectTokenIsToken0],
+    queryFn: () => getSwapHistory(poolAddress!, projectTokenIsToken0),
     enabled: !!poolAddress,
     refetchInterval: 15000,
   });

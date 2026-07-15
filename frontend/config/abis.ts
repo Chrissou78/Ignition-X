@@ -372,3 +372,8 @@ export const platformFeeRouterAbi = [
     outputs: [{ name: "netOut", type: "uint256" }],
   },
 ] as const;
+
+export const wethAbi = [
+  { type: "function", name: "deposit", stateMutability: "payable", inputs: [], outputs: [] },
+  { type: "function", name: "withdraw", stateMutability: "nonpayable", inputs: [{ name: "wad", type: "uint256" }], outputs: [] },
+] as const;
