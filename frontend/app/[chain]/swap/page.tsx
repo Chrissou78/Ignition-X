@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseUnits, formatUnits } from "viem";
+import { useQuery } from "@tanstack/react-query";
 import { getChainConfig } from "@/config/chains";
-import { quoterAbi, factoryAbi, poolAbi, platformFeeRouterAbi, wethAbi } from "@/config/abis";
+import { erc20Abi, factoryAbi, poolAbi, platformFeeRouterV2Abi, wethAbi } from "@/config/abis";
 import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { findRoute } from "@/lib/findRoute";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -16,10 +19,19 @@ import { PriceChart } from "@/components/swap/PriceChart";
 import { AdBanner } from "@/components/AdBanner";
 import { TokenSelector } from "@/components/swap/TokenSelector";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
-import { formatTokenAmount, formatNumber } from "@/lib/format";
+import { formatTokenAmount, formatNumber, formatInputAmount, formatUsd } from "@/lib/format";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
 const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
+
+// Extra intermediate tokens findRoute() will try as a second hop when no
+// direct pair exists. WETH is always tried first inside findRoute itself —
+// this list is only for chain-specific stable hubs beyond that (e.g. USDG,
+// which is what unlocks USDe on Robinhood chain since USDe only pairs with
+// USDG, never directly with WETH).
+const HUB_TOKENS: Record<string, `0x${string}`[]> = {
+  robinhood: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], // USDG
+};
 
 export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
@@ -56,13 +68,16 @@ export default function SwapPage() {
     (!!tokenOut?.isNative && isWethTarget(tokenIn));
   const isWrapping = !!tokenIn?.isNative; // true = ETH -> WETH (deposit), false = WETH -> ETH (withdraw)
 
-  // --- Regular pool-swap plumbing (skipped entirely when isWrapPair) ---
-  const isEthIn = !!tokenIn?.isNative; // native ETH pays via msg.value through the fee router
+  // --- Regular pool-swap plumbing ---
+  const isEthIn = !!tokenIn?.isNative;
   const projectToken = tokenIn?.isNative ? tokenOut : tokenOut?.isNative ? tokenIn : tokenOut;
   const wethSideToken = tokenIn?.isNative || tokenOut?.isNative ? wethEntry : (isEthIn ? tokenIn : tokenOut);
   const projectTokenIsToken0 =
     !!projectToken && !!wethSideToken && BigInt(projectToken.address) < BigInt(wethSideToken.address);
 
+  // --- Direct-pool lookup, kept exactly as before: purely for the chart/tick
+  // display, which only makes sense for a literal direct pair anyway. This is
+  // now fully decoupled from swap quoting/execution below. ---
   const { data: poolResults } = useReadContracts({
     contracts: tokenIn && tokenOut && chainConfig && !isWrapPair
       ? FEE_TIERS.map((fee) => ({
@@ -103,8 +118,6 @@ export default function SwapPage() {
 
   const foundTier = useMemo(() => {
     if (!liquidityResults || candidatePools.length === 0) return null;
-    // Prefer the pool with the highest actual liquidity, not just the first
-    // fee tier where a (possibly empty, decoy) pool happens to exist.
     let best: { pool: `0x${string}`; fee: number; liquidity: bigint } | null = null;
     candidatePools.forEach((c, i) => {
       const r = liquidityResults[i];
@@ -117,7 +130,7 @@ export default function SwapPage() {
   }, [liquidityResults, candidatePools]);
 
   const poolAddress = foundTier?.pool;
-  const hasPool = !!foundTier;
+  const hasPool = !!foundTier; // direct pair only — chart/tick display purposes
   const activeFee = foundTier?.fee ?? 3000;
 
   const { data: slot0 } = useReadContract({
@@ -129,51 +142,183 @@ export default function SwapPage() {
     try { return amountIn && tokenIn ? parseUnits(amountIn, tokenIn.decimals) : 0n; } catch { return 0n; }
   }, [amountIn, tokenIn]);
 
-  const { data: quote, error: quoteError } = useReadContract({
-    address: chainConfig?.quoterV2Address,
-    abi: quoterAbi,
-    functionName: "quoteExactInputSingle",
-    args: tokenIn && tokenOut ? [{
-      tokenIn: tokenIn.isNative ? chainConfig!.wethAddress : tokenIn.address,
-      tokenOut: tokenOut.isNative ? chainConfig!.wethAddress : tokenOut.address,
-      amountIn: parsedAmountIn,
-      fee: activeFee,
-      sqrtPriceLimitX96: 0n,
-    }] : undefined,
-    query: { enabled: hasPool && parsedAmountIn > 0n && !isWrapPair },
+  // --- Route discovery for the actual swap: direct pair OR multi-hop via
+  // WETH / HUB_TOKENS. This is what gates whether the Swap button is usable,
+  // independent of whether a *direct* pool exists. ---
+  const tokenInAddr = poolLookupAddress(tokenIn);
+  const tokenOutAddr = poolLookupAddress(tokenOut);
+
+  const { data: route, isFetching: isRouting } = useQuery({
+    queryKey: ["swapRoute", chainConfig?.slug, tokenInAddr, tokenOutAddr, parsedAmountIn.toString()],
+    queryFn: () => findRoute(chainConfig!, tokenInAddr!, tokenOutAddr!, parsedAmountIn, HUB_TOKENS[chainConfig!.slug] ?? []),
+    enabled: !!chainConfig && !!tokenInAddr && !!tokenOutAddr && !isWrapPair,
+    staleTime: 10_000,
   });
+
+  const hasRoute = !!route;
+  const isMultihop = (route?.hops.length ?? 0) > 2;
+  const grossOut = route?.amountOut ?? 0n;
 
   const { data: feeBps } = useReadContract({
-    address: chainConfig?.platformFeeRouterAddress, abi: platformFeeRouterAbi, functionName: "swapFeeBps",
-    query: { enabled: !!chainConfig?.platformFeeRouterAddress && !isWrapPair },
+    address: chainConfig?.platformFeeRouterV2Address,
+    abi: platformFeeRouterV2Abi,
+    functionName: "swapFeeBps",
+    query: { enabled: !!chainConfig?.platformFeeRouterV2Address && !isWrapPair },
   });
 
-  const grossOut = quote?.[0] ?? 0n;
   const platformFeeAmount = feeBps ? (grossOut * feeBps) / 10000n : 0n;
   const netOut = grossOut - platformFeeAmount;
-  const minOut = netOut ? (netOut * BigInt(Math.floor((100 - slippage) * 100))) / 10000n : 0n;
+  const minOut = netOut > 0n ? (netOut * BigInt(Math.floor((100 - slippage) * 100))) / 10000n : 0n;
 
-  const rate = grossOut && parsedAmountIn ? Number(formatUnits(grossOut, tokenOut?.decimals ?? 18)) / Number(formatUnits(parsedAmountIn, tokenIn?.decimals ?? 18)) : null;
+  const rate = grossOut && parsedAmountIn
+    ? Number(formatUnits(grossOut, tokenOut?.decimals ?? 18)) / Number(formatUnits(parsedAmountIn, tokenIn?.decimals ?? 18))
+    : null;
+
+  // --- Fee liquidification: only needed when the swap's output token isn't
+  // already WETH. Converts just the fee slice to WETH before it reaches the
+  // fee recipient, so revenue never scatters across every launched token. ---
+  const tokenOutIsWeth = !!tokenOutAddr && tokenOutAddr.toLowerCase() === chainConfig?.wethAddress.toLowerCase();
+
+  const { data: feeRoute } = useQuery({
+    queryKey: ["feeLiquidationRoute", chainConfig?.slug, tokenOutAddr, platformFeeAmount.toString()],
+    queryFn: () => findRoute(chainConfig!, tokenOutAddr!, chainConfig!.wethAddress, platformFeeAmount, HUB_TOKENS[chainConfig!.slug] ?? []),
+    enabled: !!chainConfig && !!tokenOutAddr && !tokenOutIsWeth && platformFeeAmount > 0n && !isWrapPair,
+    staleTime: 10_000,
+  });
+
+  const feeLiquidationPath: `0x${string}` = tokenOutIsWeth ? "0x" : (feeRoute?.path ?? "0x");
+
+  // --- USD pricing (new): best-effort dollar equivalents for "You pay",
+  // "You receive", the rate line, and the fee breakdown. Native ETH has no
+  // Dexscreener entry under our synthetic placeholder address, so we price
+  // it via the real WETH entry instead — same underlying asset, same price. ---
+  const priceOf = (t: TokenListEntry | null) => (t?.isNative ? wethEntry : t) ?? null;
+
+  const priceTokens = useMemo(() => {
+    const list: TokenListEntry[] = [];
+    const seen = new Set<string>();
+    for (const t of [priceOf(tokenIn), priceOf(tokenOut)]) {
+      if (t && !seen.has(t.address.toLowerCase())) {
+        seen.add(t.address.toLowerCase());
+        list.push(t);
+      }
+    }
+    return list;
+  }, [tokenIn, tokenOut, wethEntry]);
+
+  const { data: prices } = useTokenPrices(priceTokens);
+
+  const tokenInPrice = priceOf(tokenIn) ? prices?.[priceOf(tokenIn)!.address.toLowerCase()] : undefined;
+  const tokenOutPrice = priceOf(tokenOut) ? prices?.[priceOf(tokenOut)!.address.toLowerCase()] : undefined;
+
+  const amountInNum = parsedAmountIn && tokenIn ? Number(formatUnits(parsedAmountIn, tokenIn.decimals)) : 0;
+
+  const feeFraction = feeBps !== undefined ? Number(feeBps) / 10000 : 0;
+  const slippageFraction = slippage / 100;
+
+  // Single price anchor for the whole swap, instead of pricing "You pay" and
+  // "You receive" independently. Prefer tokenInPrice (almost always WETH/native
+  // — deep, reliable liquidity, e.g. Dexscreener's WETH-derived price). If
+  // that's unavailable (e.g. swapping FROM a fresh project token INTO ETH),
+  // derive it from tokenOutPrice combined with the swap's own on-chain rate —
+  // never multiply two unrelated Dexscreener lookups against each other. That
+  // mismatch is exactly what let "You receive" show a higher $ value than
+  // "You pay": two independently-stale prices with no relationship enforced
+  // between them.
+  const usdPerTokenIn =
+    tokenInPrice ?? (tokenOutPrice && rate ? tokenOutPrice * rate : undefined);
+
+  const rawUsdIn = usdPerTokenIn !== undefined ? amountInNum * usdPerTokenIn : null;
+
+  // Everything below is derived FROM rawUsdIn, not fetched independently — this
+  // guarantees usdOut <= usdIn and usdMinOut <= usdOut always hold, since
+  // they're all just fee/slippage fractions applied to the same base number.
+  const usdIn = !isWrapPair && rawUsdIn !== null ? formatUsd(rawUsdIn) : null;
+  const usdOut = !isWrapPair && rawUsdIn !== null && netOut > 0n ? formatUsd(rawUsdIn * (1 - feeFraction)) : null;
+  const usdFee = rawUsdIn !== null && platformFeeAmount > 0n ? formatUsd(rawUsdIn * feeFraction) : null;
+  const usdMinOut =
+    rawUsdIn !== null && minOut > 0n
+      ? formatUsd(rawUsdIn * (1 - feeFraction) * (1 - slippageFraction))
+      : null;
+  const usdTokenIn = usdPerTokenIn !== undefined ? formatUsd(usdPerTokenIn) : null; // anchors the rate line
+
+  // Wrap/unwrap has no independent tokenOut price lookup above (isWrapPair
+  // skips usdOut), so compute its single dollar figure directly off WETH.
+  const wrapUsd = isWrapPair && wethEntry && prices?.[wethEntry.address.toLowerCase()]
+    ? formatUsd(amountInNum * prices[wethEntry.address.toLowerCase()])
+    : null;
+
+  // --- Approval flow (new): needed because V2's token-in swap paths pull
+  // funds via safeTransferFrom, unlike the old wrap/unwrap flow which never
+  // touched an ERC-20 allowance at all. ---
+  const routerV2 = chainConfig?.platformFeeRouterV2Address;
+
+  const { data: allowance, refetch: refetchAllowance } = useReadContract({
+    address: !isEthIn && tokenIn ? tokenIn.address : undefined,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address && routerV2 ? [address, routerV2] : undefined,
+    query: { enabled: !isEthIn && !isWrapPair && !!tokenIn && !!address && !!routerV2 },
+  });
+
+  const needsApproval = !isEthIn && !isWrapPair && parsedAmountIn > 0n && (allowance ?? 0n) < parsedAmountIn;
+
+  const { writeContract: writeApprove, data: approveHash, isPending: isApproving } = useWriteContract();
+  const { isLoading: isApproveConfirming, isSuccess: isApproveSuccess } = useWaitForTransactionReceipt({ hash: approveHash });
+
+  useEffect(() => {
+    if (isApproveSuccess) refetchAllowance();
+  }, [isApproveSuccess, refetchAllowance]);
+
+  const handleApprove = () => {
+    if (!tokenIn || !routerV2) return;
+    writeApprove({
+      address: tokenIn.address,
+      abi: erc20Abi,
+      functionName: "approve",
+      args: [routerV2, parsedAmountIn],
+    });
+  };
 
   const { writeContract, data: hash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
   const handleSwap = () => {
-    if (!chainConfig || !tokenIn || !tokenOut || !chainConfig.platformFeeRouterAddress) return;
+    if (!chainConfig || !tokenIn || !tokenOut || !routerV2 || !route) return;
+
     if (isEthIn) {
-      writeContract({
-        address: chainConfig.platformFeeRouterAddress,
-        abi: platformFeeRouterAbi,
-        functionName: "swapExactETHForToken",
-        args: [tokenOut.address, activeFee, minOut, 0n, chainConfig.wethAddress],
-        value: parsedAmountIn,
-      });
+      if (isMultihop) {
+        writeContract({
+          address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactETHForTokenMultihop",
+          args: [route.path, tokenOut.address, minOut, feeLiquidationPath],
+          value: parsedAmountIn,
+        });
+      } else {
+        writeContract({
+          address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactETHForToken",
+          args: [tokenOut.address, route.fees[0], minOut, feeLiquidationPath],
+          value: parsedAmountIn,
+        });
+      }
+    } else if (tokenOut.isNative) {
+      if (isMultihop) {
+        writeContract({
+          address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForETHMultihop",
+          args: [route.path, tokenIn.address, parsedAmountIn, minOut],
+        });
+      } else {
+        writeContract({
+          address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForETH",
+          args: [tokenIn.address, route.fees[0], parsedAmountIn, minOut],
+        });
+      }
     } else {
+      // Token -> token always goes through the multihop entrypoint — V2 has
+      // no dedicated single-hop token/token function, and exactInput handles
+      // a plain 2-address/1-fee path with no gas penalty worth avoiding.
       writeContract({
-        address: chainConfig.platformFeeRouterAddress,
-        abi: platformFeeRouterAbi,
-        functionName: "swapExactTokenForETH",
-        args: [tokenIn.address, activeFee, parsedAmountIn, minOut, 0n, chainConfig.wethAddress],
+        address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForTokenMultihop",
+        args: [route.path, tokenIn.address, tokenOut.address, parsedAmountIn, minOut, feeLiquidationPath],
       });
     }
   };
@@ -181,19 +326,9 @@ export default function SwapPage() {
   const handleWrap = () => {
     if (!chainConfig || parsedAmountIn === 0n) return;
     if (isWrapping) {
-      writeContract({
-        address: chainConfig.wethAddress,
-        abi: wethAbi,
-        functionName: "deposit",
-        value: parsedAmountIn,
-      });
+      writeContract({ address: chainConfig.wethAddress, abi: wethAbi, functionName: "deposit", value: parsedAmountIn });
     } else {
-      writeContract({
-        address: chainConfig.wethAddress,
-        abi: wethAbi,
-        functionName: "withdraw",
-        args: [parsedAmountIn],
-      });
+      writeContract({ address: chainConfig.wethAddress, abi: wethAbi, functionName: "withdraw", args: [parsedAmountIn] });
     }
   };
 
@@ -205,7 +340,7 @@ export default function SwapPage() {
     if (isWrapPair) {
       setAmountIn(amountIn);
     } else if (netOut > 0n && tokenOut) {
-      setAmountIn(formatUnits(netOut, tokenOut.decimals));
+      setAmountIn(formatInputAmount(netOut, tokenOut.decimals, 8));
     } else {
       setAmountIn("");
     }
@@ -214,14 +349,19 @@ export default function SwapPage() {
   const setPercentAmount = (pct: number) => {
     if (!tokenIn || tokenInBalance === 0n) return;
     let amount = (tokenInBalance * BigInt(pct)) / 100n;
-    // Leave a small buffer of native ETH for gas when the user hits MAX on the gas token,
-    // otherwise the transaction itself would have nothing left to pay fees with.
     if (pct === 100 && tokenIn.isNative) {
       const buffer = parseUnits(NATIVE_GAS_BUFFER, tokenIn.decimals);
       amount = amount > buffer ? amount - buffer : 0n;
     }
-    setAmountIn(formatUnits(amount, tokenIn.decimals));
+    setAmountIn(formatInputAmount(amount, tokenIn.decimals, 8));
   };
+
+  const routeLabel = useMemo(() => {
+    if (!route || route.hops.length <= 2) return null;
+    return route.hops
+      .map((h) => tokenList.find((t) => t.address.toLowerCase() === h.toLowerCase())?.symbol ?? `${h.slice(0, 6)}…`)
+      .join(" → ");
+  }, [route, tokenList]);
 
   if (!chainConfig) return null;
 
@@ -260,6 +400,9 @@ export default function SwapPage() {
               value={amountIn}
               onChange={(e) => setAmountIn(e.target.value)}
             />
+            {(usdIn || wrapUsd) && (
+              <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdIn}</div>
+            )}
             <div className="flex gap-2 mt-2">
               {[10, 25, 50].map((pct) => (
                 <button
@@ -305,13 +448,21 @@ export default function SwapPage() {
                 ? (amountIn || "0.0")
                 : (netOut > 0n ? formatTokenAmount(netOut, tokenOut?.decimals ?? 18, 6) : "0.0")}
             </div>
+            {(usdOut || wrapUsd) && (
+              <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdOut}</div>
+            )}
           </div>
 
           {!isWrapPair && <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>}
 
+          {!isWrapPair && routeLabel && (
+            <p className="text-xs text-gold-lite mb-2">Route: {routeLabel}</p>
+          )}
+
           {!isWrapPair && rate !== null && tokenIn && tokenOut && (
             <p className="text-xs text-muted mb-2">
               1 {tokenIn.symbol} ≈ {formatNumber(rate, 6)} {tokenOut.symbol}
+              {usdTokenIn && ` (≈ ${usdTokenIn})`}
             </p>
           )}
 
@@ -323,23 +474,31 @@ export default function SwapPage() {
 
           {!isWrapPair && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
-              <div>Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}</div>
-              <div>Min received: {formatTokenAmount(minOut, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}</div>
+              <div>
+                Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
+                {usdFee && ` (${usdFee})`}
+              </div>
+              <div>
+                Min received: {formatTokenAmount(minOut, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
+                {usdMinOut && ` (${usdMinOut})`}
+              </div>
             </div>
           )}
 
-          {!isWrapPair && quoteError && parsedAmountIn > 0n && (
-            <p className="text-sm text-red-400 mb-4">Quote failed: {quoteError.message}</p>
+          {!isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && (
+            <p className="text-sm text-red-400 mb-4">No route found for this pair — no direct pool and no multi-hop path via WETH/USDG.</p>
           )}
-
-          {!isWrapPair && !hasPool && tokenIn && tokenOut && <p className="text-sm text-red-400 mb-4">No pool found for this pair (checked 0.05%, 0.3%, 1%).</p>}
 
           {isWrapPair ? (
             <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
               {isPending || isConfirming ? "Processing..." : isWrapping ? "Wrap ETH" : "Unwrap WETH"}
             </Button>
+          ) : needsApproval ? (
+            <Button onClick={handleApprove} disabled={isApproving || isApproveConfirming}>
+              {isApproving || isApproveConfirming ? "Approving..." : `Approve ${tokenIn?.symbol}`}
+            </Button>
           ) : (
-            <Button onClick={handleSwap} disabled={!hasPool || parsedAmountIn === 0n || isPending || isConfirming}>
+            <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming}>
               {isPending || isConfirming ? "Swapping..." : "Swap"}
             </Button>
           )}

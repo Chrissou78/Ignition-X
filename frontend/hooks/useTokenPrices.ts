@@ -8,17 +8,31 @@ async function fetchPricesChunk(addrs: string[]): Promise<Record<string, number>
     if (!res.ok) return map;
     const json = await res.json();
     for (const pair of json.pairs ?? []) {
-      const addr = pair.baseToken?.address?.toLowerCase();
-      const price = parseFloat(pair.priceUsd);
-      if (addr && !isNaN(price)) map[addr] = price;
+      // Case 1: our target token is the base token — priceUsd applies directly.
+      const baseAddr = pair.baseToken?.address?.toLowerCase();
+      const basePrice = parseFloat(pair.priceUsd);
+      if (baseAddr && !isNaN(basePrice) && !(baseAddr in map)) map[baseAddr] = basePrice;
+
+      // Case 2: our target token is the quote token (this is WETH's usual role
+      // in a project-token/WETH pool) — priceUsd and priceNative are both
+      // expressed relative to the base token, so back out the quote token's
+      // own USD price: quoteUsd = priceUsd / priceNative. Without this branch,
+      // WETH (and any other token that's almost always a quote asset) never
+      // gets a price at all, since it virtually never shows up as baseToken.
+      const quoteAddr = pair.quoteToken?.address?.toLowerCase();
+      const priceNative = parseFloat(pair.priceNative);
+      if (quoteAddr && !isNaN(basePrice) && !isNaN(priceNative) && priceNative > 0 && !(quoteAddr in map)) {
+        map[quoteAddr] = basePrice / priceNative;
+      }
     }
   } catch {}
   return map;
 }
 
-// Best-effort USD pricing via Dexscreener, used only to rank held tokens by value.
-// Tokens with no tracked pair simply won't get a price and fall back to amount-based
-// sorting instead — this is a ranking aid, not a source of truth for displayed prices.
+// Best-effort USD pricing via Dexscreener, used for ranking held tokens by value
+// and for the $ equivalents shown on the swap page. Tokens with no tracked pair
+// simply won't get a price and the UI falls back to omitting the $ figure —
+// this is a best-effort display aid, not a source of truth for anything financial.
 export function useTokenPrices(tokens: TokenListEntry[]) {
   const addresses = tokens
     .filter((t) => !t.isNative)

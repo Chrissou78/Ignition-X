@@ -14,14 +14,17 @@ export async function getGeckoTerminalOhlcv(
   chainSlug: string,
   poolAddress: string,
   projectTokenAddress: string,
-  timeframe: "day" | "hour" | "minute" = "hour"
+  timeframe: "day" | "hour" | "minute" = "hour",
+  aggregate = 1,
+  limit = 100
 ): Promise<SwapPoint[]> {
   const network = GECKOTERMINAL_NETWORK_SLUGS[chainSlug];
   if (!network) return [];
 
   try {
     const res = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/${network}/pools/${poolAddress}/ohlcv/${timeframe}`
+      `https://api.geckoterminal.com/api/v2/networks/${network}/pools/${poolAddress}/ohlcv/${timeframe}` +
+        `?aggregate=${aggregate}&limit=${limit}`
     );
     if (!res.ok) return [];
     const json = await res.json();

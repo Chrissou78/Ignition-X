@@ -1,26 +1,70 @@
 import { formatUnits } from "viem";
 
+// Pin the locale so numbers render identically regardless of the visitor's
+// OS/browser locale settings (this was the main source of inconsistency).
+const LOCALE = "en-US";
+
 export function formatTokenAmount(
   raw: bigint | undefined,
   decimals: number,
   maxFractionDigits = 4
 ): string {
-  if (raw === undefined) return "0";
+  if (raw === undefined || raw === 0n) return "0";
   const full = formatUnits(raw, decimals);
   const [wholePart, fracPart = ""] = full.split(".");
-  const wholeFormatted = BigInt(wholePart).toLocaleString("en-US");
+  const wholeFormatted = BigInt(wholePart).toLocaleString(LOCALE);
   const truncatedFrac = fracPart.slice(0, maxFractionDigits).replace(/0+$/, "");
-  if (truncatedFrac) return `${wholeFormatted}.${truncatedFrac}`;
-  const isDust = wholePart === "0" && raw > 0n;
-  if (isDust) return `<0.${"0".repeat(maxFractionDigits - 1)}1`;
-  return wholeFormatted;
+  const isDust = wholePart === "0" && !truncatedFrac && raw > 0n;
+  if (isDust) return `<0.${"0".repeat(Math.max(maxFractionDigits - 1, 0))}1`;
+  return truncatedFrac ? `${wholeFormatted}.${truncatedFrac}` : wholeFormatted;
 }
 
 export function formatNumber(n: number, maxFractionDigits = 4): string {
-  if (!Number.isFinite(n)) return "0";
-  if (n === 0) return "0";
+  if (!Number.isFinite(n) || n === 0) return "0";
   const dustFloor = Math.pow(10, -maxFractionDigits);
   if (n > 0 && n < dustFloor) return `<${dustFloor}`;
-  if (n < 1000) return n.toLocaleString(undefined, { maximumFractionDigits: maxFractionDigits });
-  return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  // Always respect the caller's requested precision — no silent 2-decimal
+  // cap above 1000 anymore, and always the same locale as formatTokenAmount.
+  return n.toLocaleString(LOCALE, { maximumFractionDigits: maxFractionDigits });
+}
+
+// For controlled <input> fields only: truncates to a sane precision with
+// NO comma grouping, since commas would break parseUnits() and typing.
+export function formatInputAmount(
+  raw: bigint,
+  decimals: number,
+  maxFractionDigits = 8
+): string {
+  if (raw === 0n) return "0";
+  const full = formatUnits(raw, decimals);
+  const [wholePart, fracPart = ""] = full.split(".");
+  const truncatedFrac = fracPart.slice(0, maxFractionDigits).replace(/0+$/, "");
+  return truncatedFrac ? `${wholePart}.${truncatedFrac}` : wholePart;
+}
+
+export function formatUsd(n: number | null | undefined): string | null {
+  if (n === null || n === undefined || !Number.isFinite(n) || n < 0) return null;
+  if (n === 0) return "$0.00";
+  if (n < 0.01) return "<$0.01";
+  return n.toLocaleString(LOCALE, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function formatCompactNumber(n: number, maxFractionDigits = 4): string {
+  if (!Number.isFinite(n)) return "0";
+  if (n === 0) return "0";
+  if (Math.abs(n) >= 1000) {
+    return n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 2 });
+  }
+  if (Math.abs(n) >= 1) {
+    return n.toLocaleString(LOCALE, { maximumFractionDigits: 4 });
+  }
+  // Sub-1 prices (very common right after a launch): show enough significant
+  // digits to actually distinguish ticks instead of rounding everything to "0".
+  const sigDigits = Math.min(Math.max(2, Math.ceil(-Math.log10(Math.abs(n))) + 2), 10);
+  return n.toLocaleString(LOCALE, { maximumFractionDigits: Math.min(sigDigits, maxFractionDigits + 6) });
 }
