@@ -16,6 +16,7 @@ import { PriceChart } from "@/components/swap/PriceChart";
 import { AdBanner } from "@/components/AdBanner";
 import { TokenSelector } from "@/components/swap/TokenSelector";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
+import { formatTokenAmount, formatNumber } from "@/lib/format";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
 const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
@@ -78,16 +79,42 @@ export default function SwapPage() {
     query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig && !isWrapPair },
   });
 
-  const foundTier = useMemo(() => {
-    if (!poolResults) return null;
-    for (let i = 0; i < FEE_TIERS.length; i++) {
-      const r = poolResults[i];
-      if (r?.status === "success" && r.result !== "0x0000000000000000000000000000000000000000") {
-        return { pool: r.result as `0x${string}`, fee: FEE_TIERS[i] };
-      }
-    }
-    return null;
+  const candidatePools = useMemo(() => {
+    if (!poolResults) return [];
+    return FEE_TIERS
+      .map((fee, i) => {
+        const r = poolResults[i];
+        if (r?.status === "success" && r.result !== "0x0000000000000000000000000000000000000000") {
+          return { pool: r.result as `0x${string}`, fee };
+        }
+        return null;
+      })
+      .filter((x): x is { pool: `0x${string}`; fee: number } => x !== null);
   }, [poolResults]);
+
+  const { data: liquidityResults } = useReadContracts({
+    contracts: candidatePools.map((c) => ({
+      address: c.pool,
+      abi: poolAbi,
+      functionName: "liquidity" as const,
+    })),
+    query: { enabled: candidatePools.length > 0 },
+  });
+
+  const foundTier = useMemo(() => {
+    if (!liquidityResults || candidatePools.length === 0) return null;
+    // Prefer the pool with the highest actual liquidity, not just the first
+    // fee tier where a (possibly empty, decoy) pool happens to exist.
+    let best: { pool: `0x${string}`; fee: number; liquidity: bigint } | null = null;
+    candidatePools.forEach((c, i) => {
+      const r = liquidityResults[i];
+      const liq = r?.status === "success" ? (r.result as bigint) : 0n;
+      if (liq > 0n && (!best || liq > best.liquidity)) {
+        best = { pool: c.pool, fee: c.fee, liquidity: liq };
+      }
+    });
+    return best;
+  }, [liquidityResults, candidatePools]);
 
   const poolAddress = foundTier?.pool;
   const hasPool = !!foundTier;
@@ -208,6 +235,8 @@ export default function SwapPage() {
           <PriceChart
             poolAddress={hasPool && !isWrapPair ? (poolAddress as `0x${string}`) : undefined}
             projectTokenIsToken0={projectTokenIsToken0}
+            projectTokenAddress={projectToken?.address}
+            chainSlug={chainConfig.slug}
           />
           {slot0 && (
             <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-line pt-3">
@@ -274,7 +303,7 @@ export default function SwapPage() {
             <div className="text-2xl text-muted">
               {isWrapPair
                 ? (amountIn || "0.0")
-                : (netOut ? formatUnits(netOut, tokenOut?.decimals ?? 18) : "0.0")}
+                : (netOut > 0n ? formatTokenAmount(netOut, tokenOut?.decimals ?? 18, 6) : "0.0")}
             </div>
           </div>
 
@@ -282,7 +311,7 @@ export default function SwapPage() {
 
           {!isWrapPair && rate !== null && tokenIn && tokenOut && (
             <p className="text-xs text-muted mb-2">
-              1 {tokenIn.symbol} ≈ {rate.toFixed(6)} {tokenOut.symbol}
+              1 {tokenIn.symbol} ≈ {formatNumber(rate, 6)} {tokenOut.symbol}
             </p>
           )}
 
@@ -294,8 +323,8 @@ export default function SwapPage() {
 
           {!isWrapPair && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
-              <div>Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatUnits(platformFeeAmount, tokenOut?.decimals ?? 18)} {tokenOut?.symbol}</div>
-              <div>Min received: {formatUnits(minOut, tokenOut?.decimals ?? 18)} {tokenOut?.symbol}</div>
+              <div>Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}</div>
+              <div>Min received: {formatTokenAmount(minOut, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}</div>
             </div>
           )}
 

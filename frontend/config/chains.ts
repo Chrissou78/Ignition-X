@@ -37,7 +37,7 @@ export const chains: ChainUiConfig[] = [
     swapRouterAddress: "0xCaf681a66D020601342297493863E78c959e5CB2",
     uniswapFactoryAddress: "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
     positionManagerAddress: "0x73991a25c818bf1f1128deaab1492d45638de0d3",
-    quoterV2Address: "0x33e885Ed0Ec9BF04ECFB19341582AAdCB4c8a9e7",
+    quoterV2Address: "0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7",
     explorerUrl: "https://robinhoodchain.blockscout.com",
     // Uniswap V4
     v4PoolManager: "0x8366a39CC670B4001A1121B8F6A443A643e40951",
