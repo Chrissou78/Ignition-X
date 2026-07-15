@@ -20,6 +20,7 @@ export interface ChainUiConfig {
   permit2: `0x${string}`;
   // Platform fees
   platformFeeRouterAddress: `0x${string}`;
+  platformFeeRouterV2Address: `0x${string}`;
   platformFeeRecipient: `0x${string}`;
   isTestnet: boolean;
 }
@@ -34,9 +35,9 @@ export const chains: ChainUiConfig[] = [
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     factoryAddress: "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
     disperseAddress: "0xaA2114E24E67635555e0f252E30Fc89f4300D1f1",
-    swapRouterAddress: "0xCaf681a66D020601342297493863E78c959e5CB2",
-    uniswapFactoryAddress: "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
-    positionManagerAddress: "0x73991a25c818bf1f1128deaab1492d45638de0d3",
+    swapRouterAddress: "0xCaf681a66D020601342297493863E78C959E5cb2",
+    uniswapFactoryAddress: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
+    positionManagerAddress: "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3",
     quoterV2Address: "0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7",
     explorerUrl: "https://robinhoodchain.blockscout.com",
     // Uniswap V4
@@ -47,9 +48,11 @@ export const chains: ChainUiConfig[] = [
     permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     // Platform fees
     platformFeeRouterAddress: "0xCA8eD933fB09762d36b6dA017b226A395C778408",
+    platformFeeRouterV2Address: "0xF6edebFF92116dAF5AcB2F57b72D41842281c686",
     platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: false,
   },
+
   {
     slug: "robinhood-testnet",
     name: "Robinhood Testnet",
@@ -72,6 +75,7 @@ export const chains: ChainUiConfig[] = [
     permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     // Platform fees — not yet deployed on testnet
     platformFeeRouterAddress: "0x0000000000000000000000000000000000000000",
+    platformFeeRouterV2Address: "0x0000000000000000000000000000000000000000",
     platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: true,
   },

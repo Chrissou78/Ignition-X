@@ -2,6 +2,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export * as platformFeeRouterSol from './PlatformFeeRouter.sol/index.js';
+export * as platformFeeRouterV2Sol from './PlatformFeeRouterV2.sol/index.js';
 export * as interfaces from './interfaces/index.js';
 export * as test from './test/index.js';
 export { DisperseFee__factory } from './DisperseFee__factory.js';

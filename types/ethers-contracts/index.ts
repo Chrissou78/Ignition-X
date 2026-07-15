@@ -3,6 +3,8 @@
 /* eslint-disable */
 import type * as platformFeeRouterSol from './PlatformFeeRouter.sol/index.js';
 export type { platformFeeRouterSol };
+import type * as platformFeeRouterV2Sol from './PlatformFeeRouterV2.sol/index.js';
+export type { platformFeeRouterV2Sol };
 import type * as interfaces from './interfaces/index.js';
 export type { interfaces };
 import type * as test from './test/index.js';
@@ -20,13 +22,17 @@ export type { ISwapRouter02 } from './PlatformFeeRouter.sol/ISwapRouter02.js';
 export { ISwapRouter02__factory } from './factories/PlatformFeeRouter.sol/ISwapRouter02__factory.js';
 export type { PlatformFeeRouter } from './PlatformFeeRouter.sol/PlatformFeeRouter.js';
 export { PlatformFeeRouter__factory } from './factories/PlatformFeeRouter.sol/PlatformFeeRouter__factory.js';
+export type { IWETH9Router } from './PlatformFeeRouterV2.sol/IWETH9Router.js';
+export { IWETH9Router__factory } from './factories/PlatformFeeRouterV2.sol/IWETH9Router__factory.js';
+export type { PlatformFeeRouterV2 } from './PlatformFeeRouterV2.sol/PlatformFeeRouterV2.js';
+export { PlatformFeeRouterV2__factory } from './factories/PlatformFeeRouterV2.sol/PlatformFeeRouterV2__factory.js';
 export type { INonfungiblePositionManager } from './interfaces/INonfungiblePositionManager.js';
 export { INonfungiblePositionManager__factory } from './factories/interfaces/INonfungiblePositionManager__factory.js';
+export type { IUniswapV3Pool } from './interfaces/IUniswapV3Pool.js';
+export { IUniswapV3Pool__factory } from './factories/interfaces/IUniswapV3Pool__factory.js';
 export type { IUniswapV3Factory } from './interfaces/IUniswapV3Factory.js';
 export { IUniswapV3Factory__factory } from './factories/interfaces/IUniswapV3Factory__factory.js';
 export type { IWETH9 } from './interfaces/IWETH9.js';
 export { IWETH9__factory } from './factories/interfaces/IWETH9__factory.js';
-export type { IUniswapV3Pool } from './interfaces/IUniswapV3Pool.js';
-export { IUniswapV3Pool__factory } from './factories/interfaces/IUniswapV3Pool__factory.js';
 export type { WETH9 } from './test/WETH9.js';
 export { WETH9__factory } from './factories/test/WETH9__factory.js';
