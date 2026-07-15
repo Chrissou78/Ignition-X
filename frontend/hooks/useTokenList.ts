@@ -6,6 +6,7 @@ import { wagmiConfig as config } from "@/app/providers";
 import { erc20Abi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { getLaunches } from "@/lib/api";
+import { useCustomTokens } from "@/hooks/useCustomTokens";
 
 export interface TokenListEntry {
   address: `0x${string}`;
@@ -14,10 +15,9 @@ export interface TokenListEntry {
   decimals: number;
   logoURI?: string;
   isNative?: boolean;
+  isCustom?: boolean;
 }
 
-// Conventional placeholder address used across dApps to represent the chain's
-// native gas token (ETH) inside a token list, since native ETH has no contract.
 export const NATIVE_ETH_ADDRESS = "0xEeeeeEeeeEeEeeeEeeeeEEEeeeeEeeeeeeeEEeE" as const;
 
 async function fetchExplorerTokens(chain: ChainUiConfig): Promise<TokenListEntry[]> {
@@ -41,9 +41,6 @@ async function fetchExplorerTokens(chain: ChainUiConfig): Promise<TokenListEntry
   }
 }
 
-// Looks up a single token by address on the chain's own explorer. Blockscout indexes
-// icon_url per-token, not just for the top-25 leaderboard, so this covers freshly
-// launched or long-tail contracts the explorer has already picked up metadata for.
 async function fetchExplorerTokenByAddress(
   chain: ChainUiConfig,
   addr: `0x${string}`
@@ -65,10 +62,6 @@ async function fetchExplorerTokenByAddress(
   }
 }
 
-// Dexscreener tracks pool/pair data (and a submitted logo) for essentially every
-// actively-traded token, including ones launched through third-party launchpads
-// like Noxa whose logos Blockscout never indexed. Used as a backfill when the
-// explorer/on-chain lookup above resolved the token but came back with no icon.
 async function fetchDexscreenerIcon(addr: string): Promise<string | undefined> {
   try {
     const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${addr}`);
@@ -81,8 +74,61 @@ async function fetchDexscreenerIcon(addr: string): Promise<string | undefined> {
   }
 }
 
+// Text-based lookup #1: your own chain's explorer search — works for symbol/name
+// substrings against anything Blockscout has indexed, including testnet.
+// NOTE: assumes Blockscout's documented v2 `/api/v2/search` shape; verify against
+// your deployment and adjust the item mapping below if the response differs.
+async function fetchExplorerSearch(chain: ChainUiConfig, query: string): Promise<TokenListEntry[]> {
+  try {
+    const res = await fetch(`${chain.explorerUrl}/api/v2/search?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return [];
+    const json = await res.json();
+    return (json.items ?? [])
+      .filter((i: any) => i.type === "token" && i.address)
+      .map((i: any) => ({
+        address: i.address as `0x${string}`,
+        symbol: i.symbol ?? i.name ?? "?",
+        name: i.name ?? i.symbol ?? "Unknown",
+        decimals: Number(i.decimals ?? 18),
+        logoURI: i.icon_url ?? undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+// Text-based lookup #2: Dexscreener's own search, which covers third-party-launchpad
+// tokens (e.g. anything from Noxa) that your own explorer may not have icons for,
+// as long as the token has an active tracked pair.
+async function fetchDexscreenerSearch(chainSlug: string, query: string): Promise<TokenListEntry[]> {
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return [];
+    const json = await res.json();
+    const seen = new Set<string>();
+    const out: TokenListEntry[] = [];
+    for (const pair of json.pairs ?? []) {
+      if (pair.chainId !== chainSlug) continue;
+      const addr = pair.baseToken?.address;
+      if (!addr || seen.has(addr.toLowerCase())) continue;
+      seen.add(addr.toLowerCase());
+      out.push({
+        address: addr as `0x${string}`,
+        symbol: pair.baseToken.symbol,
+        name: pair.baseToken.name,
+        decimals: 18, // placeholder only — clicking a suggestion re-resolves via address lookup for the real value
+        logoURI: pair.info?.imageUrl,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export function useTokenList(chain: ChainUiConfig | undefined) {
   const [search, setSearch] = useState("");
+  const { customTokens, addCustomToken, removeCustomToken } = useCustomTokens(chain?.slug);
 
   const { data: launches } = useQuery({
     queryKey: ["launches", chain?.slug],
@@ -94,15 +140,13 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
     queryKey: ["explorerTokens", chain?.slug],
     queryFn: () => fetchExplorerTokens(chain!),
     enabled: !!chain,
-    staleTime: 5 * 60_000, // top-tokens list doesn't need to refetch every render
+    staleTime: 5 * 60_000,
   });
 
   const knownTokens: TokenListEntry[] = useMemo(() => {
     if (!chain) return [];
-
     const seen = new Set<string>();
     const merged: TokenListEntry[] = [];
-
     const pushUnique = (t: TokenListEntry) => {
       const key = t.address.toLowerCase();
       if (seen.has(key)) return;
@@ -110,41 +154,24 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
       merged.push(t);
     };
 
-    // Native ETH always first — distinct from WETH, no contract address of its own.
     pushUnique({
-      address: NATIVE_ETH_ADDRESS,
-      symbol: chain.nativeCurrencyLabel,
-      name: "Ether",
-      decimals: 18,
-      isNative: true,
-      logoURI: "/icons/eth.svg",
+      address: NATIVE_ETH_ADDRESS, symbol: chain.nativeCurrencyLabel, name: "Ether",
+      decimals: 18, isNative: true, logoURI: "/icons/eth.svg",
     });
-
-    // WETH always second
     pushUnique({
-      address: chain.wethAddress,
-      symbol: "WETH",
-      name: "Wrapped ETH",
-      decimals: 18,
-      logoURI: "/icons/weth.svg",
+      address: chain.wethAddress, symbol: "WETH", name: "Wrapped ETH",
+      decimals: 18, logoURI: "/icons/weth.svg",
     });
-
-    // Verified/standard tokens from the chain's own explorer (USDG, USDe, etc.)
     (explorerTokens ?? []).forEach(pushUnique);
-
-    // Tokens launched through this platform
+    customTokens.forEach(pushUnique);
     (launches ?? []).forEach((l: any) =>
       pushUnique({
-        address: l.token_address as `0x${string}`,
-        symbol: l.symbol,
-        name: l.name,
-        decimals: 18,
-        logoURI: l.logo_url,
+        address: l.token_address as `0x${string}`, symbol: l.symbol, name: l.name,
+        decimals: 18, logoURI: l.logo_url,
       })
     );
-
     return merged;
-  }, [chain, launches, explorerTokens]);
+  }, [chain, launches, explorerTokens, customTokens]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -155,18 +182,13 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
   }, [search, knownTokens]);
 
   const isUnknownAddress = isAddress(search) && !knownTokens.some((t) => t.address.toLowerCase() === search.toLowerCase());
+  const isTextQuery = search.trim().length >= 2 && !isAddress(search.trim());
 
   const { data: resolved, isLoading: isResolving } = useQuery({
     queryKey: ["resolveToken", chain?.slug, search],
     queryFn: async (): Promise<TokenListEntry | null> => {
       const addr = search as `0x${string}`;
-
-      // Try the explorer first — it can supply a logo and a name/symbol Blockscout
-      // has already indexed, which raw on-chain calls below can never provide.
       let base: TokenListEntry | null = chain ? await fetchExplorerTokenByAddress(chain, addr) : null;
-
-      // Fallback: raw on-chain symbol()/decimals() calls for a contract the
-      // explorer hasn't indexed yet (e.g. deployed moments ago).
       if (!base) {
         const results = await readContracts(config, {
           contracts: [
@@ -176,31 +198,60 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
         });
         const symbolRes = results[0];
         const decimalsRes = results[1];
-        if (symbolRes.status !== "success") return null; // not a valid ERC20
+        if (symbolRes.status !== "success") return null;
         base = {
-          address: addr,
-          symbol: symbolRes.result as string,
-          name: symbolRes.result as string,
+          address: addr, symbol: symbolRes.result as string, name: symbolRes.result as string,
           decimals: (decimalsRes.status === "success" ? decimalsRes.result : 18) as number,
         };
       }
-
-      // Backfill a missing icon from Dexscreener — covers third-party-launchpad
-      // tokens (e.g. Noxa) whose logo Blockscout never indexed but that already
-      // have an active, tracked trading pair.
       if (!base.logoURI) {
         const dsIcon = await fetchDexscreenerIcon(addr);
         if (dsIcon) base.logoURI = dsIcon;
       }
-
-      return base;
+      return { ...base, isCustom: true };
     },
     enabled: isUnknownAddress,
     retry: false,
     staleTime: Infinity,
   });
 
+  // Symbol/name suggestions for a plain-text query like "stag" — these are display-only;
+  // clicking one fills the search box with the real address, which then routes through
+  // the accurate `resolved` query above so decimals/icon come from a real lookup, not a guess.
+  const { data: textSearchResults, isLoading: isSearching } = useQuery({
+    queryKey: ["searchTokens", chain?.slug, search],
+    queryFn: async (): Promise<TokenListEntry[]> => {
+      const q = search.trim();
+      if (!chain) return [];
+      const [fromExplorer, fromDex] = await Promise.all([
+        fetchExplorerSearch(chain, q),
+        fetchDexscreenerSearch(chain.slug, q),
+      ]);
+      const seen = new Set<string>();
+      const combined: TokenListEntry[] = [];
+      [...fromExplorer, ...fromDex].forEach((t) => {
+        const key = t.address.toLowerCase();
+        if (seen.has(key)) return;
+        if (knownTokens.some((k) => k.address.toLowerCase() === key)) return; // already shown above
+        seen.add(key);
+        combined.push(t);
+      });
+      return combined.slice(0, 8);
+    },
+    enabled: isTextQuery,
+    staleTime: 30_000,
+  });
+
   const results = resolved ? [resolved, ...filtered] : filtered;
 
-  return { tokens: results, search, setSearch, isResolving: isUnknownAddress && isResolving };
+  return {
+    tokens: results,
+    search,
+    setSearch,
+    isResolving: isUnknownAddress && isResolving,
+    textSearchResults: textSearchResults ?? [],
+    isSearching: isTextQuery && isSearching,
+    addCustomToken,
+    removeCustomToken,
+  };
 }

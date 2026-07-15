@@ -1,11 +1,20 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { formatUnits } from "viem";
 import { ChainUiConfig } from "@/config/chains";
 import { useTokenList, TokenListEntry } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
+import { useTokenBalances } from "@/hooks/useTokenBalances";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { TokenIcon } from "@/components/swap/TokenIcon";
+
+function formatAmount(n: number): string {
+  if (n === 0) return "0";
+  if (n < 0.0001) return n.toExponential(2);
+  if (n < 1000) return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
+  return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
 
 export function TokenSelector({
   chain,
@@ -18,8 +27,14 @@ export function TokenSelector({
 }) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const { tokens, search, setSearch, isResolving } = useTokenList(chain);
+  const {
+    tokens, search, setSearch, isResolving,
+    textSearchResults, isSearching,
+    addCustomToken, removeCustomToken,
+  } = useTokenList(chain);
   const balance = useTokenBalance(value);
+  const balances = useTokenBalances(tokens);
+  const { data: prices } = useTokenPrices(tokens);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -28,6 +43,36 @@ export function TokenSelector({
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
+
+  // Enrich every row with its balance and (best-effort) USD value, then sort:
+  // held tokens first — ranked by USD value when known, otherwise by raw amount —
+  // followed by everything with a zero balance in its original order.
+  const enriched = useMemo(() => {
+    const withData = tokens.map((t) => {
+      const bal = balances[t.address.toLowerCase()] ?? 0n;
+      const amountNum = Number(formatUnits(bal, t.decimals));
+      const price = prices?.[t.address.toLowerCase()];
+      const valueUsd = price !== undefined ? amountNum * price : undefined;
+      return { ...t, balance: bal, amountNum, valueUsd };
+    });
+
+    return withData.sort((a, b) => {
+      const aHas = a.balance > 0n, bHas = b.balance > 0n;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (!aHas) return 0;
+      if (a.valueUsd !== undefined && b.valueUsd !== undefined) return b.valueUsd - a.valueUsd;
+      if (a.valueUsd !== undefined) return -1;
+      if (b.valueUsd !== undefined) return 1;
+      return b.amountNum - a.amountNum;
+    });
+  }, [tokens, balances, prices]);
+
+  const handleSelect = (t: TokenListEntry) => {
+    onSelect(t);
+    if (t.isCustom) addCustomToken(t);
+    setOpen(false);
+    setSearch("");
+  };
 
   return (
     <div className="relative inline-flex flex-col items-end" ref={wrapperRef}>
@@ -43,12 +88,12 @@ export function TokenSelector({
 
       {value && (
         <p className="text-xs text-muted mt-1 text-right">
-          Balance: {formatUnits(balance, value.decimals)} {value.symbol}
+            Balance: {formatAmount(Number(formatUnits(balance, value.decimals)))} {value.symbol}
         </p>
       )}
 
       {open && (
-        <div className="absolute z-20 top-10 right-0 w-72 max-h-80 overflow-y-auto rounded-xl border border-line bg-panel shadow-panel p-3 text-left">
+        <div className="absolute z-20 top-10 right-0 w-80 max-h-96 overflow-y-auto rounded-xl border border-line bg-panel shadow-panel p-3 text-left">
           <input
             autoFocus
             value={search}
@@ -60,21 +105,62 @@ export function TokenSelector({
           {isResolving && <p className="text-xs text-muted px-2 py-1">Looking up contract…</p>}
 
           <div className="space-y-1">
-            {tokens.map((t) => (
-              <button
-                key={t.address}
-                onClick={() => { onSelect(t); setOpen(false); setSearch(""); }}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-left"
-              >
-                <TokenIcon token={t} size={20} />
-                <div>
-                  <div className="text-sm font-mono">{t.symbol}</div>
-                  <div className="text-xs text-muted">{t.name}</div>
-                </div>
-              </button>
+            {enriched.map((t) => (
+              <div key={t.address} className="flex items-center gap-1">
+                <button
+                  onClick={() => handleSelect(t)}
+                  className="flex-1 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-left"
+                >
+                  <div className="flex items-center gap-2">
+                    <TokenIcon token={t} size={20} />
+                    <div>
+                      <div className="text-sm font-mono">{t.symbol}</div>
+                      <div className="text-xs text-muted">{t.name}</div>
+                    </div>
+                  </div>
+                  {t.balance > 0n && (
+                    <div className="text-right shrink-0">
+                      <div className="text-xs font-mono text-cream">{formatAmount(t.amountNum)}</div>
+                      {t.valueUsd !== undefined && (
+                        <div className="text-[10px] text-muted">${t.valueUsd.toFixed(2)}</div>
+                      )}
+                    </div>
+                  )}
+                </button>
+                {t.isCustom && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); removeCustomToken(t.address); }}
+                    className="text-muted hover:text-red-400 text-xs px-2"
+                    aria-label={`Remove ${t.symbol}`}
+                    title="Remove from your list"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             ))}
-            {tokens.length === 0 && !isResolving && <p className="text-xs text-muted p-2">No tokens found.</p>}
+            {enriched.length === 0 && !isResolving && <p className="text-xs text-muted p-2">No tokens found.</p>}
           </div>
+
+          {(isSearching || textSearchResults.length > 0) && (
+            <div className="mt-2 pt-2 border-t border-line">
+              <p className="text-[10px] text-muted uppercase tracking-wide px-2 mb-1">Search results</p>
+              {isSearching && <p className="text-xs text-muted px-2 py-1">Searching…</p>}
+              {textSearchResults.map((t) => (
+                <button
+                  key={t.address}
+                  onClick={() => setSearch(t.address)}
+                  className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-left"
+                >
+                  <TokenIcon token={t} size={20} />
+                  <div>
+                    <div className="text-sm font-mono">{t.symbol}</div>
+                    <div className="text-xs text-muted">{t.name}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
