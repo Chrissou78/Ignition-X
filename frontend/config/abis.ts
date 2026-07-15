@@ -393,3 +393,59 @@ export const wethAbi = [
   { type: "function", name: "deposit", stateMutability: "payable", inputs: [], outputs: [] },
   { type: "function", name: "withdraw", stateMutability: "nonpayable", inputs: [{ name: "wad", type: "uint256" }], outputs: [] },
 ] as const;
+
+export const platformFeeRouterV2Abi = [
+  { type: "function", name: "swapFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  {
+    type: "function", name: "swapExactETHForToken", stateMutability: "payable",
+    inputs: [
+      { name: "tokenOut", type: "address" },
+      { name: "fee", type: "uint24" },
+      { name: "amountOutMinimum", type: "uint256" },
+      { name: "feeLiquidationPath", type: "bytes" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+  {
+    type: "function", name: "swapExactTokenForETH", stateMutability: "nonpayable",
+    inputs: [
+      { name: "tokenIn", type: "address" },
+      { name: "fee", type: "uint24" },
+      { name: "amountIn", type: "uint256" },
+      { name: "amountOutMinimum", type: "uint256" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+  {
+    type: "function", name: "swapExactETHForTokenMultihop", stateMutability: "payable",
+    inputs: [
+      { name: "path", type: "bytes" },
+      { name: "tokenOut", type: "address" },
+      { name: "amountOutMinimum", type: "uint256" },
+      { name: "feeLiquidationPath", type: "bytes" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+  {
+    type: "function", name: "swapExactTokenForETHMultihop", stateMutability: "nonpayable",
+    inputs: [
+      { name: "path", type: "bytes" },
+      { name: "tokenIn", type: "address" },
+      { name: "amountIn", type: "uint256" },
+      { name: "amountOutMinimum", type: "uint256" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+  {
+    type: "function", name: "swapExactTokenForTokenMultihop", stateMutability: "nonpayable",
+    inputs: [
+      { name: "path", type: "bytes" },
+      { name: "tokenIn", type: "address" },
+      { name: "tokenOut", type: "address" },
+      { name: "amountIn", type: "uint256" },
+      { name: "amountOutMinimum", type: "uint256" },
+      { name: "feeLiquidationPath", type: "bytes" },
+    ],
+    outputs: [{ name: "netOut", type: "uint256" }],
+  },
+] as const;
