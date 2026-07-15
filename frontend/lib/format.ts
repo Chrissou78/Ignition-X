@@ -68,3 +68,17 @@ export function formatCompactNumber(n: number, maxFractionDigits = 4): string {
   const sigDigits = Math.min(Math.max(2, Math.ceil(-Math.log10(Math.abs(n))) + 2), 10);
   return n.toLocaleString(LOCALE, { maximumFractionDigits: Math.min(sigDigits, maxFractionDigits + 6) });
 }
+
+export function formatCompactUsd(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  if (Math.abs(value) < 1000) return `$${value.toFixed(2)}`;
+  return `$${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(value)}`;
+}
+
+export function formatTokenPrice(value: number | null, unit = "ETH"): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  if (value === 0) return `0 ${unit}`;
+  return Math.abs(value) >= 0.0001
+    ? `${value.toFixed(6)} ${unit}`
+    : `${value.toExponential(4)} ${unit}`;
+}

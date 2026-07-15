@@ -68,11 +68,23 @@ export function TokenSelector({
   }, [tokens, balances, prices]);
 
   const handleSelect = (t: TokenListEntry) => {
-    onSelect(t);
-    if (t.isCustom) addCustomToken(t);
+    // `t` here is the enriched row (balance/amountNum/valueUsd added for display).
+    // Strip back down to the canonical shape before it goes into onSelect/addCustomToken —
+    // otherwise the bigint `balance` field breaks JSON.stringify when persisting to localStorage.
+    const clean: TokenListEntry = {
+        address: t.address,
+        symbol: t.symbol,
+        name: t.name,
+        decimals: t.decimals,
+        logoURI: t.logoURI,
+        isNative: t.isNative,
+        isCustom: t.isCustom,
+    };
+    onSelect(clean);
+    if (clean.isCustom) addCustomToken(clean);
     setOpen(false);
     setSearch("");
-  };
+};
 
   return (
     <div className="relative inline-flex flex-col items-end" ref={wrapperRef}>

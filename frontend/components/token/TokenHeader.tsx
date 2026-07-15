@@ -3,18 +3,30 @@
 import { useState } from "react";
 import { ChainBadge } from "@/components/ChainBadge";
 
+interface Metadata {
+  description: string | null;
+  logo_url: string | null;
+  banner_url: string | null;
+  website_url: string | null;
+  twitter_url: string | null;
+  telegram_url: string | null;
+  discord_url: string | null;
+}
+
 export function TokenHeader({
   name,
   symbol,
   tokenAddress,
   chainName,
   price,
+  metadata,
 }: {
   name: string;
   symbol: string;
   tokenAddress: string;
   chainName: string;
   price: number | null;
+  metadata: Metadata | null;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -24,32 +36,82 @@ export function TokenHeader({
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const socials = [
+    { url: metadata?.website_url, label: "Website" },
+    { url: metadata?.twitter_url, label: "X" },
+    { url: metadata?.telegram_url, label: "Telegram" },
+    { url: metadata?.discord_url, label: "Discord" },
+  ].filter((s) => s.url);
+
   return (
-    <div className="mb-8">
-      <div className="mb-4">
-        <ChainBadge chainName={chainName} />
-      </div>
-      <h1 className="font-display font-black text-3xl md:text-4xl mb-1">
-        {name} <span className="text-gold">${symbol}</span>
-      </h1>
-      {price !== null && (
-        <p className="font-mono text-lg text-gold-lite mb-4">
-          {price.toFixed(8)} WETH
-        </p>
-      )}
-      <div
-        onClick={handleCopy}
-        className="inline-flex items-center gap-3 max-w-md bg-bg/70 border border-line rounded-full pl-4 pr-1.5 py-1.5 cursor-pointer transition-colors hover:border-gold"
-      >
-        <span className="text-xs font-bold tracking-wide text-gold">CA</span>
-        <code className="font-mono text-sm text-cream flex-1 truncate">{tokenAddress}</code>
-        <button
-          className={`text-xs font-bold rounded-full px-3 py-1.5 transition-colors ${
-            copied ? "bg-green-lite text-[#08160b]" : "bg-grad-gold text-[#241708]"
-          }`}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
+    <div
+      className="mb-8 rounded-panel border border-line overflow-hidden relative"
+      style={
+        metadata?.banner_url
+          ? {
+              backgroundImage: `linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9)), url(${metadata.banner_url})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : undefined
+      }
+    >
+      <div className="p-6">
+        <div className="mb-4">
+          <ChainBadge chainName={chainName} />
+        </div>
+
+        <div className="flex items-start gap-4 mb-4">
+          <div className="w-16 h-16 rounded-full border-2 border-gold bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
+            {metadata?.logo_url ? (
+              <img src={metadata.logo_url} alt={name} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-2xl font-display font-bold text-gold">{symbol.charAt(0)}</span>
+            )}
+          </div>
+
+          <div>
+            <h1 className="font-display font-black text-3xl md:text-4xl mb-1">
+              {name} <span className="text-gold">${symbol}</span>
+            </h1>
+            {price !== null && (
+              <p className="font-mono text-lg text-gold-lite">{price.toFixed(8)} ETH</p>
+            )}
+          </div>
+        </div>
+
+        {metadata?.description && (
+          <p className="text-sm text-cream/90 mb-4 max-w-2xl">{metadata.description}</p>
+        )}
+
+        <div className="flex items-center gap-3 flex-wrap">
+          <div
+            onClick={handleCopy}
+            className="inline-flex items-center gap-3 max-w-md bg-bg/70 border border-line rounded-full pl-4 pr-1.5 py-1.5 cursor-pointer transition-colors hover:border-gold"
+          >
+            <span className="text-xs font-bold tracking-wide text-gold">CA</span>
+            <code className="font-mono text-sm text-cream flex-1 truncate">{tokenAddress}</code>
+            <button
+              className={`text-xs font-bold rounded-full px-3 py-1.5 transition-colors ${
+                copied ? "bg-green-lite text-[#08160b]" : "bg-grad-gold text-[#241708]"
+              }`}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+
+          {socials.map((s) => (
+            <a
+              key={s.label}
+              href={s.url!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-gold hover:border-gold transition-colors"
+            >
+              {s.label}
+            </a>
+          ))}
+        </div>
       </div>
     </div>
   );

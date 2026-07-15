@@ -1,6 +1,6 @@
 import { useReadContract } from "wagmi";
 import { poolAbi } from "@/config/abis";
-import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
+import { tickToPrice } from "@/lib/uniswapMath";
 
 export function usePoolPrice(
   poolAddress: `0x${string}` | undefined,
@@ -11,15 +11,15 @@ export function usePoolPrice(
     abi: poolAbi,
     functionName: "slot0",
     query: {
-      enabled: Boolean(poolAddress), // don't fire the read until we have a real address
+      enabled: Boolean(poolAddress),
       refetchInterval: 6000,
     },
   });
 
   if (!data) return { price: null, tick: null, isLoading, isError };
 
-  const [sqrtPriceX96, tick] = data as unknown as [bigint, number];
-  const price = sqrtPriceX96ToPrice(sqrtPriceX96, projectTokenIsToken0);
+  const [, tick] = data as unknown as [bigint, number];
+  const price = tickToPrice(tick, projectTokenIsToken0);
 
   return { price, tick, isLoading, isError };
 }

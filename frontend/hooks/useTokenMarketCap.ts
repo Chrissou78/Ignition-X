@@ -1,12 +1,11 @@
 import { useMemo } from "react";
 import { useReadContracts } from "wagmi";
 import { ChainUiConfig } from "@/config/chains";
-import { factoryAbi, poolAbi } from "@/config/abis";
-import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
+import { poolAbi } from "@/config/abis";
+import { tickToPrice } from "@/lib/uniswapMath";
 import { LaunchRow } from "@/lib/api";
 
-const PROJECT_SUPPLY = 1_000_000_000; // matches LaunchFactory.PROJECT_SUPPLY (fixed, every launch mints this)
-const POOL_FEE = 10000; // matches LaunchFactory.POOL_FEE — the only tier launched tokens ever get seeded at
+const PROJECT_SUPPLY = 1_000_000_000; // matches LaunchFactory.PROJECT_SUPPLY
 
 export interface MarketCapInfo {
   priceWeth: number | null;
@@ -14,11 +13,6 @@ export interface MarketCapInfo {
   marketCapUsd: number | null;
 }
 
-// Batches a live slot0 read per launch's pool (address already known from the
-// launches table — no factory lookup needed) and derives MC = price * fixed
-// supply. wethUsdPrice is optional; without it the USD figure is simply omitted
-// rather than guessed at, consistent with how the swap page already treats
-// missing Dexscreener data as "no $ figure" rather than a stale fallback.
 export function useTokenMarketCaps(
   chain: ChainUiConfig | undefined,
   launches: LaunchRow[] | undefined,
@@ -40,27 +34,43 @@ export function useTokenMarketCaps(
     query: { enabled: !!chain && poolAddresses.length > 0, refetchInterval: 15000 },
   });
 
+  // Ground truth for which side of the pool the project token landed on —
+  // read directly from the pool contract instead of guessing via address
+  // comparison, which was the source of the earlier inverted-price bug.
+  const { data: token0Results } = useReadContracts({
+    contracts: chain
+      ? poolAddresses.map((addr) => ({
+          address: addr,
+          abi: poolAbi,
+          functionName: "token0" as const,
+        }))
+      : [],
+    query: { enabled: !!chain && poolAddresses.length > 0 },
+  });
+
   return useMemo(() => {
     const map = new Map<string, MarketCapInfo>();
     if (!launches) return map;
 
     launches.forEach((launch, i) => {
-      const result = slot0Results?.[i];
-      if (result?.status !== "success") {
+      const slot0Result = slot0Results?.[i];
+      const token0Result = token0Results?.[i];
+
+      if (slot0Result?.status !== "success" || token0Result?.status !== "success") {
         map.set(launch.token_address.toLowerCase(), { priceWeth: null, marketCapWeth: null, marketCapUsd: null });
         return;
       }
-      const [sqrtPriceX96] = result.result as unknown as [bigint, number];
-      // Every launch mints the project token at address `token_address`; whichever
-      // side of the pool it landed on (token0 vs token1) was decided at creation
-      // time by simple address ordering, same comparison LaunchFactory itself uses.
-      const projectTokenIsToken0 = BigInt(launch.token_address) < BigInt(chain!.wethAddress);
-      const priceWeth = sqrtPriceX96ToPrice(sqrtPriceX96, projectTokenIsToken0);
+
+      const [, tick] = slot0Result.result as unknown as [bigint, number];
+      const token0 = token0Result.result as string;
+      const projectTokenIsToken0 = token0.toLowerCase() === launch.token_address.toLowerCase();
+
+      const priceWeth = tickToPrice(tick, projectTokenIsToken0);
       const marketCapWeth = priceWeth * PROJECT_SUPPLY;
       const marketCapUsd = wethUsdPrice ? marketCapWeth * wethUsdPrice : null;
       map.set(launch.token_address.toLowerCase(), { priceWeth, marketCapWeth, marketCapUsd });
     });
 
     return map;
-  }, [launches, slot0Results, wethUsdPrice]);
+  }, [launches, slot0Results, token0Results, wethUsdPrice]);
 }

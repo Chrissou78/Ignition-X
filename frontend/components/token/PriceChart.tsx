@@ -2,11 +2,11 @@
 
 import { useEffect, useRef } from "react";
 import { createChart, ColorType, LineSeries } from "lightweight-charts";
-import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
+import { tickToPrice } from "@/lib/uniswapMath";
 
 interface SwapPoint {
   timestamp: string;
-  sqrt_price_x96: string;
+  tick: number;
 }
 
 export function PriceChart({
@@ -44,7 +44,7 @@ export function PriceChart({
     if (swaps.length > 0) {
       const data = swaps.map((s) => ({
         time: Math.floor(new Date(s.timestamp).getTime() / 1000) as any,
-        value: sqrtPriceX96ToPrice(BigInt(s.sqrt_price_x96), projectTokenIsToken0),
+        value: tickToPrice(s.tick, projectTokenIsToken0),
       }));
       series.setData(data);
       chart.timeScale().fitContent();

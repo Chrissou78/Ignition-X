@@ -7,24 +7,27 @@ import { erc20Abi, swapRouter02Abi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 
-const SWAP_ROUTER_02: Record<string, `0x${string}`> = {
-  "robinhood-testnet": "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
-};
-
-const POOL_FEE = 10000; // matches LaunchFactory.POOL_FEE — 1%
+const POOL_FEE = 10000;
+const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
 
 export function BuySellPanel({
   chain,
   tokenAddress,
+  price,
+  wethUsdPrice,
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
+  price: number | null; // project token price in ETH terms
+  wethUsdPrice: number | undefined;
 }) {
   const { address, isConnected } = useAccount();
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("");
+  const [percentages, setPercentages] = useState(DEFAULT_PERCENTAGES);
+  const [editingPct, setEditingPct] = useState(false);
 
-  const routerAddress = SWAP_ROUTER_02[chain.slug];
+  const routerAddress = chain.swapRouterAddress;
   const tokenIn = side === "buy" ? chain.wethAddress : tokenAddress;
   const tokenOut = side === "buy" ? tokenAddress : chain.wethAddress;
 
@@ -44,41 +47,50 @@ export function BuySellPanel({
     query: { enabled: !!address },
   });
 
-  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContract();
-  const { writeContract: swap, data: swapHash, isPending: isSwapping } = useWriteContract();
+  const balanceTokens = balance ? Number(formatEther(balance)) : 0;
+  const balanceUsd = side === "buy"
+    ? (wethUsdPrice ? balanceTokens * wethUsdPrice : null)
+    : (price && wethUsdPrice ? balanceTokens * price * wethUsdPrice : null);
 
+  const handlePercentClick = (pct: number) => {
+    setAmount((balanceTokens * (pct / 100)).toFixed(6));
+  };
+
+  const handlePctEdit = (index: number, value: string) => {
+    const n = Math.min(Math.max(Number(value) || 0, 1), 100);
+    const next = [...percentages];
+    next[index] = n;
+    setPercentages(next);
+  };
+
+  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContract();
   const { isLoading: isApproveConfirming } = useWaitForTransactionReceipt({ hash: approveHash });
+
+  const { writeContract: swap, data: swapHash, isPending: isSwapping } = useWriteContract();
   const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({ hash: swapHash });
 
-  const amountInWei = amount ? parseEther(amount) : 0n;
-  const needsApproval = allowance !== undefined && amountInWei > 0n && (allowance as bigint) < amountInWei;
+  const amountWei = amount ? parseEther(amount) : 0n;
+  const needsApproval = allowance !== undefined && amountWei > 0n && (allowance as bigint) < amountWei;
 
   const handleApprove = () => {
-    approve({
-      address: tokenIn,
-      abi: erc20Abi,
-      functionName: "approve",
-      args: [routerAddress, amountInWei],
-    });
+    approve({ address: tokenIn, abi: erc20Abi, functionName: "approve", args: [routerAddress, amountWei] });
   };
 
   const handleSwap = () => {
-    if (!address) return;
+    if (!address || amountWei === 0n) return;
     swap({
       address: routerAddress,
       abi: swapRouter02Abi,
       functionName: "exactInputSingle",
-      args: [
-        {
-          tokenIn,
-          tokenOut,
-          fee: POOL_FEE,
-          recipient: address,
-          amountIn: amountInWei,
-          amountOutMinimum: 0n, // testnet only — see caveat below on slippage protection
-          sqrtPriceLimitX96: 0n,
-        },
-      ],
+      args: [{
+        tokenIn,
+        tokenOut,
+        fee: POOL_FEE,
+        recipient: address,
+        amountIn: amountWei,
+        amountOutMinimum: 0n,
+        sqrtPriceLimitX96: 0n,
+      }],
     });
   };
 
@@ -87,54 +99,63 @@ export function BuySellPanel({
       <div className="flex gap-2 mb-4">
         <button
           onClick={() => setSide("buy")}
-          className={`flex-1 py-2 rounded-full font-bold text-sm transition-colors ${
-            side === "buy" ? "bg-grad-gold text-[#241708]" : "bg-bg/50 text-muted border border-line"
-          }`}
+          className={`flex-1 py-2 rounded-full text-sm font-bold ${side === "buy" ? "bg-grad-gold text-[#241708]" : "bg-bg/70 text-muted border border-line"}`}
         >
           Buy
         </button>
         <button
           onClick={() => setSide("sell")}
-          className={`flex-1 py-2 rounded-full font-bold text-sm transition-colors ${
-            side === "sell" ? "bg-grad-gold text-[#241708]" : "bg-bg/50 text-muted border border-line"
-          }`}
+          className={`flex-1 py-2 rounded-full text-sm font-bold ${side === "sell" ? "bg-grad-gold text-[#241708]" : "bg-bg/70 text-muted border border-line"}`}
         >
           Sell
         </button>
       </div>
 
-      <div className="flex items-center gap-2 bg-bg/60 border border-line rounded-2xl px-4 py-3 mb-2">
-        <input
-          type="number"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0.0"
-          className="flex-1 bg-transparent outline-none font-mono text-xl text-cream min-w-0"
-        />
-        <span className="font-bold text-gold-lite text-sm">{side === "buy" ? "WETH" : "TOKEN"}</span>
+      <div className="flex justify-between text-xs text-muted mb-1">
+        <span>Balance: {balanceTokens.toFixed(4)} {side === "buy" ? "ETH" : "tokens"}</span>
+        <span>{balanceUsd !== null ? `≈ $${balanceUsd.toFixed(2)}` : ""}</span>
       </div>
 
-      {balance !== undefined && (
-        <p className="text-xs text-muted mb-4">
-          Balance: {formatEther(balance as bigint).slice(0, 10)}
-        </p>
-      )}
+      <input
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+        placeholder="0.0"
+        className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-gold font-mono"
+      />
 
-      {!isConnected && (
-        <p className="text-center text-muted text-sm py-2">Connect your wallet to trade.</p>
-      )}
+      <div className="flex gap-2 mb-4 items-center">
+        {percentages.map((pct, i) =>
+          editingPct ? (
+            <input
+              key={i}
+              value={pct}
+              onChange={(e) => handlePctEdit(i, e.target.value)}
+              className="w-12 text-center bg-bg/70 border border-line rounded-full text-xs py-1 font-mono"
+            />
+          ) : (
+            <button
+              key={i}
+              onClick={() => handlePercentClick(pct)}
+              className="flex-1 text-xs font-bold py-1.5 rounded-full border border-line text-muted hover:text-gold hover:border-gold transition-colors"
+            >
+              {pct}%
+            </button>
+          )
+        )}
+        <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-gold px-1">
+          {editingPct ? "✓" : "✎"}
+        </button>
+      </div>
 
       {isConnected && needsApproval && (
-        <Button onClick={handleApprove} variant="gold">
-          {isApproving || isApproveConfirming ? "Approving…" : "Approve"}
-        </Button>
+        <div onClick={handleApprove}>
+          <Button variant="gold">{isApproving || isApproveConfirming ? "Approving…" : "Approve"}</Button>
+        </div>
       )}
 
       {isConnected && !needsApproval && (
         <div onClick={handleSwap}>
-          <Button variant="gold">
-            {isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}
-          </Button>
+          <Button variant="gold">{isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}</Button>
         </div>
       )}
 
