@@ -10,6 +10,7 @@ export interface ChainUiConfig {
   swapRouterAddress: `0x${string}`;
   uniswapFactoryAddress: `0x${string}`;
   positionManagerAddress: `0x${string}`;
+  liquidityFeeRouterAddress: `0x${string}`;
   quoterV2Address: `0x${string}`;
   explorerUrl: string;
   // Uniswap V4
@@ -38,6 +39,7 @@ export const chains: ChainUiConfig[] = [
     swapRouterAddress: "0xCaf681a66D020601342297493863E78C959E5cb2",
     uniswapFactoryAddress: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
     positionManagerAddress: "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3",
+    liquidityFeeRouterAddress: "0x3F665EA774D90b3F0159D4d7De6775F7D1E8A95f",
     quoterV2Address: "0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7",
     explorerUrl: "https://robinhoodchain.blockscout.com",
     // Uniswap V4
@@ -65,6 +67,7 @@ export const chains: ChainUiConfig[] = [
     swapRouterAddress: "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
     uniswapFactoryAddress: "0x19af36108D7c16026e37e7973274a0Ba1FD46380",
     positionManagerAddress: "0x7C9A1a734CC321B2fA96064733a2b74d748EFa2e",
+    liquidityFeeRouterAddress: "0x0000000000000000000000000000000000000000",
     quoterV2Address: "0x5d5704D1aA18e1CE570cA697BE6230b47b9f65De",
     explorerUrl: "https://explorer.testnet.chain.robinhood.com",
     // Uniswap V4 — not yet deployed/verified on testnet, placeholders

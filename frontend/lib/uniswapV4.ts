@@ -116,3 +116,35 @@ export function estimateLiquidity(amount0: bigint, amount1: bigint, sqrtPriceX96
   const liquidity1 = (amount1 * Q96) / sqrtPriceX96;
   return liquidity0 < liquidity1 ? liquidity0 : liquidity1;
 }
+
+export function liquidityForAmounts(
+  amount0: bigint,
+  amount1: bigint,
+  sqrtPriceX96: bigint,
+  sqrtPriceLowerX96: bigint,
+  sqrtPriceUpperX96: bigint
+): bigint {
+  const Q96 = 2n ** 96n;
+  let sqrtPa = sqrtPriceLowerX96;
+  let sqrtPb = sqrtPriceUpperX96;
+  if (sqrtPa > sqrtPb) [sqrtPa, sqrtPb] = [sqrtPb, sqrtPa];
+  if (sqrtPb === sqrtPa) return 0n;
+
+  if (sqrtPriceX96 <= sqrtPa) {
+    // Current price at/below range: position is 100% token0.
+    return (amount0 * sqrtPa * sqrtPb) / (Q96 * (sqrtPb - sqrtPa));
+  }
+  if (sqrtPriceX96 >= sqrtPb) {
+    // Current price at/above range: position is 100% token1.
+    return (amount1 * Q96) / (sqrtPb - sqrtPa);
+  }
+  // Current price inside the range: both tokens contribute, take the binding side.
+  const l0 = sqrtPb === sqrtPriceX96 ? 0n : (amount0 * sqrtPriceX96 * sqrtPb) / (Q96 * (sqrtPb - sqrtPriceX96));
+  const l1 = sqrtPriceX96 === sqrtPa ? 0n : (amount1 * Q96) / (sqrtPriceX96 - sqrtPa);
+  return l0 < l1 ? l0 : l1;
+}
+
+export function ratioToHumanPrice(ratio: number, decimals0: number, decimals1: number, wethIsToken0: boolean): number {
+  const adjusted = ratio / 10 ** (decimals0 - decimals1);
+  return wethIsToken0 ? adjusted : 1 / adjusted;
+}
