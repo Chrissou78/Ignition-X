@@ -12,27 +12,31 @@ import {IWETH9} from "./interfaces/IWETH9.sol";
 import {IUniswapV3Factory} from "./interfaces/IUniswapV3Factory.sol";
 import {IUniswapV3Pool} from "./interfaces/IUniswapV3Pool.sol";
 import {INonfungiblePositionManager} from "./interfaces/INonfungiblePositionManager.sol";
+import {ISwapRouter02} from "./interfaces/ISwapRouter02.sol";
 import {TickMath} from "./libraries/TickMath.sol";
 
 /// @title LaunchFactory
 /// @notice Atomically deploys a token, seeds single-sided Uniswap V3 liquidity,
-///         and permanently locks the position in FeeLocker — all in one
+///         permanently locks the position in FeeLocker, and optionally executes
+///         a creator "first buy" against the freshly seeded pool — all in one
 ///         transaction. Includes on-chain anti-spam controls: per-wallet
 ///         cooldown, minimum wallet balance, and ticker uniqueness.
 contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     IUniswapV3Factory public immutable uniswapFactory;
     INonfungiblePositionManager public immutable positionManager;
     IWETH9 public immutable weth;
+    ISwapRouter02 public immutable swapRouter;
     FeeLocker public immutable feeLocker;
 
     uint24 public constant POOL_FEE = 10000; // 1%
     uint256 public constant PROJECT_SUPPLY = 1_000_000_000 ether;
 
     // Tick spacing for the 1% fee tier is 200; these bounds must be multiples of 200.
-    int24 public constant TICK_LOWER_BELOW = -230400;
+    // Updated so initial market cap is ~1.35 ETH instead of the old ~0.1 ETH.
+    int24 public constant TICK_LOWER_BELOW = -204200;
     int24 public constant TICK_UPPER_BELOW = -46000;
     int24 public constant TICK_LOWER_ABOVE = 46000;
-    int24 public constant TICK_UPPER_ABOVE = 230400;
+    int24 public constant TICK_UPPER_ABOVE = 204200;
 
     // --- Anti-spam parameters (tunable by admin, bounded) ---
     uint256 public launchCooldown = 1 hours;
@@ -59,17 +63,20 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     error TickerTaken();
     error InsufficientLaunchFee();
     error InvalidTicker();
+    error InsufficientValue();
 
     constructor(
         address _uniswapFactory,
         address _positionManager,
         address _weth,
         address _admin,
-        address _platformRecipient
+        address _platformRecipient,
+        address _swapRouter
     ) Ownable(_admin) {
         uniswapFactory = IUniswapV3Factory(_uniswapFactory);
         positionManager = INonfungiblePositionManager(_positionManager);
         weth = IWETH9(_weth);
+        swapRouter = ISwapRouter02(_swapRouter);
         // LaunchFactory owns FeeLocker so it can call registerPosition()
         // internally as part of createToken(). Admin-facing FeeLocker
         // controls are exposed below via passthrough functions.
@@ -77,14 +84,19 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     }
 
     /// @notice Launch a new token: mint supply, seed single-sided V3 liquidity,
-    ///         lock the position forever.
-    function createToken(string calldata name, string calldata symbol)
+    ///         lock the position forever, and optionally execute a first buy
+    ///         for the creator against the pool immediately after seeding.
+    /// @param firstBuyAmount Amount of ETH (in wei) to spend buying the newly
+    ///        launched token immediately after liquidity is seeded. Pass 0 to
+    ///        skip. msg.value must cover launchFee + firstBuyAmount.
+    function createToken(string calldata name, string calldata symbol, uint256 firstBuyAmount)
         external
         payable
         nonReentrant
         returns (address token, uint256 positionId)
     {
         _enforceAntiSpam(symbol);
+        if (msg.value < launchFee + firstBuyAmount) revert InsufficientValue();
 
         token = address(new LaunchToken(name, symbol, address(this)));
 
@@ -125,6 +137,24 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         positionId = nextPositionId++;
         feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), msg.sender);
 
+        // Optional creator first buy, executed against the pool right after
+        // liquidity goes live so the creator can be the very first holder.
+        if (firstBuyAmount > 0) {
+            weth.deposit{value: firstBuyAmount}();
+            weth.approve(address(swapRouter), firstBuyAmount);
+            swapRouter.exactInputSingle(
+                ISwapRouter02.ExactInputSingleParams({
+                    tokenIn: address(weth),
+                    tokenOut: token,
+                    fee: POOL_FEE,
+                    recipient: msg.sender,
+                    amountIn: firstBuyAmount,
+                    amountOutMinimum: 0,
+                    sqrtPriceLimitX96: 0
+                })
+            );
+        }
+
         emit TokenLaunched(positionId, token, msg.sender, name, symbol, nftTokenId, pool);
     }
 
@@ -133,7 +163,6 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     // ---------------------------------------------------------------
 
     function _enforceAntiSpam(string calldata symbol) internal {
-        if (msg.value < launchFee) revert InsufficientLaunchFee();
         if (msg.sender.balance < minWalletBalance) revert InsufficientWalletBalance();
 
         uint256 nextAvailable = lastLaunchAt[msg.sender] + launchCooldown;

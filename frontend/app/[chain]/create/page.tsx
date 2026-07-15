@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { formatEther, decodeEventLog } from "viem";
+import { formatEther, parseEther, decodeEventLog } from "viem";
 import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
@@ -73,6 +73,7 @@ export default function CreateTokenPage() {
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [discord, setDiscord] = useState("");
+  const [firstBuyEth, setFirstBuyEth] = useState("");
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
 
@@ -102,10 +103,23 @@ export default function CreateTokenPage() {
   const lastLaunchAt = lastLaunchQuery.data as bigint | undefined;
   const { active: cooldownActive, label: cooldownLabel } = useCooldownLabel(lastLaunchAt, cooldown);
 
+  // Parsed first-buy amount — invalid/empty input safely falls back to 0n
+  // rather than throwing, since parseEther rejects things like "" or "-1".
+  const firstBuyWei = useMemo(() => {
+    if (!firstBuyEth.trim()) return 0n;
+    try {
+      return parseEther(firstBuyEth.trim());
+    } catch {
+      return 0n;
+    }
+  }, [firstBuyEth]);
+
+  const totalRequired = launchFee + firstBuyWei;
+
   const nameValid = name.trim().length > 0;
   const symbolValid = symbol.trim().length > 0 && symbol.length <= 12;
   const walletBalanceInsufficient = ethBalance.data ? ethBalance.data.value < minWalletBalance : false;
-  const feeAffordable = ethBalance.data ? ethBalance.data.value >= launchFee : false;
+  const feeAffordable = ethBalance.data ? ethBalance.data.value >= totalRequired : false;
 
   const canSubmit =
     Boolean(sender) && nameValid && symbolValid && !cooldownActive &&
@@ -165,8 +179,8 @@ export default function CreateTokenPage() {
         address: chainConfig.factoryAddress,
         abi: launchFactoryAbi,
         functionName: "createToken",
-        args: [name.trim(), symbol.trim()],
-        value: launchFee,
+        args: [name.trim(), symbol.trim(), firstBuyWei],
+        value: totalRequired,
       });
       setSubmittedHash(hash);
     } catch (err: any) {
@@ -230,14 +244,29 @@ export default function CreateTokenPage() {
               <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
             </div>
 
+            <div>
+              <label className="text-sm text-muted block mb-1">
+                First buy (optional) — buy your own token the instant it launches
+              </label>
+              <input
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm font-mono"
+                placeholder="0.0"
+                value={firstBuyEth}
+                onChange={(e) => setFirstBuyEth(e.target.value)}
+                disabled={Boolean(submittedHash)}
+              />
+            </div>
+
             <div className="border-t border-line pt-3 space-y-1 text-sm">
               <div className="flex justify-between"><span className="text-muted">Launch fee</span><span className="font-mono text-cream">{formatEther(launchFee)} {chainConfig.nativeCurrencyLabel}</span></div>
+              <div className="flex justify-between"><span className="text-muted">First buy</span><span className="font-mono text-cream">{formatEther(firstBuyWei)} {chainConfig.nativeCurrencyLabel}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Total required</span><span className="font-mono text-gold-lite">{formatEther(totalRequired)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">Min wallet balance</span><span className="font-mono text-cream">{formatEther(minWalletBalance)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">Your balance</span><span className="font-mono text-cream">{ethBalance.data ? formatEther(ethBalance.data.value) : ""} {chainConfig.nativeCurrencyLabel}</span></div>
             </div>
 
             {walletBalanceInsufficient && <p className="text-red-400 text-sm">Balance below minimum required to launch.</p>}
-            {!walletBalanceInsufficient && !feeAffordable && <p className="text-red-400 text-sm">Insufficient balance for launch fee.</p>}
+            {!walletBalanceInsufficient && !feeAffordable && <p className="text-red-400 text-sm">Insufficient balance for launch fee + first buy.</p>}
             {cooldownActive && <p className="text-gold-lite text-sm">Cooldown active — {cooldownLabel} remaining.</p>}
             {launchError && <p className="text-red-400 text-sm">{launchError}</p>}
 
