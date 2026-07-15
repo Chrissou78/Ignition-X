@@ -43,6 +43,11 @@ export default function SwapPage() {
 
   const tokenInBalance = useTokenBalance(tokenIn);
 
+  // Only for pool discovery / quoting — Uniswap pools only ever exist against
+  // the real WETH contract, never against our UI's native-ETH placeholder address.
+  const poolLookupAddress = (t: TokenListEntry | null): `0x${string}` | undefined =>
+    t?.isNative ? chainConfig?.wethAddress : t?.address;
+
   // --- Wrap/unwrap detection (native ETH <-> WETH), fully separate from pool swaps ---
   const isWethTarget = (t: TokenListEntry | null) => t?.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase();
   const isWrapPair =
@@ -63,7 +68,11 @@ export default function SwapPage() {
           address: chainConfig.uniswapFactoryAddress,
           abi: factoryAbi,
           functionName: "getPool" as const,
-          args: [tokenIn.address, tokenOut.address, fee] as const,
+          args: [
+            tokenIn.isNative ? chainConfig.wethAddress : tokenIn.address,
+            tokenOut.isNative ? chainConfig.wethAddress : tokenOut.address,
+            fee,
+          ] as const,
         }))
       : [],
     query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig && !isWrapPair },
@@ -98,8 +107,11 @@ export default function SwapPage() {
     abi: quoterAbi,
     functionName: "quoteExactInputSingle",
     args: tokenIn && tokenOut ? [{
-      tokenIn: tokenIn.address, tokenOut: tokenOut.address, amountIn: parsedAmountIn,
-      fee: activeFee, sqrtPriceLimitX96: 0n,
+      tokenIn: tokenIn.isNative ? chainConfig!.wethAddress : tokenIn.address,
+      tokenOut: tokenOut.isNative ? chainConfig!.wethAddress : tokenOut.address,
+      amountIn: parsedAmountIn,
+      fee: activeFee,
+      sqrtPriceLimitX96: 0n,
     }] : undefined,
     query: { enabled: hasPool && parsedAmountIn > 0n && !isWrapPair },
   });
