@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { createChart, ColorType, LineSeries } from "lightweight-charts";
 import { tickToPrice } from "@/lib/uniswapMath";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 
 interface SwapPoint {
   timestamp: string;
@@ -12,14 +13,16 @@ interface SwapPoint {
 export function PriceChart({
   swaps,
   projectTokenIsToken0,
+  wethUsdPrice,
 }: {
   swaps: SwapPoint[];
   projectTokenIsToken0: boolean;
+  wethUsdPrice: number | undefined;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || !wethUsdPrice) return;
 
     const chart = createChart(containerRef.current, {
       layout: {
@@ -42,9 +45,12 @@ export function PriceChart({
     });
 
     if (swaps.length > 0) {
+      // Plot market cap in USD rather than the raw ETH-denominated token
+      // price — at ~0.0000026 ETH per token, the price alone renders as a
+      // flat line at the bottom of the chart and looks broken/zero.
       const data = swaps.map((s) => ({
         time: Math.floor(new Date(s.timestamp).getTime() / 1000) as any,
-        value: tickToPrice(s.tick, projectTokenIsToken0),
+        value: tickToPrice(s.tick, projectTokenIsToken0) * PROJECT_SUPPLY * wethUsdPrice,
       }));
       series.setData(data);
       chart.timeScale().fitContent();
@@ -61,12 +67,20 @@ export function PriceChart({
       window.removeEventListener("resize", handleResize);
       chart.remove();
     };
-  }, [swaps, projectTokenIsToken0]);
+  }, [swaps, projectTokenIsToken0, wethUsdPrice]);
 
   if (swaps.length === 0) {
     return (
       <div className="h-80 flex items-center justify-center text-muted border border-line rounded-panel bg-grad-panel">
         No trades yet — chart will populate once trading begins.
+      </div>
+    );
+  }
+
+  if (!wethUsdPrice) {
+    return (
+      <div className="h-80 flex items-center justify-center text-muted border border-line rounded-panel bg-grad-panel">
+        Loading price data…
       </div>
     );
   }

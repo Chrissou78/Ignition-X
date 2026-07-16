@@ -40,6 +40,20 @@ export const erc20Abi = [
     ],
     outputs: [{ type: "bool" }],
   },
+  {
+    type: "function",
+    name: "burn",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "amount", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "totalSupply",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
+  },
 ] as const;
 
 export const swapRouter02Abi = [
@@ -159,6 +173,13 @@ export const launchFactoryAbi = [
       { name: "nftTokenId", type: "uint256", indexed: false },
       { name: "pool", type: "address", indexed: false },
     ],
+  },
+  {
+    type: "function",
+    name: "feeLocker",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "address" }],
   },
 ] as const;
 
@@ -335,6 +356,25 @@ export const positionManagerAbi = [
     ],
     stateMutability: "payable",
     type: "function",
+  },
+  {
+    type: "function",
+    name: "collect",
+    stateMutability: "payable",
+    inputs: [{
+      name: "params",
+      type: "tuple",
+      components: [
+        { name: "tokenId", type: "uint256" },
+        { name: "recipient", type: "address" },
+        { name: "amount0Max", type: "uint128" },
+        { name: "amount1Max", type: "uint128" },
+      ],
+    }],
+    outputs: [
+      { name: "amount0", type: "uint256" },
+      { name: "amount1", type: "uint256" },
+    ],
   },
 ] as const;
 
@@ -536,5 +576,30 @@ export const liquidityFeeRouterAbi = [
     ],
     stateMutability: "payable",
     type: "function",
+  },
+] as const;
+
+export const feeLockerAbi = [
+  {
+    type: "function",
+    name: "positions",
+    stateMutability: "view",
+    inputs: [{ name: "", type: "uint256" }],
+    outputs: [
+      { name: "tokenId", type: "uint256" },
+      { name: "projectToken", type: "address" },
+      { name: "weth", type: "address" },
+      { name: "creatorOwner", type: "address" },
+      { name: "creatorRecipient", type: "address" },
+      { name: "recipientRenounced", type: "bool" },
+      { name: "exists", type: "bool" },
+    ],
+  },
+  {
+    type: "function",
+    name: "collectAndDistribute",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "positionId", type: "uint256" }],
+    outputs: [],
   },
 ] as const;

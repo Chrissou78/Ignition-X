@@ -41,7 +41,7 @@ export function TokenHeader({
     { url: metadata?.twitter_url, label: "X" },
     { url: metadata?.telegram_url, label: "Telegram" },
     { url: metadata?.discord_url, label: "Discord" },
-  ].filter((s) => s.url);
+  ]; // no longer filtered — every slot always renders, disabled if empty
 
   return (
     <div
@@ -100,17 +100,26 @@ export function TokenHeader({
             </button>
           </div>
 
-          {socials.map((s) => (
-            <a
-              key={s.label}
-              href={s.url!}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-gold hover:border-gold transition-colors"
-            >
-              {s.label}
-            </a>
-          ))}
+          {socials.map((s) =>
+            s.url ? (
+              <a
+                key={s.label}
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-gold hover:border-gold transition-colors"
+              >
+                {s.label}
+              </a>
+            ) : (
+              <span
+                key={s.label}
+                className="text-xs font-bold uppercase tracking-wide border border-line/40 rounded-full px-3 py-1.5 text-muted/30 cursor-not-allowed select-none"
+              >
+                {s.label}
+              </span>
+            )
+          )}
         </div>
       </div>
     </div>

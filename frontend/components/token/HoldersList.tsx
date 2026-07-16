@@ -1,3 +1,4 @@
+// HoldersList.tsx
 "use client";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
 import { ChainUiConfig } from "@/config/chains";
@@ -6,8 +7,16 @@ function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
-export function HoldersList({ chain, tokenAddress }: { chain: ChainUiConfig; tokenAddress: string }) {
-  const { data: holders, isLoading } = useTokenHolders(chain, tokenAddress, 20);
+export function HoldersList({
+  chain,
+  launchId,
+  projectTokenIsToken0,
+}: {
+  chain: ChainUiConfig;
+  launchId: number | undefined;
+  projectTokenIsToken0: boolean;
+}) {
+  const { data: holders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, 20);
 
   if (isLoading) return <p className="text-muted text-sm">Loading holders…</p>;
   if (!holders || holders.length === 0) return <p className="text-muted text-sm">No holders yet.</p>;

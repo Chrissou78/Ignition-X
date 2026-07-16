@@ -1,11 +1,17 @@
+// TopHoldersMini.tsx
 "use client";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
-import { ChainUiConfig } from "@/config/chains";
 
 function shortenAddress(a: string) { return `${a.slice(0, 6)}…${a.slice(-4)}`; }
 
-export function TopHoldersMini({ chain, tokenAddress }: { chain: ChainUiConfig; tokenAddress: string }) {
-  const { data: holders, isLoading } = useTokenHolders(chain, tokenAddress, 5);
+export function TopHoldersMini({
+  launchId,
+  projectTokenIsToken0,
+}: {
+  launchId: number | undefined;
+  projectTokenIsToken0: boolean;
+}) {
+  const { data: holders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, 5);
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-4 mt-4">
       <h3 className="text-sm font-bold text-muted mb-3">Top Holders</h3>

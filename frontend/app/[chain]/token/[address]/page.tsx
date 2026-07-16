@@ -1,7 +1,10 @@
 "use client";
 
 import { notFound, useParams } from "next/navigation";
+import { useReadContract } from "wagmi";
+import { formatEther } from "viem";
 import { getChainConfig } from "@/config/chains";
+import { erc20Abi } from "@/config/abis";
 import { useToken } from "@/hooks/useToken";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
@@ -31,7 +34,7 @@ export default function TokenDetailPage() {
 
   const { price, tick } = usePoolPrice(
     token?.pool_address as `0x${string}` | undefined,
-    projectTokenIsToken0 ?? true // safe default while token0() is still loading
+    projectTokenIsToken0 ?? true
   );
 
   const { data: prices } = useTokenPrices([
@@ -39,6 +42,18 @@ export default function TokenDetailPage() {
   ]);
   const wethUsdPrice = prices?.[chainConfig.wethAddress.toLowerCase()];
   const marketCapUsd = price && wethUsdPrice ? price * PROJECT_SUPPLY * wethUsdPrice : null;
+
+  // WETH balance held by the pool — used to show "X ETH in pool" alongside
+  // the bonding bar, since the previous $100k-style placeholder never
+  // reflected real collected liquidity.
+  const { data: wethInPool } = useReadContract({
+    address: chainConfig.wethAddress,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: token?.pool_address ? [token.pool_address as `0x${string}`] : undefined,
+    query: { enabled: !!token?.pool_address },
+  });
+  const ethCollected = wethInPool ? Number(formatEther(wethInPool as bigint)) : null;
 
   const ready = token && projectTokenIsToken0 !== null;
 
@@ -59,20 +74,30 @@ export default function TokenDetailPage() {
               price={price}
               metadata={token.launch_metadata}
             />
-            <MarketCapBar marketCapUsd={marketCapUsd} tick={tick} projectTokenIsToken0={projectTokenIsToken0!} />
+            <MarketCapBar
+              marketCapUsd={marketCapUsd}
+              tick={tick}
+              projectTokenIsToken0={projectTokenIsToken0!}
+              ethCollected={ethCollected}
+            />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
               <div className="lg:col-span-2">
-                <PriceChart swaps={token.swaps} projectTokenIsToken0={projectTokenIsToken0!} />
+                <PriceChart
+                  swaps={token.swaps}
+                  projectTokenIsToken0={projectTokenIsToken0!}
+                  wethUsdPrice={wethUsdPrice}
+                />
               </div>
               <div>
                 <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
-                <TopHoldersMini chain={chainConfig} tokenAddress={tokenAddress} />
+                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0!} />
               </div>
             </div>
 
             <TokenTabs
               chain={chainConfig}
+              launchId={token.id}
               tokenAddress={tokenAddress}
               swaps={token.swaps}
               projectTokenIsToken0={projectTokenIsToken0!}

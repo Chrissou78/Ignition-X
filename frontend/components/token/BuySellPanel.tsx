@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useBalance, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseEther, formatEther } from "viem";
 import { erc20Abi, swapRouter02Abi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -28,27 +28,40 @@ export function BuySellPanel({
   const [editingPct, setEditingPct] = useState(false);
 
   const routerAddress = chain.swapRouterAddress;
-  const tokenIn = side === "buy" ? chain.wethAddress : tokenAddress;
-  const tokenOut = side === "buy" ? tokenAddress : chain.wethAddress;
+  const isBuy = side === "buy";
+  const tokenIn = isBuy ? chain.wethAddress : tokenAddress;
+  const tokenOut = isBuy ? tokenAddress : chain.wethAddress;
 
-  const { data: allowance } = useReadContract({
-    address: tokenIn,
-    abi: erc20Abi,
-    functionName: "allowance",
-    args: address ? [address, routerAddress] : undefined,
-    query: { enabled: !!address },
-  });
+  // Native ETH balance — used on the buy side. The wallet holds native ETH,
+  // not wrapped WETH, so reading WETH's balanceOf() here (the old bug) always
+  // returned 0 for anyone who hadn't manually wrapped first.
+  const nativeBalance = useBalance({ address, query: { enabled: isBuy && !!address } });
 
-  const { data: balance } = useReadContract({
-    address: tokenIn,
+  // Project-token ERC-20 balance — used on the sell side.
+  const { data: tokenBalance } = useReadContract({
+    address: tokenAddress,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: address ? [address] : undefined,
-    query: { enabled: !!address },
+    query: { enabled: !isBuy && !!address },
   });
 
-  const balanceTokens = balance ? Number(formatEther(balance)) : 0;
-  const balanceUsd = side === "buy"
+  // Allowance only matters when selling the project token — SwapRouter02
+  // auto-wraps native ETH into WETH internally on the buy side, so no
+  // ERC-20 approve is ever needed there.
+  const { data: allowance } = useReadContract({
+    address: tokenAddress,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address ? [address, routerAddress] : undefined,
+    query: { enabled: !isBuy && !!address },
+  });
+
+  const balanceTokens = isBuy
+    ? (nativeBalance.data ? Number(formatEther(nativeBalance.data.value)) : 0)
+    : (tokenBalance ? Number(formatEther(tokenBalance as bigint)) : 0);
+
+  const balanceUsd = isBuy
     ? (wethUsdPrice ? balanceTokens * wethUsdPrice : null)
     : (price && wethUsdPrice ? balanceTokens * price * wethUsdPrice : null);
 
@@ -70,10 +83,10 @@ export function BuySellPanel({
   const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({ hash: swapHash });
 
   const amountWei = amount ? parseEther(amount) : 0n;
-  const needsApproval = allowance !== undefined && amountWei > 0n && (allowance as bigint) < amountWei;
+  const needsApproval = !isBuy && allowance !== undefined && amountWei > 0n && (allowance as bigint) < amountWei;
 
   const handleApprove = () => {
-    approve({ address: tokenIn, abi: erc20Abi, functionName: "approve", args: [routerAddress, amountWei] });
+    approve({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [routerAddress, amountWei] });
   };
 
   const handleSwap = () => {
@@ -91,6 +104,10 @@ export function BuySellPanel({
         amountOutMinimum: 0n,
         sqrtPriceLimitX96: 0n,
       }],
+      // Native ETH is sent as msg.value only on the buy side — SwapRouter02
+      // wraps it into WETH itself. On sell, tokenIn is the ERC-20 project
+      // token, so value must be 0 and the router pulls via allowance instead.
+      value: isBuy ? amountWei : 0n,
     });
   };
 
@@ -112,8 +129,8 @@ export function BuySellPanel({
       </div>
 
       <div className="flex justify-between text-xs text-muted mb-1">
-        <span>Balance: {balanceTokens.toFixed(4)} {side === "buy" ? "ETH" : "tokens"}</span>
-        <span>{balanceUsd !== null ? `≈ $${balanceUsd.toFixed(2)}` : ""}</span>
+        <span>Balance: {balanceTokens.toFixed(4)} {isBuy ? chain.nativeCurrencyLabel : "tokens"}</span>
+        <span>{balanceUsd !== null ? ` $${balanceUsd.toFixed(2)}` : ""}</span>
       </div>
 
       <input

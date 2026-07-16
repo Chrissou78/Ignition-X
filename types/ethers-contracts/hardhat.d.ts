@@ -11,8 +11,8 @@ import * as Contracts from "./index.js";
 declare module "@nomicfoundation/hardhat-ethers/types" {
   interface HardhatEthersHelpers extends HardhatEthersHelpersBase {
   getContractFactory(name: 'DisperseFee', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.DisperseFee__factory>
-getContractFactory(name: 'LaunchFactory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LaunchFactory__factory>
 getContractFactory(name: 'FeeLocker', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.FeeLocker__factory>
+getContractFactory(name: 'LaunchFactory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LaunchFactory__factory>
 getContractFactory(name: 'LaunchToken', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LaunchToken__factory>
 getContractFactory(name: 'IPositionManagerV3', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IPositionManagerV3__factory>
 getContractFactory(name: 'LiquidityFeeRouter', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LiquidityFeeRouter__factory>
@@ -25,12 +25,12 @@ getContractFactory(name: 'INonfungiblePositionManager', signerOrOptions?: ethers
 getContractFactory(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.ISwapRouter02__factory>
 getContractFactory(name: 'IUniswapV3Factory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IUniswapV3Factory__factory>
 getContractFactory(name: 'IUniswapV3Pool', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IUniswapV3Pool__factory>
-getContractFactory(name: 'WETH9', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.WETH9__factory>
 getContractFactory(name: 'IWETH9', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IWETH9__factory>
+getContractFactory(name: 'WETH9', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.WETH9__factory>
 
   getContractAt(name: 'DisperseFee', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.DisperseFee>
-getContractAt(name: 'LaunchFactory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LaunchFactory>
 getContractAt(name: 'FeeLocker', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.FeeLocker>
+getContractAt(name: 'LaunchFactory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LaunchFactory>
 getContractAt(name: 'LaunchToken', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LaunchToken>
 getContractAt(name: 'IPositionManagerV3', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IPositionManagerV3>
 getContractAt(name: 'LiquidityFeeRouter', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LiquidityFeeRouter>
@@ -43,12 +43,12 @@ getContractAt(name: 'INonfungiblePositionManager', address: string | ethers.Addr
 getContractAt(name: 'ISwapRouter02', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.ISwapRouter02>
 getContractAt(name: 'IUniswapV3Factory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IUniswapV3Factory>
 getContractAt(name: 'IUniswapV3Pool', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IUniswapV3Pool>
-getContractAt(name: 'WETH9', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.WETH9>
 getContractAt(name: 'IWETH9', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IWETH9>
+getContractAt(name: 'WETH9', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.WETH9>
 
   deployContract(name: 'DisperseFee', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.DisperseFee>
-deployContract(name: 'LaunchFactory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchFactory>
 deployContract(name: 'FeeLocker', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.FeeLocker>
+deployContract(name: 'LaunchFactory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchFactory>
 deployContract(name: 'LaunchToken', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchToken>
 deployContract(name: 'IPositionManagerV3', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IPositionManagerV3>
 deployContract(name: 'LiquidityFeeRouter', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LiquidityFeeRouter>
@@ -61,12 +61,12 @@ deployContract(name: 'INonfungiblePositionManager', signerOrOptions?: ethers.Sig
 deployContract(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.ISwapRouter02>
 deployContract(name: 'IUniswapV3Factory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Factory>
 deployContract(name: 'IUniswapV3Pool', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Pool>
-deployContract(name: 'WETH9', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.WETH9>
 deployContract(name: 'IWETH9', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IWETH9>
+deployContract(name: 'WETH9', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.WETH9>
 
   deployContract(name: 'DisperseFee', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.DisperseFee>
-deployContract(name: 'LaunchFactory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchFactory>
 deployContract(name: 'FeeLocker', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.FeeLocker>
+deployContract(name: 'LaunchFactory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchFactory>
 deployContract(name: 'LaunchToken', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchToken>
 deployContract(name: 'IPositionManagerV3', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IPositionManagerV3>
 deployContract(name: 'LiquidityFeeRouter', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LiquidityFeeRouter>
@@ -79,8 +79,8 @@ deployContract(name: 'INonfungiblePositionManager', args: any[], signerOrOptions
 deployContract(name: 'ISwapRouter02', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.ISwapRouter02>
 deployContract(name: 'IUniswapV3Factory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Factory>
 deployContract(name: 'IUniswapV3Pool', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Pool>
-deployContract(name: 'WETH9', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.WETH9>
 deployContract(name: 'IWETH9', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IWETH9>
+deployContract(name: 'WETH9', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.WETH9>
 
     // default types
     getContractFactory(

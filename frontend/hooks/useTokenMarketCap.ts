@@ -5,12 +5,14 @@ import { poolAbi } from "@/config/abis";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { LaunchRow } from "@/lib/api";
 
-const PROJECT_SUPPLY = 1_000_000_000; // matches LaunchFactory.PROJECT_SUPPLY
+const PROJECT_SUPPLY = 1_000_000_000;
 
 export interface MarketCapInfo {
   priceWeth: number | null;
   marketCapWeth: number | null;
   marketCapUsd: number | null;
+  tick: number | null;
+  projectTokenIsToken0: boolean | null;
 }
 
 export function useTokenMarketCaps(
@@ -25,25 +27,14 @@ export function useTokenMarketCaps(
 
   const { data: slot0Results } = useReadContracts({
     contracts: chain
-      ? poolAddresses.map((addr) => ({
-          address: addr,
-          abi: poolAbi,
-          functionName: "slot0" as const,
-        }))
+      ? poolAddresses.map((addr) => ({ address: addr, abi: poolAbi, functionName: "slot0" as const }))
       : [],
     query: { enabled: !!chain && poolAddresses.length > 0, refetchInterval: 15000 },
   });
 
-  // Ground truth for which side of the pool the project token landed on —
-  // read directly from the pool contract instead of guessing via address
-  // comparison, which was the source of the earlier inverted-price bug.
   const { data: token0Results } = useReadContracts({
     contracts: chain
-      ? poolAddresses.map((addr) => ({
-          address: addr,
-          abi: poolAbi,
-          functionName: "token0" as const,
-        }))
+      ? poolAddresses.map((addr) => ({ address: addr, abi: poolAbi, functionName: "token0" as const }))
       : [],
     query: { enabled: !!chain && poolAddresses.length > 0 },
   });
@@ -57,7 +48,9 @@ export function useTokenMarketCaps(
       const token0Result = token0Results?.[i];
 
       if (slot0Result?.status !== "success" || token0Result?.status !== "success") {
-        map.set(launch.token_address.toLowerCase(), { priceWeth: null, marketCapWeth: null, marketCapUsd: null });
+        map.set(launch.token_address.toLowerCase(), {
+          priceWeth: null, marketCapWeth: null, marketCapUsd: null, tick: null, projectTokenIsToken0: null,
+        });
         return;
       }
 
@@ -68,7 +61,7 @@ export function useTokenMarketCaps(
       const priceWeth = tickToPrice(tick, projectTokenIsToken0);
       const marketCapWeth = priceWeth * PROJECT_SUPPLY;
       const marketCapUsd = wethUsdPrice ? marketCapWeth * wethUsdPrice : null;
-      map.set(launch.token_address.toLowerCase(), { priceWeth, marketCapWeth, marketCapUsd });
+      map.set(launch.token_address.toLowerCase(), { priceWeth, marketCapWeth, marketCapUsd, tick, projectTokenIsToken0 });
     });
 
     return map;

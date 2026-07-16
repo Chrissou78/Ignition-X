@@ -7,6 +7,7 @@ import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, 
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
 import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -103,8 +104,6 @@ export default function CreateTokenPage() {
   const lastLaunchAt = lastLaunchQuery.data as bigint | undefined;
   const { active: cooldownActive, label: cooldownLabel } = useCooldownLabel(lastLaunchAt, cooldown);
 
-  // Parsed first-buy amount — invalid/empty input safely falls back to 0n
-  // rather than throwing, since parseEther rejects things like "" or "-1".
   const firstBuyWei = useMemo(() => {
     if (!firstBuyEth.trim()) return 0n;
     try {
@@ -148,10 +147,23 @@ export default function CreateTokenPage() {
     (async () => {
       setMetaStatus("saving");
       try {
+        // Metadata rows are keyed by the internal Supabase chains.id, not the
+        // on-chain chainId — those are two different numbers (e.g. 184 vs
+        // 4663). Passing chainConfig.chainId here was the bug that silently
+        // orphaned every metadata row: getToken()/getLaunches() filter on
+        // chains.id, so nothing ever joined and logo/banner/description/
+        // socials all rendered blank regardless of what was uploaded.
+        const { data: chainRow, error: chainRowError } = await supabase
+          .from("chains")
+          .select("id")
+          .eq("slug", chainConfig.slug)
+          .single();
+        if (chainRowError || !chainRow) throw chainRowError ?? new Error("Unknown chain");
+
         const logoUrl = logoFile ? await uploadTokenMedia(logoFile, launchedToken, "logo") : undefined;
         const bannerUrl = bannerFile ? await uploadTokenMedia(bannerFile, launchedToken, "banner") : undefined;
         await saveLaunchMetadata({
-          chainId: chainConfig.chainId,
+          chainId: chainRow.id,
           tokenAddress: launchedToken,
           description: description || undefined,
           logoUrl,
@@ -262,7 +274,7 @@ export default function CreateTokenPage() {
               <div className="flex justify-between"><span className="text-muted">First buy</span><span className="font-mono text-cream">{formatEther(firstBuyWei)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">Total required</span><span className="font-mono text-gold-lite">{formatEther(totalRequired)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">Min wallet balance</span><span className="font-mono text-cream">{formatEther(minWalletBalance)} {chainConfig.nativeCurrencyLabel}</span></div>
-              <div className="flex justify-between"><span className="text-muted">Your balance</span><span className="font-mono text-cream">{ethBalance.data ? formatEther(ethBalance.data.value) : ""} {chainConfig.nativeCurrencyLabel}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Your balance</span><span className="font-mono text-cream">{ethBalance.data ? formatEther(ethBalance.data.value) : "—"} {chainConfig.nativeCurrencyLabel}</span></div>
             </div>
 
             {walletBalanceInsufficient && <p className="text-red-400 text-sm">Balance below minimum required to launch.</p>}
@@ -272,7 +284,7 @@ export default function CreateTokenPage() {
 
             {!submittedHash ? (
               <Button onClick={handleCreate} disabled={!canSubmit || isSubmitting}>
-                {isSubmitting ? "Confirm in wallet" : "Launch token"}
+                {isSubmitting ? "Confirm in wallet…" : "Launch token"}
               </Button>
             ) : (
               <div className="text-sm space-y-1">

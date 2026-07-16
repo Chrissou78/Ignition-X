@@ -9,11 +9,13 @@ type Tab = "trades" | "holders" | "chat";
 
 export function TokenTabs({
   chain,
+  launchId,
   tokenAddress,
   swaps,
   projectTokenIsToken0,
 }: {
   chain: ChainUiConfig;
+  launchId: number | undefined;
   tokenAddress: string;
   swaps: any[];
   projectTokenIsToken0: boolean;
@@ -42,7 +44,7 @@ export function TokenTabs({
       </div>
 
       {tab === "trades" && <TradesTable swaps={swaps} projectTokenIsToken0={projectTokenIsToken0} chain={chain} />}
-      {tab === "holders" && <HoldersList chain={chain} tokenAddress={tokenAddress} />}
+      {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} />}
       {tab === "chat" && <ChatPanel chain={chain} tokenAddress={tokenAddress} />}
     </div>
   );
