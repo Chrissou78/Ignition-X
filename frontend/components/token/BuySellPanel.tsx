@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAccount, useBalance, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseEther, formatEther } from "viem";
 import { erc20Abi, swapRouter02Abi } from "@/config/abis";
@@ -32,13 +32,11 @@ export function BuySellPanel({
   const tokenIn = isBuy ? chain.wethAddress : tokenAddress;
   const tokenOut = isBuy ? tokenAddress : chain.wethAddress;
 
-  // Native ETH balance — used on the buy side. The wallet holds native ETH,
-  // not wrapped WETH, so reading WETH's balanceOf() here (the old bug) always
-  // returned 0 for anyone who hadn't manually wrapped first.
+  // Native ETH balance — used on the buy side.
   const nativeBalance = useBalance({ address, query: { enabled: isBuy && !!address } });
 
   // Project-token ERC-20 balance — used on the sell side.
-  const { data: tokenBalance } = useReadContract({
+  const { data: tokenBalance, refetch: refetchTokenBalance } = useReadContract({
     address: tokenAddress,
     abi: erc20Abi,
     functionName: "balanceOf",
@@ -46,10 +44,8 @@ export function BuySellPanel({
     query: { enabled: !isBuy && !!address },
   });
 
-  // Allowance only matters when selling the project token — SwapRouter02
-  // auto-wraps native ETH into WETH internally on the buy side, so no
-  // ERC-20 approve is ever needed there.
-  const { data: allowance } = useReadContract({
+  // Allowance only matters when selling the project token.
+  const { data: allowance, refetch: refetchAllowance } = useReadContract({
     address: tokenAddress,
     abi: erc20Abi,
     functionName: "allowance",
@@ -76,11 +72,49 @@ export function BuySellPanel({
     setPercentages(next);
   };
 
-  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContract();
-  const { isLoading: isApproveConfirming } = useWaitForTransactionReceipt({ hash: approveHash });
+  const {
+    writeContract: approve,
+    data: approveHash,
+    isPending: isApproving,
+    reset: resetApprove,
+  } = useWriteContract();
+  const { isLoading: isApproveConfirming, isSuccess: approveSucceeded } = useWaitForTransactionReceipt({
+    hash: approveHash,
+    query: { enabled: !!approveHash },
+  });
 
-  const { writeContract: swap, data: swapHash, isPending: isSwapping } = useWriteContract();
-  const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({ hash: swapHash });
+  const {
+    writeContract: swap,
+    data: swapHash,
+    isPending: isSwapping,
+    reset: resetSwap,
+  } = useWriteContract();
+  const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({
+    hash: swapHash,
+    query: { enabled: !!swapHash },
+  });
+
+  // The missing link: wagmi's useReadContract for `allowance` never knows
+  // the approve tx landed on its own. Without this, `allowance` stays at its
+  // pre-approval value forever, `needsApproval` never flips to false, and
+  // the button appears stuck on "Approve" even though it already succeeded
+  // on-chain. Same idea for balances after a swap confirms.
+  useEffect(() => {
+    if (approveSucceeded) {
+      refetchAllowance();
+      resetApprove(); // clear the old hash so a stale receipt can't re-trigger this
+    }
+  }, [approveSucceeded, refetchAllowance, resetApprove]);
+
+  useEffect(() => {
+    if (swapSucceeded) {
+      refetchAllowance();
+      refetchTokenBalance();
+      nativeBalance.refetch();
+      resetSwap();
+      setAmount("");
+    }
+  }, [swapSucceeded, refetchAllowance, refetchTokenBalance, resetSwap]);
 
   const amountWei = amount ? parseEther(amount) : 0n;
   const needsApproval = !isBuy && allowance !== undefined && amountWei > 0n && (allowance as bigint) < amountWei;
@@ -104,9 +138,6 @@ export function BuySellPanel({
         amountOutMinimum: 0n,
         sqrtPriceLimitX96: 0n,
       }],
-      // Native ETH is sent as msg.value only on the buy side — SwapRouter02
-      // wraps it into WETH itself. On sell, tokenIn is the ERC-20 project
-      // token, so value must be 0 and the router pulls via allowance instead.
       value: isBuy ? amountWei : 0n,
     });
   };
@@ -166,13 +197,17 @@ export function BuySellPanel({
 
       {isConnected && needsApproval && (
         <div onClick={handleApprove}>
-          <Button variant="gold">{isApproving || isApproveConfirming ? "Approving…" : "Approve"}</Button>
+          <Button variant="gold" disabled={isApproving || isApproveConfirming}>
+            {isApproving || isApproveConfirming ? "Approving…" : "Approve"}
+          </Button>
         </div>
       )}
 
       {isConnected && !needsApproval && (
         <div onClick={handleSwap}>
-          <Button variant="gold">{isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}</Button>
+          <Button variant="gold" disabled={isSwapping || isSwapConfirming || amountWei === 0n}>
+            {isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}
+          </Button>
         </div>
       )}
 

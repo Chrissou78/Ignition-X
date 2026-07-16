@@ -4,8 +4,9 @@ import { ChainUiConfig } from "@/config/chains";
 import { TradesTable } from "@/components/token/TradesTable";
 import { HoldersList } from "@/components/token/HoldersList";
 import { ChatPanel } from "@/components/token/ChatPanel";
+import { BurnHistoryList } from "@/components/token/BurnHistoryList";
 
-type Tab = "trades" | "holders" | "chat";
+type Tab = "trades" | "holders" | "chat" | "burns";
 
 export function TokenTabs({
   chain,
@@ -25,6 +26,7 @@ export function TokenTabs({
     { key: "trades", label: "Trades" },
     { key: "holders", label: "Holders" },
     { key: "chat", label: "Chat" },
+    { key: "burns", label: "Burns" },
   ];
 
   return (
@@ -46,6 +48,7 @@ export function TokenTabs({
       {tab === "trades" && <TradesTable swaps={swaps} projectTokenIsToken0={projectTokenIsToken0} chain={chain} />}
       {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} />}
       {tab === "chat" && <ChatPanel chain={chain} tokenAddress={tokenAddress} />}
+      {tab === "burns" && <BurnHistoryList chain={chain} launchId={launchId} />}
     </div>
   );
 }

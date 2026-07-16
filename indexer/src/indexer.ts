@@ -1,7 +1,12 @@
 import "dotenv/config";
-import { createPublicClient, http, getAddress } from "viem";
+import { createPublicClient, http, getAddress, zeroAddress } from "viem";
 import { chains } from "./config/chains.js";
-import { factoryEventsAbi, feeLockerEventsAbi, poolEventsAbi } from "./abis/events.js";
+import {
+  factoryEventsAbi,
+  feeLockerEventsAbi,
+  poolEventsAbi,
+  erc20TransferEventAbi,
+} from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
 
 const POLL_INTERVAL_MS = 8000;
@@ -157,7 +162,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
   // --- 3. Swap events across every pool discovered so far ---
   const { data: knownLaunches } = await supabase
     .from("launches")
-    .select("id, pool_address")
+    .select("id, pool_address, token_address")
     .eq("chain_id", chainRow.id);
 
   if (knownLaunches && knownLaunches.length > 0) {
@@ -198,9 +203,51 @@ async function indexChain(cfg: (typeof chains)[number]) {
       );
       if (error) console.error(`[${cfg.slug}] swap upsert error:`, error);
     }
+
+    // --- 4. Burn events (ERC20 Transfer to the zero address) ---
+    // ERC20Burnable.burn()/burnFrom() both just call _burn(), which emits a
+    // plain Transfer(from, address(0), amount) — no dedicated Burn event —
+    // so we watch every known project token for transfers into 0x0.
+    const tokenAddresses = knownLaunches.map((l) => getAddress(l.token_address) as `0x${string}`);
+    const tokenToLaunchId = new Map(knownLaunches.map((l) => [getAddress(l.token_address), l.id]));
+
+    const transferLogs = await client.getLogs({
+      address: tokenAddresses,
+      events: erc20TransferEventAbi,
+      fromBlock,
+      toBlock,
+    });
+
+    for (const log of transferLogs) {
+      if (log.eventName !== "Transfer") continue;
+      const { from, to, value } = log.args as any;
+      if (getAddress(to) !== zeroAddress) continue;
+      if ((value as bigint) === 0n) continue;
+
+      const launchId = tokenToLaunchId.get(getAddress(log.address));
+      if (!launchId) continue;
+
+      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+      const { error } = await supabase.from("token_burns").upsert(
+        {
+          chain_id: chainRow.id,
+          launch_id: launchId,
+          token_address: getAddress(log.address),
+          burner: getAddress(from),
+          amount: (value as bigint).toString(),
+          tx_hash: log.transactionHash!,
+          log_index: log.logIndex!,
+          block_number: log.blockNumber!.toString(),
+          timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+        },
+        { onConflict: "tx_hash,log_index" }
+      );
+      if (error) console.error(`[${cfg.slug}] token_burns upsert error:`, error);
+    }
   }
 
-  // --- 4. Advance the checkpoint ---
+  // --- 5. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);

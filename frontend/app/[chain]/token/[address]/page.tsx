@@ -1,7 +1,7 @@
 "use client";
 
 import { notFound, useParams } from "next/navigation";
-import { useReadContract } from "wagmi";
+import { useAccount, useReadContract } from "wagmi";
 import { formatEther } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi } from "@/config/abis";
@@ -15,6 +15,8 @@ import { MarketCapBar } from "@/components/token/MarketCapBar";
 import { BuySellPanel } from "@/components/token/BuySellPanel";
 import { PriceChart } from "@/components/token/PriceChart";
 import { TopHoldersMini } from "@/components/token/TopHoldersMini";
+import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
+import { BurnPanel } from "@/components/token/BurnPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -26,6 +28,7 @@ export default function TokenDetailPage() {
 
   const tokenAddress = params.address as `0x${string}`;
   const { data: token, isLoading, isError } = useToken(chainConfig, tokenAddress);
+  const { address } = useAccount();
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(
     token?.pool_address as `0x${string}` | undefined,
@@ -43,9 +46,6 @@ export default function TokenDetailPage() {
   const wethUsdPrice = prices?.[chainConfig.wethAddress.toLowerCase()];
   const marketCapUsd = price && wethUsdPrice ? price * PROJECT_SUPPLY * wethUsdPrice : null;
 
-  // WETH balance held by the pool — used to show "X ETH in pool" alongside
-  // the bonding bar, since the previous $100k-style placeholder never
-  // reflected real collected liquidity.
   const { data: wethInPool } = useReadContract({
     address: chainConfig.wethAddress,
     abi: erc20Abi,
@@ -56,6 +56,7 @@ export default function TokenDetailPage() {
   const ethCollected = wethInPool ? Number(formatEther(wethInPool as bigint)) : null;
 
   const ready = token && projectTokenIsToken0 !== null;
+  const isCreator = !!address && !!token && address.toLowerCase() === token.creator.toLowerCase();
 
   return (
     <PageChrome>
@@ -92,6 +93,14 @@ export default function TokenDetailPage() {
               <div>
                 <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
                 <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0!} />
+                <ClaimFeesPanel
+                  chain={chainConfig}
+                  positionId={token.position_id}
+                  symbol={token.symbol}
+                  projectTokenIsToken0={projectTokenIsToken0}
+                  isCreator={isCreator}
+                />
+                <BurnPanel tokenAddress={tokenAddress} symbol={token.symbol} isCreator={isCreator} />
               </div>
             </div>
 
