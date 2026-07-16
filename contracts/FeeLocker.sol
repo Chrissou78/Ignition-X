@@ -24,12 +24,11 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         address creatorRecipient;
         bool recipientRenounced;
         bool exists;
-        // --- Creator-configured auto-burn on claim ---
-        uint16 creatorBurnBps; // 0-10000; % of the creator's token-fee share to burn on each claim
-        // --- Lifetime statistics ---
+        // --- New: creator-configured auto-burn on claim ---
+        uint16 creatorBurnBps; // 0-10000; % of creator's token-fee share to burn each claim
         uint256 totalBurned;
         uint256 burnCount;
-        uint256 totalClaimedToCreator; // net amount actually paid out to creator (post-burn)
+        uint256 totalClaimedToCreator;
         uint256 totalClaimedToPlatform;
         uint256 claimCount;
     }
@@ -40,7 +39,7 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
     mapping(uint256 => Position) public positions;
 
     event PositionLocked(uint256 indexed positionId, uint256 indexed nftTokenId, address indexed projectToken, address creator);
-    event FeesCollected(uint256 indexed positionId, uint256 amountToCreator, uint256 amountToPlatform, uint256 amountBurned);
+    event FeesCollected(uint256 indexed positionId, uint256 amountToCreator, uint256 amountToPlatform);
     event TokensBurned(uint256 indexed positionId, uint256 amount, uint256 totalBurned, uint256 burnCount);
     event CreatorBurnBpsChanged(uint256 indexed positionId, uint16 oldBps, uint16 newBps);
     event CreatorRecipientChanged(uint256 indexed positionId, address oldRecipient, address newRecipient);
@@ -111,8 +110,6 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
             toPlatform = amount0;
         }
 
-        // --- Creator-configured auto-burn, applied to the creator's
-        // token-fee share before it ever leaves the contract. ---
         uint256 burnAmount = 0;
         if (pos.creatorBurnBps > 0 && grossToCreator > 0) {
             burnAmount = (grossToCreator * pos.creatorBurnBps) / BPS_DENOMINATOR;
@@ -137,7 +134,10 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         pos.totalClaimedToPlatform += toPlatform;
         pos.claimCount += 1;
 
-        emit FeesCollected(positionId, netToCreator, toPlatform, burnAmount);
+        // Event signature unchanged from the live contract on purpose —
+        // this keeps the indexer's existing FeesCollected decoding logic
+        // (positionId, amountToCreator, amountToPlatform) working as-is.
+        emit FeesCollected(positionId, netToCreator, toPlatform);
     }
 
     modifier onlyCreatorOwner(uint256 positionId) {
@@ -145,10 +145,6 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         _;
     }
 
-    /// @notice Creator sets what % (in basis points, 0-10000) of their own
-    /// token-fee share should be auto-burned on every future claim.
-    /// This is the "token settings" burn allocation — distinct from the
-    /// spontaneous, holder-initiated burns available in the swap UI.
     function setCreatorBurnBps(uint256 positionId, uint16 bps) external onlyCreatorOwner(positionId) {
         if (bps > BPS_DENOMINATOR) revert InvalidBps();
         Position storage pos = positions[positionId];
@@ -185,8 +181,6 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         emit PlatformRecipientChanged(old, newRecipient);
     }
 
-    /// @notice Convenience read for the frontend: everything needed to
-    /// render the fee/burn settings panel and its statistics in one call.
     function getPositionStats(uint256 positionId)
         external
         view

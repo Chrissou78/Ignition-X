@@ -13,7 +13,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { ChainBadge } from "@/components/ChainBadge";
 import { Button } from "@/components/ui/Button";
-import { formatCurrency, formatNumber } from "@/lib/format";
+import { formatCompactUsd, formatNumber } from "@/lib/format";
 
 const DIFFERENTIATORS = [
   { icon: "🔒", title: "LP locked forever", desc: "Every launch seeds a single-sided Uniswap V3 position that's permanently locked — no rug pulls, ever." },
@@ -131,7 +131,7 @@ export default function ChainListingPage() {
             <div className="text-xs text-muted mt-1">Total value locked</div>
           </div>
           <div className="border border-line rounded-panel bg-grad-panel p-4 text-center">
-            <div className="text-2xl font-display font-black text-gold">{formatCurrency(platformStats.totalMcUsd)}</div>
+            <div className="text-2xl font-display font-black text-gold">{formatCompactUsd(platformStats.totalMcUsd)}</div>
             <div className="text-xs text-muted mt-1">Total market cap generated</div>
           </div>
         </section>

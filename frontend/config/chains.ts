@@ -6,6 +6,7 @@ export interface ChainUiConfig {
   nativeCurrencyLabel: string;
   wethAddress: `0x${string}`;
   factoryAddress: `0x${string}`;
+  feeLockerAddress: `0x${string}`; // new — needed by ClaimFeesPanel for collectAndDistribute / setCreatorBurnBps / getPositionStats
   disperseAddress: `0x${string}`;
   swapRouterAddress: `0x${string}`;
   uniswapFactoryAddress: `0x${string}`;
@@ -29,12 +30,13 @@ export interface ChainUiConfig {
 export const chains: ChainUiConfig[] = [
   {
     slug: "robinhood",
-    name: "Robinhood Chain",
+    name: "HoodXchange",
     chainId: 4663,
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
-    factoryAddress: "0xF37C3fC6424E7E1E85De458a075cF01A515B313b",
+    factoryAddress: "0x60509966a89415A13bF95AaE888657cF04c9d2C6", // v3 — burn-enabled FeeLocker
+    feeLockerAddress: "0x0cBf29015b54b1042C3A91af5E69Fccd8782719f", // deployed alongside v3 factory above
     disperseAddress: "0xaA2114E24E67635555e0f252E30Fc89f4300D1f1",
     swapRouterAddress: "0xCaf681a66D020601342297493863E78C959E5cb2",
     uniswapFactoryAddress: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
@@ -57,12 +59,13 @@ export const chains: ChainUiConfig[] = [
 
   {
     slug: "robinhood-testnet",
-    name: "Robinhood Testnet",
+    name: "HoodXchange Testnet",
     chainId: 46630,
     rpcUrl: "https://rpc.testnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
     wethAddress: "0x0000000000000000000000000000000000000000", // fill in with your actual testnet WETH address
     factoryAddress: "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd",
+    feeLockerAddress: "0x0000000000000000000000000000000000000000", // fill in once a v3 factory is deployed on testnet too
     disperseAddress: "0x9D561F8Faf4C78Eb0C6951A2256a43Bce0c1cf23",
     swapRouterAddress: "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
     uniswapFactoryAddress: "0x19af36108D7c16026e37e7973274a0Ba1FD46380",

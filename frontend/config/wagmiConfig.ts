@@ -3,7 +3,7 @@ import { getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { chains } from "@/config/chains";
 
 export const wagmiConfig = getDefaultConfig({
-  appName: "Launchpad",
+  appName: "HoodXchange",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
   chains: chains.map((c) => ({
     id: c.chainId,
