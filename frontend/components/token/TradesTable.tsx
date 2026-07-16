@@ -1,70 +1,73 @@
+// components/token/TradesTable.tsx
+"use client";
+
+import { useTradesHistory } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
 
-interface Swap {
-  id: number;
-  sender: string;
-  amount0: string;
-  amount1: string;
-  tx_hash: string;
-  timestamp: string;
-}
+const TYPE_STYLE: Record<string, string> = {
+  buy: "text-green-lite",
+  sell: "text-red-400",
+  burn: "text-orange-400",
+};
 
-function shortenAddress(addr: string) {
+function shortAddr(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
 export function TradesTable({
-  swaps,
-  projectTokenIsToken0,
   chain,
+  launchId,
+  projectTokenIsToken0,
+  symbol,
 }: {
-  swaps: Swap[];
-  projectTokenIsToken0: boolean;
   chain: ChainUiConfig;
+  launchId: number;
+  projectTokenIsToken0: boolean;
+  symbol: string;
 }) {
-  const sorted = [...swaps].reverse(); // most recent first
+  const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
 
-  if (sorted.length === 0) {
-    return <p className="text-muted text-sm">No trades yet.</p>;
-  }
+  if (isLoading) return <p className="text-muted text-sm">Loading trades…</p>;
+  if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
 
   return (
-    <div className="border border-line rounded-panel bg-grad-panel overflow-hidden">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-muted border-b border-line">
-            <th className="px-4 py-3 font-medium">Side</th>
-            <th className="px-4 py-3 font-medium">Trader</th>
-            <th className="px-4 py-3 font-medium">Time</th>
-            <th className="px-4 py-3 font-medium">Tx</th>
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-left text-muted text-xs border-b border-line">
+          <th className="py-2">Type</th>
+          <th className="py-2">Wallet</th>
+          <th className="py-2 text-right">{symbol} Amount</th>
+          <th className="py-2 text-right">ETH</th>
+          <th className="py-2 text-right">Time</th>
+          <th className="py-2 text-right">Tx</th>
+        </tr>
+      </thead>
+      <tbody>
+        {trades.map((t, i) => (
+          <tr key={i} className="border-b border-line/50">
+            <td className={`py-2 font-bold capitalize ${TYPE_STYLE[t.type]}`}>
+              {t.type}
+              {t.type === "burn" && t.source === "auto_claim" && (
+                <span className="ml-1 text-[10px] text-muted font-normal">(auto)</span>
+              )}
+            </td>
+            <td className="py-2 font-mono text-muted">{shortAddr(t.wallet)}</td>
+            <td className="py-2 text-right font-mono">{t.tokenAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+            <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
+            <td className="py-2 text-right text-muted text-xs">{new Date(t.timestamp).toLocaleTimeString()}</td>
+            <td className="py-2 text-right">
+              <a
+                href={`${chain.explorerUrl}/tx/${t.txHash}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-gold text-xs hover:underline"
+              >
+                ↗
+              </a>
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {sorted.map((s) => {
-            const projectAmount = projectTokenIsToken0 ? BigInt(s.amount0) : BigInt(s.amount1);
-            const isBuy = projectAmount < 0n; // pool paid out the project token → someone bought it
-            return (
-              <tr key={s.id} className="border-b border-line/50 last:border-0">
-                <td className={`px-4 py-3 font-bold ${isBuy ? "text-green-lite" : "text-red-400"}`}>
-                  {isBuy ? "Buy" : "Sell"}
-                </td>
-                <td className="px-4 py-3 font-mono text-muted">{shortenAddress(s.sender)}</td>
-                <td className="px-4 py-3 text-muted">{new Date(s.timestamp).toLocaleTimeString()}</td>
-                <td className="px-4 py-3">
-                  <a
-                    href={`${chain.explorerUrl}/tx/${s.tx_hash}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-gold-lite hover:text-gold font-mono text-xs"
-                  >
-                    {s.tx_hash.slice(0, 10)}…
-                  </a>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+        ))}
+      </tbody>
+    </table>
   );
 }

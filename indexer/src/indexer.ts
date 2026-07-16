@@ -79,6 +79,9 @@ async function indexChain(cfg: (typeof chains)[number]) {
         tx_hash: log.transactionHash!,
         block_number: log.blockNumber!.toString(),
         timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+        // Matches LaunchFactory's own `token < address(weth)` check exactly —
+        // computed here once instead of every client re-deriving it via an RPC call.
+        project_token_is_token0: BigInt(getAddress(token)) < BigInt(getAddress(cfg.wethAddress)),
       },
       { onConflict: "chain_id,position_id" }
     );
@@ -178,7 +181,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
     for (const log of swapLogs) {
       if (log.eventName !== "Swap") continue;
-      const { sender, amount0, amount1, sqrtPriceX96, tick } = log.args as any;
+      const { sender, recipient, amount0, amount1, sqrtPriceX96, tick } = log.args as any;
       const launchId = poolToLaunchId.get(getAddress(log.address));
       if (!launchId) continue;
 
@@ -190,6 +193,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
           launch_id: launchId,
           pool_address: getAddress(log.address),
           sender: getAddress(sender),
+          recipient: getAddress(recipient), // the real trader — sender is always the router
           amount0: (amount0 as bigint).toString(),
           amount1: (amount1 as bigint).toString(),
           sqrt_price_x96: (sqrtPriceX96 as bigint).toString(),
@@ -208,8 +212,26 @@ async function indexChain(cfg: (typeof chains)[number]) {
     // ERC20Burnable.burn()/burnFrom() both just call _burn(), which emits a
     // plain Transfer(from, address(0), amount) — no dedicated Burn event —
     // so we watch every known project token for transfers into 0x0.
+    //
+    // Classification: if `from` is the FeeLocker contract itself, this burn
+    // originated inside collectAndDistribute() as the creator's configured
+    // auto-burn-on-claim allocation. Any other `from` is a spontaneous,
+    // holder-initiated burn from the Buy/Sell/Burn panel calling burn()
+    // directly on their own balance. `feeLockerAddress` is already resolved
+    // above in section 2, so this costs zero extra RPC calls.
     const tokenAddresses = knownLaunches.map((l) => getAddress(l.token_address) as `0x${string}`);
     const tokenToLaunchId = new Map(knownLaunches.map((l) => [getAddress(l.token_address), l.id]));
+
+    // Pre-fetch launch -> fee_locker_position id so auto-claim burns can be
+    // linked back to their position without a per-row query.
+    const launchIds = knownLaunches.map((l) => l.id);
+    const { data: feeLockerPositionRows } = await supabase
+      .from("fee_locker_positions")
+      .select("id, launch_id")
+      .in("launch_id", launchIds);
+    const launchToFeeLockerPositionId = new Map(
+      (feeLockerPositionRows ?? []).map((r) => [r.launch_id, r.id])
+    );
 
     const transferLogs = await client.getLogs({
       address: tokenAddresses,
@@ -229,6 +251,11 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
       const block = await client.getBlock({ blockNumber: log.blockNumber! });
 
+      const isAutoClaimBurn = getAddress(from) === feeLockerAddress;
+      const feeLockerPositionId = isAutoClaimBurn
+        ? launchToFeeLockerPositionId.get(launchId) ?? null
+        : null;
+
       const { error } = await supabase.from("token_burns").upsert(
         {
           chain_id: chainRow.id,
@@ -240,6 +267,9 @@ async function indexChain(cfg: (typeof chains)[number]) {
           log_index: log.logIndex!,
           block_number: log.blockNumber!.toString(),
           timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+          source: isAutoClaimBurn ? "auto_claim" : "spontaneous",
+          fee_locker_position_id: feeLockerPositionId,
+          claim_tx_hash: isAutoClaimBurn ? log.transactionHash! : null,
         },
         { onConflict: "tx_hash,log_index" }
       );

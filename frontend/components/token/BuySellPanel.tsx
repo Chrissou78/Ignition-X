@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAccount, useBalance, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import {
+  useAccount,
+  useBalance,
+  useChainId,
+  useSwitchChain,
+  useReadContract,
+  useWriteContract,
+  useWaitForTransactionReceipt,
+} from "wagmi";
 import { parseEther, formatEther } from "viem";
 import { erc20Abi, swapRouter02Abi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -18,7 +26,7 @@ export function BuySellPanel({
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
-  price: number | null; // project token price in ETH terms
+  price: number | null;
   wethUsdPrice: number | undefined;
 }) {
   const { address, isConnected } = useAccount();
@@ -26,16 +34,28 @@ export function BuySellPanel({
   const [amount, setAmount] = useState("");
   const [percentages, setPercentages] = useState(DEFAULT_PERCENTAGES);
   const [editingPct, setEditingPct] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const routerAddress = chain.swapRouterAddress;
   const isBuy = side === "buy";
   const tokenIn = isBuy ? chain.wethAddress : tokenAddress;
   const tokenOut = isBuy ? tokenAddress : chain.wethAddress;
 
-  // Native ETH balance — used on the buy side.
+  // Chain-mismatch guard. NOTE: ChainUiConfig's numeric chain id field is
+  // called `chainId`, not `id` — using `chain.id` here was the actual bug
+  // behind "Chain not configured": it silently passed `undefined` to
+  // switchChainAsync, which wagmi rejects immediately since `undefined`
+  // isn't in the chains array registered in providers.tsx.
+  const walletChainId = useChainId();
+  const { switchChainAsync } = useSwitchChain();
+  const ensureCorrectChain = async () => {
+    if (walletChainId !== chain.chainId) {
+      await switchChainAsync({ chainId: chain.chainId });
+    }
+  };
+
   const nativeBalance = useBalance({ address, query: { enabled: isBuy && !!address } });
 
-  // Project-token ERC-20 balance — used on the sell side.
   const { data: tokenBalance, refetch: refetchTokenBalance } = useReadContract({
     address: tokenAddress,
     abi: erc20Abi,
@@ -44,8 +64,11 @@ export function BuySellPanel({
     query: { enabled: !isBuy && !!address },
   });
 
-  // Allowance only matters when selling the project token.
-  const { data: allowance, refetch: refetchAllowance } = useReadContract({
+  const {
+    data: allowance,
+    isLoading: allowanceLoading,
+    refetch: refetchAllowance,
+  } = useReadContract({
     address: tokenAddress,
     abi: erc20Abi,
     functionName: "allowance",
@@ -68,7 +91,7 @@ export function BuySellPanel({
   const handlePercentClick = (pct: number) => {
     const wei = (rawBalanceWei * BigInt(Math.round(pct * 100))) / 10_000n;
     setAmount(formatEther(wei));
-  }
+  };
 
   const handlePctEdit = (index: number, value: string) => {
     const n = Math.min(Math.max(Number(value) || 0, 1), 100);
@@ -77,10 +100,17 @@ export function BuySellPanel({
     setPercentages(next);
   };
 
+  const handleSideChange = (next: "buy" | "sell") => {
+    setSide(next);
+    setAmount("");
+    setErrorMsg(null);
+  };
+
   const {
     writeContract: approve,
     data: approveHash,
     isPending: isApproving,
+    error: approveError,
     reset: resetApprove,
   } = useWriteContract();
   const { isLoading: isApproveConfirming, isSuccess: approveSucceeded } = useWaitForTransactionReceipt({
@@ -92,6 +122,7 @@ export function BuySellPanel({
     writeContract: swap,
     data: swapHash,
     isPending: isSwapping,
+    error: swapError,
     reset: resetSwap,
   } = useWriteContract();
   const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({
@@ -99,15 +130,18 @@ export function BuySellPanel({
     query: { enabled: !!swapHash },
   });
 
-  // The missing link: wagmi's useReadContract for `allowance` never knows
-  // the approve tx landed on its own. Without this, `allowance` stays at its
-  // pre-approval value forever, `needsApproval` never flips to false, and
-  // the button appears stuck on "Approve" even though it already succeeded
-  // on-chain. Same idea for balances after a swap confirms.
+  useEffect(() => {
+    if (approveError) setErrorMsg(approveError.message.split("\n")[0]);
+  }, [approveError]);
+  useEffect(() => {
+    if (swapError) setErrorMsg(swapError.message.split("\n")[0]);
+  }, [swapError]);
+
   useEffect(() => {
     if (approveSucceeded) {
       refetchAllowance();
-      resetApprove(); // clear the old hash so a stale receipt can't re-trigger this
+      resetApprove();
+      setErrorMsg(null);
     }
   }, [approveSucceeded, refetchAllowance, resetApprove]);
 
@@ -118,46 +152,82 @@ export function BuySellPanel({
       nativeBalance.refetch();
       resetSwap();
       setAmount("");
+      setErrorMsg(null);
     }
   }, [swapSucceeded, refetchAllowance, refetchTokenBalance, resetSwap]);
 
-  const amountWei = amount ? parseEther(amount) : 0n;
-  const needsApproval = !isBuy && allowance !== undefined && amountWei > 0n && (allowance as bigint) < amountWei;
+  let amountWei = 0n;
+  try {
+    amountWei = amount ? parseEther(amount) : 0n;
+  } catch {
+    amountWei = 0n;
+  }
 
-  const handleApprove = () => {
-    approve({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [routerAddress, amountWei] });
+  const needsApproval =
+    !isBuy &&
+    amountWei > 0n &&
+    (allowanceLoading || allowance === undefined || (allowance as bigint) < amountWei);
+
+  const handleApprove = async () => {
+    setErrorMsg(null);
+    try {
+      await ensureCorrectChain();
+      approve({
+        address: tokenAddress,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [routerAddress, amountWei],
+        chainId: chain.chainId,
+      });
+    } catch (e: any) {
+      setErrorMsg(e?.shortMessage ?? e?.message?.split("\n")[0] ?? "Failed to switch network.");
+    }
   };
 
-  const handleSwap = () => {
-    if (!address || amountWei === 0n) return;
-    swap({
-      address: routerAddress,
-      abi: swapRouter02Abi,
-      functionName: "exactInputSingle",
-      args: [{
-        tokenIn,
-        tokenOut,
-        fee: POOL_FEE,
-        recipient: address,
-        amountIn: amountWei,
-        amountOutMinimum: 0n,
-        sqrtPriceLimitX96: 0n,
-      }],
-      value: isBuy ? amountWei : 0n,
-    });
+  const handleSwap = async () => {
+    if (!address) {
+      setErrorMsg("Wallet not connected.");
+      return;
+    }
+    if (amountWei === 0n) {
+      setErrorMsg("Enter an amount first.");
+      return;
+    }
+    setErrorMsg(null);
+    try {
+      await ensureCorrectChain();
+      swap({
+        address: routerAddress,
+        abi: swapRouter02Abi,
+        functionName: "exactInputSingle",
+        args: [{
+          tokenIn,
+          tokenOut,
+          fee: POOL_FEE,
+          recipient: address,
+          amountIn: amountWei,
+          amountOutMinimum: 0n,
+          sqrtPriceLimitX96: 0n,
+        }],
+        value: isBuy ? amountWei : 0n,
+        chainId: chain.chainId,
+      });
+    } catch (e: any) {
+      setErrorMsg(e?.shortMessage ?? e?.message?.split("\n")[0] ?? "Failed to switch network.");
+    }
   };
 
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-5">
       <div className="flex gap-2 mb-4">
         <button
-          onClick={() => setSide("buy")}
+          onClick={() => handleSideChange("buy")}
           className={`flex-1 py-2 rounded-full text-sm font-bold ${side === "buy" ? "bg-grad-gold text-[#241708]" : "bg-bg/70 text-muted border border-line"}`}
         >
           Buy
         </button>
         <button
-          onClick={() => setSide("sell")}
+          onClick={() => handleSideChange("sell")}
           className={`flex-1 py-2 rounded-full text-sm font-bold ${side === "sell" ? "bg-grad-gold text-[#241708]" : "bg-bg/70 text-muted border border-line"}`}
         >
           Sell
@@ -216,6 +286,7 @@ export function BuySellPanel({
         </div>
       )}
 
+      {errorMsg && <p role="alert" className="text-center text-red-400 text-xs mt-3">{errorMsg}</p>}
       {swapSucceeded && <p className="text-center text-green-lite text-sm mt-3">Swap confirmed ✓</p>}
     </div>
   );

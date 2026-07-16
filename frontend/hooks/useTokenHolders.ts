@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
@@ -14,6 +14,7 @@ export function useTokenHolders(
   limit = 20
 ) {
   const queryClient = useQueryClient();
+  const instanceId = useId(); // unique per mounted component using this hook
   const queryKey = ["holders", launchId, projectTokenIsToken0, limit];
 
   const query = useQuery<HolderRow[]>({
@@ -33,14 +34,14 @@ export function useTokenHolders(
     },
   });
 
-  // Holders are derived from swaps, so any new swap row landing in Supabase
-  // should invalidate this query — this makes the holders list update live
-  // instead of waiting on Blockscout's own lagging indexer.
   useEffect(() => {
     if (launchId === undefined) return;
 
+    // Channel name now includes instanceId so two components watching the
+    // same launchId (e.g. TopHoldersMini + the full Holders tab) each get
+    // their own channel instead of colliding on a shared, already-subscribed one.
     const channel = supabase
-      .channel(`holders-swaps-${launchId}`)
+      .channel(`holders-swaps-${launchId}-${instanceId}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "swaps", filter: `launch_id=eq.${launchId}` },
@@ -53,7 +54,7 @@ export function useTokenHolders(
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [launchId, projectTokenIsToken0, limit]);
+  }, [launchId, projectTokenIsToken0, limit, instanceId]);
 
   return query;
 }

@@ -146,40 +146,25 @@ export default function CreateTokenPage() {
 
     (async () => {
       setMetaStatus("saving");
-      try {
-        // Metadata rows are keyed by the internal Supabase chains.id, not the
-        // on-chain chainId — those are two different numbers (e.g. 184 vs
-        // 4663). Passing chainConfig.chainId here was the bug that silently
-        // orphaned every metadata row: getToken()/getLaunches() filter on
-        // chains.id, so nothing ever joined and logo/banner/description/
-        // socials all rendered blank regardless of what was uploaded.
         const { data: chainRow, error: chainRowError } = await supabase
-          .from("chains")
-          .select("id")
-          .eq("slug", chainConfig.slug)
-          .single();
-        if (chainRowError || !chainRow) throw chainRowError ?? new Error("Unknown chain");
+        .from("chains").select("id").eq("slug", chainConfig.slug).single();
+        if (chainRowError || !chainRow) { setMetaStatus("failed"); router.push(`/${chainConfig.slug}/token/${launchedToken}`); return; }
 
-        const logoUrl = logoFile ? await uploadTokenMedia(logoFile, launchedToken, "logo") : undefined;
-        const bannerUrl = bannerFile ? await uploadTokenMedia(bannerFile, launchedToken, "banner") : undefined;
-        await saveLaunchMetadata({
-          chainId: chainRow.id,
-          tokenAddress: launchedToken,
-          description: description || undefined,
-          logoUrl,
-          bannerUrl,
-          websiteUrl: website || undefined,
-          twitterUrl: twitter || undefined,
-          telegramUrl: telegram || undefined,
-          discordUrl: discord || undefined,
-        });
+        let logoUrl: string | undefined;
+        let bannerUrl: string | undefined;
+        try { if (logoFile) logoUrl = await uploadTokenMedia(logoFile, launchedToken, "logo"); }
+        catch (e) { console.error("Logo upload failed:", e); }
+        try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
+        catch (e) { console.error("Banner upload failed:", e); }
+
+        try {
+        await saveLaunchMetadata({ chainId: chainRow.id, tokenAddress: launchedToken, description, logoUrl, bannerUrl, websiteUrl: website, twitterUrl: twitter, telegramUrl: telegram, discordUrl: discord });
         setMetaStatus("done");
-      } catch (err) {
+        } catch (err) {
         console.error("Metadata save failed:", err);
         setMetaStatus("failed");
-      } finally {
+        }
         router.push(`/${chainConfig.slug}/token/${launchedToken}`);
-      }
     })();
   }, [launchedToken, chainConfig]);
 

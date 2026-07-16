@@ -1,3 +1,4 @@
+// hooks/useLaunchesWithStats.ts
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
@@ -6,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { useLaunches } from "@/hooks/useLaunches";
 import { useTokenMarketCaps, MarketCapInfo } from "@/hooks/useTokenMarketCap";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { useEthCollected } from "@/hooks/useEthCollected";
 import { bondingPercent } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
 
@@ -14,14 +16,21 @@ export type LaunchStatus = "new" | "graduating" | "graduated" | null;
 export interface EnrichedLaunch extends LaunchListRow {
   marketCapUsd: number | null;
   bondingPct: number;
+  ethCollected: number | null;
+  lastActivityAt: string;
   change24h: number | null;
   swapCount24h: number;
   status: LaunchStatus;
   isHot: boolean;
 }
 
-const NEW_THRESHOLD_HOURS = 6;
-const GRADUATING_THRESHOLD_PCT = 70;
+// Status thresholds now reflect real net ETH contributed to the pool,
+// not bonding-curve tick position, per the actual product definitions:
+// new = launched in the last 24h, graduating = passed 2 ETH net
+// contribution, graduated = passed 4.2 ETH net contribution.
+const NEW_THRESHOLD_HOURS = 24;
+const GRADUATING_ETH_THRESHOLD = 2;
+const GRADUATED_ETH_THRESHOLD = 4.2;
 const HOT_SWAP_THRESHOLD = 5;
 
 export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
@@ -33,9 +42,8 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   const wethUsdPrice = prices?.[chain!.wethAddress.toLowerCase()];
 
   const marketCaps = useTokenMarketCaps(chain, launches, wethUsdPrice);
+  const ethCollectedMap = useEthCollected(chain, launches);
 
-  // Chain row id is needed for both RPCs below — small extra round trip,
-  // cached hard since it never changes for a given slug.
   const chainRowQuery = useQuery({
     queryKey: ["chainRow", chain?.slug],
     queryFn: async () => {
@@ -69,6 +77,18 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
     refetchInterval: 30000,
   });
 
+  // New: last-activity timestamp per launch, used to rank the "All" tab.
+  const lastActivityQuery = useQuery({
+    queryKey: ["lastActivity", chainId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_last_activity", { p_chain_id: chainId });
+      if (error) throw error;
+      return new Map<number, string>((data ?? []).map((r: any) => [r.launch_id, r.last_activity_at]));
+    },
+    enabled: chainId !== undefined,
+    refetchInterval: 30000,
+  });
+
   const enriched = useMemo<EnrichedLaunch[]>(() => {
     if (!launches) return [];
 
@@ -86,24 +106,28 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       }
 
       const swapCount24h = swapCountQuery.data?.get(launch.id) ?? 0;
+      const ethCollected = ethCollectedMap.get(launch.id) ?? null;
+      const lastActivityAt = lastActivityQuery.data?.get(launch.id) ?? launch.timestamp;
 
       const ageHours = (Date.now() - new Date(launch.timestamp).getTime()) / 3_600_000;
       let status: LaunchStatus = null;
-      if (bondingPct >= 99.9) status = "graduated";
-      else if (bondingPct >= GRADUATING_THRESHOLD_PCT) status = "graduating";
+      if (ethCollected !== null && ethCollected >= GRADUATED_ETH_THRESHOLD) status = "graduated";
+      else if (ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
       else if (ageHours <= NEW_THRESHOLD_HOURS) status = "new";
 
       return {
         ...launch,
         marketCapUsd: mc?.marketCapUsd ?? null,
         bondingPct,
+        ethCollected,
+        lastActivityAt,
         change24h,
         swapCount24h,
         status,
         isHot: swapCount24h >= HOT_SWAP_THRESHOLD,
       };
     });
-  }, [launches, marketCaps, baselineQuery.data, swapCountQuery.data]);
+  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data]);
 
   const mostWanted = useMemo(() => {
     if (enriched.length === 0) return null;

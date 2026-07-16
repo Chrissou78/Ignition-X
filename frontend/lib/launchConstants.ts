@@ -1,3 +1,5 @@
+import { tickToPrice } from "@/lib/uniswapMath";
+
 export const TICK_LOWER_BELOW = -204200;
 export const TICK_UPPER_BELOW = -46000;
 export const TICK_LOWER_ABOVE = 46000;
@@ -12,4 +14,9 @@ export function bondingPercent(tick: number, projectTokenIsToken0: boolean): num
     ? ((tick - TICK_LOWER_BELOW) / (TICK_UPPER_BELOW - TICK_LOWER_BELOW)) * 100
     : ((TICK_UPPER_ABOVE - tick) / (TICK_UPPER_ABOVE - TICK_LOWER_ABOVE)) * 100;
   return Math.min(Math.max(pct, 0), 100);
+}
+
+export function initialMarketCapWeth(projectTokenIsToken0: boolean): number {
+  const initialTick = projectTokenIsToken0 ? TICK_LOWER_BELOW : TICK_UPPER_ABOVE;
+  return tickToPrice(initialTick, projectTokenIsToken0) * PROJECT_SUPPLY;
 }

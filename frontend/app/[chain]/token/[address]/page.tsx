@@ -16,7 +16,6 @@ import { BuySellPanel } from "@/components/token/BuySellPanel";
 import { PriceChart } from "@/components/token/PriceChart";
 import { TopHoldersMini } from "@/components/token/TopHoldersMini";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
-import { BurnPanel } from "@/components/token/BurnPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -91,8 +90,14 @@ export default function TokenDetailPage() {
                 />
               </div>
               <div>
+                {/* Buy / Sell / Burn — spontaneous burning now lives here,
+                    available to any holder, not just the creator. */}
                 <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
                 <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0!} />
+                {/* Creator-only: claim accrued fees. The auto-burn-on-claim
+                    allocation (creatorBurnBps) and its statistics belong to
+                    this panel's settings UI — pending a follow-up update
+                    to ClaimFeesPanel.tsx to surface getPositionStats(). */}
                 <ClaimFeesPanel
                   chain={chainConfig}
                   positionId={token.position_id}
@@ -100,7 +105,6 @@ export default function TokenDetailPage() {
                   projectTokenIsToken0={projectTokenIsToken0}
                   isCreator={isCreator}
                 />
-                <BurnPanel tokenAddress={tokenAddress} symbol={token.symbol} isCreator={isCreator} />
               </div>
             </div>
 
