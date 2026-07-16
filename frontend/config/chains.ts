@@ -34,7 +34,7 @@ export const chains: ChainUiConfig[] = [
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
-    factoryAddress: "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
+    factoryAddress: "0xF37C3fC6424E7E1E85De458a075cF01A515B313b",
     disperseAddress: "0xaA2114E24E67635555e0f252E30Fc89f4300D1f1",
     swapRouterAddress: "0xCaf681a66D020601342297493863E78C959E5cb2",
     uniswapFactoryAddress: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",

@@ -1,7 +1,9 @@
-const hre = require("hardhat");
+import hre from "hardhat";
 
 async function main() {
-  const Factory = await hre.ethers.getContractFactory("LaunchFactory");
+  const { ethers } = await hre.network.connect();
+
+  const Factory = await ethers.getContractFactory("LaunchFactory");
   const factory = await Factory.deploy(
     "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA", // uniswapFactory
     "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3", // positionManager
@@ -13,4 +15,8 @@ async function main() {
   await factory.waitForDeployment();
   console.log("LaunchFactory deployed at:", await factory.getAddress());
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

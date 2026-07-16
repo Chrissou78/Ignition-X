@@ -2,6 +2,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export { INonfungiblePositionManager__factory } from './INonfungiblePositionManager__factory.js';
+export { ISwapRouter02__factory } from './ISwapRouter02__factory.js';
 export { IUniswapV3Factory__factory } from './IUniswapV3Factory__factory.js';
 export { IUniswapV3Pool__factory } from './IUniswapV3Pool__factory.js';
 export { IWETH9__factory } from './IWETH9__factory.js';

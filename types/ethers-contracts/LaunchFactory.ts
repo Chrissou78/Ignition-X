@@ -6,7 +6,7 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface LaunchFactoryInterface extends Interface {
-    getFunction(nameOrSignature: "POOL_FEE" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
+    getFunction(nameOrSignature: "POOL_FEE" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "swapRouter" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
 
     getEvent(nameOrSignatureOrTopic: "OwnershipTransferStarted" | "OwnershipTransferred" | "TokenLaunched"): EventFragment;
 
@@ -17,7 +17,7 @@ encodeFunctionData(functionFragment: 'TICK_LOWER_BELOW', values?: undefined): st
 encodeFunctionData(functionFragment: 'TICK_UPPER_ABOVE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_UPPER_BELOW', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
-encodeFunctionData(functionFragment: 'createToken', values: [string, string]): string;
+encodeFunctionData(functionFragment: 'createToken', values: [string, string, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'feeLocker', values?: undefined): string;
 encodeFunctionData(functionFragment: 'lastLaunchAt', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'launchCooldown', values?: undefined): string;
@@ -32,6 +32,7 @@ encodeFunctionData(functionFragment: 'setFeeLockerPlatformRecipient', values: [A
 encodeFunctionData(functionFragment: 'setLaunchCooldown', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setLaunchFee', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setMinWalletBalance', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'swapRouter', values?: undefined): string;
 encodeFunctionData(functionFragment: 'tickerTaken', values: [BytesLike]): string;
 encodeFunctionData(functionFragment: 'transferFeeLockerOwnership', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
@@ -61,6 +62,7 @@ decodeFunctionResult(functionFragment: 'setFeeLockerPlatformRecipient', data: By
 decodeFunctionResult(functionFragment: 'setLaunchCooldown', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLaunchFee', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setMinWalletBalance', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'swapRouter', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'tickerTaken', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferFeeLockerOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
@@ -197,7 +199,7 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
 
     
     createToken: TypedContractMethod<
-      [name: string, symbol: string, ],
+      [name: string, symbol: string, firstBuyAmount: BigNumberish, ],
       [[string, bigint] & {token: string, positionId: bigint }],
       'payable'
     >
@@ -316,6 +318,14 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
 
     
+    swapRouter: TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >
+    
+
+    
     tickerTaken: TypedContractMethod<
       [arg0: BytesLike, ],
       [boolean],
@@ -402,7 +412,7 @@ getFunction(nameOrSignature: 'acceptOwnership'): TypedContractMethod<
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'createToken'): TypedContractMethod<
-      [name: string, symbol: string, ],
+      [name: string, symbol: string, firstBuyAmount: BigNumberish, ],
       [[string, bigint] & {token: string, positionId: bigint }],
       'payable'
     >;
@@ -475,6 +485,11 @@ getFunction(nameOrSignature: 'setMinWalletBalance'): TypedContractMethod<
       [newMin: BigNumberish, ],
       [void],
       'nonpayable'
+    >;
+getFunction(nameOrSignature: 'swapRouter'): TypedContractMethod<
+      [],
+      [string],
+      'view'
     >;
 getFunction(nameOrSignature: 'tickerTaken'): TypedContractMethod<
       [arg0: BytesLike, ],

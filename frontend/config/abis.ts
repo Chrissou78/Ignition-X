@@ -105,6 +105,7 @@ export const launchFactoryAbi = [
     inputs: [
       { name: "name", type: "string" },
       { name: "symbol", type: "string" },
+      { name: "firstBuyAmount", type: "uint256" },
     ],
     outputs: [
       { name: "token", type: "address" },
