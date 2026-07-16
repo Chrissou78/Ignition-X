@@ -61,9 +61,14 @@ export function BuySellPanel({
     ? (wethUsdPrice ? balanceTokens * wethUsdPrice : null)
     : (price && wethUsdPrice ? balanceTokens * price * wethUsdPrice : null);
 
+  const rawBalanceWei = isBuy
+    ? (nativeBalance.data?.value ?? 0n)
+    : ((tokenBalance as bigint | undefined) ?? 0n);
+
   const handlePercentClick = (pct: number) => {
-    setAmount((balanceTokens * (pct / 100)).toFixed(6));
-  };
+    const wei = (rawBalanceWei * BigInt(Math.round(pct * 100))) / 10_000n;
+    setAmount(formatEther(wei));
+  }
 
   const handlePctEdit = (index: number, value: string) => {
     const n = Math.min(Math.max(Number(value) || 0, 1), 100);
