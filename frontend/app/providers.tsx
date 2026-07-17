@@ -1,14 +1,19 @@
 "use client";
 
+import { useMemo } from "react";
 import { WagmiProvider, createConfig, http } from "wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import "@rainbow-me/rainbowkit/styles.css";
+import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
+import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
+import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
+import "@solana/wallet-adapter-react-ui/styles.css";
 import { chains } from "@/config/chains";
 import { rhWalletTheme } from "@/config/walletTheme";
 
 export const wagmiConfig = getDefaultConfig({
-  appName: "Launchpad",
+  appName: "HoodXchange",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
   chains: chains.map((c) => ({
     id: c.chainId,
@@ -21,11 +26,24 @@ export const wagmiConfig = getDefaultConfig({
 
 const queryClient = new QueryClient();
 
+// Swap for a paid RPC (Helius/QuickNode/Alchemy) before production —
+// the public mainnet-beta endpoint rate-limits aggressively under real traffic.
+const SOLANA_RPC_ENDPOINT =
+  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+
 export function Providers({ children }: { children: React.ReactNode }) {
+  const solanaWallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
+
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider theme={rhWalletTheme}>{children}</RainbowKitProvider>
+        <RainbowKitProvider theme={rhWalletTheme}>
+          <ConnectionProvider endpoint={SOLANA_RPC_ENDPOINT}>
+            <WalletProvider wallets={solanaWallets} autoConnect={false}>
+              <WalletModalProvider>{children}</WalletModalProvider>
+            </WalletProvider>
+          </ConnectionProvider>
+        </RainbowKitProvider>
       </QueryClientProvider>
     </WagmiProvider>
   );

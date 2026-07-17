@@ -18,6 +18,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   useEffect(() => {
     if (!isConnected) return;
     if (lastSynced.current === chainId) return;
+    if (pathname === "/bridge") return; // bridge is chain-agnostic — never auto-redirect off it
 
     const target = chains.find((c) => c.chainId === chainId);
     if (!target) return;
@@ -51,6 +52,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           <Link href={`/${activeChainSlug}/swap`} className="transition-colors hover:text-gold-lite">Swap</Link>
           <Link href={`/${activeChainSlug}/stake`} className="transition-colors hover:text-gold-lite">Stake</Link>
           <Link href={`/${activeChainSlug}/disperse`} className="transition-colors hover:text-gold-lite">Disperse</Link>
+          <Link href="/bridge" className="transition-colors hover:text-gold-lite">Bridge</Link>
         </nav>
 
         <div className="ml-auto">
@@ -58,6 +60,5 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </div>
       </div>
     </header>
-
   );
 }
