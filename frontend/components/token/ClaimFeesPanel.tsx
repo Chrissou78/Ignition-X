@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
-import { formatEther } from "viem";
 import { feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { usePendingFees } from "@/hooks/usePendingFees";
@@ -14,31 +13,36 @@ export function ClaimFeesPanel({
   chain,
   positionId,
   symbol,
+  decimals = 18,
   projectTokenIsToken0,
   isCreator,
 }: {
   chain: ChainUiConfig;
   positionId: bigint | number | undefined;
   symbol: string;
+  decimals?: number;
   projectTokenIsToken0: boolean | null;
   isCreator: boolean;
 }) {
   const { address } = useAccount();
   const feeLockerAddress = chain.feeLockerAddress;
 
+  // Normalize once — every downstream read/write needs a plain bigint,
+  // not the wider bigint|number|undefined union the prop is typed as.
+  const positionIdBigInt = positionId !== undefined ? BigInt(positionId) : undefined;
+
   const { pendingToken, pendingWeth, refetch: refetchPending } = usePendingFees(
     chain,
-    positionId,
+    positionIdBigInt,
     projectTokenIsToken0
   );
 
-  // --- Lifetime statistics: visible to any viewer, not gated by isCreator ---
   const { data: statsRaw, refetch: refetchStats } = useReadContract({
     address: feeLockerAddress,
     abi: feeLockerAbi,
     functionName: "getPositionStats",
-    args: positionId !== undefined ? [positionId] : undefined,
-    query: { enabled: positionId !== undefined },
+    args: positionIdBigInt !== undefined ? [positionIdBigInt] : undefined,
+    query: { enabled: positionIdBigInt !== undefined },
   });
 
   const stats = statsRaw
@@ -52,15 +56,11 @@ export function ClaimFeesPanel({
       }
     : null;
 
-  // Local editable value for the burn-allocation slider, seeded from the
-  // on-chain value once loaded, then only overwritten by the on-chain
-  // value again after a successful setCreatorBurnBps confirmation.
   const [burnPct, setBurnPct] = useState<number>(0);
   useEffect(() => {
     if (stats) setBurnPct(stats.creatorBurnBps / 100);
   }, [stats?.creatorBurnBps]);
 
-  // --- Claim ---------------------------------------------------------------
   const { writeContract: claim, data: claimHash, isPending: isClaiming, reset: resetClaim } = useWriteContract();
   const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({
     hash: claimHash,
@@ -76,17 +76,16 @@ export function ClaimFeesPanel({
   }, [claimSucceeded, refetchPending, refetchStats, resetClaim]);
 
   const handleClaim = () => {
-    if (positionId === undefined) return;
+    if (positionIdBigInt === undefined) return;
     claim({
       address: feeLockerAddress,
       abi: feeLockerAbi,
       functionName: "collectAndDistribute",
-      args: [positionId],
-      chainId: chain.id,
+      args: [positionIdBigInt],
+      chainId: chain.chainId,
     });
   };
 
-  // --- Burn-allocation setting ---------------------------------------------
   const {
     writeContract: setBurnBps,
     data: setBurnHash,
@@ -106,14 +105,14 @@ export function ClaimFeesPanel({
   }, [setBurnSucceeded, refetchStats, resetSetBurn]);
 
   const handleSaveBurnPct = () => {
-    if (positionId === undefined) return;
-    const bps = Math.round(burnPct * 100); // 0-100% -> 0-10000 bps
+    if (positionIdBigInt === undefined) return;
+    const bps = Math.round(burnPct * 100);
     setBurnBps({
       address: feeLockerAddress,
       abi: feeLockerAbi,
       functionName: "setCreatorBurnBps",
-      args: [positionId, bps],
-      chainId: chain.id,
+      args: [positionIdBigInt, bps],
+      chainId: chain.chainId,
     });
   };
 
@@ -127,17 +126,17 @@ export function ClaimFeesPanel({
         <>
           <div className="flex justify-between text-sm mb-1">
             <span className="text-muted">Pending {symbol}</span>
-            <span className="font-mono">{formatTokenAmount(pendingToken)}</span>
+            <span className="font-mono">{formatTokenAmount(pendingToken ?? undefined, decimals)}</span>
           </div>
           <div className="flex justify-between text-sm mb-4">
             <span className="text-muted">Pending WETH</span>
-            <span className="font-mono">{formatTokenAmount(pendingWeth)}</span>
+            <span className="font-mono">{formatTokenAmount(pendingWeth ?? undefined, 18)}</span>
           </div>
 
           <div onClick={handleClaim}>
             <Button
               variant="gold"
-              disabled={isClaiming || isClaimConfirming || positionId === undefined}
+              disabled={isClaiming || isClaimConfirming || positionIdBigInt === undefined}
             >
               {isClaiming || isClaimConfirming ? "Claiming…" : "Claim Fees"}
             </Button>
@@ -168,7 +167,7 @@ export function ClaimFeesPanel({
             />
             {burnPctDirty && (
               <div onClick={handleSaveBurnPct}>
-                <Button variant="secondary" disabled={isSettingBurn || isSetBurnConfirming}>
+                <Button variant="ghost" disabled={isSettingBurn || isSetBurnConfirming}>
                   {isSettingBurn || isSetBurnConfirming ? "Saving…" : "Save Burn Allocation"}
                 </Button>
               </div>
@@ -179,15 +178,14 @@ export function ClaimFeesPanel({
         <p className="text-xs text-muted mb-3">Only the creator can claim fees or change burn allocation.</p>
       )}
 
-      {/* Statistics — visible to everyone, not gated by isCreator */}
       {stats && (
         <div className="border-t border-line mt-5 pt-4 grid grid-cols-2 gap-3 text-xs">
-          <Stat label="Total burned" value={`${formatTokenAmount(stats.totalBurned)} ${symbol}`} />
+          <Stat label="Total burned" value={`${formatTokenAmount(stats.totalBurned, decimals)} ${symbol}`} />
           <Stat label="Burn events" value={formatNumber(stats.burnCount)} />
           <Stat label="Auto-burn rate" value={`${stats.creatorBurnBps / 100}%`} />
           <Stat label="Total claims" value={formatNumber(stats.claimCount)} />
-          <Stat label={`Claimed to creator (${symbol})`} value={formatTokenAmount(stats.totalClaimedToCreator)} />
-          <Stat label="Claimed to platform (WETH)" value={formatTokenAmount(stats.totalClaimedToPlatform)} />
+          <Stat label={`Claimed to creator (${symbol})`} value={formatTokenAmount(stats.totalClaimedToCreator, decimals)} />
+          <Stat label="Claimed to platform (WETH)" value={formatTokenAmount(stats.totalClaimedToPlatform, 18)} />
         </div>
       )}
     </Panel>

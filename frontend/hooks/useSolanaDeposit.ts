@@ -11,7 +11,13 @@ import {
 } from "@solana/spl-token";
 // NOTE: verify these are exported from the package root (dist/index.d.ts) before relying on this import.
 // If not, these helpers need to be vendored from across-protocol/contracts' src/svm/web3-v1.
-import { getSpokePoolProgram, getDepositPda, getDepositSeedHash } from "@across-protocol/contracts";
+import {
+  getSpokePoolProgram,
+  getDepositPda,
+  getDepositSeedHash,
+  evmAddressToPublicKey,
+  intToU8Array32,
+} from "@across-protocol/contracts/dist/src/svm/web3-v1";
 
 const SVM_SPOKE_POOL = "DLv3NggMiSaef97YCkew5xKUHDh13tVGZ7tydt3ZeAru";
 const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
@@ -52,13 +58,16 @@ export function useSolanaDeposit() {
       Buffer.from(params.recipientEvmAddress.replace(/^0x/, ""), "hex").copy(recipientBytes, 12);
       const recipient = new PublicKey(recipientBytes);
 
+      const outputTokenPk = evmAddressToPublicKey(params.outputToken);
+      const outputAmountBytes = intToU8Array32(new BN(params.outputAmount));
+
       const depositData = {
         depositor: publicKey,
         recipient,
         inputToken: inputTokenPk,
-        outputToken: params.outputToken, // passed through as bytes32 per Across's cross-VM encoding
+        outputToken: outputTokenPk,
         inputAmount: new BN(params.inputAmount),
-        outputAmount: new BN(params.outputAmount),
+        outputAmount: outputAmountBytes,
         destinationChainId: new BN(params.destinationChainId),
         exclusiveRelayer,
         quoteTimestamp: new BN(quoteTimestamp),
@@ -85,12 +94,12 @@ export function useSolanaDeposit() {
 
       const depositIx: TransactionInstruction = await program.methods
         .deposit(
-          publicKey, recipient, inputTokenPk, params.outputToken,
-          new BN(params.inputAmount), new BN(params.outputAmount),
+          publicKey, recipient, inputTokenPk, outputTokenPk,
+          new BN(params.inputAmount), outputAmountBytes,
           new BN(params.destinationChainId), exclusiveRelayer,
           quoteTimestamp, fillDeadline, exclusivityDeadline, message
         )
-        .accounts({
+        .accountsPartial({
           state: statePda, delegate: delegatePda, signer: publicKey,
           depositorTokenAccount: userTokenAccount, vault, mint: inputTokenPk,
           tokenProgram: TOKEN_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,

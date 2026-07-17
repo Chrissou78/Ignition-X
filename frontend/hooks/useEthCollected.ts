@@ -15,7 +15,7 @@ export function useEthCollected(chain: ChainUiConfig | undefined, launches: Laun
     abi: erc20Abi,
     functionName: "balanceOf" as const,
     args: [l.pool_address as `0x${string}`],
-    chainId: chain?.id,
+    chainId: chain?.chainId,
   }));
 
   const { data } = useReadContracts({

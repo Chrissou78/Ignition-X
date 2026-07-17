@@ -12,13 +12,13 @@ export function TokenTabs({
   chain,
   launchId,
   tokenAddress,
-  swaps,
+  symbol,
   projectTokenIsToken0,
 }: {
   chain: ChainUiConfig;
   launchId: number | undefined;
   tokenAddress: string;
-  swaps: any[];
+  symbol: string;
   projectTokenIsToken0: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("trades");
@@ -45,7 +45,9 @@ export function TokenTabs({
         ))}
       </div>
 
-      {tab === "trades" && <TradesTable swaps={swaps} projectTokenIsToken0={projectTokenIsToken0} chain={chain} />}
+      {tab === "trades" && launchId !== undefined && (
+        <TradesTable chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} symbol={symbol} />
+      )}
       {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} />}
       {tab === "chat" && <ChatPanel chain={chain} tokenAddress={tokenAddress} />}
       {tab === "burns" && <BurnHistoryList chain={chain} launchId={launchId} />}

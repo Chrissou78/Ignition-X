@@ -87,6 +87,7 @@ export default function TokenDetailPage() {
                   swaps={token.swaps}
                   projectTokenIsToken0={projectTokenIsToken0!}
                   wethUsdPrice={wethUsdPrice}
+                  launchTimestamp={token.timestamp}
                 />
               </div>
               <div>
@@ -100,7 +101,7 @@ export default function TokenDetailPage() {
                     to ClaimFeesPanel.tsx to surface getPositionStats(). */}
                 <ClaimFeesPanel
                   chain={chainConfig}
-                  positionId={token.position_id}
+                  positionId={token.position_id ? BigInt(token.position_id) : undefined}
                   symbol={token.symbol}
                   projectTokenIsToken0={projectTokenIsToken0}
                   isCreator={isCreator}
@@ -112,7 +113,7 @@ export default function TokenDetailPage() {
               chain={chainConfig}
               launchId={token.id}
               tokenAddress={tokenAddress}
-              swaps={token.swaps}
+              symbol={token.symbol}
               projectTokenIsToken0={projectTokenIsToken0!}
             />
           </>

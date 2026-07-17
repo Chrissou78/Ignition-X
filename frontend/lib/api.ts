@@ -185,7 +185,7 @@ export interface LaunchListRow extends LaunchRow {
   launch_metadata: { logo_url: string | null; description: string | null } | null;
 }
 
-export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchRow[]> {
+export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchListRow[]> {
   const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
   if (!chainRow) return [];
 

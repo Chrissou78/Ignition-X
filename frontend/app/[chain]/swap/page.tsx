@@ -94,17 +94,18 @@ export default function SwapPage() {
     query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig && !isWrapPair },
   });
 
-  const candidatePools = useMemo(() => {
+  type FeeTier = (typeof FEE_TIERS)[number];
+
+  const candidatePools = useMemo<{ pool: `0x${string}`; fee: number }[]>(() => {
     if (!poolResults) return [];
-    return FEE_TIERS
-      .map((fee, i) => {
-        const r = poolResults[i];
-        if (r?.status === "success" && r.result !== "0x0000000000000000000000000000000000000000") {
-          return { pool: r.result as `0x${string}`, fee };
-        }
-        return null;
-      })
-      .filter((x): x is { pool: `0x${string}`; fee: number } => x !== null);
+    const results: { pool: `0x${string}`; fee: number }[] = [];
+    FEE_TIERS.forEach((fee, i) => {
+      const r = poolResults[i];
+      if (r?.status === "success" && r.result !== "0x0000000000000000000000000000000000000000") {
+        results.push({ pool: r.result as `0x${string}`, fee });
+      }
+    });
+    return results;
   }, [poolResults]);
 
   const { data: liquidityResults } = useReadContracts({
@@ -116,7 +117,7 @@ export default function SwapPage() {
     query: { enabled: candidatePools.length > 0 },
   });
 
-  const foundTier = useMemo(() => {
+  const foundTier = useMemo<{ pool: `0x${string}`; fee: number; liquidity: bigint } | null>(() => {
     if (!liquidityResults || candidatePools.length === 0) return null;
     let best: { pool: `0x${string}`; fee: number; liquidity: bigint } | null = null;
     candidatePools.forEach((c, i) => {

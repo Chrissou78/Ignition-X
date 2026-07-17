@@ -163,7 +163,7 @@ export function PriceChart({
             <Tooltip
               contentStyle={{ background: "#0e2415", border: "1px solid rgba(230,184,63,0.18)" }}
               labelFormatter={(v) => new Date(v).toLocaleString()}
-              formatter={(value: number) => [formatCompactNumber(value, 6), "Price"]}
+              formatter={((value: number) => [formatCompactNumber(value, 6), "Price"]) as any}
             />
             <Line type="monotone" dataKey="price" stroke="#e6b83f" dot={false} strokeWidth={2} />
           </LineChart>
