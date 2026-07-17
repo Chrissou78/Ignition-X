@@ -2,15 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useAccount, useSendTransaction, useWaitForTransactionReceipt, useSwitchChain } from "wagmi";
-import { formatUnits } from "viem";
+import { createPublicClient, formatUnits, http } from "viem";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { PublicKey } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { useBridgeQuote, BridgeChain, BridgeToken } from "@/hooks/useBridgeQuote";
 import { useSolanaDeposit } from "@/hooks/useSolanaDeposit";
 import { Button } from "@/components/ui/Button";
 
 const ROBINHOOD_CHAIN_ID = 4663;
 const SOLANA_CHAIN_ID = 34268394551451;
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+// Gas buffers reserved when a user hits "Max" on a native token, so the
+// bridge tx itself doesn't fail from having nothing left to pay gas with.
+const EVM_NATIVE_GAS_BUFFER = 2_000_000_000_000_000n; // ~0.002 ETH
+const SOLANA_NATIVE_RENT_BUFFER = 10_000_000n; // ~0.01 SOL
 
 // EVM chains only in the standard picker — Solana is offered as a distinct toggle,
 // since it needs its own wallet connection and signing path entirely.
@@ -21,6 +29,16 @@ const SUPPORTED_EVM_CHAIN_IDS = new Set([
 const SUPPORTED_SYMBOLS = ["ETH", "WETH", "USDC", "USDG"];
 const SOLANA_SUPPORTED_SYMBOLS = ["SOL", "USDC", "USDT"];
 
+const ERC20_BALANCE_ABI = [
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+] as const;
+
 type Direction = "in" | "out"; // "in" = external -> Robinhood, "out" = Robinhood -> external
 
 export function BridgePanel() {
@@ -28,6 +46,7 @@ export function BridgePanel() {
   const { switchChainAsync } = useSwitchChain();
   const { sendTransactionAsync } = useSendTransaction();
 
+  const { connection } = useConnection();
   const { publicKey: solanaPublicKey, connected: solanaConnected } = useWallet();
   const { setVisible: setSolanaModalVisible } = useWalletModal();
   const { deposit: depositFromSolana } = useSolanaDeposit();
@@ -38,6 +57,7 @@ export function BridgePanel() {
   const [direction, setDirection] = useState<Direction>("in");
   const [useSolanaOrigin, setUseSolanaOrigin] = useState(false);
   const [chains, setChains] = useState<BridgeChain[]>([]);
+  const [allChains, setAllChains] = useState<BridgeChain[]>([]); // unfiltered — needed to look up RPC URLs for any chain, including Robinhood
   const [externalChainId, setExternalChainId] = useState<number | null>(null);
   const [chainTokens, setChainTokens] = useState<Record<number, BridgeToken[]>>({});
   const [symbol, setSymbol] = useState("ETH");
@@ -46,6 +66,9 @@ export function BridgePanel() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | string | undefined>();
   const [solanaTxSig, setSolanaTxSig] = useState<string | undefined>();
+
+  const [balanceRaw, setBalanceRaw] = useState<bigint | null>(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
 
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({
     hash: typeof txHash === "string" && txHash.startsWith("0x") ? (txHash as `0x${string}`) : undefined,
@@ -60,6 +83,7 @@ export function BridgePanel() {
   useEffect(() => {
     getChains()
       .then((list) => {
+        setAllChains(list);
         const evmOptions = list.filter(
           (c) => c.chainId !== ROBINHOOD_CHAIN_ID && SUPPORTED_EVM_CHAIN_IDS.has(c.chainId)
         );
@@ -129,6 +153,109 @@ export function BridgePanel() {
   // Defaults to the connected EVM wallet, but Solana users need to type one in explicitly
   // since connecting Phantom's Solana side doesn't give us an EVM address at all.
   const recipientAddress = recipientOverride || address || "";
+
+  // --- Balance fetching for the selected origin token ---------------------
+  // EVM side: query the origin chain's own public RPC directly via viem,
+  // rather than depending on wagmi's global config having every external
+  // chain registered just to check a balance.
+  useEffect(() => {
+    if (useSolanaOrigin) return; // handled by the Solana effect below
+    if (!address || !originChainId || !inputToken) {
+      setBalanceRaw(null);
+      return;
+    }
+
+    const rpcUrl = allChains.find((c) => c.chainId === originChainId)?.publicRpcUrl;
+    if (!rpcUrl) {
+      setBalanceRaw(null);
+      return;
+    }
+
+    let cancelled = false;
+    setBalanceLoading(true);
+
+    const client = createPublicClient({ transport: http(rpcUrl) });
+    const isNative = inputToken.address.toLowerCase() === ZERO_ADDRESS;
+
+    const fetchBalance = isNative
+      ? client.getBalance({ address: address as `0x${string}` })
+      : client.readContract({
+          address: inputToken.address as `0x${string}`,
+          abi: ERC20_BALANCE_ABI,
+          functionName: "balanceOf",
+          args: [address as `0x${string}`],
+        });
+
+    fetchBalance
+      .then((raw) => {
+        if (!cancelled) setBalanceRaw(raw as bigint);
+      })
+      .catch(() => {
+        if (!cancelled) setBalanceRaw(null);
+      })
+      .finally(() => {
+        if (!cancelled) setBalanceLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [useSolanaOrigin, address, originChainId, inputToken, allChains]);
+
+  // Solana side: native SOL via connection.getBalance, SPL tokens via the
+  // associated token account. Missing ATA (never received the token) = 0, not an error.
+  useEffect(() => {
+    if (!useSolanaOrigin || !solanaPublicKey || !inputToken) {
+      if (useSolanaOrigin) setBalanceRaw(null);
+      return;
+    }
+
+    let cancelled = false;
+    setBalanceLoading(true);
+
+    async function run() {
+      try {
+        if (inputToken!.symbol === "SOL") {
+          const lamports = await connection.getBalance(solanaPublicKey!);
+          if (!cancelled) setBalanceRaw(BigInt(lamports));
+          return;
+        }
+        const mint = new PublicKey(inputToken!.address);
+        const ata = getAssociatedTokenAddressSync(mint, solanaPublicKey!);
+        try {
+          const info = await connection.getTokenAccountBalance(ata);
+          if (!cancelled) setBalanceRaw(BigInt(info.value.amount));
+        } catch {
+          if (!cancelled) setBalanceRaw(0n); // no ATA yet = zero balance, not an error
+        }
+      } catch {
+        if (!cancelled) setBalanceRaw(null);
+      } finally {
+        if (!cancelled) setBalanceLoading(false);
+      }
+    }
+
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [useSolanaOrigin, solanaPublicKey, inputToken, connection]);
+
+  const balanceFormatted = useMemo(() => {
+    if (balanceRaw == null || !inputToken) return null;
+    return formatUnits(balanceRaw, inputToken.decimals);
+  }, [balanceRaw, inputToken]);
+
+  function handleMax() {
+    if (balanceRaw == null || !inputToken) return;
+    const isNative = useSolanaOrigin
+      ? inputToken.symbol === "SOL"
+      : inputToken.address.toLowerCase() === ZERO_ADDRESS;
+    const buffer = isNative ? (useSolanaOrigin ? SOLANA_NATIVE_RENT_BUFFER : EVM_NATIVE_GAS_BUFFER) : 0n;
+    const usable = balanceRaw > buffer ? balanceRaw - buffer : 0n;
+    setAmount(formatUnits(usable, inputToken.decimals));
+    reset();
+  }
 
   function toggleDirection() {
     setDirection((d) => (d === "in" ? "out" : "in"));
@@ -315,7 +442,23 @@ export function BridgePanel() {
       </div>
 
       <div className="space-y-2">
-        <label className="text-sm text-white/60">Amount</label>
+        <div className="flex items-center justify-between">
+          <label className="text-sm text-white/60">Amount</label>
+          <span className="text-xs text-white/40">
+            {balanceLoading
+              ? "Loading balance…"
+              : balanceFormatted != null
+              ? (
+                <>
+                  Balance: {Number(balanceFormatted).toFixed(6)} {symbol}{" "}
+                  <button onClick={handleMax} className="text-gold hover:underline ml-1">
+                    Max
+                  </button>
+                </>
+              )
+              : "—"}
+          </span>
+        </div>
         <input
           type="number"
           min="0"
