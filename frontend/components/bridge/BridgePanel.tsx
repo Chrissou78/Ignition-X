@@ -75,6 +75,20 @@ export function BridgePanel() {
   const originChainId = useSolanaOrigin ? SOLANA_CHAIN_ID : direction === "in" ? externalChainId : ROBINHOOD_CHAIN_ID;
   const destinationChainId = useSolanaOrigin ? ROBINHOOD_CHAIN_ID : direction === "in" ? ROBINHOOD_CHAIN_ID : externalChainId;
 
+  // Human-readable labels for status messaging — resolved dynamically so the
+  // confirmation copy is correct for Solana->Robinhood, external->Robinhood,
+  // and Robinhood->external, instead of hardcoding "Robinhood Chain" everywhere.
+  const externalChainName = chains.find((c) => c.chainId === externalChainId)?.name;
+  const originLabel = useSolanaOrigin
+    ? "Solana"
+    : direction === "in"
+    ? externalChainName ?? "the origin chain"
+    : "Robinhood Chain";
+  const destinationLabel =
+    useSolanaOrigin || direction === "in"
+      ? "Robinhood Chain"
+      : externalChainName ?? "the destination chain";
+
   useEffect(() => {
     if (!originChainId || chainTokens[originChainId]) return;
     getTokens(originChainId)
@@ -369,10 +383,10 @@ export function BridgePanel() {
 
       {(txHash || solanaTxSig) && (
         <div className="text-sm space-y-1">
-          {txHash && isConfirming && <p className="text-white/60">Confirming on origin chain…</p>}
+          {txHash && isConfirming && <p className="text-white/60">Confirming on {originLabel}…</p>}
           {(isConfirmed || solanaTxSig) && (
             <p className="text-green-400">
-              Bridge submitted. Funds should arrive on Robinhood Chain shortly.
+              Bridge submitted. Funds should arrive on {destinationLabel} shortly.
             </p>
           )}
         </div>
