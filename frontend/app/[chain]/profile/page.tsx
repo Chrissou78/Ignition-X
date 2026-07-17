@@ -40,7 +40,7 @@ export default function ProfilePage() {
               <h2 className="font-display font-bold text-xl mb-4">Projects you're invested in</h2>
               {!isLoading && invested.length === 0 && <p className="text-muted text-sm">No holdings found yet.</p>}
               <div className="space-y-2">
-                {invested.map((h) => (
+                {invested.map((h: { launch_id: string; token_address: string; name: string; symbol: string; balance: number }) => (
                   <a key={h.launch_id} href={`/${chainConfig.slug}/token/${h.token_address}`}
                     className="flex justify-between items-center border border-line rounded-panel bg-grad-panel p-3 hover:border-gold transition-colors">
                     <span>{h.name} <span className="text-gold-lite text-sm">${h.symbol}</span></span>
