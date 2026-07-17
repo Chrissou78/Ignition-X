@@ -95,7 +95,7 @@ export function useBridgeQuote() {
         }
 
         const params = new URLSearchParams({
-          tradeType: "minOutput",
+          tradeType: "exactInput",
           originChainId: String(p.originChainId),
           destinationChainId: String(p.destinationChainId),
           inputToken: p.inputToken,
