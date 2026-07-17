@@ -61,9 +61,8 @@ export default function DisperseTokensPage() {
   const feeQuery = useReadContract({
     address: chainConfig?.disperseAddress,
     abi: disperseAbi,
-    functionName: "quoteFee",
-    args: [totalAmount],
-    query: { enabled: Boolean(chainConfig) && totalAmount > 0n },
+    functionName: "flatFee",
+    query: { enabled: Boolean(chainConfig) },
   });
   const fee = (feeQuery.data as bigint | undefined) ?? 0n;
 
