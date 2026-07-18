@@ -6,7 +6,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {LaunchToken} from "./LaunchToken.sol";
+import {LaunchToken, LauncherTypes} from "./LaunchToken.sol";
 import {FeeLocker} from "./FeeLocker.sol";
 import {IWETH9} from "./interfaces/IWETH9.sol";
 import {IUniswapV3Factory} from "./interfaces/IUniswapV3Factory.sol";
@@ -89,7 +89,12 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     /// @param firstBuyAmount Amount of ETH (in wei) to spend buying the newly
     ///        launched token immediately after liquidity is seeded. Pass 0 to
     ///        skip. msg.value must cover launchFee + firstBuyAmount.
-    function createToken(string calldata name, string calldata symbol, uint256 firstBuyAmount)
+    function createToken(
+        string calldata name,
+        string calldata symbol,
+        uint256 firstBuyAmount,
+        LauncherTypes.TokenInfo calldata info
+    )
         external
         payable
         nonReentrant
@@ -98,7 +103,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         _enforceAntiSpam(symbol);
         if (msg.value < launchFee + firstBuyAmount) revert InsufficientValue();
 
-        token = address(new LaunchToken(name, symbol, address(this)));
+        token = address(new LaunchToken(name, symbol, address(this), info));
 
         (address token0, address token1) = token < address(weth)
             ? (token, address(weth))

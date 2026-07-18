@@ -4,6 +4,18 @@
 import type { BaseContract, BigNumberish, BytesLike, FunctionFragment, Result, Interface, EventFragment, AddressLike, ContractRunner, ContractMethod, Listener } from "ethers"
 import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, TypedLogDescription, TypedListener, TypedContractMethod } from "./common.js"
   
+export declare namespace LauncherTypes {
+      
+    export type SocialsStruct = {telegram: string, twitter: string, discord: string, website: string, farcaster: string}
+
+    export type SocialsStructOutput = [telegram: string, twitter: string, discord: string, website: string, farcaster: string] & {telegram: string, twitter: string, discord: string, website: string, farcaster: string }
+  
+
+    export type TokenInfoStruct = {deployer: AddressLike, logo: string, description: string, socials: LauncherTypes.SocialsStruct}
+
+    export type TokenInfoStructOutput = [deployer: string, logo: string, description: string, socials: LauncherTypes.SocialsStructOutput] & {deployer: string, logo: string, description: string, socials: LauncherTypes.SocialsStructOutput }
+  
+    }
 
   export interface LaunchFactoryInterface extends Interface {
     getFunction(nameOrSignature: "POOL_FEE" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "swapRouter" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
@@ -17,7 +29,7 @@ encodeFunctionData(functionFragment: 'TICK_LOWER_BELOW', values?: undefined): st
 encodeFunctionData(functionFragment: 'TICK_UPPER_ABOVE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_UPPER_BELOW', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
-encodeFunctionData(functionFragment: 'createToken', values: [string, string, BigNumberish]): string;
+encodeFunctionData(functionFragment: 'createToken', values: [string, string, BigNumberish, LauncherTypes.TokenInfoStruct]): string;
 encodeFunctionData(functionFragment: 'feeLocker', values?: undefined): string;
 encodeFunctionData(functionFragment: 'lastLaunchAt', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'launchCooldown', values?: undefined): string;
@@ -199,7 +211,7 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
 
     
     createToken: TypedContractMethod<
-      [name: string, symbol: string, firstBuyAmount: BigNumberish, ],
+      [name: string, symbol: string, firstBuyAmount: BigNumberish, info: LauncherTypes.TokenInfoStruct, ],
       [[string, bigint] & {token: string, positionId: bigint }],
       'payable'
     >
@@ -412,7 +424,7 @@ getFunction(nameOrSignature: 'acceptOwnership'): TypedContractMethod<
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'createToken'): TypedContractMethod<
-      [name: string, symbol: string, firstBuyAmount: BigNumberish, ],
+      [name: string, symbol: string, firstBuyAmount: BigNumberish, info: LauncherTypes.TokenInfoStruct, ],
       [[string, bigint] & {token: string, positionId: bigint }],
       'payable'
     >;

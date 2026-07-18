@@ -4,9 +4,21 @@
 import type { BaseContract, BigNumberish, BytesLike, FunctionFragment, Result, Interface, EventFragment, AddressLike, ContractRunner, ContractMethod, Listener } from "ethers"
 import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, TypedLogDescription, TypedListener, TypedContractMethod } from "./common.js"
   
+export declare namespace LauncherTypes {
+      
+    export type SocialsStruct = {telegram: string, twitter: string, discord: string, website: string, farcaster: string}
+
+    export type SocialsStructOutput = [telegram: string, twitter: string, discord: string, website: string, farcaster: string] & {telegram: string, twitter: string, discord: string, website: string, farcaster: string }
+  
+
+    export type TokenInfoStruct = {deployer: AddressLike, logo: string, description: string, socials: LauncherTypes.SocialsStruct}
+
+    export type TokenInfoStructOutput = [deployer: string, logo: string, description: string, socials: LauncherTypes.SocialsStructOutput] & {deployer: string, logo: string, description: string, socials: LauncherTypes.SocialsStructOutput }
+  
+    }
 
   export interface LaunchTokenInterface extends Interface {
-    getFunction(nameOrSignature: "TOTAL_SUPPLY" | "allowance" | "approve" | "balanceOf" | "burn" | "burnFrom" | "decimals" | "name" | "symbol" | "totalSupply" | "transfer" | "transferFrom"): FunctionFragment;
+    getFunction(nameOrSignature: "TOTAL_SUPPLY" | "allowance" | "approve" | "balanceOf" | "burn" | "burnFrom" | "decimals" | "deployer" | "description" | "getTokenInfo" | "logo" | "name" | "socials" | "symbol" | "totalSupply" | "transfer" | "transferFrom"): FunctionFragment;
 
     getEvent(nameOrSignatureOrTopic: "Approval" | "Transfer"): EventFragment;
 
@@ -17,7 +29,12 @@ encodeFunctionData(functionFragment: 'balanceOf', values: [AddressLike]): string
 encodeFunctionData(functionFragment: 'burn', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'burnFrom', values: [AddressLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'decimals', values?: undefined): string;
+encodeFunctionData(functionFragment: 'deployer', values?: undefined): string;
+encodeFunctionData(functionFragment: 'description', values?: undefined): string;
+encodeFunctionData(functionFragment: 'getTokenInfo', values?: undefined): string;
+encodeFunctionData(functionFragment: 'logo', values?: undefined): string;
 encodeFunctionData(functionFragment: 'name', values?: undefined): string;
+encodeFunctionData(functionFragment: 'socials', values?: undefined): string;
 encodeFunctionData(functionFragment: 'symbol', values?: undefined): string;
 encodeFunctionData(functionFragment: 'totalSupply', values?: undefined): string;
 encodeFunctionData(functionFragment: 'transfer', values: [AddressLike, BigNumberish]): string;
@@ -30,7 +47,12 @@ decodeFunctionResult(functionFragment: 'balanceOf', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'burn', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'burnFrom', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'decimals', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'deployer', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'description', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'getTokenInfo', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'logo', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'name', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'socials', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'symbol', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'totalSupply', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transfer', data: BytesLike): Result;
@@ -152,9 +174,49 @@ decodeFunctionResult(functionFragment: 'transferFrom', data: BytesLike): Result;
     
 
     
+    deployer: TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >
+    
+
+    
+    description: TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >
+    
+
+    
+    getTokenInfo: TypedContractMethod<
+      [],
+      [LauncherTypes.TokenInfoStructOutput],
+      'view'
+    >
+    
+
+    
+    logo: TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >
+    
+
+    
     name: TypedContractMethod<
       [],
       [string],
+      'view'
+    >
+    
+
+    
+    socials: TypedContractMethod<
+      [],
+      [LauncherTypes.SocialsStructOutput],
       'view'
     >
     
@@ -229,9 +291,34 @@ getFunction(nameOrSignature: 'decimals'): TypedContractMethod<
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'deployer'): TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >;
+getFunction(nameOrSignature: 'description'): TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >;
+getFunction(nameOrSignature: 'getTokenInfo'): TypedContractMethod<
+      [],
+      [LauncherTypes.TokenInfoStructOutput],
+      'view'
+    >;
+getFunction(nameOrSignature: 'logo'): TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >;
 getFunction(nameOrSignature: 'name'): TypedContractMethod<
       [],
       [string],
+      'view'
+    >;
+getFunction(nameOrSignature: 'socials'): TypedContractMethod<
+      [],
+      [LauncherTypes.SocialsStructOutput],
       'view'
     >;
 getFunction(nameOrSignature: 'symbol'): TypedContractMethod<
