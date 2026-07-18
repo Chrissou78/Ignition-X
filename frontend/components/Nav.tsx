@@ -7,6 +7,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount, useChainId } from "wagmi";
 import { chains, getChainConfig } from "@/config/chains";
+import { FeatureLink } from "@/components/FeatureLink";
 
 export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const { isConnected } = useAccount();
@@ -18,7 +19,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   useEffect(() => {
     if (!isConnected) return;
     if (lastSynced.current === chainId) return;
-    if (pathname === "/bridge") return; // bridge is chain-agnostic — never auto-redirect off it
+    if (pathname === "/bridge") return;
 
     const target = chains.find((c) => c.chainId === chainId);
     if (!target) return;
@@ -48,10 +49,10 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </Link>
 
         <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-muted ml-4">
-          <Link href={`/${activeChainSlug}/create`} className="transition-colors hover:text-gold-lite">Launch a token</Link>
-          <Link href={`/${activeChainSlug}/swap`} className="transition-colors hover:text-gold-lite">Swap</Link>
-          <Link href={`/${activeChainSlug}/stake`} className="transition-colors hover:text-gold-lite">Stake</Link>
-          <Link href={`/${activeChainSlug}/disperse`} className="transition-colors hover:text-gold-lite">Disperse</Link>
+          <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Launch a token</FeatureLink>
+          <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Swap</FeatureLink>
+          <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Stake</FeatureLink>
+          <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Disperse</FeatureLink>
           <Link href="/bridge" className="transition-colors hover:text-gold-lite">Bridge</Link>
         </nav>
 
