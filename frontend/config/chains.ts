@@ -30,7 +30,7 @@ export interface ChainUiConfig {
 export const chains: ChainUiConfig[] = [
   {
     slug: "robinhood",
-    name: "HoodXchange",
+    name: "Robinhood",
     chainId: 4663,
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
@@ -59,7 +59,7 @@ export const chains: ChainUiConfig[] = [
 
   {
     slug: "robinhood-testnet",
-    name: "HoodXchange Testnet",
+    name: "Robinhood Testnet",
     chainId: 46630,
     rpcUrl: "https://rpc.testnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
