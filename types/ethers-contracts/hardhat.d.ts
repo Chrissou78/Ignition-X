@@ -15,10 +15,10 @@ getContractFactory(name: 'FeeLocker', signerOrOptions?: ethers.Signer | FactoryO
 getContractFactory(name: 'IBurnable', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IBurnable__factory>
 getContractFactory(name: 'LaunchFactory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LaunchFactory__factory>
 getContractFactory(name: 'LaunchToken', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LaunchToken__factory>
-getContractFactory(name: 'IPositionManagerV3', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IPositionManagerV3__factory>
-getContractFactory(name: 'LiquidityFeeRouter', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LiquidityFeeRouter__factory>
 getContractFactory(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.ISwapRouter02__factory>
 getContractFactory(name: 'PlatformFeeRouter', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.PlatformFeeRouter__factory>
+getContractFactory(name: 'IPositionManagerV3', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IPositionManagerV3__factory>
+getContractFactory(name: 'LiquidityFeeRouter', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.LiquidityFeeRouter__factory>
 getContractFactory(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.ISwapRouter02__factory>
 getContractFactory(name: 'IWETH9Router', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IWETH9Router__factory>
 getContractFactory(name: 'PlatformFeeRouterV2', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.PlatformFeeRouterV2__factory>
@@ -34,10 +34,10 @@ getContractAt(name: 'FeeLocker', address: string | ethers.Addressable, signer?: 
 getContractAt(name: 'IBurnable', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IBurnable>
 getContractAt(name: 'LaunchFactory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LaunchFactory>
 getContractAt(name: 'LaunchToken', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LaunchToken>
-getContractAt(name: 'IPositionManagerV3', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IPositionManagerV3>
-getContractAt(name: 'LiquidityFeeRouter', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LiquidityFeeRouter>
 getContractAt(name: 'ISwapRouter02', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.ISwapRouter02>
 getContractAt(name: 'PlatformFeeRouter', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.PlatformFeeRouter>
+getContractAt(name: 'IPositionManagerV3', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IPositionManagerV3>
+getContractAt(name: 'LiquidityFeeRouter', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.LiquidityFeeRouter>
 getContractAt(name: 'ISwapRouter02', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.ISwapRouter02>
 getContractAt(name: 'IWETH9Router', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IWETH9Router>
 getContractAt(name: 'PlatformFeeRouterV2', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.PlatformFeeRouterV2>
@@ -53,10 +53,10 @@ deployContract(name: 'FeeLocker', signerOrOptions?: ethers.Signer | DeployContra
 deployContract(name: 'IBurnable', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IBurnable>
 deployContract(name: 'LaunchFactory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchFactory>
 deployContract(name: 'LaunchToken', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchToken>
-deployContract(name: 'IPositionManagerV3', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IPositionManagerV3>
-deployContract(name: 'LiquidityFeeRouter', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LiquidityFeeRouter>
 deployContract(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.ISwapRouter02>
 deployContract(name: 'PlatformFeeRouter', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.PlatformFeeRouter>
+deployContract(name: 'IPositionManagerV3', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IPositionManagerV3>
+deployContract(name: 'LiquidityFeeRouter', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LiquidityFeeRouter>
 deployContract(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.ISwapRouter02>
 deployContract(name: 'IWETH9Router', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IWETH9Router>
 deployContract(name: 'PlatformFeeRouterV2', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.PlatformFeeRouterV2>
@@ -72,10 +72,10 @@ deployContract(name: 'FeeLocker', args: any[], signerOrOptions?: ethers.Signer |
 deployContract(name: 'IBurnable', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IBurnable>
 deployContract(name: 'LaunchFactory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchFactory>
 deployContract(name: 'LaunchToken', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LaunchToken>
-deployContract(name: 'IPositionManagerV3', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IPositionManagerV3>
-deployContract(name: 'LiquidityFeeRouter', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LiquidityFeeRouter>
 deployContract(name: 'ISwapRouter02', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.ISwapRouter02>
 deployContract(name: 'PlatformFeeRouter', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.PlatformFeeRouter>
+deployContract(name: 'IPositionManagerV3', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IPositionManagerV3>
+deployContract(name: 'LiquidityFeeRouter', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.LiquidityFeeRouter>
 deployContract(name: 'ISwapRouter02', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.ISwapRouter02>
 deployContract(name: 'IWETH9Router', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IWETH9Router>
 deployContract(name: 'PlatformFeeRouterV2', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.PlatformFeeRouterV2>

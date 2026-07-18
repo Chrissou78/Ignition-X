@@ -120,6 +120,26 @@ export const launchFactoryAbi = [
       { name: "name", type: "string" },
       { name: "symbol", type: "string" },
       { name: "firstBuyAmount", type: "uint256" },
+      {
+        name: "info",
+        type: "tuple",
+        components: [
+          { name: "deployer", type: "address" },
+          { name: "logo", type: "string" },
+          { name: "description", type: "string" },
+          {
+            name: "socials",
+            type: "tuple",
+            components: [
+              { name: "telegram", type: "string" },
+              { name: "twitter", type: "string" },
+              { name: "discord", type: "string" },
+              { name: "website", type: "string" },
+              { name: "farcaster", type: "string" },
+            ],
+          },
+        ],
+      },
     ],
     outputs: [
       { name: "token", type: "address" },
@@ -664,6 +684,37 @@ export const feeLockerAbi = [
       { name: "totalClaimedToCreator", type: "uint256" },
       { name: "totalClaimedToPlatform", type: "uint256" },
       { name: "claimCount", type: "uint256" },
+    ],
+  },
+] as const;
+
+export const launchTokenAbi = [
+  {
+    type: "function",
+    name: "getTokenInfo",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [
+      {
+        name: "",
+        type: "tuple",
+        components: [
+          { name: "deployer", type: "address" },
+          { name: "logo", type: "string" },
+          { name: "description", type: "string" },
+          {
+            name: "socials",
+            type: "tuple",
+            components: [
+              { name: "telegram", type: "string" },
+              { name: "twitter", type: "string" },
+              { name: "discord", type: "string" },
+              { name: "website", type: "string" },
+              { name: "farcaster", type: "string" },
+            ],
+          },
+        ],
+      },
     ],
   },
 ] as const;

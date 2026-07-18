@@ -11,6 +11,7 @@ interface Metadata {
   twitter_url: string | null;
   telegram_url: string | null;
   discord_url: string | null;
+  farcaster_url?: string | null; // optional: absent for pre-v4 tokens with no on-chain socials
 }
 
 export function TokenHeader({
@@ -20,6 +21,7 @@ export function TokenHeader({
   chainName,
   price,
   metadata,
+  metadataLoading = false,
 }: {
   name: string;
   symbol: string;
@@ -27,6 +29,7 @@ export function TokenHeader({
   chainName: string;
   price: number | null;
   metadata: Metadata | null;
+  metadataLoading?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -41,6 +44,7 @@ export function TokenHeader({
     { url: metadata?.twitter_url, label: "X" },
     { url: metadata?.telegram_url, label: "Telegram" },
     { url: metadata?.discord_url, label: "Discord" },
+    { url: metadata?.farcaster_url, label: "Farcaster" },
   ]; // no longer filtered — every slot always renders, disabled if empty
 
   return (
@@ -63,7 +67,9 @@ export function TokenHeader({
 
         <div className="flex items-start gap-4 mb-4">
           <div className="w-16 h-16 rounded-full border-2 border-gold bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
-            {metadata?.logo_url ? (
+            {metadataLoading ? (
+              <div className="w-full h-full animate-pulse bg-bg-2" />
+            ) : metadata?.logo_url ? (
               <img src={metadata.logo_url} alt={name} className="w-full h-full object-cover" />
             ) : (
               <span className="text-2xl font-display font-bold text-gold">{symbol.charAt(0)}</span>
@@ -80,8 +86,12 @@ export function TokenHeader({
           </div>
         </div>
 
-        {metadata?.description && (
-          <p className="text-sm text-cream/90 mb-4 max-w-2xl">{metadata.description}</p>
+        {metadataLoading ? (
+          <div className="h-4 w-2/3 max-w-2xl rounded bg-bg-2 animate-pulse mb-4" />
+        ) : (
+          metadata?.description && (
+            <p className="text-sm text-cream/90 mb-4 max-w-2xl">{metadata.description}</p>
+          )
         )}
 
         <div className="flex items-center gap-3 flex-wrap">
@@ -100,26 +110,33 @@ export function TokenHeader({
             </button>
           </div>
 
-          {socials.map((s) =>
-            s.url ? (
-              <a
-                key={s.label}
-                href={s.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-gold hover:border-gold transition-colors"
-              >
-                {s.label}
-              </a>
-            ) : (
-              <span
-                key={s.label}
-                className="text-xs font-bold uppercase tracking-wide border border-line/40 rounded-full px-3 py-1.5 text-muted/30 cursor-not-allowed select-none"
-              >
-                {s.label}
-              </span>
-            )
-          )}
+          {metadataLoading
+            ? socials.map((s) => (
+                <span
+                  key={s.label}
+                  className="h-[30px] w-20 rounded-full bg-bg-2 animate-pulse"
+                />
+              ))
+            : socials.map((s) =>
+                s.url ? (
+                  <a
+                    key={s.label}
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-gold hover:border-gold transition-colors"
+                  >
+                    {s.label}
+                  </a>
+                ) : (
+                  <span
+                    key={s.label}
+                    className="text-xs font-bold uppercase tracking-wide border border-line/40 rounded-full px-3 py-1.5 text-muted/30 cursor-not-allowed select-none"
+                  >
+                    {s.label}
+                  </span>
+                )
+              )}
         </div>
       </div>
     </div>

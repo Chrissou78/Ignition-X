@@ -78,6 +78,10 @@ export default function CreateTokenPage() {
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
 
+  // NEW: pre-tx upload state
+  const [isPreparing, setIsPreparing] = useState(false);
+  const [prepError, setPrepError] = useState<string | null>(null);
+
   const ethBalance = useBalance({ address: sender, query: { enabled: Boolean(sender) } });
 
   const launchFeeQuery = useReadContract({
@@ -122,7 +126,7 @@ export default function CreateTokenPage() {
 
   const canSubmit =
     Boolean(sender) && nameValid && symbolValid && !cooldownActive &&
-    !walletBalanceInsufficient && feeAffordable && !submittedHash;
+    !walletBalanceInsufficient && feeAffordable && !submittedHash && !isPreparing;
 
   const { writeContractAsync, isPending: isSubmitting } = useWriteContract();
   const receipt = useWaitForTransactionReceipt({ hash: submittedHash, query: { enabled: Boolean(submittedHash) } });
@@ -141,42 +145,89 @@ export default function CreateTokenPage() {
     }
   }, [receipt.data, chainConfig]);
 
+  // Banner + Supabase cache write happens AFTER deploy (banner isn't on-chain).
   useEffect(() => {
     if (!launchedToken || !chainConfig) return;
 
     (async () => {
       setMetaStatus("saving");
-        const { data: chainRow, error: chainRowError } = await supabase
+      const { data: chainRow, error: chainRowError } = await supabase
         .from("chains").select("id").eq("slug", chainConfig.slug).single();
-        if (chainRowError || !chainRow) { setMetaStatus("failed"); router.push(`/${chainConfig.slug}/token/${launchedToken}`); return; }
+      if (chainRowError || !chainRow) { setMetaStatus("failed"); router.push(`/${chainConfig.slug}/token/${launchedToken}`); return; }
 
-        let logoUrl: string | undefined;
-        let bannerUrl: string | undefined;
-        try { if (logoFile) logoUrl = await uploadTokenMedia(logoFile, launchedToken, "logo"); }
-        catch (e) { console.error("Logo upload failed:", e); }
-        try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
-        catch (e) { console.error("Banner upload failed:", e); }
+      let bannerUrl: string | undefined;
+      try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
+      catch (e) { console.error("Banner upload failed:", e); }
 
-        try {
-        await saveLaunchMetadata({ chainId: chainRow.id, tokenAddress: launchedToken, description, logoUrl, bannerUrl, websiteUrl: website, twitterUrl: twitter, telegramUrl: telegram, discordUrl: discord });
+      try {
+        // logo/description/socials are already on-chain now; this call is just an
+        // optimistic cache write so the UI has data before the indexer catches up.
+        await saveLaunchMetadata({
+          chainId: chainRow.id,
+          tokenAddress: launchedToken,
+          description,
+          logoUrl: preparedLogoUrl ?? undefined,
+          bannerUrl,
+          websiteUrl: website,
+          twitterUrl: twitter,
+          telegramUrl: telegram,
+          discordUrl: discord,
+        });
         setMetaStatus("done");
-        } catch (err) {
-        console.error("Metadata save failed:", err);
+      } catch (err) {
+        console.error("Metadata cache save failed:", err);
         setMetaStatus("failed");
-        }
-        router.push(`/${chainConfig.slug}/token/${launchedToken}`);
+      }
+      router.push(`/${chainConfig.slug}/token/${launchedToken}`);
     })();
   }, [launchedToken, chainConfig]);
 
+  // Holds the logo URL once uploaded, pre-transaction.
+  const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | null>(null);
+
   async function handleCreate() {
-    if (!chainConfig) return;
+    if (!chainConfig || !sender) return;
     setLaunchError(null);
+    setPrepError(null);
+
+    let logoUrl = "";
+
+    // Logo must exist BEFORE the tx because it's part of the on-chain TokenInfo struct.
+    if (logoFile) {
+      setIsPreparing(true);
+      try {
+        const tempId = `pending-${sender.toLowerCase()}-${Date.now()}`;
+        logoUrl = await uploadTokenMedia(logoFile, tempId, "logo");
+        setPreparedLogoUrl(logoUrl);
+      } catch (err: any) {
+        setIsPreparing(false);
+        setPrepError("Logo upload failed — please retry before launching.");
+        return;
+      }
+      setIsPreparing(false);
+    }
+
+    // NOTE: field order here MUST exactly match LauncherTypes.TokenInfo / Socials
+    // as declared in LaunchToken.sol. Verify before relying on this.
+    const info = {
+      deployer: sender,
+      logo: logoUrl,
+      description: description.trim(),
+      socials: {
+        telegram: telegram.trim(),
+        twitter: twitter.trim(),
+        discord: discord.trim(),
+        website: website.trim(),
+        farcaster: "",
+      },
+    };
+
     try {
       const hash = await writeContractAsync({
         address: chainConfig.factoryAddress,
         abi: launchFactoryAbi,
         functionName: "createToken",
-        args: [name.trim(), symbol.trim(), firstBuyWei],
+        args: [name.trim(), symbol.trim(), firstBuyWei, info],
         value: totalRequired,
       });
       setSubmittedHash(hash);
@@ -265,18 +316,19 @@ export default function CreateTokenPage() {
             {walletBalanceInsufficient && <p className="text-red-400 text-sm">Balance below minimum required to launch.</p>}
             {!walletBalanceInsufficient && !feeAffordable && <p className="text-red-400 text-sm">Insufficient balance for launch fee + first buy.</p>}
             {cooldownActive && <p className="text-gold-lite text-sm">Cooldown active — {cooldownLabel} remaining.</p>}
+            {prepError && <p className="text-red-400 text-sm">{prepError}</p>}
             {launchError && <p className="text-red-400 text-sm">{launchError}</p>}
 
             {!submittedHash ? (
               <Button onClick={handleCreate} disabled={!canSubmit || isSubmitting}>
-                {isSubmitting ? "Confirm in wallet…" : "Launch token"}
+                {isPreparing ? "Uploading logo…" : isSubmitting ? "Confirm in wallet…" : "Launch token"}
               </Button>
             ) : (
               <div className="text-sm space-y-1">
                 <p className="text-muted">
                   {receipt.isLoading && "Waiting for confirmation…"}
                   {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
-                  {launchedToken && metaStatus === "saving" && "Uploading media & metadata…"}
+                  {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
                   {launchedToken && metaStatus !== "saving" && "Launched! Redirecting…"}
                 </p>
                 <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-gold text-xs">

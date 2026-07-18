@@ -35,8 +35,8 @@ export const chains: ChainUiConfig[] = [
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
-    factoryAddress: "0x60509966a89415A13bF95AaE888657cF04c9d2C6", // v3 — burn-enabled FeeLocker
-    feeLockerAddress: "0x0cBf29015b54b1042C3A91af5E69Fccd8782719f", // deployed alongside v3 factory above
+    factoryAddress: "0x4941b86617F196d91927a1d0AAee31F1bEC65302", // v3 — burn-enabled FeeLocker
+    feeLockerAddress: "0x5c59F9D69036DE21EFb7F436CBCE85DfdaB30af3", // deployed alongside v3 factory above
     disperseAddress: "0xaA2114E24E67635555e0f252E30Fc89f4300D1f1",
     swapRouterAddress: "0xCaf681a66D020601342297493863E78C959E5cb2",
     uniswapFactoryAddress: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
@@ -63,9 +63,9 @@ export const chains: ChainUiConfig[] = [
     chainId: 46630,
     rpcUrl: "https://rpc.testnet.chain.robinhood.com",
     nativeCurrencyLabel: "ETH",
-    wethAddress: "0x0000000000000000000000000000000000000000", // fill in with your actual testnet WETH address
-    factoryAddress: "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd",
-    feeLockerAddress: "0x0000000000000000000000000000000000000000", // fill in once a v3 factory is deployed on testnet too
+    wethAddress: "0x6Eb06592E88B1E11c6c4fdA0b595d00D79Ae06A9", // fill in with your actual testnet WETH address
+    factoryAddress: "0x547971ab372309d02a78aF67b2d57c839fC0C15A",
+    feeLockerAddress: "0x1942386A07B70fAf2C79381c9Ab1b68D35250e51", // fill in once a v3 factory is deployed on testnet too
     disperseAddress: "0x9D561F8Faf4C78Eb0C6951A2256a43Bce0c1cf23",
     swapRouterAddress: "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
     uniswapFactoryAddress: "0x19af36108D7c16026e37e7973274a0Ba1FD46380",
