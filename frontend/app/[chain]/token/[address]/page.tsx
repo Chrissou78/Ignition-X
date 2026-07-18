@@ -74,10 +74,9 @@ export default function TokenDetailPage() {
         telegram_url: onChainInfo.socials.telegram,
         discord_url: onChainInfo.socials.discord,
         farcaster_url: onChainInfo.socials.farcaster,
-        // banner isn't on-chain — fall back to the cached Supabase value
         banner_url: token?.launch_metadata?.banner_url ?? null,
       }
-    : token?.launch_metadata; // older/pre-v4 tokens with no on-chain info yet
+    : (token?.launch_metadata ?? null);
 
   const ready = token && projectTokenIsToken0 !== null;
   const isCreator = !!address && !!token && address.toLowerCase() === token.creator.toLowerCase();
