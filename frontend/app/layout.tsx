@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
 import { Providers } from "./providers";
+import { SubdomainProvider } from "@/lib/subdomain-context";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://hoodxchange.com"),
@@ -34,11 +36,17 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const headersList = await headers();
+  const host = headersList.get("host") || "";
+  const subdomain = host.split(":")[0].split(".")[0];
+
   return (
     <html lang="en">
       <body>
-        <Providers>{children}</Providers>
+        <SubdomainProvider subdomain={subdomain}>
+          <Providers>{children}</Providers>
+        </SubdomainProvider>
       </body>
     </html>
   );

@@ -15,6 +15,7 @@ import { ChainBadge } from "@/components/ChainBadge";
 import { Button } from "@/components/ui/Button";
 import { formatCompactUsd, formatNumber } from "@/lib/format";
 import { featureHref } from "@/lib/routes";
+import { useSubdomain } from "@/lib/subdomain-context";
 
 const DIFFERENTIATORS = [
   { icon: "🔒", title: "LP locked forever", desc: "Every launch seeds a single-sided Uniswap V3 position that's permanently locked — no rug pulls, ever." },
@@ -28,6 +29,7 @@ export default function ChainListingPage() {
   const chainConfig = getChainConfig(params.chain);
   if (!chainConfig) return notFound();
 
+  const subdomain = useSubdomain();
   const { launches, mostWanted, isLoading, isError } = useLaunchesWithStats(chainConfig);
 
   const [filter, setFilter] = useState<FilterKey>("trending");
@@ -113,8 +115,8 @@ export default function ChainListingPage() {
               Fair-launch tokens on {chainConfig.name}, seeded with locked Uniswap V3 liquidity from block one.
             </p>
             <div className="flex gap-3">
-              <Button href={featureHref("create", chainConfig.slug)} variant="gold">Launch a token</Button>
-              <Button href={featureHref("swap", chainConfig.slug)} variant="ghost">Swap tokens</Button>
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="gold">Launch a token</Button>
+              <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">Swap tokens</Button>
             </div>
           </div>
 
@@ -163,7 +165,7 @@ export default function ChainListingPage() {
               <p className="text-muted mb-4">
                 {search ? "No tokens match your search." : "No projects match this filter yet."}
               </p>
-              <Button href={featureHref("create", chainConfig.slug)} variant="gold" size="sm">Launch one</Button>
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="gold" size="sm">Launch one</Button>
             </div>
           )}
 
