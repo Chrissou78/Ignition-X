@@ -11,12 +11,15 @@ import {
   useWaitForTransactionReceipt,
 } from "wagmi";
 import { parseEther, formatEther } from "viem";
-import { erc20Abi, swapRouter02Abi } from "@/config/abis";
+import { erc20Abi, swapRouter02Abi, quoterAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 
 const POOL_FEE = 10000;
 const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
+const SLIPPAGE_PRESETS_BPS = [100, 500, 1000]; // 1%, 5%, 10%
+const DEFAULT_SLIPPAGE_BPS = 500; // 5% — sensible default for bonding-curve tokens
+const QUOTE_DEBOUNCE_MS = 350;
 
 export function BuySellPanel({
   chain,
@@ -35,17 +38,14 @@ export function BuySellPanel({
   const [percentages, setPercentages] = useState(DEFAULT_PERCENTAGES);
   const [editingPct, setEditingPct] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [slippageBps, setSlippageBps] = useState(DEFAULT_SLIPPAGE_BPS);
+  const [editingSlippage, setEditingSlippage] = useState(false);
 
   const routerAddress = chain.swapRouterAddress;
   const isBuy = side === "buy";
   const tokenIn = isBuy ? chain.wethAddress : tokenAddress;
   const tokenOut = isBuy ? tokenAddress : chain.wethAddress;
 
-  // Chain-mismatch guard. NOTE: ChainUiConfig's numeric chain id field is
-  // called `chainId`, not `id` — using `chain.id` here was the actual bug
-  // behind "Chain not configured": it silently passed `undefined` to
-  // switchChainAsync, which wagmi rejects immediately since `undefined`
-  // isn't in the chains array registered in providers.tsx.
   const walletChainId = useChainId();
   const { switchChainAsync } = useSwitchChain();
   const ensureCorrectChain = async () => {
@@ -100,11 +100,62 @@ export function BuySellPanel({
     setPercentages(next);
   };
 
+  const handleSlippageEdit = (value: string) => {
+    const pct = Math.min(Math.max(Number(value) || 0, 0.1), 50); // 0.1%–50% guardrails
+    setSlippageBps(Math.round(pct * 100));
+  };
+
   const handleSideChange = (next: "buy" | "sell") => {
     setSide(next);
     setAmount("");
     setErrorMsg(null);
   };
+
+  let amountWei = 0n;
+  try {
+    amountWei = amount ? parseEther(amount) : 0n;
+  } catch {
+    amountWei = 0n;
+  }
+
+  // Debounce the amount used for quoting so we don't hammer the RPC on every
+  // keystroke — the actual swap still uses the live `amountWei`, only the
+  // quote fetch trails behind slightly.
+  const [debouncedAmountWei, setDebouncedAmountWei] = useState(0n);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedAmountWei(amountWei), QUOTE_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [amountWei]);
+
+  // Live quote from QuoterV2 — this is a static call (eth_call), no gas, no
+  // signature required. Used purely to derive amountOutMinimum below.
+  const {
+    data: quoteData,
+    isFetching: isQuoting,
+    error: quoteError,
+  } = useReadContract({
+    address: chain.quoterV2Address,
+    abi: quoterAbi,
+    functionName: "quoteExactInputSingle",
+    args: [{
+      tokenIn,
+      tokenOut,
+      amountIn: debouncedAmountWei,
+      fee: POOL_FEE,
+      sqrtPriceLimitX96: 0n,
+    }],
+    query: { enabled: debouncedAmountWei > 0n },
+  });
+
+  const quotedAmountOut = quoteData ? (quoteData as readonly [bigint, bigint, number, bigint])[0] : undefined;
+
+  // Fix C2: amountOutMinimum is derived from the live quote minus the
+  // user-selected slippage tolerance, instead of being hardcoded to 0.
+  // 0 previously meant "accept any output amount", which is a direct
+  // sandwich-attack vector.
+  const amountOutMinimum = quotedAmountOut !== undefined
+    ? (quotedAmountOut * BigInt(10_000 - slippageBps)) / 10_000n
+    : undefined;
 
   const {
     writeContract: approve,
@@ -136,6 +187,11 @@ export function BuySellPanel({
   useEffect(() => {
     if (swapError) setErrorMsg(swapError.message.split("\n")[0]);
   }, [swapError]);
+  useEffect(() => {
+    if (quoteError && debouncedAmountWei > 0n) {
+      setErrorMsg("No route found for this pair/amount.");
+    }
+  }, [quoteError, debouncedAmountWei]);
 
   useEffect(() => {
     if (approveSucceeded) {
@@ -155,13 +211,6 @@ export function BuySellPanel({
       setErrorMsg(null);
     }
   }, [swapSucceeded, refetchAllowance, refetchTokenBalance, resetSwap]);
-
-  let amountWei = 0n;
-  try {
-    amountWei = amount ? parseEther(amount) : 0n;
-  } catch {
-    amountWei = 0n;
-  }
 
   const needsApproval =
     !isBuy &&
@@ -193,6 +242,10 @@ export function BuySellPanel({
       setErrorMsg("Enter an amount first.");
       return;
     }
+    if (amountOutMinimum === undefined) {
+      setErrorMsg("Waiting for a fresh quote — try again in a moment.");
+      return;
+    }
     setErrorMsg(null);
     try {
       await ensureCorrectChain();
@@ -206,7 +259,7 @@ export function BuySellPanel({
           fee: POOL_FEE,
           recipient: address,
           amountIn: amountWei,
-          amountOutMinimum: 0n,
+          amountOutMinimum,
           sqrtPriceLimitX96: 0n,
         }],
         value: isBuy ? amountWei : 0n,
@@ -216,6 +269,8 @@ export function BuySellPanel({
       setErrorMsg(e?.shortMessage ?? e?.message?.split("\n")[0] ?? "Failed to switch network.");
     }
   };
+
+  const canSwap = amountWei > 0n && amountOutMinimum !== undefined && !isQuoting;
 
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-5">
@@ -246,7 +301,7 @@ export function BuySellPanel({
         className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-gold font-mono"
       />
 
-      <div className="flex gap-2 mb-4 items-center">
+      <div className="flex gap-2 mb-3 items-center">
         {percentages.map((pct, i) =>
           editingPct ? (
             <input
@@ -270,6 +325,47 @@ export function BuySellPanel({
         </button>
       </div>
 
+      {/* Slippage tolerance selector — feeds amountOutMinimum above (fix C2) */}
+      <div className="flex justify-between items-center mb-2 text-xs text-muted">
+        <span>Slippage tolerance</span>
+        <div className="flex gap-1 items-center">
+          {editingSlippage ? (
+            <input
+              value={(slippageBps / 100).toString()}
+              onChange={(e) => handleSlippageEdit(e.target.value)}
+              className="w-14 text-center bg-bg/70 border border-line rounded-full text-xs py-1 font-mono"
+            />
+          ) : (
+            SLIPPAGE_PRESETS_BPS.map((bps) => (
+              <button
+                key={bps}
+                onClick={() => setSlippageBps(bps)}
+                className={`px-2 py-1 rounded-full border text-xs font-bold ${
+                  slippageBps === bps ? "border-gold text-gold" : "border-line text-muted hover:text-gold"
+                }`}
+              >
+                {bps / 100}%
+              </button>
+            ))
+          )}
+          <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-gold px-1">
+            {editingSlippage ? "✓" : "✎"}
+          </button>
+        </div>
+      </div>
+
+      {amountWei > 0n && (
+        <div className="text-xs text-muted mb-3 text-center">
+          {isQuoting
+            ? "Fetching quote…"
+            : quotedAmountOut !== undefined
+              ? `Min. received: ${formatEther(amountOutMinimum ?? 0n)} ${isBuy ? "tokens" : chain.nativeCurrencyLabel}`
+              : quoteError
+                ? "No route found."
+                : null}
+        </div>
+      )}
+
       {isConnected && needsApproval && (
         <div onClick={handleApprove}>
           <Button variant="gold" disabled={isApproving || isApproveConfirming}>
@@ -280,7 +376,7 @@ export function BuySellPanel({
 
       {isConnected && !needsApproval && (
         <div onClick={handleSwap}>
-          <Button variant="gold" disabled={isSwapping || isSwapConfirming || amountWei === 0n}>
+          <Button variant="gold" disabled={isSwapping || isSwapConfirming || !canSwap}>
             {isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}
           </Button>
         </div>

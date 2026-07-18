@@ -9,7 +9,7 @@ import { useAccount, useChainId } from "wagmi";
 import { chains, getChainConfig } from "@/config/chains";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
-import { bridgeHref } from "@/lib/routes";
+import { bridgeHref, homeHref } from "@/lib/routes";
 
 export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const { isConnected } = useAccount();
@@ -39,7 +39,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-bg/80 backdrop-blur-md border-b border-line">
       <div className="max-w-6xl mx-auto flex items-center gap-6 px-6 py-3">
-        <Link href={`/${activeChainSlug}`} className="flex items-center gap-2 font-black">
+        <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 font-black">
           <Image src="/logo.png" alt="HoodXchange" width={32} height={32} priority className="rounded-full" />
           <span className="font-display text-lg tracking-wide">
             HOOD<span className="text-gold">XCHANGE</span>
@@ -49,7 +49,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
               TESTNET
             </span>
           )}
-        </Link>
+        </a>
 
         <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-muted ml-4">
           <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Launch a token</FeatureLink>

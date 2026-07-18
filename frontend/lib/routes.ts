@@ -26,3 +26,10 @@ export function tokenHref(chainSlug: string, tokenAddress: string, currentSubdom
   if (isOnRootDomain) return path;
   return `https://${ROOT_DOMAIN}${path}`;
 }
+
+export function homeHref(chainSlug: string, currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+  const path = `/${chainSlug}`;
+  if (isOnRootDomain) return path;
+  return `https://${ROOT_DOMAIN}${path}`;
+}

@@ -1,3 +1,5 @@
+import { defineChain, type Chain } from "viem";
+
 export interface ChainUiConfig {
   slug: string;
   name: string;
@@ -6,7 +8,7 @@ export interface ChainUiConfig {
   nativeCurrencyLabel: string;
   wethAddress: `0x${string}`;
   factoryAddress: `0x${string}`;
-  feeLockerAddress: `0x${string}`; // new — needed by ClaimFeesPanel for collectAndDistribute / setCreatorBurnBps / getPositionStats
+  feeLockerAddress: `0x${string}`;
   disperseAddress: `0x${string}`;
   swapRouterAddress: `0x${string}`;
   uniswapFactoryAddress: `0x${string}`;
@@ -14,18 +16,18 @@ export interface ChainUiConfig {
   liquidityFeeRouterAddress: `0x${string}`;
   quoterV2Address: `0x${string}`;
   explorerUrl: string;
-  // Uniswap V4
   v4PoolManager: `0x${string}`;
   v4PositionManager: `0x${string}`;
   v4StateView: `0x${string}`;
   v4Quoter: `0x${string}`;
   permit2: `0x${string}`;
-  // Platform fees
   platformFeeRouterAddress: `0x${string}`;
   platformFeeRouterV2Address: `0x${string}`;
   platformFeeRecipient: `0x${string}`;
   isTestnet: boolean;
+  // no viemChain field here — removed
 }
+
 
 export const chains: ChainUiConfig[] = [
   {
@@ -89,4 +91,27 @@ export const chains: ChainUiConfig[] = [
 
 export function getChainConfig(slug: string | undefined): ChainUiConfig | undefined {
   return chains.find((c) => c.slug === slug);
+}
+
+export function getChainConfigByChainId(chainId: number | undefined): ChainUiConfig | undefined {
+  return chains.find((c) => c.chainId === chainId);
+}
+
+const viemChainCache = new Map<number, Chain>();
+
+export function toViemChain(config: ChainUiConfig): Chain {
+  const cached = viemChainCache.get(config.chainId);
+  if (cached) return cached;
+
+  const chain = defineChain({
+    id: config.chainId,
+    name: config.name,
+    nativeCurrency: { decimals: 18, name: "Ether", symbol: config.nativeCurrencyLabel },
+    rpcUrls: { default: { http: [config.rpcUrl] } },
+    blockExplorers: { default: { name: "Explorer", url: config.explorerUrl } },
+    testnet: config.isTestnet,
+  });
+
+  viemChainCache.set(config.chainId, chain);
+  return chain;
 }

@@ -1,5 +1,9 @@
 // app/api/upload-media/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { fileTypeFromBuffer } from "file-type";
+
+const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const MAX_BYTES = 5 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   const jwt = process.env.PINATA_JWT;
@@ -13,23 +17,22 @@ export async function POST(req: NextRequest) {
   if (!file || !(file instanceof File)) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
   }
-
-  // Basic guardrails — reject anything that isn't clearly an image,
-  // and cap size to keep uploads fast and pinning costs predictable.
-  if (!file.type.startsWith("image/")) {
-    return NextResponse.json({ error: "Only image uploads are allowed" }, { status: 400 });
-  }
-  const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
   if (file.size > MAX_BYTES) {
     return NextResponse.json({ error: "File too large (max 5MB)" }, { status: 400 });
   }
 
+  // Fix H1 : le Content-Type déclaré par le client est ignoré — on lit les
+  // vrais magic bytes du fichier pour déterminer son type réel.
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const detected = await fileTypeFromBuffer(buffer);
+
+  if (!detected || !ALLOWED_MIME.has(detected.mime)) {
+    return NextResponse.json({ error: "File content does not match an allowed image type" }, { status: 400 });
+  }
+
   const pinataForm = new FormData();
-  pinataForm.append("file", file, file.name);
-  pinataForm.append(
-    "pinataMetadata",
-    JSON.stringify({ name: file.name })
-  );
+  pinataForm.append("file", new Blob([buffer], { type: detected.mime }), file.name);
+  pinataForm.append("pinataMetadata", JSON.stringify({ name: file.name }));
 
   const res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
     method: "POST",
@@ -45,7 +48,6 @@ export async function POST(req: NextRequest) {
 
   const data = await res.json();
   const cid = data.IpfsHash as string;
-
   const gatewayBase = process.env.PINATA_GATEWAY ?? "https://gateway.pinata.cloud";
   const url = `${gatewayBase}/ipfs/${cid}`;
 

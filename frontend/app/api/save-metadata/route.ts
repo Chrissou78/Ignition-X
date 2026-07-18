@@ -1,22 +1,121 @@
 // frontend/app/api/save-metadata/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createPublicClient, http, verifyMessage, isAddress } from "viem";
+import { getChainConfigByChainId, toViemChain } from "@/config/chains";
+import { launchTokenAbi } from "@/config/abis";
+import { isSafeUrl } from "@/lib/url-safety";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
+const MAX_TEXT_LEN = 2000;
+const MAX_URL_LEN = 500;
+
+// Route-specific wrapper: these URL fields are optional, so undefined/null
+// is valid (field simply not set). Anything else must pass the strict
+// isSafeUrl check from the shared lib. Also enforces this route's own
+// (shorter) max length on top of the shared lib's generic cap.
+function isSafeOptionalUrl(url: unknown): boolean {
+  if (url === undefined || url === null) return true;
+  if (typeof url === "string" && url.length > MAX_URL_LEN) return false;
+  return isSafeUrl(url);
+}
+
+function buildSignPayload(chainId: number, tokenAddress: string, nonceTimestamp: number) {
+  return `HoodXchange metadata update\nchainId:${chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${nonceTimestamp}`;
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { error } = await supabaseAdmin.from("launch_metadata").insert({
-    chain_id: body.chainId,
-    token_address: body.tokenAddress.toLowerCase(),
-    description: body.description || null,
-    logo_url: body.logoUrl || null,
-    banner_url: body.bannerUrl || null,
-    website_url: body.websiteUrl || null,
-    twitter_url: body.twitterUrl || null,
-    telegram_url: body.telegramUrl || null,
-    discord_url: body.discordUrl || null,
+  const { chainId, tokenAddress, signature, timestamp } = body;
+
+  if (!chainId || !tokenAddress || !isAddress(tokenAddress)) {
+    return NextResponse.json({ error: "Invalid chainId/tokenAddress" }, { status: 400 });
+  }
+  if (!signature || typeof signature !== "string") {
+    return NextResponse.json({ error: "Missing signature" }, { status: 400 });
+  }
+  // Fenêtre de validité de 5 minutes pour éviter le replay d'une signature capturée.
+  if (!timestamp || Math.abs(Date.now() - Number(timestamp)) > 5 * 60 * 1000) {
+    return NextResponse.json({ error: "Signature expired" }, { status: 400 });
+  }
+
+  const chainConfig = getChainConfigByChainId(Number(chainId));
+  if (!chainConfig) {
+    return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
+  }
+
+  const publicClient = createPublicClient({
+    chain: toViemChain(chainConfig),
+    transport: http(chainConfig.rpcUrl),
   });
+
+  // Lecture on-chain du vrai deployer via getTokenInfo() — le seul getter
+  // exposé par LaunchToken. deployer est un champ du tuple retourné, pas
+  // une fonction séparée. Fiable depuis que LaunchFactory force
+  // info.deployer = msg.sender (fix M2) ; on ne fait plus jamais confiance
+  // à un champ envoyé par le client.
+  let onChainDeployer: `0x${string}`;
+  try {
+    const tokenInfo = await publicClient.readContract({
+      address: tokenAddress as `0x${string}`,
+      abi: launchTokenAbi,
+      functionName: "getTokenInfo",
+    });
+    onChainDeployer = tokenInfo.deployer;
+  } catch {
+    return NextResponse.json({ error: "Token not found on-chain" }, { status: 404 });
+  }
+
+  const message = buildSignPayload(chainId, tokenAddress, Number(timestamp));
+  let recovered: boolean;
+  try {
+    recovered = await verifyMessage({
+      address: onChainDeployer,
+      message,
+      signature: signature as `0x${string}`,
+    });
+  } catch {
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  }
+
+  if (!recovered) {
+    return NextResponse.json({ error: "Signer is not the token deployer" }, { status: 403 });
+  }
+
+  const description = typeof body.description === "string" ? body.description.slice(0, MAX_TEXT_LEN) : null;
+  const urls = {
+    logoUrl: body.logoUrl,
+    bannerUrl: body.bannerUrl,
+    websiteUrl: body.websiteUrl,
+    twitterUrl: body.twitterUrl,
+    telegramUrl: body.telegramUrl,
+    discordUrl: body.discordUrl,
+  };
+
+  for (const [key, value] of Object.entries(urls)) {
+    if (!isSafeOptionalUrl(value)) {
+      return NextResponse.json({ error: `Invalid or unsafe URL for ${key}` }, { status: 400 });
+    }
+  }
+
+  const { error } = await supabaseAdmin
+    .from("launch_metadata")
+    .upsert(
+      {
+        chain_id: chainId,
+        token_address: tokenAddress.toLowerCase(),
+        description,
+        logo_url: urls.logoUrl || null,
+        banner_url: urls.bannerUrl || null,
+        website_url: urls.websiteUrl || null,
+        twitter_url: urls.twitterUrl || null,
+        telegram_url: urls.telegramUrl || null,
+        discord_url: urls.discordUrl || null,
+      },
+      { onConflict: "chain_id,token_address" }
+    );
+
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }
