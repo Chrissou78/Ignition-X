@@ -1,9 +1,6 @@
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+// middleware.ts
+import { NextRequest, NextResponse } from "next/server";
 
-// Maps a feature subdomain to the app's internal route segment.
-// Add new entries here as new feature subdomains are created —
-// no other file needs to change for a new subdomain to work.
 const SUBDOMAIN_FEATURES: Record<string, string> = {
   swap: "swap",
   disperse: "disperse",
@@ -14,34 +11,44 @@ const SUBDOMAIN_FEATURES: Record<string, string> = {
 };
 
 const DEFAULT_CHAIN = "robinhood";
-const KNOWN_CHAINS = ["robinhood"]; // extend as new chains launch, e.g. "base", "polygon", "solana"
+const ROOT_DOMAINS = ["hoodxchange.com", "www.hoodxchange.com"];
 
-export function middleware(request: NextRequest) {
-  const host = request.headers.get("host") || "";
-  const subdomain = host.split(".")[0];
+export function middleware(req: NextRequest) {
+  const host = req.headers.get("host") || "";
+  const hostname = host.split(":")[0];
+  const { pathname } = req.nextUrl;
 
-  const feature = SUBDOMAIN_FEATURES[subdomain];
-  if (!feature) {
-    // Not a recognized feature subdomain (main domain, supabase, www, etc.) — pass through untouched.
-    return NextResponse.next();
+  // Case 1: root domain hit with a feature path -> redirect to subdomain
+  if (ROOT_DOMAINS.includes(hostname)) {
+    const segments = pathname.split("/").filter(Boolean);
+    // supports both /stake and /robinhood/stake
+    const maybeFeature = segments[0] in SUBDOMAIN_FEATURES ? segments[0] : segments[1];
+    const maybeChain = segments[0] in SUBDOMAIN_FEATURES ? DEFAULT_CHAIN : segments[0];
+
+    if (maybeFeature && SUBDOMAIN_FEATURES[maybeFeature]) {
+      const chainSegment = maybeChain === DEFAULT_CHAIN ? "" : `/${maybeChain}`;
+      const redirectUrl = new URL(
+        `https://${maybeFeature}.hoodxchange.com${chainSegment}`,
+        req.url
+      );
+      return NextResponse.redirect(redirectUrl, 308);
+    }
   }
 
-  const url = request.nextUrl.clone();
-  const segments = url.pathname.split("/").filter(Boolean);
+  // Case 2: subdomain hit -> rewrite internally to /[chain]/[feature] (existing logic)
+  const subdomain = hostname.split(".")[0];
+  if (SUBDOMAIN_FEATURES[subdomain]) {
+    const segments = pathname.split("/").filter(Boolean);
+    const chain = segments[0] || DEFAULT_CHAIN;
+    const rest = segments[0] ? segments.slice(1) : segments;
+    const rewritten = `/${chain}/${SUBDOMAIN_FEATURES[subdomain]}${rest.length ? "/" + rest.join("/") : ""}`;
+    return NextResponse.rewrite(new URL(rewritten, req.url));
+  }
 
-  // segments[0], if present, is treated as the chain slug (e.g. "/base" -> base chain).
-  const maybeChain = segments[0];
-  const chain = KNOWN_CHAINS.includes(maybeChain) ? maybeChain : DEFAULT_CHAIN;
-
-  // Whatever came after the chain slug (if any) is preserved and appended,
-  // so deep links like swap.hoodxchange.com/robinhood/some-token still work.
-  const rest = KNOWN_CHAINS.includes(maybeChain) ? segments.slice(1) : segments;
-
-  url.pathname = `/${chain}/${feature}${rest.length ? "/" + rest.join("/") : ""}`;
-
-  return NextResponse.rewrite(url);
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api).*)"],
+  matcher: ["/((?!_next|api|favicon.ico).*)"],
 };
+
