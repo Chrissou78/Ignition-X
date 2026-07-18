@@ -15,12 +15,6 @@ import {INonfungiblePositionManager} from "./interfaces/INonfungiblePositionMana
 import {ISwapRouter02} from "./interfaces/ISwapRouter02.sol";
 import {TickMath} from "./libraries/TickMath.sol";
 
-/// @title LaunchFactory
-/// @notice Atomically deploys a token, seeds single-sided Uniswap V3 liquidity,
-///         permanently locks the position in FeeLocker, and optionally executes
-///         a creator "first buy" against the freshly seeded pool — all in one
-///         transaction. Includes on-chain anti-spam controls: per-wallet
-///         cooldown, minimum wallet balance, and ticker uniqueness.
 contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     IUniswapV3Factory public immutable uniswapFactory;
     INonfungiblePositionManager public immutable positionManager;
@@ -31,20 +25,21 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     uint24 public constant POOL_FEE = 10000; // 1%
     uint256 public constant PROJECT_SUPPLY = 1_000_000_000 ether;
 
-    // Tick spacing for the 1% fee tier is 200; these bounds must be multiples of 200.
-    // Updated so initial market cap is ~1.35 ETH instead of the old ~0.1 ETH.
     int24 public constant TICK_LOWER_BELOW = -204200;
     int24 public constant TICK_UPPER_BELOW = -46000;
     int24 public constant TICK_LOWER_ABOVE = 46000;
     int24 public constant TICK_UPPER_ABOVE = 204200;
 
-    // --- Anti-spam parameters (tunable by admin, bounded) ---
+    uint256 public constant PRICE_TOLERANCE_BPS = 500; // 5%
+    uint256 public constant MAX_SALT_ATTEMPTS = 8;
+
     uint256 public launchCooldown = 1 hours;
     uint256 public minWalletBalance = 0.02 ether;
     uint256 public launchFee = 0 ether;
 
     mapping(address => uint256) public lastLaunchAt;
     mapping(bytes32 => bool) public tickerTaken;
+    mapping(bytes32 => address) public tickerOwner;
 
     uint256 public nextPositionId;
 
@@ -57,6 +52,8 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         uint256 nftTokenId,
         address pool
     );
+    event TickerReleased(string symbol, address previousOwner);
+    event ExcessRefunded(address indexed to, uint256 amount);
 
     error CooldownActive(uint256 availableAt);
     error InsufficientWalletBalance();
@@ -64,6 +61,10 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     error InsufficientLaunchFee();
     error InvalidTicker();
     error InsufficientValue();
+    error PoolPriceMismatch();
+    error RefundFailed();
+    error NoCleanAddressFound();
+    error AddressMismatch();
 
     constructor(
         address _uniswapFactory,
@@ -77,22 +78,20 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         positionManager = INonfungiblePositionManager(_positionManager);
         weth = IWETH9(_weth);
         swapRouter = ISwapRouter02(_swapRouter);
-        // LaunchFactory owns FeeLocker so it can call registerPosition()
-        // internally as part of createToken(). Admin-facing FeeLocker
-        // controls are exposed below via passthrough functions.
         feeLocker = new FeeLocker(_positionManager, _platformRecipient, address(this));
     }
 
-    /// @notice Launch a new token: mint supply, seed single-sided V3 liquidity,
-    ///         lock the position forever, and optionally execute a first buy
-    ///         for the creator against the pool immediately after seeding.
-    /// @param firstBuyAmount Amount of ETH (in wei) to spend buying the newly
-    ///        launched token immediately after liquidity is seeded. Pass 0 to
-    ///        skip. msg.value must cover launchFee + firstBuyAmount.
+    function _predictTokenAddress(bytes32 salt, bytes32 bytecodeHash) internal view returns (address) {
+        return address(uint160(uint256(keccak256(
+            abi.encodePacked(bytes1(0xff), address(this), salt, bytecodeHash)
+        ))));
+    }
+
     function createToken(
         string calldata name,
         string calldata symbol,
         uint256 firstBuyAmount,
+        uint256 firstBuyAmountOutMinimum,
         LauncherTypes.TokenInfo calldata info
     )
         external
@@ -103,17 +102,52 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         _enforceAntiSpam(symbol);
         if (msg.value < launchFee + firstBuyAmount) revert InsufficientValue();
 
-        token = address(new LaunchToken(name, symbol, address(this), info));
+        LauncherTypes.TokenInfo memory safeInfo = info;
+        safeInfo.deployer = msg.sender;
+
+        bytes memory bytecode = abi.encodePacked(
+            type(LaunchToken).creationCode,
+            abi.encode(name, symbol, address(this), safeInfo)
+        );
+        bytes32 bytecodeHash = keccak256(bytecode);
+
+        bytes32 salt;
+        address predictedToken;
+        bool found = false;
+
+        for (uint256 attempt = 0; attempt < MAX_SALT_ATTEMPTS; attempt++) {
+            salt = keccak256(abi.encodePacked(msg.sender, name, symbol, block.prevrandao, attempt));
+            predictedToken = _predictTokenAddress(salt, bytecodeHash);
+
+            (address t0, address t1) = predictedToken < address(weth)
+                ? (predictedToken, address(weth))
+                : (address(weth), predictedToken);
+
+            if (uniswapFactory.getPool(t0, t1, POOL_FEE) == address(0)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) revert NoCleanAddressFound();
+
+        token = address(new LaunchToken{salt: salt}(name, symbol, address(this), safeInfo));
+        if (token != predictedToken) revert AddressMismatch();
 
         (address token0, address token1) = token < address(weth)
             ? (token, address(weth))
             : (address(weth), token);
 
+        uint160 expectedSqrtPriceX96 = _initialSqrtPrice(token0, token);
+
         address pool = uniswapFactory.getPool(token0, token1, POOL_FEE);
         if (pool == address(0)) {
             pool = uniswapFactory.createPool(token0, token1, POOL_FEE);
-            uint160 sqrtPriceX96 = _initialSqrtPrice(token0, token);
-            IUniswapV3Pool(pool).initialize(sqrtPriceX96);
+            IUniswapV3Pool(pool).initialize(expectedSqrtPriceX96);
+        } else {
+            (uint160 actualSqrtPriceX96, , , , , , ) = IUniswapV3Pool(pool).slot0();
+            uint256 lower = (uint256(expectedSqrtPriceX96) * (10000 - PRICE_TOLERANCE_BPS)) / 10000;
+            uint256 upper = (uint256(expectedSqrtPriceX96) * (10000 + PRICE_TOLERANCE_BPS)) / 10000;
+            if (actualSqrtPriceX96 < lower || actualSqrtPriceX96 > upper) revert PoolPriceMismatch();
         }
 
         (int24 tickLower, int24 tickUpper) = _singleSidedRange(token0, token);
@@ -122,6 +156,9 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
 
         uint256 amount0Desired = token0 == token ? PROJECT_SUPPLY : 0;
         uint256 amount1Desired = token0 == token ? 0 : PROJECT_SUPPLY;
+
+        uint256 amount0Min = amount0Desired > 0 ? (amount0Desired * 99) / 100 : 0;
+        uint256 amount1Min = amount1Desired > 0 ? (amount1Desired * 99) / 100 : 0;
 
         (uint256 nftTokenId, , , ) = positionManager.mint(
             INonfungiblePositionManager.MintParams({
@@ -132,8 +169,8 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
                 tickUpper: tickUpper,
                 amount0Desired: amount0Desired,
                 amount1Desired: amount1Desired,
-                amount0Min: 0,
-                amount1Min: 0,
+                amount0Min: amount0Min,
+                amount1Min: amount1Min,
                 recipient: address(feeLocker),
                 deadline: block.timestamp
             })
@@ -142,8 +179,6 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         positionId = nextPositionId++;
         feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), msg.sender);
 
-        // Optional creator first buy, executed against the pool right after
-        // liquidity goes live so the creator can be the very first holder.
         if (firstBuyAmount > 0) {
             weth.deposit{value: firstBuyAmount}();
             weth.approve(address(swapRouter), firstBuyAmount);
@@ -154,13 +189,21 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
                     fee: POOL_FEE,
                     recipient: msg.sender,
                     amountIn: firstBuyAmount,
-                    amountOutMinimum: 0,
+                    amountOutMinimum: firstBuyAmountOutMinimum,
                     sqrtPriceLimitX96: 0
                 })
             );
         }
 
         emit TokenLaunched(positionId, token, msg.sender, name, symbol, nftTokenId, pool);
+
+        uint256 spent = launchFee + firstBuyAmount;
+        if (msg.value > spent) {
+            uint256 excess = msg.value - spent;
+            (bool ok, ) = payable(msg.sender).call{value: excess}("");
+            if (!ok) revert RefundFailed();
+            emit ExcessRefunded(msg.sender, excess);
+        }
     }
 
     // ---------------------------------------------------------------
@@ -174,11 +217,42 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         if (block.timestamp < nextAvailable) revert CooldownActive(nextAvailable);
         lastLaunchAt[msg.sender] = block.timestamp;
 
-        if (bytes(symbol).length == 0 || bytes(symbol).length > 12) revert InvalidTicker();
+        _validateTicker(symbol);
 
         bytes32 tickerHash = keccak256(bytes(_toLower(symbol)));
         if (tickerTaken[tickerHash]) revert TickerTaken();
         tickerTaken[tickerHash] = true;
+        tickerOwner[tickerHash] = msg.sender;
+    }
+
+    // Fix M1: only ASCII letters (A-Z, a-z) and digits (0-9) are accepted,
+    // length 1-12. Any byte outside that range is rejected — this includes
+    // every multi-byte UTF-8 sequence, so Cyrillic/Greek/other homoglyphs,
+    // zero-width spaces, RTL override characters, and emoji are all
+    // rejected outright rather than relying on frontend-side detection.
+    function _validateTicker(string calldata symbol) internal pure {
+        bytes memory b = bytes(symbol);
+        if (b.length == 0 || b.length > 12) revert InvalidTicker();
+        for (uint256 i = 0; i < b.length; i++) {
+            bytes1 c = b[i];
+            bool isDigit = c >= 0x30 && c <= 0x39;
+            bool isUpper = c >= 0x41 && c <= 0x5A;
+            bool isLower = c >= 0x61 && c <= 0x7A;
+            if (!isDigit && !isUpper && !isLower) revert InvalidTicker();
+        }
+    }
+
+    // Libère un ticker pour réutilisation. Réservé à l'admin, pensé pour les
+    // tokens abandonnés/jamais tradés — ne touche à aucun fonds ni position
+    // verrouillée. Le charset étant restreint à l'ASCII alphanumérique
+    // (fix M1), aucun homoglyphe Unicode ne peut être enregistré : ce n'est
+    // plus une question de normalisation mais de rejet strict à la source.
+    function releaseTicker(string calldata symbol) external onlyOwner {
+        bytes32 tickerHash = keccak256(bytes(_toLower(symbol)));
+        address previousOwner = tickerOwner[tickerHash];
+        tickerTaken[tickerHash] = false;
+        delete tickerOwner[tickerHash];
+        emit TickerReleased(symbol, previousOwner);
     }
 
     function _toLower(string calldata s) internal pure returns (string memory) {
@@ -189,9 +263,6 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         return string(b);
     }
 
-    /// @dev Simplified placeholder pricing — sets an initial ratio via a fixed
-    ///      tick. Production version should derive this from a configurable
-    ///      target valuation rather than a hardcoded constant.
     function _initialSqrtPrice(address token0, address projectToken) internal pure returns (uint160) {
         return token0 == projectToken
             ? TickMath.getSqrtRatioAtTick(TICK_LOWER_BELOW)
@@ -213,7 +284,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     }
 
     // ---------------------------------------------------------------
-    // Admin controls — bounded, cannot touch locked positions or user funds
+    // Admin controls
     // ---------------------------------------------------------------
 
     function setLaunchCooldown(uint256 newCooldown) external onlyOwner {
@@ -235,21 +306,10 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         require(success, "withdraw failed");
     }
 
-    // ---------------------------------------------------------------
-    // FeeLocker passthrough controls
-    // ---------------------------------------------------------------
-    // FeeLocker's owner is this contract, so any admin-facing FeeLocker
-    // function must be bridged here for the human admin to reach it.
-
-    /// @notice Update the platform's fee-recipient address on FeeLocker.
     function setFeeLockerPlatformRecipient(address newRecipient) external onlyOwner {
         feeLocker.setPlatformRecipient(newRecipient);
     }
 
-    /// @notice Begin transferring FeeLocker ownership away from this factory
-    ///         (e.g. to a new LaunchFactory version, or directly to a
-    ///         human-controlled admin/multisig). Uses Ownable2Step, so the
-    ///         new owner must separately call feeLocker.acceptOwnership().
     function transferFeeLockerOwnership(address newOwner) external onlyOwner {
         feeLocker.transferOwnership(newOwner);
     }

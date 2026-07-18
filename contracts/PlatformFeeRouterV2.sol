@@ -31,14 +31,6 @@ interface IWETH9Router {
     function withdraw(uint256) external;
 }
 
-/// @title PlatformFeeRouterV2
-/// @notice Adds Uniswap V3 multi-hop support (exactInput with a packed path)
-///         on top of the original single-hop router, and settles every
-///         platform fee in WETH regardless of which token the swap actually
-///         ended in ("liquification"). Callers must supply the fee-token ->
-///         WETH path off-chain (the frontend already runs the same route
-///         finder for the main swap, so this is a second cheap lookup, not
-///         new infrastructure).
 contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     using SafeERC20 for IERC20;
 
@@ -61,13 +53,15 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     event FeeParamsUpdated(uint256 newBps, address newRecipient);
     event LiquificationFailed(address feeToken, uint256 amount);
 
+    error InvalidPath();
+
     constructor(address _swapRouter, address _weth, address _feeRecipient, address _owner) Ownable(_owner) {
         swapRouter = ISwapRouter02(_swapRouter);
         weth = _weth;
         feeRecipient = _feeRecipient;
     }
 
-    // ================= Single-hop (kept, cheaper gas for direct pairs) =================
+    // ================= Single-hop =================
 
     function swapExactETHForToken(
         address tokenOut,
@@ -87,7 +81,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 sqrtPriceLimitX96: 0
             })
         );
-        netOut = _settle(tokenOut, weth, grossOut, feeLiquidationPath, msg.sender, false, false);
+        netOut = _settle(tokenOut, weth, msg.value, grossOut, feeLiquidationPath, msg.sender, false, false);
     }
 
     function swapExactTokenForETH(
@@ -109,19 +103,21 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 sqrtPriceLimitX96: 0
             })
         );
-        netOut = _settle(weth, tokenIn, grossOut, "", msg.sender, true, false);
+        netOut = _settle(weth, tokenIn, amountIn, grossOut, "", msg.sender, true, false);
     }
 
     // ================= Multi-hop =================
+    // Fix H2 : tokenOut n'est plus un paramètre séparé — il est toujours
+    // dérivé du path lui-même via _lastTokenInPath, donc il ne peut plus
+    // jamais diverger de la sortie réelle du swap.
 
-    /// path must start with WETH (funded by msg.value).
     function swapExactETHForTokenMultihop(
         bytes calldata path,
-        address tokenOut,
         uint256 amountOutMinimum,
         bytes calldata feeLiquidationPath
     ) external payable nonReentrant returns (uint256 netOut) {
         require(msg.value > 0, "zero input");
+        address tokenOut = _lastTokenInPath(path);
         uint256 grossOut = swapRouter.exactInput{value: msg.value}(
             ISwapRouter02.ExactInputParams({
                 path: path,
@@ -130,16 +126,17 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: amountOutMinimum
             })
         );
-        netOut = _settle(tokenOut, weth, grossOut, feeLiquidationPath, msg.sender, false, true);
+        netOut = _settle(tokenOut, weth, msg.value, grossOut, feeLiquidationPath, msg.sender, false, true);
     }
 
-    /// path must end with WETH — router unwraps the net amount to ETH itself.
     function swapExactTokenForETHMultihop(
         bytes calldata path,
         address tokenIn,
         uint256 amountIn,
         uint256 amountOutMinimum
     ) external nonReentrant returns (uint256 netOut) {
+        // path doit se terminer par WETH ; on le vérifie plutôt que de le supposer.
+        if (_lastTokenInPath(path) != weth) revert InvalidPath();
         IERC20(tokenIn).safeTransferFrom(msg.sender, address(this), amountIn);
         IERC20(tokenIn).forceApprove(address(swapRouter), amountIn);
         uint256 grossOut = swapRouter.exactInput(
@@ -150,19 +147,17 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: amountOutMinimum
             })
         );
-        netOut = _settle(weth, tokenIn, grossOut, "", msg.sender, true, true);
+        netOut = _settle(weth, tokenIn, amountIn, grossOut, "", msg.sender, true, true);
     }
 
-    /// Token -> token, neither end has to be WETH. feeLiquidationPath converts
-    /// only the fee slice (tokenOut -> WETH). Pass empty bytes if tokenOut == WETH.
     function swapExactTokenForTokenMultihop(
         bytes calldata path,
         address tokenIn,
-        address tokenOut,
         uint256 amountIn,
         uint256 amountOutMinimum,
         bytes calldata feeLiquidationPath
     ) external nonReentrant returns (uint256 netOut) {
+        address tokenOut = _lastTokenInPath(path);
         IERC20(tokenIn).safeTransferFrom(msg.sender, address(this), amountIn);
         IERC20(tokenIn).forceApprove(address(swapRouter), amountIn);
         uint256 grossOut = swapRouter.exactInput(
@@ -173,14 +168,26 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: amountOutMinimum
             })
         );
-        netOut = _settle(tokenOut, tokenIn, grossOut, feeLiquidationPath, msg.sender, false, true);
+        netOut = _settle(tokenOut, tokenIn, amountIn, grossOut, feeLiquidationPath, msg.sender, false, true);
     }
 
-    // ================= Internal settlement + liquifier =================
+    /// @dev Extrait les 20 derniers octets d'un path Uniswap V3 encodé
+    ///      (address(20) + fee(3), répété, terminé par address(20)).
+    function _lastTokenInPath(bytes calldata path) internal pure returns (address token) {
+        uint256 len = path.length;
+        if (len < 20) revert InvalidPath();
+        bytes memory p = path;
+        assembly {
+            token := shr(96, mload(add(add(p, 0x20), sub(len, 20))))
+        }
+    }
+
+    // ================= Internal settlement =================
 
     function _settle(
         address tokenOut,
         address tokenIn,
+        uint256 amountIn,
         uint256 grossOut,
         bytes memory feeLiquidationPath,
         address recipient,
@@ -202,14 +209,10 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
             IERC20(tokenOut).safeTransfer(recipient, netOut);
         }
 
-        emit SwapExecuted(recipient, tokenIn, tokenOut, 0, grossOut, feeAmount, netOut, multihop);
+        // fix L6 : amountIn réel, plus jamais 0 en dur.
+        emit SwapExecuted(recipient, tokenIn, tokenOut, amountIn, grossOut, feeAmount, netOut, multihop);
     }
 
-    /// Converts the fee slice to WETH whenever the collected token isn't
-    /// already WETH. Falls back to forwarding the raw token — and emits
-    /// LiquificationFailed for ops visibility — if no path was supplied or
-    /// the conversion swap reverts, so a bad quote on the fee leg can never
-    /// block or revert the user's actual swap.
     function _liquifyAndForwardFee(
         address feeToken,
         uint256 feeAmount,
@@ -235,7 +238,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: 0
             })
         ) {
-            // swapRouter sent WETH directly to feeRecipient
+            // ok
         } catch {
             IERC20(feeToken).forceApprove(address(swapRouter), 0);
             IERC20(feeToken).safeTransfer(feeRecipient, feeAmount);
@@ -250,9 +253,20 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     }
 
     function setFeeRecipient(address _recipient) external onlyOwner {
+        require(_recipient != address(0), "zero recipient");
         feeRecipient = _recipient;
         emit FeeParamsUpdated(swapFeeBps, _recipient);
     }
+
+    function rescueERC20(address token, address to, uint256 amount) external onlyOwner {
+        IERC20(token).safeTransfer(to, amount);
+    }
+
+    function rescueETH(address to, uint256 amount) external onlyOwner {
+        (bool sent, ) = to.call{value: amount}("");
+        require(sent, "rescue failed");
+    }
+
 
     receive() external payable {}
 }

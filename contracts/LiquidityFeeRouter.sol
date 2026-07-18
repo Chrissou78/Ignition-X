@@ -26,20 +26,13 @@ interface IPositionManagerV3 {
     function refundETH() external payable;
 }
 
-/// @title LiquidityFeeRouter
-/// @notice Sits in front of the Uniswap V3 NonfungiblePositionManager. Pulls
-///         the caller's token0/token1 amounts, skims liquidityFeeBps off each
-///         side, forwards the fee slices to feeRecipient, and mints the
-///         position with the net amounts — NFT still goes to the caller.
-///         Mirrors PlatformFeeRouterV2's fee model (same default bps) so the
-///         platform's cut is consistent between swapping and staking.
 contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
     using SafeERC20 for IERC20;
 
     IPositionManagerV3 public immutable positionManager;
     address public immutable weth;
     address public feeRecipient;
-    uint256 public liquidityFeeBps = 30; // 0.30% — matches PlatformFeeRouterV2's default
+    uint256 public liquidityFeeBps = 30;
     uint256 public constant MAX_FEE_BPS = 300;
 
     event LiquidityMinted(
@@ -48,7 +41,9 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         uint256 amount0,
         uint256 amount1,
         uint256 fee0,
-        uint256 fee1
+        uint256 fee1,
+        uint256 refund0,
+        uint256 refund1
     );
     event FeeParamsUpdated(uint256 newBps, address newRecipient);
 
@@ -58,10 +53,6 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         feeRecipient = _feeRecipient;
     }
 
-    /// @param isEthSide0 true if token0 is WETH and the caller is funding it with native ETH
-    ///                   (msg.value), false if token1 is the native-ETH side. If neither side
-    ///                   is ETH (a token/token pair), pass either value — it's ignored since
-    ///                   msg.value will simply be 0.
     function mintWithFee(IPositionManagerV3.MintParams calldata params, bool isEthSide0)
         external
         payable
@@ -76,8 +67,6 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         bool ethOnSide0 = msg.value > 0 && isEthSide0;
         bool ethOnSide1 = msg.value > 0 && !isEthSide0;
 
-        // Pull the non-ETH side via transferFrom (user must approve THIS router,
-        // not the NFPM, since this contract is now the one calling transferFrom).
         if (!ethOnSide0 && params.amount0Desired > 0) {
             IERC20(params.token0).safeTransferFrom(msg.sender, address(this), params.amount0Desired);
             if (fee0 > 0) IERC20(params.token0).safeTransfer(feeRecipient, fee0);
@@ -89,7 +78,6 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
             IERC20(params.token1).forceApprove(address(positionManager), net1);
         }
 
-        // ETH side: skim its fee slice straight from msg.value, forward the rest as the mint's value.
         uint256 ethFee = ethOnSide0 ? fee0 : (ethOnSide1 ? fee1 : 0);
         uint256 ethNet = msg.value - ethFee;
         if (ethFee > 0) {
@@ -100,20 +88,32 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         IPositionManagerV3.MintParams memory netParams = params;
         netParams.amount0Desired = net0;
         netParams.amount1Desired = net1;
-        // amount mins are left as passed in by the frontend, already computed against net amounts
 
         (tokenId, liquidity, amount0, amount1) = positionManager.mint{value: ethNet}(netParams);
 
-        // Sweep back any unused ETH (from slippage) that the NFPM refunded to this
-        // contract, then forward it to the actual depositor.
         positionManager.refundETH();
-        uint256 leftover = address(this).balance;
-        if (leftover > 0) {
-            (bool sentBack, ) = msg.sender.call{value: leftover}("");
+        uint256 leftoverEth = address(this).balance;
+        if (leftoverEth > 0) {
+            (bool sentBack, ) = msg.sender.call{value: leftoverEth}("");
             require(sentBack, "refund failed");
         }
 
-        emit LiquidityMinted(msg.sender, tokenId, amount0, amount1, fee0, fee1);
+        // Fix H3 : rembourser le dust ERC20 non consommé par le mint, et
+        // remettre les approbations résiduelles à zéro plutôt que de les
+        // laisser vivantes indéfiniment sur le NFPM.
+        uint256 refund0 = net0 - amount0;
+        uint256 refund1 = net1 - amount1;
+
+        if (!ethOnSide0 && params.amount0Desired > 0) {
+            IERC20(params.token0).forceApprove(address(positionManager), 0);
+            if (refund0 > 0) IERC20(params.token0).safeTransfer(msg.sender, refund0);
+        }
+        if (!ethOnSide1 && params.amount1Desired > 0) {
+            IERC20(params.token1).forceApprove(address(positionManager), 0);
+            if (refund1 > 0) IERC20(params.token1).safeTransfer(msg.sender, refund1);
+        }
+
+        emit LiquidityMinted(msg.sender, tokenId, amount0, amount1, fee0, fee1, refund0, refund1);
     }
 
     function setLiquidityFeeBps(uint256 _bps) external onlyOwner {
