@@ -1,6 +1,6 @@
 // app/api/upload-media/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { fileTypeFromBuffer } from "file-type";
+import { fileTypeFromBuffer } from "@/lib/file-type-lite";
 
 const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_BYTES = 5 * 1024 * 1024;
