@@ -19,3 +19,10 @@ export function bridgeHref(currentSubdomain: string): string {
   if (currentSubdomain === "bridge") return "/bridge";
   return `https://bridge.${ROOT_DOMAIN}`;
 }
+
+export function tokenHref(chainSlug: string, tokenAddress: string, currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+  const path = `/${chainSlug}/token/${tokenAddress}`;
+  if (isOnRootDomain) return path;
+  return `https://${ROOT_DOMAIN}${path}`;
+}

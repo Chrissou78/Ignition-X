@@ -1,7 +1,11 @@
+"use client";
+
 import Image from "next/image";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd } from "@/lib/format";
+import { tokenHref } from "@/lib/routes";
+import { useSubdomain } from "@/lib/subdomain-context";
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -31,12 +35,13 @@ function Badge({ launch }: { launch: EnrichedLaunch }) {
 }
 
 export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
+  const subdomain = useSubdomain();
   const logoUrl = launch.launch_metadata?.logo_url;
   const description = launch.launch_metadata?.description;
 
   return (
     <a
-      href={`/${chain.slug}/token/${launch.token_address}`}
+      href={tokenHref(chain.slug, launch.token_address, subdomain)}
       className="group block relative p-4 bg-grad-panel border border-line rounded-panel transition-all duration-300 hover:-translate-y-1 hover:border-gold hover:shadow-goldGlow"
     >
       <Badge launch={launch} />

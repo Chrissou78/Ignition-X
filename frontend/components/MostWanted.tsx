@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd } from "@/lib/format";
@@ -14,7 +15,7 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
       <div className="flex items-center gap-3">
         <div className="w-14 h-14 rounded-xl bg-bg-2 border border-line flex items-center justify-center overflow-hidden shrink-0">
           {logoUrl ? (
-            <img src={logoUrl} alt={launch.symbol} className="w-full h-full object-cover" />
+            <Image src={logoUrl} alt={launch.symbol} width={56} height={56} className="object-cover w-full h-full" unoptimized />
           ) : (
             <span className="font-display font-black text-lg text-gold">{launch.symbol.slice(0, 2)}</span>
           )}
