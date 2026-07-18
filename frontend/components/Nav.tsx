@@ -8,6 +8,8 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount, useChainId } from "wagmi";
 import { chains, getChainConfig } from "@/config/chains";
 import { FeatureLink } from "@/components/FeatureLink";
+import { useSubdomain } from "@/lib/subdomain-context";
+import { bridgeHref } from "@/lib/routes";
 
 export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const { isConnected } = useAccount();
@@ -15,11 +17,12 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const lastSynced = useRef<number | null>(null);
+  const subdomain = useSubdomain();
 
   useEffect(() => {
     if (!isConnected) return;
     if (lastSynced.current === chainId) return;
-    if (pathname === "/bridge") return;
+    if (pathname === "/bridge") return; // bridge is chain-agnostic — never auto-redirect off it
 
     const target = chains.find((c) => c.chainId === chainId);
     if (!target) return;
@@ -53,7 +56,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Swap</FeatureLink>
           <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Stake</FeatureLink>
           <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Disperse</FeatureLink>
-          <Link href="/bridge" className="transition-colors hover:text-gold-lite">Bridge</Link>
+          <a href={bridgeHref(subdomain)} className="transition-colors hover:text-gold-lite">Bridge</a>
         </nav>
 
         <div className="ml-auto">

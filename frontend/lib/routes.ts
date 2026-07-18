@@ -1,9 +1,10 @@
-const SUBDOMAIN_FEATURES = ["swap", "disperse", "create", "stake", "leaderboard", "profile"];
+const CHAIN_FEATURES = ["swap", "disperse", "create", "stake", "leaderboard", "profile"];
+const ALL_SUBDOMAINS = [...CHAIN_FEATURES, "bridge"];
 const ROOT_DOMAIN = "hoodxchange.com";
 const DEFAULT_CHAIN = "robinhood";
 
 export function featureHref(feature: string, chainSlug: string, currentSubdomain: string): string {
-  const isOnRootDomain = !SUBDOMAIN_FEATURES.includes(currentSubdomain);
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
 
   if (currentSubdomain === feature || isOnRootDomain) {
     return `/${chainSlug}/${feature}`;
@@ -11,4 +12,10 @@ export function featureHref(feature: string, chainSlug: string, currentSubdomain
 
   const chainSegment = chainSlug === DEFAULT_CHAIN ? "" : `/${chainSlug}`;
   return `https://${feature}.${ROOT_DOMAIN}${chainSegment}`;
+}
+
+// Bridge has no chain segment, ever — it's a single chain-agnostic subdomain.
+export function bridgeHref(currentSubdomain: string): string {
+  if (currentSubdomain === "bridge") return "/bridge";
+  return `https://bridge.${ROOT_DOMAIN}`;
 }
