@@ -1,0 +1,13 @@
+{
+  "HoodXchangeDeploy": {
+    "uniswapFactory": "0x19af36108D7c16026e37e7973274a0Ba1FD46380",
+    "positionManager": "0x7C9A1a734CC321B2fA96064733a2b74d748EFa2e",
+    "weth": "0x6Eb06592E88B1E11c6c4fdA0b595d00D79Ae06A9",
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "swapRouter": "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
+    "disperseFeeRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "disperseFlatFee": "500000000000000",
+    "disperseTransferGasLimit": "30000"
+  }
+}

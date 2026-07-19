@@ -6,7 +6,7 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface PlatformFeeRouterV2Interface extends Interface {
-    getFunction(nameOrSignature: "MAX_FEE_BPS" | "acceptOwnership" | "feeRecipient" | "owner" | "pendingOwner" | "renounceOwnership" | "setFeeRecipient" | "setSwapFeeBps" | "swapExactETHForToken" | "swapExactETHForTokenMultihop" | "swapExactTokenForETH" | "swapExactTokenForETHMultihop" | "swapExactTokenForTokenMultihop" | "swapFeeBps" | "swapRouter" | "transferOwnership" | "weth"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_FEE_BPS" | "acceptOwnership" | "feeRecipient" | "owner" | "pendingOwner" | "renounceOwnership" | "rescueERC20" | "rescueETH" | "setFeeRecipient" | "setSwapFeeBps" | "swapExactETHForToken" | "swapExactETHForTokenMultihop" | "swapExactTokenForETH" | "swapExactTokenForETHMultihop" | "swapExactTokenForTokenMultihop" | "swapFeeBps" | "swapRouter" | "transferOwnership" | "weth"): FunctionFragment;
 
     getEvent(nameOrSignatureOrTopic: "FeeParamsUpdated" | "LiquificationFailed" | "OwnershipTransferStarted" | "OwnershipTransferred" | "SwapExecuted"): EventFragment;
 
@@ -16,13 +16,15 @@ encodeFunctionData(functionFragment: 'feeRecipient', values?: undefined): string
 encodeFunctionData(functionFragment: 'owner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pendingOwner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
+encodeFunctionData(functionFragment: 'rescueERC20', values: [AddressLike, AddressLike, BigNumberish]): string;
+encodeFunctionData(functionFragment: 'rescueETH', values: [AddressLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setFeeRecipient', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'setSwapFeeBps', values: [BigNumberish]): string;
-encodeFunctionData(functionFragment: 'swapExactETHForToken', values: [AddressLike, BigNumberish, BigNumberish, BytesLike]): string;
-encodeFunctionData(functionFragment: 'swapExactETHForTokenMultihop', values: [BytesLike, AddressLike, BigNumberish, BytesLike]): string;
+encodeFunctionData(functionFragment: 'swapExactETHForToken', values: [AddressLike, BigNumberish, BigNumberish, BytesLike, BigNumberish]): string;
+encodeFunctionData(functionFragment: 'swapExactETHForTokenMultihop', values: [BytesLike, BigNumberish, BytesLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'swapExactTokenForETH', values: [AddressLike, BigNumberish, BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'swapExactTokenForETHMultihop', values: [BytesLike, AddressLike, BigNumberish, BigNumberish]): string;
-encodeFunctionData(functionFragment: 'swapExactTokenForTokenMultihop', values: [BytesLike, AddressLike, AddressLike, BigNumberish, BigNumberish, BytesLike]): string;
+encodeFunctionData(functionFragment: 'swapExactTokenForTokenMultihop', values: [BytesLike, AddressLike, BigNumberish, BigNumberish, BytesLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'swapFeeBps', values?: undefined): string;
 encodeFunctionData(functionFragment: 'swapRouter', values?: undefined): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
@@ -34,6 +36,8 @@ decodeFunctionResult(functionFragment: 'feeRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'owner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pendingOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'rescueERC20', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'rescueETH', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setFeeRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setSwapFeeBps', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'swapExactETHForToken', data: BytesLike): Result;
@@ -190,6 +194,22 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
     
 
     
+    rescueERC20: TypedContractMethod<
+      [token: AddressLike, to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    rescueETH: TypedContractMethod<
+      [to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     setFeeRecipient: TypedContractMethod<
       [_recipient: AddressLike, ],
       [void],
@@ -207,7 +227,7 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
 
     
     swapExactETHForToken: TypedContractMethod<
-      [tokenOut: AddressLike, fee: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, ],
+      [tokenOut: AddressLike, fee: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, feeAmountOutMinimum: BigNumberish, ],
       [bigint],
       'payable'
     >
@@ -215,7 +235,7 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
 
     
     swapExactETHForTokenMultihop: TypedContractMethod<
-      [path: BytesLike, tokenOut: AddressLike, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, ],
+      [path: BytesLike, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, feeAmountOutMinimum: BigNumberish, ],
       [bigint],
       'payable'
     >
@@ -239,7 +259,7 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
 
     
     swapExactTokenForTokenMultihop: TypedContractMethod<
-      [path: BytesLike, tokenIn: AddressLike, tokenOut: AddressLike, amountIn: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, ],
+      [path: BytesLike, tokenIn: AddressLike, amountIn: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, feeAmountOutMinimum: BigNumberish, ],
       [bigint],
       'nonpayable'
     >
@@ -310,6 +330,16 @@ getFunction(nameOrSignature: 'renounceOwnership'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'rescueERC20'): TypedContractMethod<
+      [token: AddressLike, to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'rescueETH'): TypedContractMethod<
+      [to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
 getFunction(nameOrSignature: 'setFeeRecipient'): TypedContractMethod<
       [_recipient: AddressLike, ],
       [void],
@@ -321,12 +351,12 @@ getFunction(nameOrSignature: 'setSwapFeeBps'): TypedContractMethod<
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'swapExactETHForToken'): TypedContractMethod<
-      [tokenOut: AddressLike, fee: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, ],
+      [tokenOut: AddressLike, fee: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, feeAmountOutMinimum: BigNumberish, ],
       [bigint],
       'payable'
     >;
 getFunction(nameOrSignature: 'swapExactETHForTokenMultihop'): TypedContractMethod<
-      [path: BytesLike, tokenOut: AddressLike, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, ],
+      [path: BytesLike, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, feeAmountOutMinimum: BigNumberish, ],
       [bigint],
       'payable'
     >;
@@ -341,7 +371,7 @@ getFunction(nameOrSignature: 'swapExactTokenForETHMultihop'): TypedContractMetho
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'swapExactTokenForTokenMultihop'): TypedContractMethod<
-      [path: BytesLike, tokenIn: AddressLike, tokenOut: AddressLike, amountIn: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, ],
+      [path: BytesLike, tokenIn: AddressLike, amountIn: BigNumberish, amountOutMinimum: BigNumberish, feeLiquidationPath: BytesLike, feeAmountOutMinimum: BigNumberish, ],
       [bigint],
       'nonpayable'
     >;

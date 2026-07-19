@@ -18,18 +18,20 @@ export declare namespace LauncherTypes {
     }
 
   export interface LaunchFactoryInterface extends Interface {
-    getFunction(nameOrSignature: "POOL_FEE" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "swapRouter" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_SALT_ATTEMPTS" | "POOL_FEE" | "PRICE_TOLERANCE_BPS" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "releaseTicker" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "swapRouter" | "tickerOwner" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "OwnershipTransferStarted" | "OwnershipTransferred" | "TokenLaunched"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "ExcessRefunded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "TickerReleased" | "TokenLaunched"): EventFragment;
 
-    encodeFunctionData(functionFragment: 'POOL_FEE', values?: undefined): string;
+    encodeFunctionData(functionFragment: 'MAX_SALT_ATTEMPTS', values?: undefined): string;
+encodeFunctionData(functionFragment: 'POOL_FEE', values?: undefined): string;
+encodeFunctionData(functionFragment: 'PRICE_TOLERANCE_BPS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'PROJECT_SUPPLY', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_LOWER_ABOVE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_LOWER_BELOW', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_UPPER_ABOVE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_UPPER_BELOW', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
-encodeFunctionData(functionFragment: 'createToken', values: [string, string, BigNumberish, LauncherTypes.TokenInfoStruct]): string;
+encodeFunctionData(functionFragment: 'createToken', values: [string, string, BigNumberish, BigNumberish, LauncherTypes.TokenInfoStruct]): string;
 encodeFunctionData(functionFragment: 'feeLocker', values?: undefined): string;
 encodeFunctionData(functionFragment: 'lastLaunchAt', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'launchCooldown', values?: undefined): string;
@@ -39,12 +41,14 @@ encodeFunctionData(functionFragment: 'nextPositionId', values?: undefined): stri
 encodeFunctionData(functionFragment: 'owner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pendingOwner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'positionManager', values?: undefined): string;
+encodeFunctionData(functionFragment: 'releaseTicker', values: [string]): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
 encodeFunctionData(functionFragment: 'setFeeLockerPlatformRecipient', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'setLaunchCooldown', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setLaunchFee', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setMinWalletBalance', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'swapRouter', values?: undefined): string;
+encodeFunctionData(functionFragment: 'tickerOwner', values: [BytesLike]): string;
 encodeFunctionData(functionFragment: 'tickerTaken', values: [BytesLike]): string;
 encodeFunctionData(functionFragment: 'transferFeeLockerOwnership', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
@@ -52,7 +56,9 @@ encodeFunctionData(functionFragment: 'uniswapFactory', values?: undefined): stri
 encodeFunctionData(functionFragment: 'weth', values?: undefined): string;
 encodeFunctionData(functionFragment: 'withdrawLaunchFees', values: [AddressLike]): string;
 
-    decodeFunctionResult(functionFragment: 'POOL_FEE', data: BytesLike): Result;
+    decodeFunctionResult(functionFragment: 'MAX_SALT_ATTEMPTS', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'POOL_FEE', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'PRICE_TOLERANCE_BPS', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'PROJECT_SUPPLY', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'TICK_LOWER_ABOVE', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'TICK_LOWER_BELOW', data: BytesLike): Result;
@@ -69,12 +75,14 @@ decodeFunctionResult(functionFragment: 'nextPositionId', data: BytesLike): Resul
 decodeFunctionResult(functionFragment: 'owner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pendingOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'positionManager', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'releaseTicker', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setFeeLockerPlatformRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLaunchCooldown', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLaunchFee', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setMinWalletBalance', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'swapRouter', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'tickerOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'tickerTaken', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferFeeLockerOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
@@ -84,6 +92,18 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
   }
 
   
+    export namespace ExcessRefundedEvent {
+      export type InputTuple = [to: AddressLike, amount: BigNumberish];
+      export type OutputTuple = [to: string, amount: bigint];
+      export interface OutputObject {to: string, amount: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
     export namespace OwnershipTransferStartedEvent {
       export type InputTuple = [previousOwner: AddressLike, newOwner: AddressLike];
       export type OutputTuple = [previousOwner: string, newOwner: string];
@@ -100,6 +120,18 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
       export type InputTuple = [previousOwner: AddressLike, newOwner: AddressLike];
       export type OutputTuple = [previousOwner: string, newOwner: string];
       export interface OutputObject {previousOwner: string, newOwner: string };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace TickerReleasedEvent {
+      export type InputTuple = [symbol: string, previousOwner: AddressLike];
+      export type OutputTuple = [symbol: string, previousOwner: string];
+      export interface OutputObject {symbol: string, previousOwner: string };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -154,7 +186,23 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
 
     
     
+    MAX_SALT_ATTEMPTS: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     POOL_FEE: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
+    PRICE_TOLERANCE_BPS: TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -211,7 +259,7 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
 
     
     createToken: TypedContractMethod<
-      [name: string, symbol: string, firstBuyAmount: BigNumberish, info: LauncherTypes.TokenInfoStruct, ],
+      [name: string, symbol: string, firstBuyAmount: BigNumberish, firstBuyAmountOutMinimum: BigNumberish, info: LauncherTypes.TokenInfoStruct, ],
       [[string, bigint] & {token: string, positionId: bigint }],
       'payable'
     >
@@ -290,6 +338,14 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
 
     
+    releaseTicker: TypedContractMethod<
+      [symbol: string, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     renounceOwnership: TypedContractMethod<
       [],
       [void],
@@ -332,6 +388,14 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
     swapRouter: TypedContractMethod<
       [],
+      [string],
+      'view'
+    >
+    
+
+    
+    tickerOwner: TypedContractMethod<
+      [arg0: BytesLike, ],
       [string],
       'view'
     >
@@ -388,7 +452,17 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
 
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
-    getFunction(nameOrSignature: 'POOL_FEE'): TypedContractMethod<
+    getFunction(nameOrSignature: 'MAX_SALT_ATTEMPTS'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'POOL_FEE'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'PRICE_TOLERANCE_BPS'): TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -424,7 +498,7 @@ getFunction(nameOrSignature: 'acceptOwnership'): TypedContractMethod<
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'createToken'): TypedContractMethod<
-      [name: string, symbol: string, firstBuyAmount: BigNumberish, info: LauncherTypes.TokenInfoStruct, ],
+      [name: string, symbol: string, firstBuyAmount: BigNumberish, firstBuyAmountOutMinimum: BigNumberish, info: LauncherTypes.TokenInfoStruct, ],
       [[string, bigint] & {token: string, positionId: bigint }],
       'payable'
     >;
@@ -473,6 +547,11 @@ getFunction(nameOrSignature: 'positionManager'): TypedContractMethod<
       [string],
       'view'
     >;
+getFunction(nameOrSignature: 'releaseTicker'): TypedContractMethod<
+      [symbol: string, ],
+      [void],
+      'nonpayable'
+    >;
 getFunction(nameOrSignature: 'renounceOwnership'): TypedContractMethod<
       [],
       [void],
@@ -500,6 +579,11 @@ getFunction(nameOrSignature: 'setMinWalletBalance'): TypedContractMethod<
     >;
 getFunction(nameOrSignature: 'swapRouter'): TypedContractMethod<
       [],
+      [string],
+      'view'
+    >;
+getFunction(nameOrSignature: 'tickerOwner'): TypedContractMethod<
+      [arg0: BytesLike, ],
       [string],
       'view'
     >;
@@ -534,18 +618,28 @@ getFunction(nameOrSignature: 'withdrawLaunchFees'): TypedContractMethod<
       'nonpayable'
     >;
 
-    getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
+    getEvent(key: 'ExcessRefunded'): TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
+getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
+getEvent(key: 'TickerReleased'): TypedContractEvent<TickerReleasedEvent.InputTuple, TickerReleasedEvent.OutputTuple, TickerReleasedEvent.OutputObject>;
 getEvent(key: 'TokenLaunched'): TypedContractEvent<TokenLaunchedEvent.InputTuple, TokenLaunchedEvent.OutputTuple, TokenLaunchedEvent.OutputObject>;
 
     filters: {
       
+      'ExcessRefunded(address,uint256)': TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
+      ExcessRefunded: TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
+    
+
       'OwnershipTransferStarted(address,address)': TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
       OwnershipTransferStarted: TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
     
 
       'OwnershipTransferred(address,address)': TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
       OwnershipTransferred: TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
+    
+
+      'TickerReleased(string,address)': TypedContractEvent<TickerReleasedEvent.InputTuple, TickerReleasedEvent.OutputTuple, TickerReleasedEvent.OutputObject>;
+      TickerReleased: TypedContractEvent<TickerReleasedEvent.InputTuple, TickerReleasedEvent.OutputTuple, TickerReleasedEvent.OutputObject>;
     
 
       'TokenLaunched(uint256,address,address,string,string,uint256,address)': TypedContractEvent<TokenLaunchedEvent.InputTuple, TokenLaunchedEvent.OutputTuple, TokenLaunchedEvent.OutputObject>;

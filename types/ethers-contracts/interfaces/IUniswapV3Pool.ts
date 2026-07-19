@@ -6,13 +6,15 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface IUniswapV3PoolInterface extends Interface {
-    getFunction(nameOrSignature: "initialize"): FunctionFragment;
+    getFunction(nameOrSignature: "initialize" | "slot0"): FunctionFragment;
 
     
 
     encodeFunctionData(functionFragment: 'initialize', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'slot0', values?: undefined): string;
 
     decodeFunctionResult(functionFragment: 'initialize', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'slot0', data: BytesLike): Result;
   }
 
   
@@ -58,6 +60,14 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
     >
     
 
+    
+    slot0: TypedContractMethod<
+      [],
+      [[bigint, bigint, bigint, bigint, bigint, bigint, boolean] & {sqrtPriceX96: bigint, tick: bigint, observationIndex: bigint, observationCardinality: bigint, observationCardinalityNext: bigint, feeProtocol: bigint, unlocked: boolean }],
+      'view'
+    >
+    
+
 
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
@@ -65,6 +75,11 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
       [sqrtPriceX96: BigNumberish, ],
       [void],
       'nonpayable'
+    >;
+getFunction(nameOrSignature: 'slot0'): TypedContractMethod<
+      [],
+      [[bigint, bigint, bigint, bigint, bigint, bigint, boolean] & {sqrtPriceX96: bigint, tick: bigint, observationIndex: bigint, observationCardinality: bigint, observationCardinalityNext: bigint, feeProtocol: bigint, unlocked: boolean }],
+      'view'
     >;
 
     

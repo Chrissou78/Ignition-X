@@ -2,25 +2,51 @@ import "dotenv/config";
 import { defineConfig, configVariable } from "hardhat/config";
 import hardhatToolboxMochaEthers from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
 import hardhatVerify from "@nomicfoundation/hardhat-verify";
+import hardhatContractSizer from "@solidstate/hardhat-contract-sizer";
 
 export default defineConfig({
-  plugins: [hardhatToolboxMochaEthers, hardhatVerify],
+  plugins: [hardhatToolboxMochaEthers, hardhatVerify, hardhatContractSizer],
+  contractSizer: {
+    strict: true,
+    runOnCompile: false,
+  },
   solidity: {
-    compilers: [
-      {
-        version: "0.8.24",
-        settings: {
-          optimizer: { enabled: true, runs: 200 },
-          viaIR: true,
-        },
+    profiles: {
+      default: {
+        compilers: [
+          {
+            version: "0.8.24",
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+              viaIR: true,
+            },
+          },
+          {
+            version: "0.7.6",
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+            },
+          },
+        ],
       },
-      {
-        version: "0.7.6",
-        settings: {
-          optimizer: { enabled: true, runs: 200 },
-        },
+      production: {
+        compilers: [
+          {
+            version: "0.8.24",
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+              viaIR: true,
+            },
+          },
+          {
+            version: "0.7.6",
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+            },
+          },
+        ],
       },
-    ],
+    },
   },
   networks: {
     robinhoodTestnet: {

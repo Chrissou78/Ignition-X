@@ -47,7 +47,10 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
     );
     event FeeParamsUpdated(uint256 newBps, address newRecipient);
 
+    error ZeroAddress();
+
     constructor(address _positionManager, address _weth, address _feeRecipient, address _owner) Ownable(_owner) {
+        if (_positionManager == address(0) || _weth == address(0) || _feeRecipient == address(0)) revert ZeroAddress();
         positionManager = IPositionManagerV3(_positionManager);
         weth = _weth;
         feeRecipient = _feeRecipient;
@@ -59,6 +62,11 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         nonReentrant
         returns (uint256 tokenId, uint128 liquidity, uint256 amount0, uint256 amount1)
     {
+        // Fix: snapshot balance net of this call's own msg.value, so any
+        // ETH sent to this contract by an unrelated prior transaction isn't
+        // swept up and mistakenly forwarded to this caller as "leftover".
+        uint256 balanceBefore = address(this).balance - msg.value;
+
         uint256 fee0 = (params.amount0Desired * liquidityFeeBps) / 10000;
         uint256 fee1 = (params.amount1Desired * liquidityFeeBps) / 10000;
         uint256 net0 = params.amount0Desired - fee0;
@@ -92,7 +100,12 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         (tokenId, liquidity, amount0, amount1) = positionManager.mint{value: ethNet}(netParams);
 
         positionManager.refundETH();
-        uint256 leftoverEth = address(this).balance;
+
+        // Fix: leftover is now the delta since this call started, not the
+        // contract's absolute balance — any pre-existing/unrelated ETH sitting
+        // in the contract from a prior stray transfer is no longer swept to
+        // this caller.
+        uint256 leftoverEth = address(this).balance - balanceBefore;
         if (leftoverEth > 0) {
             (bool sentBack, ) = msg.sender.call{value: leftoverEth}("");
             require(sentBack, "refund failed");
@@ -123,8 +136,18 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
     }
 
     function setFeeRecipient(address _recipient) external onlyOwner {
+        if (_recipient == address(0)) revert ZeroAddress();
         feeRecipient = _recipient;
         emit FeeParamsUpdated(liquidityFeeBps, _recipient);
+    }
+
+    function rescueERC20(address token, address to, uint256 amount) external onlyOwner {
+        IERC20(token).safeTransfer(to, amount);
+    }
+
+    function rescueETH(address to, uint256 amount) external onlyOwner {
+        (bool sent, ) = to.call{value: amount}("");
+        require(sent, "rescue failed");
     }
 
     receive() external payable {}

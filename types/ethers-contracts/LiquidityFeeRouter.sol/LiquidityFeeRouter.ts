@@ -13,7 +13,7 @@ export declare namespace IPositionManagerV3 {
     }
 
   export interface LiquidityFeeRouterInterface extends Interface {
-    getFunction(nameOrSignature: "MAX_FEE_BPS" | "acceptOwnership" | "feeRecipient" | "liquidityFeeBps" | "mintWithFee" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "setFeeRecipient" | "setLiquidityFeeBps" | "transferOwnership" | "weth"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_FEE_BPS" | "acceptOwnership" | "feeRecipient" | "liquidityFeeBps" | "mintWithFee" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "rescueERC20" | "rescueETH" | "setFeeRecipient" | "setLiquidityFeeBps" | "transferOwnership" | "weth"): FunctionFragment;
 
     getEvent(nameOrSignatureOrTopic: "FeeParamsUpdated" | "LiquidityMinted" | "OwnershipTransferStarted" | "OwnershipTransferred"): EventFragment;
 
@@ -26,6 +26,8 @@ encodeFunctionData(functionFragment: 'owner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pendingOwner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'positionManager', values?: undefined): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
+encodeFunctionData(functionFragment: 'rescueERC20', values: [AddressLike, AddressLike, BigNumberish]): string;
+encodeFunctionData(functionFragment: 'rescueETH', values: [AddressLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setFeeRecipient', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'setLiquidityFeeBps', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
@@ -40,6 +42,8 @@ decodeFunctionResult(functionFragment: 'owner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pendingOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'positionManager', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'rescueERC20', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'rescueETH', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setFeeRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLiquidityFeeBps', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
@@ -60,9 +64,9 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
   
 
     export namespace LiquidityMintedEvent {
-      export type InputTuple = [user: AddressLike, tokenId: BigNumberish, amount0: BigNumberish, amount1: BigNumberish, fee0: BigNumberish, fee1: BigNumberish];
-      export type OutputTuple = [user: string, tokenId: bigint, amount0: bigint, amount1: bigint, fee0: bigint, fee1: bigint];
-      export interface OutputObject {user: string, tokenId: bigint, amount0: bigint, amount1: bigint, fee0: bigint, fee1: bigint };
+      export type InputTuple = [user: AddressLike, tokenId: BigNumberish, amount0: BigNumberish, amount1: BigNumberish, fee0: BigNumberish, fee1: BigNumberish, refund0: BigNumberish, refund1: BigNumberish];
+      export type OutputTuple = [user: string, tokenId: bigint, amount0: bigint, amount1: bigint, fee0: bigint, fee1: bigint, refund0: bigint, refund1: bigint];
+      export interface OutputObject {user: string, tokenId: bigint, amount0: bigint, amount1: bigint, fee0: bigint, fee1: bigint, refund0: bigint, refund1: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -201,6 +205,22 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
     
 
     
+    rescueERC20: TypedContractMethod<
+      [token: AddressLike, to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    rescueETH: TypedContractMethod<
+      [to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     setFeeRecipient: TypedContractMethod<
       [_recipient: AddressLike, ],
       [void],
@@ -280,6 +300,16 @@ getFunction(nameOrSignature: 'renounceOwnership'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'rescueERC20'): TypedContractMethod<
+      [token: AddressLike, to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'rescueETH'): TypedContractMethod<
+      [to: AddressLike, amount: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
 getFunction(nameOrSignature: 'setFeeRecipient'): TypedContractMethod<
       [_recipient: AddressLike, ],
       [void],
@@ -312,7 +342,7 @@ getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEv
       FeeParamsUpdated: TypedContractEvent<FeeParamsUpdatedEvent.InputTuple, FeeParamsUpdatedEvent.OutputTuple, FeeParamsUpdatedEvent.OutputObject>;
     
 
-      'LiquidityMinted(address,uint256,uint256,uint256,uint256,uint256)': TypedContractEvent<LiquidityMintedEvent.InputTuple, LiquidityMintedEvent.OutputTuple, LiquidityMintedEvent.OutputObject>;
+      'LiquidityMinted(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)': TypedContractEvent<LiquidityMintedEvent.InputTuple, LiquidityMintedEvent.OutputTuple, LiquidityMintedEvent.OutputObject>;
       LiquidityMinted: TypedContractEvent<LiquidityMintedEvent.InputTuple, LiquidityMintedEvent.OutputTuple, LiquidityMintedEvent.OutputObject>;
     
 

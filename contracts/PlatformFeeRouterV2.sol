@@ -54,8 +54,10 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     event LiquificationFailed(address feeToken, uint256 amount);
 
     error InvalidPath();
+    error ZeroAddress();
 
     constructor(address _swapRouter, address _weth, address _feeRecipient, address _owner) Ownable(_owner) {
+        if (_swapRouter == address(0) || _weth == address(0) || _feeRecipient == address(0)) revert ZeroAddress();
         swapRouter = ISwapRouter02(_swapRouter);
         weth = _weth;
         feeRecipient = _feeRecipient;
@@ -67,7 +69,8 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         address tokenOut,
         uint24 fee,
         uint256 amountOutMinimum,
-        bytes calldata feeLiquidationPath
+        bytes calldata feeLiquidationPath,
+        uint256 feeAmountOutMinimum
     ) external payable nonReentrant returns (uint256 netOut) {
         require(msg.value > 0, "zero input");
         uint256 grossOut = swapRouter.exactInputSingle{value: msg.value}(
@@ -81,7 +84,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 sqrtPriceLimitX96: 0
             })
         );
-        netOut = _settle(tokenOut, weth, msg.value, grossOut, feeLiquidationPath, msg.sender, false, false);
+        netOut = _settle(tokenOut, weth, msg.value, grossOut, feeLiquidationPath, feeAmountOutMinimum, msg.sender, false, false);
     }
 
     function swapExactTokenForETH(
@@ -103,7 +106,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 sqrtPriceLimitX96: 0
             })
         );
-        netOut = _settle(weth, tokenIn, amountIn, grossOut, "", msg.sender, true, false);
+        netOut = _settle(weth, tokenIn, amountIn, grossOut, "", 0, msg.sender, true, false);
     }
 
     // ================= Multi-hop =================
@@ -114,7 +117,8 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     function swapExactETHForTokenMultihop(
         bytes calldata path,
         uint256 amountOutMinimum,
-        bytes calldata feeLiquidationPath
+        bytes calldata feeLiquidationPath,
+        uint256 feeAmountOutMinimum
     ) external payable nonReentrant returns (uint256 netOut) {
         require(msg.value > 0, "zero input");
         address tokenOut = _lastTokenInPath(path);
@@ -126,7 +130,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: amountOutMinimum
             })
         );
-        netOut = _settle(tokenOut, weth, msg.value, grossOut, feeLiquidationPath, msg.sender, false, true);
+        netOut = _settle(tokenOut, weth, msg.value, grossOut, feeLiquidationPath, feeAmountOutMinimum, msg.sender, false, true);
     }
 
     function swapExactTokenForETHMultihop(
@@ -147,7 +151,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: amountOutMinimum
             })
         );
-        netOut = _settle(weth, tokenIn, amountIn, grossOut, "", msg.sender, true, true);
+        netOut = _settle(weth, tokenIn, amountIn, grossOut, "", 0, msg.sender, true, true);
     }
 
     function swapExactTokenForTokenMultihop(
@@ -155,7 +159,8 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         address tokenIn,
         uint256 amountIn,
         uint256 amountOutMinimum,
-        bytes calldata feeLiquidationPath
+        bytes calldata feeLiquidationPath,
+        uint256 feeAmountOutMinimum
     ) external nonReentrant returns (uint256 netOut) {
         address tokenOut = _lastTokenInPath(path);
         IERC20(tokenIn).safeTransferFrom(msg.sender, address(this), amountIn);
@@ -168,7 +173,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
                 amountOutMinimum: amountOutMinimum
             })
         );
-        netOut = _settle(tokenOut, tokenIn, amountIn, grossOut, feeLiquidationPath, msg.sender, false, true);
+        netOut = _settle(tokenOut, tokenIn, amountIn, grossOut, feeLiquidationPath, feeAmountOutMinimum, msg.sender, false, true);
     }
 
     /// @dev Extrait les 20 derniers octets d'un path Uniswap V3 encodé
@@ -190,6 +195,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         uint256 amountIn,
         uint256 grossOut,
         bytes memory feeLiquidationPath,
+        uint256 feeAmountOutMinimum,
         address recipient,
         bool outputIsWeth,
         bool multihop
@@ -198,7 +204,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         netOut = grossOut - feeAmount;
 
         if (feeAmount > 0) {
-            _liquifyAndForwardFee(tokenOut, feeAmount, feeLiquidationPath);
+            _liquifyAndForwardFee(tokenOut, feeAmount, feeLiquidationPath, feeAmountOutMinimum);
         }
 
         if (outputIsWeth) {
@@ -216,7 +222,8 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     function _liquifyAndForwardFee(
         address feeToken,
         uint256 feeAmount,
-        bytes memory feeLiquidationPath
+        bytes memory feeLiquidationPath,
+        uint256 feeAmountOutMinimum
     ) internal {
         if (feeToken == weth) {
             IERC20(feeToken).safeTransfer(feeRecipient, feeAmount);
@@ -230,12 +237,18 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         }
 
         IERC20(feeToken).forceApprove(address(swapRouter), feeAmount);
+        // Fix: real slippage floor instead of amountOutMinimum: 0. If the
+        // swap can't clear this minimum (e.g. a sandwich attempt), it
+        // reverts and the existing catch block below falls back to sending
+        // the raw, unliquidated fee token instead — so this can't cause a
+        // stuck transaction, it just avoids silently accepting a terrible
+        // price when one is attempted.
         try swapRouter.exactInput(
             ISwapRouter02.ExactInputParams({
                 path: feeLiquidationPath,
                 recipient: feeRecipient,
                 amountIn: feeAmount,
-                amountOutMinimum: 0
+                amountOutMinimum: feeAmountOutMinimum
             })
         ) {
             // ok
@@ -266,7 +279,6 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         (bool sent, ) = to.call{value: amount}("");
         require(sent, "rescue failed");
     }
-
 
     receive() external payable {}
 }

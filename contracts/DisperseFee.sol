@@ -38,8 +38,9 @@ contract DisperseFee is Ownable, ReentrancyGuard {
     error InvalidRecipient();
     error GasLimitOutOfRange();
 
-    constructor(address _feeRecipient, uint256 _flatFee, uint256 _transferGasLimit) Ownable(msg.sender) {
+    constructor(address _feeRecipient, uint256 _flatFee, uint256 _transferGasLimit, address _admin) Ownable(_admin) {
         if (_feeRecipient == address(0)) revert ZeroAddress();
+        if (_admin == address(0)) revert ZeroAddress();
         if (_transferGasLimit < MIN_TRANSFER_GAS_LIMIT || _transferGasLimit > MAX_TRANSFER_GAS_LIMIT) {
             revert GasLimitOutOfRange();
         }

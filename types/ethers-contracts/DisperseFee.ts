@@ -6,11 +6,13 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface DisperseFeeInterface extends Interface {
-    getFunction(nameOrSignature: "MAX_RECIPIENTS" | "disperseEther" | "disperseToken" | "feeRecipient" | "flatFee" | "owner" | "renounceOwnership" | "setFeeRecipient" | "setFlatFee" | "transferOwnership"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_RECIPIENTS" | "MAX_TRANSFER_GAS_LIMIT" | "MIN_TRANSFER_GAS_LIMIT" | "disperseEther" | "disperseToken" | "feeRecipient" | "flatFee" | "owner" | "renounceOwnership" | "setFeeRecipient" | "setFlatFee" | "setTransferGasLimit" | "transferGasLimit" | "transferOwnership" | "unclaimed" | "withdrawUnclaimed"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "DisperseEther" | "DisperseToken" | "FeeRecipientUpdated" | "FlatFeeUpdated" | "OwnershipTransferred"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "DisperseEther" | "DisperseToken" | "FeeRecipientUpdated" | "FlatFeeUpdated" | "OwnershipTransferred" | "TransferFailedForRecipient" | "TransferGasLimitUpdated" | "UnclaimedWithdrawn"): EventFragment;
 
     encodeFunctionData(functionFragment: 'MAX_RECIPIENTS', values?: undefined): string;
+encodeFunctionData(functionFragment: 'MAX_TRANSFER_GAS_LIMIT', values?: undefined): string;
+encodeFunctionData(functionFragment: 'MIN_TRANSFER_GAS_LIMIT', values?: undefined): string;
 encodeFunctionData(functionFragment: 'disperseEther', values: [AddressLike[], BigNumberish[]]): string;
 encodeFunctionData(functionFragment: 'disperseToken', values: [AddressLike, AddressLike[], BigNumberish[]]): string;
 encodeFunctionData(functionFragment: 'feeRecipient', values?: undefined): string;
@@ -19,9 +21,15 @@ encodeFunctionData(functionFragment: 'owner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
 encodeFunctionData(functionFragment: 'setFeeRecipient', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'setFlatFee', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'setTransferGasLimit', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'transferGasLimit', values?: undefined): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
+encodeFunctionData(functionFragment: 'unclaimed', values: [AddressLike]): string;
+encodeFunctionData(functionFragment: 'withdrawUnclaimed', values?: undefined): string;
 
     decodeFunctionResult(functionFragment: 'MAX_RECIPIENTS', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'MAX_TRANSFER_GAS_LIMIT', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'MIN_TRANSFER_GAS_LIMIT', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'disperseEther', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'disperseToken', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'feeRecipient', data: BytesLike): Result;
@@ -30,14 +38,18 @@ decodeFunctionResult(functionFragment: 'owner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setFeeRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setFlatFee', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'setTransferGasLimit', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'transferGasLimit', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'unclaimed', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'withdrawUnclaimed', data: BytesLike): Result;
   }
 
   
     export namespace DisperseEtherEvent {
-      export type InputTuple = [sender: AddressLike, totalSent: BigNumberish, fee: BigNumberish, recipientsCount: BigNumberish];
-      export type OutputTuple = [sender: string, totalSent: bigint, fee: bigint, recipientsCount: bigint];
-      export interface OutputObject {sender: string, totalSent: bigint, fee: bigint, recipientsCount: bigint };
+      export type InputTuple = [sender: AddressLike, totalSent: BigNumberish, fee: BigNumberish, recipientsCount: BigNumberish, failedCount: BigNumberish];
+      export type OutputTuple = [sender: string, totalSent: bigint, fee: bigint, recipientsCount: bigint, failedCount: bigint];
+      export interface OutputObject {sender: string, totalSent: bigint, fee: bigint, recipientsCount: bigint, failedCount: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -94,6 +106,42 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
 
   
 
+    export namespace TransferFailedForRecipientEvent {
+      export type InputTuple = [recipient: AddressLike, amount: BigNumberish];
+      export type OutputTuple = [recipient: string, amount: bigint];
+      export interface OutputObject {recipient: string, amount: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace TransferGasLimitUpdatedEvent {
+      export type InputTuple = [newLimit: BigNumberish];
+      export type OutputTuple = [newLimit: bigint];
+      export interface OutputObject {newLimit: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace UnclaimedWithdrawnEvent {
+      export type InputTuple = [recipient: AddressLike, amount: BigNumberish];
+      export type OutputTuple = [recipient: string, amount: bigint];
+      export interface OutputObject {recipient: string, amount: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
   export interface DisperseFee extends BaseContract {
     
     connect(runner?: ContractRunner | null): DisperseFee;
@@ -129,6 +177,22 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
     
     
     MAX_RECIPIENTS: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
+    MAX_TRANSFER_GAS_LIMIT: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
+    MIN_TRANSFER_GAS_LIMIT: TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -200,8 +264,40 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
     
 
     
+    setTransferGasLimit: TypedContractMethod<
+      [_transferGasLimit: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    transferGasLimit: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     transferOwnership: TypedContractMethod<
       [newOwner: AddressLike, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    unclaimed: TypedContractMethod<
+      [arg0: AddressLike, ],
+      [bigint],
+      'view'
+    >
+    
+
+    
+    withdrawUnclaimed: TypedContractMethod<
+      [],
       [void],
       'nonpayable'
     >
@@ -211,6 +307,16 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
     getFunction(nameOrSignature: 'MAX_RECIPIENTS'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'MAX_TRANSFER_GAS_LIMIT'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'MIN_TRANSFER_GAS_LIMIT'): TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -255,8 +361,28 @@ getFunction(nameOrSignature: 'setFlatFee'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'setTransferGasLimit'): TypedContractMethod<
+      [_transferGasLimit: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'transferGasLimit'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
 getFunction(nameOrSignature: 'transferOwnership'): TypedContractMethod<
       [newOwner: AddressLike, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'unclaimed'): TypedContractMethod<
+      [arg0: AddressLike, ],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'withdrawUnclaimed'): TypedContractMethod<
+      [],
       [void],
       'nonpayable'
     >;
@@ -266,10 +392,13 @@ getEvent(key: 'DisperseToken'): TypedContractEvent<DisperseTokenEvent.InputTuple
 getEvent(key: 'FeeRecipientUpdated'): TypedContractEvent<FeeRecipientUpdatedEvent.InputTuple, FeeRecipientUpdatedEvent.OutputTuple, FeeRecipientUpdatedEvent.OutputObject>;
 getEvent(key: 'FlatFeeUpdated'): TypedContractEvent<FlatFeeUpdatedEvent.InputTuple, FlatFeeUpdatedEvent.OutputTuple, FlatFeeUpdatedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
+getEvent(key: 'TransferFailedForRecipient'): TypedContractEvent<TransferFailedForRecipientEvent.InputTuple, TransferFailedForRecipientEvent.OutputTuple, TransferFailedForRecipientEvent.OutputObject>;
+getEvent(key: 'TransferGasLimitUpdated'): TypedContractEvent<TransferGasLimitUpdatedEvent.InputTuple, TransferGasLimitUpdatedEvent.OutputTuple, TransferGasLimitUpdatedEvent.OutputObject>;
+getEvent(key: 'UnclaimedWithdrawn'): TypedContractEvent<UnclaimedWithdrawnEvent.InputTuple, UnclaimedWithdrawnEvent.OutputTuple, UnclaimedWithdrawnEvent.OutputObject>;
 
     filters: {
       
-      'DisperseEther(address,uint256,uint256,uint256)': TypedContractEvent<DisperseEtherEvent.InputTuple, DisperseEtherEvent.OutputTuple, DisperseEtherEvent.OutputObject>;
+      'DisperseEther(address,uint256,uint256,uint256,uint256)': TypedContractEvent<DisperseEtherEvent.InputTuple, DisperseEtherEvent.OutputTuple, DisperseEtherEvent.OutputObject>;
       DisperseEther: TypedContractEvent<DisperseEtherEvent.InputTuple, DisperseEtherEvent.OutputTuple, DisperseEtherEvent.OutputObject>;
     
 
@@ -287,6 +416,18 @@ getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEv
 
       'OwnershipTransferred(address,address)': TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
       OwnershipTransferred: TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
+    
+
+      'TransferFailedForRecipient(address,uint256)': TypedContractEvent<TransferFailedForRecipientEvent.InputTuple, TransferFailedForRecipientEvent.OutputTuple, TransferFailedForRecipientEvent.OutputObject>;
+      TransferFailedForRecipient: TypedContractEvent<TransferFailedForRecipientEvent.InputTuple, TransferFailedForRecipientEvent.OutputTuple, TransferFailedForRecipientEvent.OutputObject>;
+    
+
+      'TransferGasLimitUpdated(uint256)': TypedContractEvent<TransferGasLimitUpdatedEvent.InputTuple, TransferGasLimitUpdatedEvent.OutputTuple, TransferGasLimitUpdatedEvent.OutputObject>;
+      TransferGasLimitUpdated: TypedContractEvent<TransferGasLimitUpdatedEvent.InputTuple, TransferGasLimitUpdatedEvent.OutputTuple, TransferGasLimitUpdatedEvent.OutputObject>;
+    
+
+      'UnclaimedWithdrawn(address,uint256)': TypedContractEvent<UnclaimedWithdrawnEvent.InputTuple, UnclaimedWithdrawnEvent.OutputTuple, UnclaimedWithdrawnEvent.OutputObject>;
+      UnclaimedWithdrawn: TypedContractEvent<UnclaimedWithdrawnEvent.InputTuple, UnclaimedWithdrawnEvent.OutputTuple, UnclaimedWithdrawnEvent.OutputObject>;
     
     };
   }

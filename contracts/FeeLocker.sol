@@ -16,6 +16,14 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
 
     uint16 public constant BPS_DENOMINATOR = 10000;
 
+    // Admin-configurable global split, applied to every position's fees on
+    // every claim. Each pair must always sum to BPS_DENOMINATOR (enforced on
+    // every write). Defaults: 50% / 50% on both sides.
+    uint16 public tokenBurnBps = 5000;    // mandatory admin-set burn, off the top of the token fee
+    uint16 public tokenCreatorBps = 5000; // remainder of the token fee, goes to creator (before creator's own optional burn below)
+    uint16 public wethPlatformBps = 5000;
+    uint16 public wethCreatorBps = 5000;
+
     struct Position {
         uint256 tokenId;
         address projectToken;
@@ -24,12 +32,14 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         address creatorRecipient;
         bool recipientRenounced;
         bool exists;
-        // --- New: creator-configured auto-burn on claim ---
-        uint16 creatorBurnBps; // 0-10000; % of creator's token-fee share to burn each claim
-        uint256 totalBurned;
+        // Creator-chosen extra burn, applied only to the creator's own token
+        // share (post admin-split), never to the WETH share. 0-10000.
+        uint16 creatorBurnBps;
+        uint256 totalTokenBurned;   // combined: admin-mandated + creator-chosen
         uint256 burnCount;
-        uint256 totalClaimedToCreator;
-        uint256 totalClaimedToPlatform;
+        uint256 totalTokenClaimedToCreator;
+        uint256 totalWethClaimedToCreator;
+        uint256 totalWethClaimedToPlatform;
         uint256 claimCount;
     }
 
@@ -39,8 +49,18 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
     mapping(uint256 => Position) public positions;
 
     event PositionLocked(uint256 indexed positionId, uint256 indexed nftTokenId, address indexed projectToken, address creator);
-    event FeesCollected(uint256 indexed positionId, uint256 amountToCreator, uint256 amountToPlatform);
-    event TokensBurned(uint256 indexed positionId, uint256 amount, uint256 totalBurned, uint256 burnCount);
+    // Breakdown per claim, so indexers can distinguish admin-mandated burn
+    // from the creator's own voluntary extra burn.
+    event FeesDistributed(
+        uint256 indexed positionId,
+        uint256 tokenBurnedByAdminSplit,
+        uint256 tokenBurnedByCreatorChoice,
+        uint256 tokenToCreator,
+        uint256 wethToCreator,
+        uint256 wethToPlatform
+    );
+    event TokenDistributionUpdated(uint16 burnBps, uint16 creatorBps);
+    event WethDistributionUpdated(uint16 platformBps, uint16 creatorBps);
     event CreatorBurnBpsChanged(uint256 indexed positionId, uint16 oldBps, uint16 newBps);
     event CreatorRecipientChanged(uint256 indexed positionId, address oldRecipient, address newRecipient);
     event CreatorOwnerChanged(uint256 indexed positionId, address oldOwner, address newOwner);
@@ -75,15 +95,19 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
             recipientRenounced: false,
             exists: true,
             creatorBurnBps: 0,
-            totalBurned: 0,
+            totalTokenBurned: 0,
             burnCount: 0,
-            totalClaimedToCreator: 0,
-            totalClaimedToPlatform: 0,
+            totalTokenClaimedToCreator: 0,
+            totalWethClaimedToCreator: 0,
+            totalWethClaimedToPlatform: 0,
             claimCount: 0
         });
         emit PositionLocked(positionId, nftTokenId, projectToken, creator);
     }
 
+    // Permissionless on purpose: anyone can trigger a claim/distribution for
+    // any position, so fees never get stuck waiting on the platform backend
+    // or a single privileged caller to be online.
     function collectAndDistribute(uint256 positionId) external nonReentrant {
         Position storage pos = positions[positionId];
         if (!pos.exists) revert PositionNotFound();
@@ -99,51 +123,95 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
 
         address token0 = _positionToken0(pos.tokenId);
 
-        uint256 grossToCreator;
-        uint256 toPlatform;
+        uint256 grossToken;
+        uint256 grossWeth;
 
         if (token0 == pos.projectToken) {
-            grossToCreator = amount0;
-            toPlatform = amount1;
+            grossToken = amount0;
+            grossWeth = amount1;
         } else {
-            grossToCreator = amount1;
-            toPlatform = amount0;
+            grossToken = amount1;
+            grossWeth = amount0;
         }
 
-        uint256 burnAmount = 0;
-        if (pos.creatorBurnBps > 0 && grossToCreator > 0) {
-            burnAmount = (grossToCreator * pos.creatorBurnBps) / BPS_DENOMINATOR;
+        // --- Token side: two-stage split ---
+        // Stage 1 (admin-mandated): grossToken -> adminBurn + creatorGross.
+        // creatorGross computed directly from bps, adminBurn takes the
+        // remainder — avoids leaving rounding dust unaccounted for.
+        uint256 creatorGross = 0;
+        uint256 adminBurn = 0;
+        if (grossToken > 0) {
+            creatorGross = (grossToken * tokenCreatorBps) / BPS_DENOMINATOR;
+            adminBurn = grossToken - creatorGross;
         }
-        uint256 netToCreator = grossToCreator - burnAmount;
 
-        if (burnAmount > 0) {
-            IBurnable(pos.projectToken).burn(burnAmount);
-            pos.totalBurned += burnAmount;
+        // Stage 2 (creator's own choice): of creatorGross, the creator may
+        // elect to burn a portion instead of receiving it. Same
+        // remainder-catches-dust approach.
+        uint256 creatorOwnBurn = 0;
+        uint256 netTokenToCreator = creatorGross;
+        if (creatorGross > 0 && pos.creatorBurnBps > 0) {
+            netTokenToCreator = (creatorGross * (BPS_DENOMINATOR - pos.creatorBurnBps)) / BPS_DENOMINATOR;
+            creatorOwnBurn = creatorGross - netTokenToCreator;
+        }
+
+        uint256 totalTokenBurn = adminBurn + creatorOwnBurn;
+
+        // --- WETH side: admin split only, no burn (burning WETH is meaningless) ---
+        uint256 wethToCreator = 0;
+        uint256 wethToPlatform = 0;
+        if (grossWeth > 0) {
+            wethToCreator = (grossWeth * wethCreatorBps) / BPS_DENOMINATOR;
+            wethToPlatform = grossWeth - wethToCreator;
+        }
+
+        if (totalTokenBurn > 0) {
+            // Single combined burn call — same token, no need to call burn()
+            // twice for the admin-mandated and creator-chosen portions.
+            IBurnable(pos.projectToken).burn(totalTokenBurn);
+            pos.totalTokenBurned += totalTokenBurn;
             pos.burnCount += 1;
-            emit TokensBurned(positionId, burnAmount, pos.totalBurned, pos.burnCount);
+        }
+        if (netTokenToCreator > 0) {
+            IERC20(pos.projectToken).safeTransfer(pos.creatorRecipient, netTokenToCreator);
+        }
+        if (wethToCreator > 0) {
+            IERC20(pos.weth).safeTransfer(pos.creatorRecipient, wethToCreator);
+        }
+        if (wethToPlatform > 0) {
+            IERC20(pos.weth).safeTransfer(platformRecipient, wethToPlatform);
         }
 
-        if (netToCreator > 0) {
-            IERC20(pos.projectToken).safeTransfer(pos.creatorRecipient, netToCreator);
-        }
-        if (toPlatform > 0) {
-            IERC20(pos.weth).safeTransfer(platformRecipient, toPlatform);
-        }
-
-        pos.totalClaimedToCreator += netToCreator;
-        pos.totalClaimedToPlatform += toPlatform;
+        pos.totalTokenClaimedToCreator += netTokenToCreator;
+        pos.totalWethClaimedToCreator += wethToCreator;
+        pos.totalWethClaimedToPlatform += wethToPlatform;
         pos.claimCount += 1;
 
-        // Event signature unchanged from the live contract on purpose —
-        // this keeps the indexer's existing FeesCollected decoding logic
-        // (positionId, amountToCreator, amountToPlatform) working as-is.
-        emit FeesCollected(positionId, netToCreator, toPlatform);
+        emit FeesDistributed(positionId, adminBurn, creatorOwnBurn, netTokenToCreator, wethToCreator, wethToPlatform);
     }
 
     modifier onlyCreatorOwner(uint256 positionId) {
         if (msg.sender != positions[positionId].creatorOwner) revert NotPositionOwner();
         _;
     }
+
+    // --- Admin: global distribution split, applies to all positions ---
+
+    function setTokenDistribution(uint16 burnBps, uint16 creatorBps) external onlyOwner {
+        if (burnBps + creatorBps != BPS_DENOMINATOR) revert InvalidBps();
+        tokenBurnBps = burnBps;
+        tokenCreatorBps = creatorBps;
+        emit TokenDistributionUpdated(burnBps, creatorBps);
+    }
+
+    function setWethDistribution(uint16 platformBps, uint16 creatorBps) external onlyOwner {
+        if (platformBps + creatorBps != BPS_DENOMINATOR) revert InvalidBps();
+        wethPlatformBps = platformBps;
+        wethCreatorBps = creatorBps;
+        emit WethDistributionUpdated(platformBps, creatorBps);
+    }
+
+    // --- Creator: optional extra burn of their own token share, per position ---
 
     function setCreatorBurnBps(uint256 positionId, uint16 bps) external onlyCreatorOwner(positionId) {
         if (bps > BPS_DENOMINATOR) revert InvalidBps();
@@ -152,6 +220,8 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         pos.creatorBurnBps = bps;
         emit CreatorBurnBpsChanged(positionId, old, bps);
     }
+
+    // --- Creator: who receives the creator's share, per position ---
 
     function setCreatorRecipient(uint256 positionId, address newRecipient) external onlyCreatorOwner(positionId) {
         Position storage pos = positions[positionId];
@@ -186,20 +256,22 @@ contract FeeLocker is ReentrancyGuard, Ownable2Step {
         view
         returns (
             uint16 creatorBurnBps,
-            uint256 totalBurned,
+            uint256 totalTokenBurned,
             uint256 burnCount,
-            uint256 totalClaimedToCreator,
-            uint256 totalClaimedToPlatform,
+            uint256 totalTokenClaimedToCreator,
+            uint256 totalWethClaimedToCreator,
+            uint256 totalWethClaimedToPlatform,
             uint256 claimCount
         )
     {
         Position storage pos = positions[positionId];
         return (
             pos.creatorBurnBps,
-            pos.totalBurned,
+            pos.totalTokenBurned,
             pos.burnCount,
-            pos.totalClaimedToCreator,
-            pos.totalClaimedToPlatform,
+            pos.totalTokenClaimedToCreator,
+            pos.totalWethClaimedToCreator,
+            pos.totalWethClaimedToPlatform,
             pos.claimCount
         );
     }
