@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount, useChainId } from "wagmi";
@@ -18,11 +18,12 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const pathname = usePathname();
   const lastSynced = useRef<number | null>(null);
   const subdomain = useSubdomain();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     if (!isConnected) return;
     if (lastSynced.current === chainId) return;
-    if (pathname === "/bridge") return; // bridge is chain-agnostic — never auto-redirect off it
+    if (pathname === "/bridge") return;
 
     const target = chains.find((c) => c.chainId === chainId);
     if (!target) return;
@@ -34,7 +35,23 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
     router.replace(`/${target.slug}${subPath}`);
   }, [chainId, isConnected, activeChainSlug, pathname, router]);
 
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
   const activeChain = getChainConfig(activeChainSlug);
+
+  const navLinks = (
+    <>
+      <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Launch a token</FeatureLink>
+      <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Swap</FeatureLink>
+      <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Stake</FeatureLink>
+      <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Disperse</FeatureLink>
+      <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Leaderboard</FeatureLink>
+      {isConnected && (
+        <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Profile</FeatureLink>
+      )}
+      <a href={bridgeHref(subdomain)} className="transition-colors hover:text-gold-lite">Bridge</a>
+    </>
+  );
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-bg/80 backdrop-blur-md border-b border-line">
@@ -52,21 +69,33 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </a>
 
         <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-muted ml-4">
-          <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Launch a token</FeatureLink>
-          <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Swap</FeatureLink>
-          <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Stake</FeatureLink>
-          <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Disperse</FeatureLink>
-          <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Leaderboard</FeatureLink>
-          {isConnected && (
-            <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Profile</FeatureLink>
-          )}
-          <a href={bridgeHref(subdomain)} className="transition-colors hover:text-gold-lite">Bridge</a>
+          {navLinks}
         </nav>
 
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-3">
           <ConnectButton showBalance={false} chainStatus="icon" accountStatus={{ smallScreen: "avatar", largeScreen: "full" }} />
+          <button
+            className="md:hidden p-2 -mr-2"
+            aria-label="Toggle menu"
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen((v) => !v)}
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              {mobileOpen ? (
+                <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+              ) : (
+                <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+              )}
+            </svg>
+          </button>
         </div>
       </div>
+
+      {mobileOpen && (
+        <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-medium text-muted bg-bg">
+          {navLinks}
+        </nav>
+      )}
     </header>
   );
 }
