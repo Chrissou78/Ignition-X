@@ -2,7 +2,8 @@
 "use client";
 import { useAccount } from "wagmi";
 import { notFound, useParams } from "next/navigation";
-import { getChainConfig } from "@/config/chains";
+import Link from "next/link";
+import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useWalletProfile } from "@/hooks/useWalletProfile";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -11,9 +12,10 @@ import { CreatorFeeSettings } from "@/components/profile/CreatorFeeSettings";
 export default function ProfilePage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
-  if (!chainConfig) return notFound();
   const { address, isConnected } = useAccount();
-  const { created, invested, isLoading } = useWalletProfile(chainConfig, address);
+  const { created, invested, isLoading } = useWalletProfile(chainConfig as ChainUiConfig, address);
+
+  if (!chainConfig) return notFound();
 
   return (
     <PageChrome>
@@ -29,7 +31,7 @@ export default function ProfilePage() {
               <div className="space-y-4">
                 {created.map((l) => (
                   <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4">
-                    <a href={`/${chainConfig.slug}/token/${l.token_address}`} className="font-bold hover:text-gold">{l.name} <span className="text-gold">${l.symbol}</span></a>
+                    <Link href={`/${chainConfig.slug}/token/${l.token_address}`} className="font-bold hover:text-gold">{l.name} <span className="text-gold">${l.symbol}</span></Link>
                     <CreatorFeeSettings chain={chainConfig} launch={l} />
                   </div>
                 ))}
@@ -40,12 +42,12 @@ export default function ProfilePage() {
               <h2 className="font-display font-bold text-xl mb-4">Projects you're invested in</h2>
               {!isLoading && invested.length === 0 && <p className="text-muted text-sm">No holdings found yet.</p>}
               <div className="space-y-2">
-                {invested.map((h: { launch_id: string; token_address: string; name: string; symbol: string; balance: number }) => (
-                  <a key={h.launch_id} href={`/${chainConfig.slug}/token/${h.token_address}`}
+                {invested.map((h) => (
+                  <Link key={h.launch_id} href={`/${chainConfig.slug}/token/${h.token_address}`}
                     className="flex justify-between items-center border border-line rounded-panel bg-grad-panel p-3 hover:border-gold transition-colors">
                     <span>{h.name} <span className="text-gold-lite text-sm">${h.symbol}</span></span>
                     <span className="font-mono text-sm text-gold-lite">{h.balance.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                  </a>
+                  </Link>
                 ))}
               </div>
             </section>

@@ -9,19 +9,27 @@ import { Nav } from "@/components/Nav";
 
 function shortenAddress(a: string) { return `${a.slice(0, 6)}…${a.slice(-4)}`; }
 
+interface LeaderboardRow {
+  creator: string;
+  launch_count: number;
+  total_burned: number;
+}
+
 export default function LeaderboardPage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
-  if (!chainConfig) return notFound();
 
   const { data: rows, isLoading } = useQuery({
-    queryKey: ["builderLeaderboard", chainConfig.slug],
+    queryKey: ["builderLeaderboard", chainConfig?.slug],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_builder_leaderboard", { p_chain_slug: chainConfig.slug, p_limit: 50 });
+      const { data, error } = await supabase.rpc("get_builder_leaderboard", { p_chain_slug: chainConfig!.slug, p_limit: 50 });
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []) as LeaderboardRow[];
     },
+    enabled: !!chainConfig,
   });
+
+  if (!chainConfig) return notFound();
 
   return (
     <PageChrome>
@@ -35,7 +43,7 @@ export default function LeaderboardPage() {
               <th className="px-4 py-3">#</th><th className="px-4 py-3">Builder</th><th className="px-4 py-3">Launches</th><th className="px-4 py-3">Tokens burned</th>
             </tr></thead>
             <tbody>
-              {rows?.map((r: any, i: number) => (
+              {rows?.filter((r) => !!r.creator).map((r, i) => (
                 <tr key={r.creator} className="border-b border-line/50 last:border-0">
                   <td className="px-4 py-3 text-muted">{i + 1}</td>
                   <td className="px-4 py-3 font-mono text-xs">{shortenAddress(r.creator)}</td>
