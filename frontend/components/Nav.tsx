@@ -56,6 +56,10 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Swap</FeatureLink>
           <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Stake</FeatureLink>
           <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Disperse</FeatureLink>
+          <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Leaderboard</FeatureLink>
+          {isConnected && (
+            <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Profile</FeatureLink>
+          )}
           <a href={bridgeHref(subdomain)} className="transition-colors hover:text-gold-lite">Bridge</a>
         </nav>
 
