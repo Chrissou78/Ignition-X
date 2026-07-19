@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "indexer": "tsx watch src/indexer.ts"
+    "start": "tsx src/indexer.ts",
+    "dev": "tsx watch src/indexer.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.3",
