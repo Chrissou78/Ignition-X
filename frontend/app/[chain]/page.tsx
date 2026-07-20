@@ -10,6 +10,7 @@ import { Ticker } from "@/components/Ticker";
 import { MostWanted } from "@/components/MostWanted";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
+import { HeroFX } from "@/components/HeroFX";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
@@ -147,6 +148,7 @@ export default function ChainListingPage() {
             }}
             aria-hidden="true"
           />
+          <HeroFX />
 
           <div className="max-w-6xl mx-auto px-4 w-full">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
