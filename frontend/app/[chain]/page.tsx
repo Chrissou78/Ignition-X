@@ -133,7 +133,10 @@ export default function ChainListingPage() {
       <Nav activeChainSlug={chainConfig.slug} />
 
       <main>
-        <section ref={heroRef} className="relative overflow-hidden min-h-[82vh] flex items-center pt-24 pb-16">
+        {/* `isolate` is load-bearing on every section with -z-* children:
+            without it they join the root stacking context and paint BEHIND
+            PageChrome's opaque fixed .bg-forest layer (z-index -2). */}
+        <section ref={heroRef} className="relative isolate overflow-hidden min-h-[82vh] flex items-center pt-24 pb-16">
           <div
             ref={artRef}
             className="absolute -inset-[6%] -z-20 bg-cover bg-[center_top] will-change-transform"
@@ -300,7 +303,7 @@ export default function ChainListingPage() {
         <FeeSplitBand chain={chainConfig} />
 
         {/* Rewards teaser */}
-        <section className="relative overflow-hidden border-t border-line">
+        <section className="relative isolate overflow-hidden border-t border-line">
           <div
             className="absolute inset-0 -z-20 bg-cover bg-center opacity-30"
             style={{ backgroundImage: "url('/hx-art/rewards.jpg')" }}
@@ -327,7 +330,7 @@ export default function ChainListingPage() {
         </section>
 
         {/* Final CTA */}
-        <section className="relative overflow-hidden border-t border-line text-center">
+        <section className="relative isolate overflow-hidden border-t border-line text-center">
           <div
             className="absolute inset-0 -z-10 bg-cover bg-center opacity-20"
             style={{ backgroundImage: "url('/hx-art/hero-forest-alt.jpg')" }}
