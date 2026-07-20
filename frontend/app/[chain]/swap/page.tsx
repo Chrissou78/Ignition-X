@@ -290,13 +290,16 @@ export default function SwapPage() {
       if (isMultihop) {
         writeContract({
           address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactETHForTokenMultihop",
-          args: [route.path, tokenOut.address, minOut, feeLiquidationPath],
+          // tokenOut isn't a param here — the contract derives it from the
+          // last hop of `path` itself. feeAmountOutMinimum (last arg) is 0n:
+          // it only guards the router's own fee-liquidation leg, not user funds.
+          args: [route.path, minOut, feeLiquidationPath, 0n],
           value: parsedAmountIn,
         });
       } else {
         writeContract({
           address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactETHForToken",
-          args: [tokenOut.address, route.fees[0], minOut, feeLiquidationPath],
+          args: [tokenOut.address, route.fees[0], minOut, feeLiquidationPath, 0n],
           value: parsedAmountIn,
         });
       }
@@ -318,7 +321,7 @@ export default function SwapPage() {
       // a plain 2-address/1-fee path with no gas penalty worth avoiding.
       writeContract({
         address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForTokenMultihop",
-        args: [route.path, tokenIn.address, tokenOut.address, parsedAmountIn, minOut, feeLiquidationPath],
+        args: [route.path, tokenIn.address, parsedAmountIn, minOut, feeLiquidationPath, 0n],
       });
     }
   };

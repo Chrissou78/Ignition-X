@@ -227,7 +227,10 @@ export default function CreateTokenPage() {
         address: chainConfig.factoryAddress,
         abi: launchFactoryAbi,
         functionName: "createToken",
-        args: [name.trim(), symbol.trim(), firstBuyWei, info],
+        // No slippage protection needed on the first buy: it trades against
+        // the pool this same transaction just seeded, so there's no existing
+        // price for anyone to have sandwiched.
+        args: [name.trim(), symbol.trim(), firstBuyWei, 0n, info],
         value: totalRequired,
       });
       setSubmittedHash(hash);
