@@ -20,6 +20,11 @@ contract DisperseFee is Ownable, ReentrancyGuard {
 
     mapping(address => uint256) public unclaimed;
 
+    // ETH owed to feeRecipient, accrued per-call instead of forwarded inline.
+    // Kept separate from `unclaimed` (which tracks failed disperse payouts
+    // owed to end recipients) so rescue logic can't confuse the two.
+    uint256 public accruedFee;
+
     event DisperseEther(address indexed sender, uint256 totalSent, uint256 fee, uint256 recipientsCount, uint256 failedCount);
     event DisperseToken(address indexed token, address indexed sender, uint256 totalSent, uint256 fee, uint256 recipientsCount);
     event TransferFailedForRecipient(address indexed recipient, uint256 amount);
@@ -27,6 +32,8 @@ contract DisperseFee is Ownable, ReentrancyGuard {
     event FlatFeeUpdated(uint256 newFlatFee);
     event FeeRecipientUpdated(address newRecipient);
     event TransferGasLimitUpdated(uint256 newLimit);
+    event FeeAccrued(uint256 amount);
+    event FeeClaimed(uint256 amount, address indexed caller);
 
     error LengthMismatch();
     error NoRecipients();
@@ -98,8 +105,8 @@ contract DisperseFee is Ownable, ReentrancyGuard {
         }
 
         if (flatFee > 0) {
-            (bool feeOk, ) = feeRecipient.call{value: flatFee}("");
-            if (!feeOk) revert TransferFailed();
+            accruedFee += flatFee;
+            emit FeeAccrued(flatFee);
         }
 
         uint256 leftover = msg.value - total - flatFee;
@@ -138,8 +145,8 @@ contract DisperseFee is Ownable, ReentrancyGuard {
         }
 
         if (flatFee > 0) {
-            (bool feeOk, ) = feeRecipient.call{value: flatFee}("");
-            if (!feeOk) revert TransferFailed();
+            accruedFee += flatFee;
+            emit FeeAccrued(flatFee);
         }
 
         uint256 leftover = msg.value - flatFee;
@@ -149,5 +156,16 @@ contract DisperseFee is Ownable, ReentrancyGuard {
         }
 
         emit DisperseToken(address(token), msg.sender, total, flatFee, len);
+    }
+
+    /// @notice Permissionless — anyone can trigger the flat-fee sweep to
+    /// feeRecipient. Never happens inside a disperser's own transaction.
+    function claimFee() external nonReentrant {
+        uint256 amount = accruedFee;
+        if (amount == 0) return;
+        accruedFee = 0;
+        (bool ok, ) = feeRecipient.call{value: amount}("");
+        if (!ok) revert TransferFailed();
+        emit FeeClaimed(amount, msg.sender);
     }
 }

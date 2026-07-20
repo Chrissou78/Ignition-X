@@ -41,25 +41,32 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   const navLinks = (
     <>
-      <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Launch a token</FeatureLink>
-      <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Swap</FeatureLink>
-      <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Stake</FeatureLink>
-      <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Disperse</FeatureLink>
-      <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Leaderboard</FeatureLink>
+      <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Launch a token</FeatureLink>
+      <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
+      <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
+      <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Disperse</FeatureLink>
+      <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
       {isConnected && (
-        <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-gold-lite">Profile</FeatureLink>
+        <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Profile</FeatureLink>
       )}
-      <a href={bridgeHref(subdomain)} className="transition-colors hover:text-gold-lite">Bridge</a>
+      <a href={bridgeHref(subdomain)} className="transition-colors hover:text-green">Bridge</a>
     </>
   );
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-bg/80 backdrop-blur-md border-b border-line">
+    <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-bg/95 to-bg/70 backdrop-blur-md border-b border-line">
       <div className="max-w-6xl mx-auto flex items-center gap-6 px-6 py-3">
-        <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 font-black">
-          <Image src="/logo.png" alt="HoodXchange" width={32} height={32} priority className="rounded-full" />
-          <span className="font-display text-lg tracking-wide">
-            HOOD<span className="text-gold">XCHANGE</span>
+        <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2.5 font-black">
+          <Image
+            src="/logo.png"
+            alt="HoodXchange"
+            width={36}
+            height={36}
+            priority
+            className="rounded-full shadow-[0_0_16px_-2px_rgba(0,230,118,0.55)]"
+          />
+          <span className="font-display text-xl uppercase tracking-wide">
+            HOOD<span className="text-green">X</span>CHANGE
           </span>
           {activeChain?.isTestnet && (
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-400">
@@ -68,7 +75,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           )}
         </a>
 
-        <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-muted ml-4">
+        <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
           {navLinks}
         </nav>
 
@@ -92,7 +99,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       </div>
 
       {mobileOpen && (
-        <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-medium text-muted bg-bg">
+        <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
           {navLinks}
         </nav>
       )}

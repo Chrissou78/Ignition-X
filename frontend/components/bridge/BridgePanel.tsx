@@ -383,7 +383,7 @@ export function BridgePanel() {
       <button
         onClick={toggleSolanaOrigin}
         className={`w-full text-sm px-3 py-2 rounded-lg border ${
-          useSolanaOrigin ? "border-gold text-gold" : "border-white/10 text-white/60"
+          useSolanaOrigin ? "border-green text-green" : "border-white/10 text-white/60"
         }`}
       >
         {useSolanaOrigin ? "◎ Bridging from Solana — switch to EVM chains" : "◎ Bridge from Solana instead"}
@@ -414,7 +414,7 @@ export function BridgePanel() {
           {solanaConnected ? (
             <span className="text-green-400">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
           ) : (
-            <button onClick={() => setSolanaModalVisible(true)} className="text-gold hover:underline">
+            <button onClick={() => setSolanaModalVisible(true)} className="text-green hover:underline">
               Connect Phantom / Solflare
             </button>
           )}
@@ -432,7 +432,7 @@ export function BridgePanel() {
                 reset();
               }}
               className={`px-3 py-1 rounded-lg text-sm border ${
-                symbol === t.symbol ? "border-gold text-gold" : "border-white/10 text-white/60"
+                symbol === t.symbol ? "border-green text-green" : "border-white/10 text-white/60"
               }`}
             >
               {t.symbol}
@@ -451,7 +451,7 @@ export function BridgePanel() {
               ? (
                 <>
                   Balance: {Number(balanceFormatted).toFixed(6)} {symbol}{" "}
-                  <button onClick={handleMax} className="text-gold hover:underline ml-1">
+                  <button onClick={handleMax} className="text-green hover:underline ml-1">
                     Max
                   </button>
                 </>
@@ -489,7 +489,7 @@ export function BridgePanel() {
       )}
 
       {!quote && (
-        <Button variant="gold" onClick={handleGetQuote} disabled={loading || !amount}>
+        <Button variant="green" onClick={handleGetQuote} disabled={loading || !amount}>
           {loading ? "Fetching quote…" : "Get quote"}
         </Button>
       )}
@@ -519,7 +519,7 @@ export function BridgePanel() {
       {error && !errorMsg && <p className="text-sm text-red-400">{error}</p>}
 
       {quote && !txHash && !solanaTxSig && (
-        <Button variant="gold" onClick={handleBridge} disabled={loading}>
+        <Button variant="green" onClick={handleBridge} disabled={loading}>
           Confirm bridge
         </Button>
       )}

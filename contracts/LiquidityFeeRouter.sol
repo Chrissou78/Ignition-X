@@ -35,6 +35,10 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
     uint256 public liquidityFeeBps = 30;
     uint256 public constant MAX_FEE_BPS = 300;
 
+    // token => amount accrued and not yet sent to feeRecipient.
+    // address(0) is used as the key for native ETH.
+    mapping(address => uint256) public accruedFees;
+
     event LiquidityMinted(
         address indexed user,
         uint256 tokenId,
@@ -46,6 +50,8 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         uint256 refund1
     );
     event FeeParamsUpdated(uint256 newBps, address newRecipient);
+    event FeesAccrued(address indexed token, uint256 amount);
+    event FeesClaimed(address indexed token, uint256 amount, address indexed caller);
 
     error ZeroAddress();
 
@@ -62,9 +68,6 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         nonReentrant
         returns (uint256 tokenId, uint128 liquidity, uint256 amount0, uint256 amount1)
     {
-        // Fix: snapshot balance net of this call's own msg.value, so any
-        // ETH sent to this contract by an unrelated prior transaction isn't
-        // swept up and mistakenly forwarded to this caller as "leftover".
         uint256 balanceBefore = address(this).balance - msg.value;
 
         uint256 fee0 = (params.amount0Desired * liquidityFeeBps) / 10000;
@@ -75,22 +78,33 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         bool ethOnSide0 = msg.value > 0 && isEthSide0;
         bool ethOnSide1 = msg.value > 0 && !isEthSide0;
 
+        // ERC20 fees: accrue in-contract instead of forwarding to feeRecipient
+        // inside this call. No outbound transfer to a third party happens
+        // in the user's own transaction.
         if (!ethOnSide0 && params.amount0Desired > 0) {
             IERC20(params.token0).safeTransferFrom(msg.sender, address(this), params.amount0Desired);
-            if (fee0 > 0) IERC20(params.token0).safeTransfer(feeRecipient, fee0);
+            if (fee0 > 0) {
+                accruedFees[params.token0] += fee0;
+                emit FeesAccrued(params.token0, fee0);
+            }
             IERC20(params.token0).forceApprove(address(positionManager), net0);
         }
         if (!ethOnSide1 && params.amount1Desired > 0) {
             IERC20(params.token1).safeTransferFrom(msg.sender, address(this), params.amount1Desired);
-            if (fee1 > 0) IERC20(params.token1).safeTransfer(feeRecipient, fee1);
+            if (fee1 > 0) {
+                accruedFees[params.token1] += fee1;
+                emit FeesAccrued(params.token1, fee1);
+            }
             IERC20(params.token1).forceApprove(address(positionManager), net1);
         }
 
+        // Native ETH fee: kept in contract balance, accrued under address(0),
+        // not forwarded anywhere during this call.
         uint256 ethFee = ethOnSide0 ? fee0 : (ethOnSide1 ? fee1 : 0);
         uint256 ethNet = msg.value - ethFee;
         if (ethFee > 0) {
-            (bool sentFee, ) = feeRecipient.call{value: ethFee}("");
-            require(sentFee, "fee transfer failed");
+            accruedFees[address(0)] += ethFee;
+            emit FeesAccrued(address(0), ethFee);
         }
 
         IPositionManagerV3.MintParams memory netParams = params;
@@ -101,19 +115,15 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
 
         positionManager.refundETH();
 
-        // Fix: leftover is now the delta since this call started, not the
-        // contract's absolute balance — any pre-existing/unrelated ETH sitting
-        // in the contract from a prior stray transfer is no longer swept to
-        // this caller.
-        uint256 leftoverEth = address(this).balance - balanceBefore;
+        // Leftover must exclude the ETH fee we just accrued and intentionally
+        // kept in the contract — otherwise it would be mistakenly refunded
+        // back to the caller as "unused" balance.
+        uint256 leftoverEth = address(this).balance - balanceBefore - ethFee;
         if (leftoverEth > 0) {
             (bool sentBack, ) = msg.sender.call{value: leftoverEth}("");
             require(sentBack, "refund failed");
         }
 
-        // Fix H3 : rembourser le dust ERC20 non consommé par le mint, et
-        // remettre les approbations résiduelles à zéro plutôt que de les
-        // laisser vivantes indéfiniment sur le NFPM.
         uint256 refund0 = net0 - amount0;
         uint256 refund1 = net1 - amount1;
 
@@ -129,6 +139,23 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         emit LiquidityMinted(msg.sender, tokenId, amount0, amount1, fee0, fee1, refund0, refund1);
     }
 
+    /// @notice Permissionless — anyone can trigger the fee sweep to feeRecipient
+    /// for a given token. Ensures fees are never stuck waiting on an admin
+    /// action, same design as FeeLocker.collectAndDistribute.
+    function claimFees(address token) external nonReentrant {
+        uint256 amount = accruedFees[token];
+        if (amount == 0) return;
+        accruedFees[token] = 0;
+
+        if (token == address(0)) {
+            (bool sent, ) = feeRecipient.call{value: amount}("");
+            require(sent, "claim failed");
+        } else {
+            IERC20(token).safeTransfer(feeRecipient, amount);
+        }
+        emit FeesClaimed(token, amount, msg.sender);
+    }
+
     function setLiquidityFeeBps(uint256 _bps) external onlyOwner {
         require(_bps <= MAX_FEE_BPS, "fee too high");
         liquidityFeeBps = _bps;
@@ -141,11 +168,17 @@ contract LiquidityFeeRouter is ReentrancyGuard, Ownable2Step {
         emit FeeParamsUpdated(liquidityFeeBps, _recipient);
     }
 
+    /// @dev Only rescues balance beyond what's accrued-but-unclaimed, so this
+    /// can never be used to skim fees owed to feeRecipient.
     function rescueERC20(address token, address to, uint256 amount) external onlyOwner {
+        uint256 free = IERC20(token).balanceOf(address(this)) - accruedFees[token];
+        require(amount <= free, "would touch accrued fees");
         IERC20(token).safeTransfer(to, amount);
     }
 
     function rescueETH(address to, uint256 amount) external onlyOwner {
+        uint256 free = address(this).balance - accruedFees[address(0)];
+        require(amount <= free, "would touch accrued fees");
         (bool sent, ) = to.call{value: amount}("");
         require(sent, "rescue failed");
     }

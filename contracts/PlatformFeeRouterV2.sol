@@ -40,6 +40,14 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     uint256 public swapFeeBps = 30;
     uint256 public constant MAX_FEE_BPS = 300;
 
+    // token => amount accrued and not yet sent to feeRecipient. Fees are
+    // never forwarded inside the user's own transaction anymore — they sit
+    // here until claimFees() is called, which anyone can do at any time.
+    // This keeps the user's tx trace limited to "user <-> this contract",
+    // avoiding the in-band fan-out shape wallet simulators associate with
+    // drainers.
+    mapping(address => uint256) public accruedFees;
+
     event SwapExecuted(
         address indexed user,
         address tokenIn,
@@ -52,6 +60,8 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     );
     event FeeParamsUpdated(uint256 newBps, address newRecipient);
     event LiquificationFailed(address feeToken, uint256 amount);
+    event FeesAccrued(address indexed token, uint256 amount);
+    event FeesClaimed(address indexed token, uint256 amount, address indexed caller);
 
     error InvalidPath();
     error ZeroAddress();
@@ -110,9 +120,6 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
     }
 
     // ================= Multi-hop =================
-    // Fix H2 : tokenOut n'est plus un paramètre séparé — il est toujours
-    // dérivé du path lui-même via _lastTokenInPath, donc il ne peut plus
-    // jamais diverger de la sortie réelle du swap.
 
     function swapExactETHForTokenMultihop(
         bytes calldata path,
@@ -139,7 +146,6 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         uint256 amountIn,
         uint256 amountOutMinimum
     ) external nonReentrant returns (uint256 netOut) {
-        // path doit se terminer par WETH ; on le vérifie plutôt que de le supposer.
         if (_lastTokenInPath(path) != weth) revert InvalidPath();
         IERC20(tokenIn).safeTransferFrom(msg.sender, address(this), amountIn);
         IERC20(tokenIn).forceApprove(address(swapRouter), amountIn);
@@ -176,14 +182,20 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         netOut = _settle(tokenOut, tokenIn, amountIn, grossOut, feeLiquidationPath, feeAmountOutMinimum, msg.sender, false, true);
     }
 
-    /// @dev Extrait les 20 derniers octets d'un path Uniswap V3 encodé
-    ///      (address(20) + fee(3), répété, terminé par address(20)).
     function _lastTokenInPath(bytes calldata path) internal pure returns (address token) {
         uint256 len = path.length;
         if (len < 20) revert InvalidPath();
         bytes memory p = path;
         assembly {
             token := shr(96, mload(add(add(p, 0x20), sub(len, 20))))
+        }
+    }
+
+    function _lastTokenInPathMemory(bytes memory path) internal pure returns (address token) {
+        uint256 len = path.length;
+        if (len < 20) revert InvalidPath();
+        assembly {
+            token := shr(96, mload(add(add(path, 0x20), sub(len, 20))))
         }
     }
 
@@ -204,7 +216,7 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         netOut = grossOut - feeAmount;
 
         if (feeAmount > 0) {
-            _liquifyAndForwardFee(tokenOut, feeAmount, feeLiquidationPath, feeAmountOutMinimum);
+            _liquifyAndAccrueFee(tokenOut, feeAmount, feeLiquidationPath, feeAmountOutMinimum);
         }
 
         if (outputIsWeth) {
@@ -215,48 +227,61 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
             IERC20(tokenOut).safeTransfer(recipient, netOut);
         }
 
-        // fix L6 : amountIn réel, plus jamais 0 en dur.
         emit SwapExecuted(recipient, tokenIn, tokenOut, amountIn, grossOut, feeAmount, netOut, multihop);
     }
 
-    function _liquifyAndForwardFee(
+    /// @dev Accrues the fee in-contract instead of forwarding it to
+    /// feeRecipient within the user's transaction. If a liquidation path is
+    /// supplied, the swap output lands on this contract (not feeRecipient)
+    /// and is accrued under whatever token that swap produced.
+    function _liquifyAndAccrueFee(
         address feeToken,
         uint256 feeAmount,
         bytes memory feeLiquidationPath,
         uint256 feeAmountOutMinimum
     ) internal {
         if (feeToken == weth) {
-            IERC20(feeToken).safeTransfer(feeRecipient, feeAmount);
+            accruedFees[feeToken] += feeAmount;
+            emit FeesAccrued(feeToken, feeAmount);
             return;
         }
 
         if (feeLiquidationPath.length == 0) {
-            IERC20(feeToken).safeTransfer(feeRecipient, feeAmount);
+            accruedFees[feeToken] += feeAmount;
+            emit FeesAccrued(feeToken, feeAmount);
             emit LiquificationFailed(feeToken, feeAmount);
             return;
         }
 
         IERC20(feeToken).forceApprove(address(swapRouter), feeAmount);
-        // Fix: real slippage floor instead of amountOutMinimum: 0. If the
-        // swap can't clear this minimum (e.g. a sandwich attempt), it
-        // reverts and the existing catch block below falls back to sending
-        // the raw, unliquidated fee token instead — so this can't cause a
-        // stuck transaction, it just avoids silently accepting a terrible
-        // price when one is attempted.
         try swapRouter.exactInput(
             ISwapRouter02.ExactInputParams({
                 path: feeLiquidationPath,
-                recipient: feeRecipient,
+                recipient: address(this),
                 amountIn: feeAmount,
                 amountOutMinimum: feeAmountOutMinimum
             })
-        ) {
-            // ok
+        ) returns (uint256 liquidatedOut) {
+            address liquidatedToken = _lastTokenInPathMemory(feeLiquidationPath);
+            accruedFees[liquidatedToken] += liquidatedOut;
+            emit FeesAccrued(liquidatedToken, liquidatedOut);
         } catch {
             IERC20(feeToken).forceApprove(address(swapRouter), 0);
-            IERC20(feeToken).safeTransfer(feeRecipient, feeAmount);
+            accruedFees[feeToken] += feeAmount;
+            emit FeesAccrued(feeToken, feeAmount);
             emit LiquificationFailed(feeToken, feeAmount);
         }
+    }
+
+    /// @notice Permissionless — anyone can sweep accrued fees for a given
+    /// token to feeRecipient. Ensures fees are never stuck waiting on an
+    /// admin action.
+    function claimFees(address token) external nonReentrant {
+        uint256 amount = accruedFees[token];
+        if (amount == 0) return;
+        accruedFees[token] = 0;
+        IERC20(token).safeTransfer(feeRecipient, amount);
+        emit FeesClaimed(token, amount, msg.sender);
     }
 
     function setSwapFeeBps(uint256 _bps) external onlyOwner {
@@ -271,7 +296,11 @@ contract PlatformFeeRouterV2 is ReentrancyGuard, Ownable2Step {
         emit FeeParamsUpdated(swapFeeBps, _recipient);
     }
 
+    /// @dev Excludes accrued-but-unclaimed fees so the owner can never sweep
+    /// out funds that are owed to feeRecipient.
     function rescueERC20(address token, address to, uint256 amount) external onlyOwner {
+        uint256 free = IERC20(token).balanceOf(address(this)) - accruedFees[token];
+        require(amount <= free, "would touch accrued fees");
         IERC20(token).safeTransfer(to, amount);
     }
 

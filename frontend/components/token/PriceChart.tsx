@@ -27,13 +27,13 @@ export function PriceChart({
     if (!containerRef.current || !wethUsdPrice) return;
 
     const chart = createChart(containerRef.current, {
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#a9c1a5", fontFamily: "Space Grotesk, monospace" },
-      grid: { vertLines: { color: "rgba(230,184,63,0.08)" }, horzLines: { color: "rgba(230,184,63,0.08)" } },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#7C9088", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
+      grid: { vertLines: { color: "rgba(0,230,118,0.08)" }, horzLines: { color: "rgba(0,230,118,0.08)" } },
       width: containerRef.current.clientWidth,
       height: 320,
       timeScale: { timeVisible: true, secondsVisible: false },
     });
-    const series = chart.addSeries(LineSeries, { color: "#e6b83f", lineWidth: 2 });
+    const series = chart.addSeries(LineSeries, { color: "#00E676", lineWidth: 2 });
 
     const cutoff = TF_MS[timeframe] ? Date.now() - TF_MS[timeframe]! : 0;
     const filtered = swaps.filter((s) => new Date(s.timestamp).getTime() >= cutoff);
@@ -73,7 +73,7 @@ export function PriceChart({
         {TIMEFRAMES.map((tf) => (
           <button key={tf} onClick={() => setTimeframe(tf)}
             className={`px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
-              timeframe === tf ? "bg-grad-gold text-[#241708] border-transparent" : "border-line text-muted hover:text-gold hover:border-gold/50"
+              timeframe === tf ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}>
             {tf}
           </button>

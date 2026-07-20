@@ -66,22 +66,25 @@ export function TokenHeader({
         </div>
 
         <div className="flex items-start gap-4 mb-4">
-          <div className="w-16 h-16 rounded-full border-2 border-gold bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
+          <div className="w-16 h-16 rounded-full border-2 border-green shadow-greenGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
             {metadataLoading ? (
               <div className="w-full h-full animate-pulse bg-bg-2" />
             ) : metadata?.logo_url ? (
               <img src={metadata.logo_url} alt={name} className="w-full h-full object-cover" />
             ) : (
-              <span className="text-2xl font-display font-bold text-gold">{symbol.charAt(0)}</span>
+              <span className="text-2xl font-display font-bold text-green">{symbol.charAt(0)}</span>
             )}
           </div>
 
           <div>
-            <h1 className="font-display font-black text-3xl md:text-4xl mb-1">
-              {name} <span className="text-gold">${symbol}</span>
+            <h1 className="font-display font-black uppercase text-3xl md:text-4xl mb-1 flex items-center gap-3 flex-wrap">
+              {name} <span className="text-green normal-case">${symbol}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold normal-case tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2.5 py-1">
+                🔒 LP Locked
+              </span>
             </h1>
             {price !== null && (
-              <p className="font-mono text-lg text-gold-lite">{price.toFixed(8)} ETH</p>
+              <p className="font-mono text-lg text-green-lite">{price.toFixed(8)} ETH</p>
             )}
           </div>
         </div>
@@ -97,13 +100,13 @@ export function TokenHeader({
         <div className="flex items-center gap-3 flex-wrap">
           <div
             onClick={handleCopy}
-            className="inline-flex items-center gap-3 max-w-md bg-bg/70 border border-line rounded-full pl-4 pr-1.5 py-1.5 cursor-pointer transition-colors hover:border-gold"
+            className="inline-flex items-center gap-3 max-w-md bg-bg/70 border border-line rounded-full pl-4 pr-1.5 py-1.5 cursor-pointer transition-colors hover:border-green"
           >
-            <span className="text-xs font-bold tracking-wide text-gold">CA</span>
+            <span className="text-xs font-bold tracking-wide text-green">CA</span>
             <code className="font-mono text-sm text-cream flex-1 truncate">{tokenAddress}</code>
             <button
               className={`text-xs font-bold rounded-full px-3 py-1.5 transition-colors ${
-                copied ? "bg-green-lite text-[#08160b]" : "bg-grad-gold text-[#241708]"
+                copied ? "bg-green-lite text-[#08160b]" : "bg-grad-green text-[#04160C]"
               }`}
             >
               {copied ? "Copied" : "Copy"}
@@ -124,7 +127,7 @@ export function TokenHeader({
                     href={s.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-gold hover:border-gold transition-colors"
+                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
                   >
                     {s.label}
                   </a>

@@ -8,7 +8,7 @@ export function AdBanner({ chainId }: { chainId: number }) {
 
   if (!ad) {
     return (
-      <a href="mailto:ads@yourproject.xyz" className="block w-full h-16 border border-dashed border-line rounded-lg flex items-center justify-center text-muted text-sm hover:border-gold">
+      <a href="mailto:ads@yourproject.xyz" className="block w-full h-16 border border-dashed border-line rounded-lg flex items-center justify-center text-muted text-sm hover:border-green">
         Advertise here — contact us
       </a>
     );

@@ -1,7 +1,8 @@
+// components/token/ClaimFeesPanel.tsx
 "use client";
 
-import { useEffect, useState } from "react";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useEffect } from "react";
+import { useWriteContract, useWaitForTransactionReceipt, useReadContract } from "wagmi";
 import { feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { usePendingFees } from "@/hooks/usePendingFees";
@@ -15,16 +16,13 @@ export function ClaimFeesPanel({
   symbol,
   decimals = 18,
   projectTokenIsToken0,
-  isCreator,
 }: {
   chain: ChainUiConfig;
   positionId: bigint | number | undefined;
   symbol: string;
   decimals?: number;
   projectTokenIsToken0: boolean | null;
-  isCreator: boolean;
 }) {
-  const { address } = useAccount();
   const feeLockerAddress = chain.feeLockerAddress;
 
   // Normalize once — every downstream read/write needs a plain bigint,
@@ -45,21 +43,19 @@ export function ClaimFeesPanel({
     query: { enabled: positionIdBigInt !== undefined },
   });
 
+  // Field order confirmed against FeeLocker.sol tests (22/22 passing):
+  // claimCount, burnCount, totalTokenBurned, totalTokenClaimedToStaking,
+  // totalWethClaimedToStaking, totalWethClaimedToPlatform.
   const stats = statsRaw
     ? {
-        creatorBurnBps: Number((statsRaw as any)[0]),
-        totalBurned: (statsRaw as any)[1] as bigint,
-        burnCount: Number((statsRaw as any)[2]),
-        totalClaimedToCreator: (statsRaw as any)[3] as bigint,
-        totalClaimedToPlatform: (statsRaw as any)[4] as bigint,
-        claimCount: Number((statsRaw as any)[5]),
+        claimCount: Number((statsRaw as any)[0]),
+        burnCount: Number((statsRaw as any)[1]),
+        totalTokenBurned: (statsRaw as any)[2] as bigint,
+        totalTokenClaimedToStaking: (statsRaw as any)[3] as bigint,
+        totalWethClaimedToStaking: (statsRaw as any)[4] as bigint,
+        totalWethClaimedToPlatform: (statsRaw as any)[5] as bigint,
       }
     : null;
-
-  const [burnPct, setBurnPct] = useState<number>(0);
-  useEffect(() => {
-    if (stats) setBurnPct(stats.creatorBurnBps / 100);
-  }, [stats?.creatorBurnBps]);
 
   const { writeContract: claim, data: claimHash, isPending: isClaiming, reset: resetClaim } = useWriteContract();
   const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({
@@ -86,106 +82,79 @@ export function ClaimFeesPanel({
     });
   };
 
-  const {
-    writeContract: setBurnBps,
-    data: setBurnHash,
-    isPending: isSettingBurn,
-    reset: resetSetBurn,
-  } = useWriteContract();
-  const { isLoading: isSetBurnConfirming, isSuccess: setBurnSucceeded } = useWaitForTransactionReceipt({
-    hash: setBurnHash,
-    query: { enabled: !!setBurnHash },
-  });
+  // Real, on-chain-derived split — not the protocol's configured bps, but
+  // how history has actually broken down so far (burn vs. staking vs.
+  // platform), so the bar never shows a number the contract hasn't paid out.
+  const tokenBurned = stats ? Number(stats.totalTokenBurned) : 0;
+  const tokenStaking = stats ? Number(stats.totalTokenClaimedToStaking) : 0;
+  const tokenTotal = tokenBurned + tokenStaking;
+  const burnPct = tokenTotal > 0 ? (tokenBurned / tokenTotal) * 100 : 0;
 
-  useEffect(() => {
-    if (setBurnSucceeded) {
-      refetchStats();
-      resetSetBurn();
-    }
-  }, [setBurnSucceeded, refetchStats, resetSetBurn]);
-
-  const handleSaveBurnPct = () => {
-    if (positionIdBigInt === undefined) return;
-    const bps = Math.round(burnPct * 100);
-    setBurnBps({
-      address: feeLockerAddress,
-      abi: feeLockerAbi,
-      functionName: "setCreatorBurnBps",
-      args: [positionIdBigInt, bps],
-      chainId: chain.chainId,
-    });
-  };
-
-  const burnPctDirty = stats !== null && Math.round(burnPct * 100) !== stats.creatorBurnBps;
+  const wethStaking = stats ? Number(stats.totalWethClaimedToStaking) : 0;
+  const wethPlatform = stats ? Number(stats.totalWethClaimedToPlatform) : 0;
+  const wethTotal = wethStaking + wethPlatform;
+  const wethStakingPct = wethTotal > 0 ? (wethStaking / wethTotal) * 100 : 0;
 
   return (
     <Panel className="mt-4">
-      <h3 className="text-sm font-bold text-gold mb-3">Creator Fees</h3>
+      <h3 className="text-sm font-bold text-gold mb-3">🎁 Fee Distribution</h3>
 
-      {isCreator ? (
-        <>
-          <div className="flex justify-between text-sm mb-1">
-            <span className="text-muted">Pending {symbol}</span>
-            <span className="font-mono">{formatTokenAmount(pendingToken ?? undefined, decimals)}</span>
+      {stats && tokenTotal > 0 && (
+        <div className="mb-4">
+          <div className="flex justify-between text-[11px] text-muted mb-1">
+            <span>{symbol} · burned vs. staking</span>
           </div>
-          <div className="flex justify-between text-sm mb-4">
-            <span className="text-muted">Pending WETH</span>
-            <span className="font-mono">{formatTokenAmount(pendingWeth ?? undefined, 18)}</span>
+          <div className="flex h-3 rounded-full overflow-hidden border border-line">
+            <div className="bg-burn" style={{ width: `${burnPct}%` }} />
+            <div className="bg-grad-gold" style={{ width: `${100 - burnPct}%` }} />
           </div>
+        </div>
+      )}
+      {stats && wethTotal > 0 && (
+        <div className="mb-4">
+          <div className="flex justify-between text-[11px] text-muted mb-1">
+            <span>WETH · staking vs. platform</span>
+          </div>
+          <div className="flex h-3 rounded-full overflow-hidden border border-line">
+            <div className="bg-grad-gold" style={{ width: `${wethStakingPct}%` }} />
+            <div className="bg-grad-green" style={{ width: `${100 - wethStakingPct}%` }} />
+          </div>
+        </div>
+      )}
+      <p className="text-xs text-muted mb-3">
+        Anyone can trigger a distribution of accumulated LP fees on this position. {symbol} splits between burn and
+        the staking pool; WETH splits between the staking pool and the platform. Nothing is claimable to an
+        individual wallet.
+      </p>
 
-          <div onClick={handleClaim}>
-            <Button
-              variant="gold"
-              disabled={isClaiming || isClaimConfirming || positionIdBigInt === undefined}
-            >
-              {isClaiming || isClaimConfirming ? "Claiming…" : "Claim Fees"}
-            </Button>
-          </div>
-          {claimSucceeded && (
-            <p className="text-center text-green-lite text-xs mt-2">
-              Claimed — {symbol} sent to you, WETH sent to platform ✓
-            </p>
-          )}
+      <div className="flex justify-between text-sm mb-1">
+        <span className="text-muted">Uncollected {symbol}</span>
+        <span className="font-mono">{formatTokenAmount(pendingToken ?? undefined, decimals)}</span>
+      </div>
+      <div className="flex justify-between text-sm mb-4">
+        <span className="text-muted">Uncollected WETH</span>
+        <span className="font-mono">{formatTokenAmount(pendingWeth ?? undefined, 18)}</span>
+      </div>
 
-          <div className="border-t border-line mt-5 pt-4">
-            <div className="flex justify-between items-baseline mb-1">
-              <span className="text-sm font-bold text-text">Auto-burn on claim</span>
-              <span className="text-xs font-mono text-gold">{burnPct}%</span>
-            </div>
-            <p className="text-xs text-muted mb-3">
-              Automatically burn this % of your {symbol} fee share every time you claim.
-              This is separate from spontaneous burns holders can do anytime in Buy/Sell/Burn.
-            </p>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={burnPct}
-              onChange={(e) => setBurnPct(Number(e.target.value))}
-              className="w-full mb-3"
-            />
-            {burnPctDirty && (
-              <div onClick={handleSaveBurnPct}>
-                <Button variant="ghost" disabled={isSettingBurn || isSetBurnConfirming}>
-                  {isSettingBurn || isSetBurnConfirming ? "Saving…" : "Save Burn Allocation"}
-                </Button>
-              </div>
-            )}
-          </div>
-        </>
-      ) : (
-        <p className="text-xs text-muted mb-3">Only the creator can claim fees or change burn allocation.</p>
+      <div onClick={handleClaim}>
+        <Button variant="gold" disabled={isClaiming || isClaimConfirming || positionIdBigInt === undefined}>
+          {isClaiming || isClaimConfirming ? "Distributing…" : "Distribute Fees"}
+        </Button>
+      </div>
+      {claimSucceeded && (
+        <p className="text-center text-green-lite text-xs mt-2">
+          Distributed — {symbol} sent to burn/staking, WETH sent to staking/platform ✓
+        </p>
       )}
 
       {stats && (
         <div className="border-t border-line mt-5 pt-4 grid grid-cols-2 gap-3 text-xs">
-          <Stat label="Total burned" value={`${formatTokenAmount(stats.totalBurned, decimals)} ${symbol}`} />
+          <Stat label="Total burned" value={`${formatTokenAmount(stats.totalTokenBurned, decimals)} ${symbol}`} />
           <Stat label="Burn events" value={formatNumber(stats.burnCount)} />
-          <Stat label="Auto-burn rate" value={`${stats.creatorBurnBps / 100}%`} />
-          <Stat label="Total claims" value={formatNumber(stats.claimCount)} />
-          <Stat label={`Claimed to creator (${symbol})`} value={formatTokenAmount(stats.totalClaimedToCreator, decimals)} />
-          <Stat label="Claimed to platform (WETH)" value={formatTokenAmount(stats.totalClaimedToPlatform, 18)} />
+          <Stat label="Total distributions" value={formatNumber(stats.claimCount)} />
+          <Stat label={`To staking (${symbol})`} value={formatTokenAmount(stats.totalTokenClaimedToStaking, decimals)} />
+          <Stat label="To staking (WETH)" value={formatTokenAmount(stats.totalWethClaimedToStaking, 18)} />
+          <Stat label="To platform (WETH)" value={formatTokenAmount(stats.totalWethClaimedToPlatform, 18)} />
         </div>
       )}
     </Panel>

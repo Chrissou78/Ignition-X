@@ -128,8 +128,8 @@ export function PriceChart({
               onClick={() => setPeriod(p)}
               className={`text-xs px-2 py-1 rounded-md border ${
                 p.label === period.label
-                  ? "border-gold text-gold-lite"
-                  : "border-line text-muted hover:border-gold hover:text-gold-lite"
+                  ? "border-green text-green-lite"
+                  : "border-line text-muted hover:border-green hover:text-green-lite"
               }`}
             >
               {p.label}
@@ -143,7 +143,7 @@ export function PriceChart({
       ) : (
         <ResponsiveContainer width="100%" height={224}>
           <LineChart data={data} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
-            <CartesianGrid stroke="rgba(230,184,63,0.08)" vertical horizontal />
+            <CartesianGrid stroke="rgba(0,230,118,0.08)" vertical horizontal />
             <XAxis
               dataKey="timestamp"
               tickFormatter={period.tickFormat}
@@ -165,7 +165,7 @@ export function PriceChart({
               labelFormatter={(v) => new Date(v).toLocaleString()}
               formatter={((value: number) => [formatCompactNumber(value, 6), "Price"]) as any}
             />
-            <Line type="monotone" dataKey="price" stroke="#e6b83f" dot={false} strokeWidth={2} />
+            <Line type="monotone" dataKey="price" stroke="#00E676" dot={false} strokeWidth={2} />
           </LineChart>
         </ResponsiveContainer>
       )}

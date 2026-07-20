@@ -18,7 +18,7 @@ export declare namespace LauncherTypes {
     }
 
   export interface LaunchFactoryInterface extends Interface {
-    getFunction(nameOrSignature: "MAX_SALT_ATTEMPTS" | "POOL_FEE" | "PRICE_TOLERANCE_BPS" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "releaseTicker" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "swapRouter" | "tickerOwner" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_SALT_ATTEMPTS" | "POOL_FEE" | "PRICE_TOLERANCE_BPS" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "releaseTicker" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "setStakingPoolTokenSplit" | "setStakingPoolTreasury" | "stakingPoolFactory" | "stakingPoolOf" | "swapRouter" | "tickerOwner" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "transferStakingPoolOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
 
     getEvent(nameOrSignatureOrTopic: "ExcessRefunded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "TickerReleased" | "TokenLaunched"): EventFragment;
 
@@ -47,11 +47,16 @@ encodeFunctionData(functionFragment: 'setFeeLockerPlatformRecipient', values: [A
 encodeFunctionData(functionFragment: 'setLaunchCooldown', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setLaunchFee', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setMinWalletBalance', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'setStakingPoolTokenSplit', values: [AddressLike, BigNumberish, BigNumberish]): string;
+encodeFunctionData(functionFragment: 'setStakingPoolTreasury', values: [AddressLike, AddressLike]): string;
+encodeFunctionData(functionFragment: 'stakingPoolFactory', values?: undefined): string;
+encodeFunctionData(functionFragment: 'stakingPoolOf', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'swapRouter', values?: undefined): string;
 encodeFunctionData(functionFragment: 'tickerOwner', values: [BytesLike]): string;
 encodeFunctionData(functionFragment: 'tickerTaken', values: [BytesLike]): string;
 encodeFunctionData(functionFragment: 'transferFeeLockerOwnership', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
+encodeFunctionData(functionFragment: 'transferStakingPoolOwnership', values: [AddressLike, AddressLike]): string;
 encodeFunctionData(functionFragment: 'uniswapFactory', values?: undefined): string;
 encodeFunctionData(functionFragment: 'weth', values?: undefined): string;
 encodeFunctionData(functionFragment: 'withdrawLaunchFees', values: [AddressLike]): string;
@@ -81,11 +86,16 @@ decodeFunctionResult(functionFragment: 'setFeeLockerPlatformRecipient', data: By
 decodeFunctionResult(functionFragment: 'setLaunchCooldown', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLaunchFee', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setMinWalletBalance', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'setStakingPoolTokenSplit', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'setStakingPoolTreasury', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'stakingPoolFactory', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'stakingPoolOf', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'swapRouter', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'tickerOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'tickerTaken', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferFeeLockerOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'transferStakingPoolOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'uniswapFactory', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): Result;
@@ -141,9 +151,9 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
   
 
     export namespace TokenLaunchedEvent {
-      export type InputTuple = [positionId: BigNumberish, token: AddressLike, creator: AddressLike, name: string, symbol: string, nftTokenId: BigNumberish, pool: AddressLike];
-      export type OutputTuple = [positionId: bigint, token: string, creator: string, name: string, symbol: string, nftTokenId: bigint, pool: string];
-      export interface OutputObject {positionId: bigint, token: string, creator: string, name: string, symbol: string, nftTokenId: bigint, pool: string };
+      export type InputTuple = [positionId: BigNumberish, token: AddressLike, creator: AddressLike, name: string, symbol: string, nftTokenId: BigNumberish, pool: AddressLike, stakingPool: AddressLike];
+      export type OutputTuple = [positionId: bigint, token: string, creator: string, name: string, symbol: string, nftTokenId: bigint, pool: string, stakingPool: string];
+      export interface OutputObject {positionId: bigint, token: string, creator: string, name: string, symbol: string, nftTokenId: bigint, pool: string, stakingPool: string };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -386,6 +396,38 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
 
     
+    setStakingPoolTokenSplit: TypedContractMethod<
+      [token: AddressLike, stakerShareBps: BigNumberish, bonusReserveBps: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    setStakingPoolTreasury: TypedContractMethod<
+      [token: AddressLike, newTreasury: AddressLike, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    stakingPoolFactory: TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >
+    
+
+    
+    stakingPoolOf: TypedContractMethod<
+      [arg0: AddressLike, ],
+      [string],
+      'view'
+    >
+    
+
+    
     swapRouter: TypedContractMethod<
       [],
       [string],
@@ -420,6 +462,14 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
     transferOwnership: TypedContractMethod<
       [newOwner: AddressLike, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    transferStakingPoolOwnership: TypedContractMethod<
+      [token: AddressLike, newOwner: AddressLike, ],
       [void],
       'nonpayable'
     >
@@ -577,6 +627,26 @@ getFunction(nameOrSignature: 'setMinWalletBalance'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'setStakingPoolTokenSplit'): TypedContractMethod<
+      [token: AddressLike, stakerShareBps: BigNumberish, bonusReserveBps: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'setStakingPoolTreasury'): TypedContractMethod<
+      [token: AddressLike, newTreasury: AddressLike, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'stakingPoolFactory'): TypedContractMethod<
+      [],
+      [string],
+      'view'
+    >;
+getFunction(nameOrSignature: 'stakingPoolOf'): TypedContractMethod<
+      [arg0: AddressLike, ],
+      [string],
+      'view'
+    >;
 getFunction(nameOrSignature: 'swapRouter'): TypedContractMethod<
       [],
       [string],
@@ -599,6 +669,11 @@ getFunction(nameOrSignature: 'transferFeeLockerOwnership'): TypedContractMethod<
     >;
 getFunction(nameOrSignature: 'transferOwnership'): TypedContractMethod<
       [newOwner: AddressLike, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'transferStakingPoolOwnership'): TypedContractMethod<
+      [token: AddressLike, newOwner: AddressLike, ],
       [void],
       'nonpayable'
     >;
@@ -642,7 +717,7 @@ getEvent(key: 'TokenLaunched'): TypedContractEvent<TokenLaunchedEvent.InputTuple
       TickerReleased: TypedContractEvent<TickerReleasedEvent.InputTuple, TickerReleasedEvent.OutputTuple, TickerReleasedEvent.OutputObject>;
     
 
-      'TokenLaunched(uint256,address,address,string,string,uint256,address)': TypedContractEvent<TokenLaunchedEvent.InputTuple, TokenLaunchedEvent.OutputTuple, TokenLaunchedEvent.OutputObject>;
+      'TokenLaunched(uint256,address,address,string,string,uint256,address,address)': TypedContractEvent<TokenLaunchedEvent.InputTuple, TokenLaunchedEvent.OutputTuple, TokenLaunchedEvent.OutputObject>;
       TokenLaunched: TypedContractEvent<TokenLaunchedEvent.InputTuple, TokenLaunchedEvent.OutputTuple, TokenLaunchedEvent.OutputObject>;
     
     };

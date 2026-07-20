@@ -387,7 +387,7 @@ export default function SwapPage() {
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-black/40 p-6 space-y-4">
-          <h1 className="font-display text-2xl text-gold mb-4">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}</h1>
+          <h1 className="font-display uppercase text-2xl text-green mb-4">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}</h1>
 
           <div className="border border-white/10 rounded-xl p-3 mb-3">
             <div className="flex justify-between items-center mb-2">
@@ -410,7 +410,7 @@ export default function SwapPage() {
                   type="button"
                   onClick={() => setPercentAmount(pct)}
                   disabled={!tokenIn || tokenInBalance === 0n}
-                  className="text-xs px-2 py-1 rounded-md border border-white/10 text-white/60 hover:border-gold hover:text-gold disabled:opacity-40"
+                  className="text-xs px-2 py-1 rounded-md border border-white/10 text-white/60 hover:border-green hover:text-green disabled:opacity-40"
                 >
                   {pct}%
                 </button>
@@ -419,7 +419,7 @@ export default function SwapPage() {
                 type="button"
                 onClick={() => setPercentAmount(100)}
                 disabled={!tokenIn || tokenInBalance === 0n}
-                className="text-xs px-2 py-1 rounded-md border border-white/10 text-white/60 hover:border-gold hover:text-gold disabled:opacity-40"
+                className="text-xs px-2 py-1 rounded-md border border-white/10 text-white/60 hover:border-green hover:text-green disabled:opacity-40"
               >
                 MAX
               </button>
@@ -431,7 +431,7 @@ export default function SwapPage() {
               type="button"
               onClick={flipTokens}
               disabled={!tokenIn || !tokenOut}
-              className="bg-black/60 border border-white/10 rounded-full p-2 hover:border-gold hover:rotate-180 transition-transform disabled:opacity-40"
+              className="bg-black/60 border border-white/10 rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
               ↓↑
@@ -456,7 +456,7 @@ export default function SwapPage() {
           {!isWrapPair && <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>}
 
           {!isWrapPair && routeLabel && (
-            <p className="text-xs text-gold mb-2">Route: {routeLabel}</p>
+            <p className="text-xs text-green mb-2">Route: {routeLabel}</p>
           )}
 
           {!isWrapPair && rate !== null && tokenIn && tokenOut && (

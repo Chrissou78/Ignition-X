@@ -274,16 +274,16 @@ export function BuySellPanel({
 
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-5">
-      <div className="flex gap-2 mb-4">
+      <div className="flex gap-1 mb-4 bg-bg/70 border border-line rounded-2xl p-1">
         <button
           onClick={() => handleSideChange("buy")}
-          className={`flex-1 py-2 rounded-full text-sm font-bold ${side === "buy" ? "bg-grad-gold text-[#241708]" : "bg-bg/70 text-muted border border-line"}`}
+          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "buy" ? "bg-grad-green text-[#04160C] shadow-greenGlow" : "text-muted"}`}
         >
           Buy
         </button>
         <button
           onClick={() => handleSideChange("sell")}
-          className={`flex-1 py-2 rounded-full text-sm font-bold ${side === "sell" ? "bg-grad-gold text-[#241708]" : "bg-bg/70 text-muted border border-line"}`}
+          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "sell" ? "bg-gradient-to-b from-down to-[#c8323f] text-white shadow-[0_0_24px_-8px_rgba(255,90,110,0.5)]" : "text-muted"}`}
         >
           Sell
         </button>
@@ -298,7 +298,7 @@ export function BuySellPanel({
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
         placeholder="0.0"
-        className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-gold font-mono"
+        className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-green font-mono"
       />
 
       <div className="flex gap-2 mb-3 items-center">
@@ -314,13 +314,13 @@ export function BuySellPanel({
             <button
               key={i}
               onClick={() => handlePercentClick(pct)}
-              className="flex-1 text-xs font-bold py-1.5 rounded-full border border-line text-muted hover:text-gold hover:border-gold transition-colors"
+              className="flex-1 text-xs font-bold py-1.5 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
             >
               {pct}%
             </button>
           )
         )}
-        <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-gold px-1">
+        <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-green px-1">
           {editingPct ? "✓" : "✎"}
         </button>
       </div>
@@ -341,14 +341,14 @@ export function BuySellPanel({
                 key={bps}
                 onClick={() => setSlippageBps(bps)}
                 className={`px-2 py-1 rounded-full border text-xs font-bold ${
-                  slippageBps === bps ? "border-gold text-gold" : "border-line text-muted hover:text-gold"
+                  slippageBps === bps ? "border-green text-green" : "border-line text-muted hover:text-green"
                 }`}
               >
                 {bps / 100}%
               </button>
             ))
           )}
-          <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-gold px-1">
+          <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-green px-1">
             {editingSlippage ? "✓" : "✎"}
           </button>
         </div>
@@ -368,7 +368,7 @@ export function BuySellPanel({
 
       {isConnected && needsApproval && (
         <div onClick={handleApprove}>
-          <Button variant="gold" disabled={isApproving || isApproveConfirming}>
+          <Button variant="green" disabled={isApproving || isApproveConfirming}>
             {isApproving || isApproveConfirming ? "Approving…" : "Approve"}
           </Button>
         </div>
@@ -376,7 +376,7 @@ export function BuySellPanel({
 
       {isConnected && !needsApproval && (
         <div onClick={handleSwap}>
-          <Button variant="gold" disabled={isSwapping || isSwapConfirming || !canSwap}>
+          <Button variant={isBuy ? "green" : "danger"} disabled={isSwapping || isSwapConfirming || !canSwap}>
             {isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}
           </Button>
         </div>

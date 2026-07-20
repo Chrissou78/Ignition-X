@@ -8,6 +8,8 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {LaunchToken, LauncherTypes} from "./LaunchToken.sol";
 import {FeeLocker} from "./FeeLocker.sol";
+import {StakingPoolFactory} from "./StakingPoolFactory.sol";
+import {StakingPool} from "./StakingPool.sol";
 import {IWETH9} from "./interfaces/IWETH9.sol";
 import {IUniswapV3Factory} from "./interfaces/IUniswapV3Factory.sol";
 import {IUniswapV3Pool} from "./interfaces/IUniswapV3Pool.sol";
@@ -21,6 +23,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     IWETH9 public immutable weth;
     ISwapRouter02 public immutable swapRouter;
     FeeLocker public immutable feeLocker;
+    StakingPoolFactory public immutable stakingPoolFactory;
 
     uint24 public constant POOL_FEE = 10000; // 1%
     uint256 public constant PROJECT_SUPPLY = 1_000_000_000 ether;
@@ -40,6 +43,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     mapping(address => uint256) public lastLaunchAt;
     mapping(bytes32 => bool) public tickerTaken;
     mapping(bytes32 => address) public tickerOwner;
+    mapping(address => address) public stakingPoolOf; // project token -> its StakingPool
 
     uint256 public nextPositionId;
 
@@ -50,7 +54,8 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         string name,
         string symbol,
         uint256 nftTokenId,
-        address pool
+        address pool,
+        address stakingPool
     );
     event TickerReleased(string symbol, address previousOwner);
     event ExcessRefunded(address indexed to, uint256 amount);
@@ -65,6 +70,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     error RefundFailed();
     error NoCleanAddressFound();
     error AddressMismatch();
+    error ZeroAddress();
 
     constructor(
         address _uniswapFactory,
@@ -72,13 +78,17 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         address _weth,
         address _admin,
         address _platformRecipient,
-        address _swapRouter
+        address _swapRouter,
+        address _stakingPoolFactory
     ) Ownable(_admin) {
+        if (_stakingPoolFactory == address(0)) revert ZeroAddress();
+
         uniswapFactory = IUniswapV3Factory(_uniswapFactory);
         positionManager = INonfungiblePositionManager(_positionManager);
         weth = IWETH9(_weth);
         swapRouter = ISwapRouter02(_swapRouter);
         feeLocker = new FeeLocker(_positionManager, _platformRecipient, address(this));
+        stakingPoolFactory = StakingPoolFactory(_stakingPoolFactory);
     }
 
     function _predictTokenAddress(bytes32 salt, bytes32 bytecodeHash) internal view returns (address) {
@@ -143,6 +153,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         if (pool == address(0)) {
             pool = uniswapFactory.createPool(token0, token1, POOL_FEE);
             IUniswapV3Pool(pool).initialize(expectedSqrtPriceX96);
+            IUniswapV3Pool(pool).increaseObservationCardinalityNext(20);
         } else {
             (uint160 actualSqrtPriceX96, , , , , , ) = IUniswapV3Pool(pool).slot0();
             uint256 lower = (uint256(expectedSqrtPriceX96) * (10000 - PRICE_TOLERANCE_BPS)) / 10000;
@@ -177,7 +188,15 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         );
 
         positionId = nextPositionId++;
-        feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), msg.sender);
+
+        // Deploy this project's dedicated StakingPool, wire it to FeeLocker,
+        // then register the LP position against the pool instead of a creator
+        // address — creators receive nothing from LP fees under this design.
+        address stakingPool = stakingPoolFactory.deploy(token, address(weth), pool, feeLocker.platformRecipient(), address(this));
+        StakingPool(stakingPool).initialize(address(feeLocker), positionId);
+        stakingPoolOf[token] = stakingPool;
+
+        feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), stakingPool);
 
         if (firstBuyAmount > 0) {
             weth.deposit{value: firstBuyAmount}();
@@ -195,7 +214,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
             );
         }
 
-        emit TokenLaunched(positionId, token, msg.sender, name, symbol, nftTokenId, pool);
+        emit TokenLaunched(positionId, token, msg.sender, name, symbol, nftTokenId, pool, stakingPool);
 
         uint256 spent = launchFee + firstBuyAmount;
         if (msg.value > spent) {
@@ -312,5 +331,17 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
 
     function transferFeeLockerOwnership(address newOwner) external onlyOwner {
         feeLocker.transferOwnership(newOwner);
+    }
+
+    function setStakingPoolTreasury(address token, address newTreasury) external onlyOwner {
+        StakingPool(stakingPoolOf[token]).setTreasury(newTreasury);
+    }
+
+    function setStakingPoolTokenSplit(address token, uint16 stakerShareBps, uint16 bonusReserveBps) external onlyOwner {
+        StakingPool(stakingPoolOf[token]).setTokenSplit(stakerShareBps, bonusReserveBps);
+    }
+
+    function transferStakingPoolOwnership(address token, address newOwner) external onlyOwner {
+        StakingPool(stakingPoolOf[token]).transferOwnership(newOwner);
     }
 }

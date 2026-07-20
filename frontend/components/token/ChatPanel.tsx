@@ -5,8 +5,8 @@ import { useChat } from "@/hooks/useChat";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 
-function shortenAddress(addr: string) {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+function shortenAddress(addr: string | null | undefined) {
+  return addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "—";
 }
 
 export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; tokenAddress: string }) {
@@ -27,7 +27,7 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
         {!loading && messages.length === 0 && <p className="text-muted text-sm">No messages yet. Say hi.</p>}
         {messages.map((m) => (
           <div key={m.id} className="text-sm">
-            <span className="font-mono text-xs text-gold-lite">{shortenAddress(m.sender_address)}</span>
+            <span className="font-mono text-xs text-green-lite">{shortenAddress(m.sender_address)}</span>
             <span className="text-cream ml-2">{m.message}</span>
           </div>
         ))}
@@ -40,9 +40,9 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
           disabled={!isConnected}
           placeholder={isConnected ? "Type a message…" : "Connect wallet to chat"}
           maxLength={500}
-          className="flex-1 bg-bg/70 border border-line rounded-full px-4 py-2 text-sm outline-none focus:border-gold"
+          className="flex-1 bg-bg/70 border border-line rounded-full px-4 py-2 text-sm outline-none focus:border-green"
         />
-        <Button onClick={handleSend} variant="gold" disabled={!isConnected || !draft.trim()}>Send</Button>
+        <Button onClick={handleSend} variant="green" disabled={!isConnected || !draft.trim()}>Send</Button>
       </div>
     </div>
   );

@@ -3,13 +3,19 @@ export function Ticker({ items }: { items: { symbol: string; change: number | nu
   const doubled = [...items, ...items]; // seamless loop
 
   return (
-    <div className="bg-grad-gold text-[#1a1206] overflow-hidden whitespace-nowrap font-bold text-[13px]">
-      <div className="inline-block py-1.5 animate-ticker">
-        {doubled.map((item, i) => (
-          <b key={i} className="mx-6 tracking-wide">
-            ${item.symbol} {item.change === null ? "—" : item.change >= 0 ? `▲${item.change.toFixed(1)}%` : `▼${Math.abs(item.change).toFixed(1)}%`}
-          </b>
-        ))}
+    <div className="relative z-[41] bg-[#060A0F] border-b border-line overflow-hidden whitespace-nowrap font-mono text-[12.5px]">
+      <div className="inline-flex py-2 animate-ticker w-max">
+        {doubled.map((item, i) => {
+          const up = item.change !== null && item.change >= 0;
+          return (
+            <span key={i} className="mx-6 tracking-wide text-cream">
+              <b className="text-ink">${item.symbol}</b>{" "}
+              <span className={item.change === null ? "text-muted" : up ? "text-green" : "text-down"}>
+                {item.change === null ? "—" : up ? `▲${item.change.toFixed(1)}%` : `▼${Math.abs(item.change).toFixed(1)}%`}
+              </span>
+            </span>
+          );
+        })}
       </div>
     </div>
   );

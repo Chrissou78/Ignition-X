@@ -328,10 +328,10 @@ export default function StakePage() {
     "absolute inset-0 w-full h-8 appearance-none bg-transparent pointer-events-none " +
     "[&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none " +
     "[&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full " +
-    "[&::-webkit-slider-thumb]:bg-gold [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-bg " +
+    "[&::-webkit-slider-thumb]:bg-green [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-bg " +
     "[&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:mt-2 " +
     "[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 " +
-    "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-gold [&::-moz-range-thumb]:border-2 " +
+    "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-green [&::-moz-range-thumb]:border-2 " +
     "[&::-moz-range-thumb]:border-bg [&::-moz-range-thumb]:cursor-pointer";
 
   return (
@@ -339,7 +339,7 @@ export default function StakePage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-4">
         <Panel>
-          <h1 className="font-display text-2xl text-gold-lite mb-4">Provide Liquidity (V3)</h1>
+          <h1 className="font-display uppercase text-2xl text-green-lite mb-4">Provide Liquidity (V3)</h1>
 
           <label className="text-sm text-muted block mb-1">Project token</label>
           <div className="mb-4">
@@ -356,7 +356,7 @@ export default function StakePage() {
                   key={f.fee}
                   onClick={() => setFeeIndex(i)}
                   className={`px-3 py-1.5 rounded-full border text-xs flex flex-col items-center ${
-                    i === feeIndex ? "border-gold text-gold-lite" : "border-line text-muted"
+                    i === feeIndex ? "border-green text-green-lite" : "border-line text-muted"
                   }`}
                 >
                   <span>{f.label}</span>
@@ -368,12 +368,12 @@ export default function StakePage() {
 
           {validProjectToken && !poolExists && (
             <div className="border border-line rounded-xl p-4 mb-4 space-y-3">
-              <p className="text-sm text-gold-lite">No pool exists at this fee tier. Initialize it:</p>
+              <p className="text-sm text-green-lite">No pool exists at this fee tier. Initialize it:</p>
               <label className="text-sm text-muted block mb-1">
                 Starting price ({validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel})
               </label>
               <input
-                className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-gold outline-none"
+                className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none"
                 value={startPrice}
                 onChange={(e) => setStartPrice(e.target.value)}
               />
@@ -387,7 +387,7 @@ export default function StakePage() {
             <>
               {currentPrice !== undefined && (
                 <p className="text-xs text-muted mb-3">
-                  Current price: <span className="text-gold-lite">{formatNumber(currentPrice, 8)}</span> {validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel}
+                  Current price: <span className="text-green-lite">{formatNumber(currentPrice, 8)}</span> {validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel}
                 </p>
               )}
 
@@ -397,7 +397,7 @@ export default function StakePage() {
                   <button
                     key={m}
                     onClick={() => setRangeMode(m)}
-                    className={`px-3 py-1.5 rounded-full border text-xs capitalize ${rangeMode === m ? "border-gold text-gold-lite" : "border-line text-muted"}`}
+                    className={`px-3 py-1.5 rounded-full border text-xs capitalize ${rangeMode === m ? "border-green text-green-lite" : "border-line text-muted"}`}
                   >
                     {m === "single" ? "Single-sided" : m}
                   </button>
@@ -413,7 +413,7 @@ export default function StakePage() {
                         <button
                           key={z}
                           onClick={() => setZoom(z)}
-                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-gold text-gold-lite" : "border-line text-muted"}`}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-green text-green-lite" : "border-line text-muted"}`}
                         >
                           ±{z}x
                         </button>
@@ -425,7 +425,7 @@ export default function StakePage() {
                     <div className="relative h-8">
                       <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-bg-2" />
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-gold/60"
+                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-green/60"
                         style={{ left: `${minPos / 10}%`, right: `${100 - maxPos / 10}%` }}
                       />
                       <div
@@ -449,11 +449,11 @@ export default function StakePage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-sm text-muted block mb-1">Min price</label>
-                      <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-gold outline-none" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+                      <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
                     </div>
                     <div>
                       <label className="text-sm text-muted block mb-1">Max price</label>
-                      <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-gold outline-none" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+                      <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
                     </div>
                   </div>
                 </div>
@@ -462,10 +462,10 @@ export default function StakePage() {
               {rangeMode === "single" && (
                 <div className="mb-4 space-y-3">
                   <div className="flex gap-2">
-                    <button onClick={() => setSingleSide("token")} className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "token" ? "border-gold text-gold-lite" : "border-line text-muted"}`}>
+                    <button onClick={() => setSingleSide("token")} className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "token" ? "border-green text-green-lite" : "border-line text-muted"}`}>
                       {validProjectToken.symbol} only
                     </button>
-                    <button onClick={() => setSingleSide("eth")} className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "eth" ? "border-gold text-gold-lite" : "border-line text-muted"}`}>
+                    <button onClick={() => setSingleSide("eth")} className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "eth" ? "border-green text-green-lite" : "border-line text-muted"}`}>
                       {chainConfig.nativeCurrencyLabel} only
                     </button>
                   </div>
@@ -477,7 +477,7 @@ export default function StakePage() {
                         <button
                           key={z}
                           onClick={() => setZoom(z)}
-                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-gold text-gold-lite" : "border-line text-muted"}`}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-green text-green-lite" : "border-line text-muted"}`}
                         >
                           ±{z}x
                         </button>
@@ -489,7 +489,7 @@ export default function StakePage() {
                     <div className="relative h-8">
                       <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-bg-2" />
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-gold/60"
+                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-green/60"
                         style={
                           depositingToken0Single
                             ? { left: "0%", right: `${100 - singlePos / 10}%` }
@@ -508,13 +508,13 @@ export default function StakePage() {
                   <label className="text-sm text-muted block mb-1">
                     Far bound price ({validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel})
                   </label>
-                  <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-gold outline-none" value={singlePrice} onChange={(e) => setSinglePrice(e.target.value)} />
+                  <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none" value={singlePrice} onChange={(e) => setSinglePrice(e.target.value)} />
                 </div>
               )}
 
               <label className="text-sm text-muted block mb-1">{chainConfig.nativeCurrencyLabel} amount</label>
               <input
-                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-3 text-ink focus:border-gold outline-none disabled:opacity-40"
+                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-3 text-ink focus:border-green outline-none disabled:opacity-40"
                 value={amountEth}
                 onChange={(e) => setAmountEth(e.target.value)}
                 disabled={rangeMode === "single" && singleSide === "token"}
@@ -522,7 +522,7 @@ export default function StakePage() {
 
               <label className="text-sm text-muted block mb-1">{validProjectToken.symbol} amount</label>
               <input
-                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-4 text-ink focus:border-gold outline-none disabled:opacity-40"
+                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-4 text-ink focus:border-green outline-none disabled:opacity-40"
                 value={amountToken}
                 onChange={(e) => setAmountToken(e.target.value)}
                 disabled={rangeMode === "single" && singleSide === "eth"}

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     default: "HoodXchange — Launchpad for the People",
     template: "%s | HoodXchange",
   },
-  description: "Launchpad for the people — fair launches, LP locked forever, fees shared with creators.",
+  description: "Launchpad for the people — fair launches, LP locked forever, fees fund staking rewards and burns.",
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "HoodXchange — Launchpad for the People",
-    description: "Fair launches, LP locked forever, fees shared with creators.",
+    description: "Fair launches, LP locked forever, fees fund staking rewards and burns.",
     url: "https://hoodxchange.com",
     siteName: "HoodXchange",
     images: [{ url: "/logo.png", width: 1200, height: 630 }],
@@ -31,15 +31,32 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "HoodXchange — Launchpad for the People",
-    description: "Fair launches, LP locked forever, fees shared with creators.",
+    description: "Fair launches, LP locked forever, fees fund staking rewards and burns.",
     images: ["/logo.png"],
   },
 };
 
+// Root domain used to detect "no ecosystem-feature subdomain" requests
+// (apex site, www, local dev) so they don't get misread as a feature slug.
+const ROOT_DOMAIN = "hoodxchange.com";
+const DEFAULT_SUBDOMAIN = "hoodxchange";
+const NON_FEATURE_PREFIXES = new Set(["www", "localhost", "127"]);
+
+function resolveSubdomain(host: string): string {
+  const hostname = host.split(":")[0]; // strip port for local dev
+  if (hostname === ROOT_DOMAIN || hostname === `www.${ROOT_DOMAIN}`) return DEFAULT_SUBDOMAIN;
+  if (hostname === "localhost" || hostname.startsWith("127.")) return DEFAULT_SUBDOMAIN;
+
+  const firstLabel = hostname.split(".")[0];
+  if (NON_FEATURE_PREFIXES.has(firstLabel)) return DEFAULT_SUBDOMAIN;
+
+  return firstLabel;
+}
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const headersList = await headers();
   const host = headersList.get("host") || "";
-  const subdomain = host.split(":")[0].split(".")[0];
+  const subdomain = resolveSubdomain(host);
 
   return (
     <html lang="en">

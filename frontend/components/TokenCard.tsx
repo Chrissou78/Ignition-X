@@ -23,13 +23,13 @@ function timeAgo(iso: string): string {
 
 function Badge({ launch }: { launch: EnrichedLaunch }) {
   if (launch.status === "graduated") {
-    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-green-lite/15 text-green-lite border border-green-lite/40">Graduated</span>;
+    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-green/15 text-green border border-green/40">Graduated</span>;
   }
   if (launch.isHot) {
-    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-red-400/15 text-red-400 border border-red-400/40 animate-pulse">🔥 Hot</span>;
+    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-down/15 text-down border border-down/40 animate-pulse">🔥 Hot</span>;
   }
   if (launch.status === "new") {
-    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-gold/15 text-gold border border-gold/40">New</span>;
+    return <span className="absolute top-3 right-3 text-[10px] font-bold text-green border border-green rounded px-1 py-px">NEW</span>;
   }
   return null;
 }
@@ -42,7 +42,7 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
   return (
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
-      className="group block relative p-4 bg-grad-panel border border-line rounded-panel transition-all duration-300 hover:-translate-y-1 hover:border-gold hover:shadow-goldGlow"
+      className="group block relative p-4 bg-grad-panel border border-line rounded-panel transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow"
     >
       <Badge launch={launch} />
 
@@ -51,13 +51,13 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
           {logoUrl ? (
             <Image src={logoUrl} alt={launch.symbol} width={64} height={64} className="object-cover w-full h-full" unoptimized />
           ) : (
-            <span className="font-display font-black text-lg text-gold">{launch.symbol.slice(0, 2)}</span>
+            <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
           )}
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="font-display font-bold text-base truncate">
-            {launch.name} <span className="text-gold">${launch.symbol}</span>
+          <div className="font-display font-bold text-base truncate uppercase tracking-wide">
+            {launch.name} <span className="text-green">${launch.symbol}</span>
           </div>
           <div className="text-[11px] text-muted">by {shortenAddress(launch.creator)} · {timeAgo(launch.timestamp)} ago</div>
           {description && <p className="text-xs text-muted mt-1 line-clamp-2 min-h-[2.2em]">{description}</p>}
@@ -67,11 +67,11 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
       <div className="flex items-center gap-4 mt-3 text-xs">
         <div>
           <div className="text-[10px] uppercase tracking-wide text-muted/70">MC</div>
-          <div className="font-bold text-gold-lite">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</div>
+          <div className="font-bold font-mono text-green-lite">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</div>
         </div>
         <div>
           <div className="text-[10px] uppercase tracking-wide text-muted/70">24h</div>
-          <div className={`font-bold ${launch.change24h == null ? "text-muted" : launch.change24h >= 0 ? "text-green-lite" : "text-red-400"}`}>
+          <div className={`font-bold font-mono ${launch.change24h == null ? "text-muted" : launch.change24h >= 0 ? "text-green" : "text-down"}`}>
             {launch.change24h == null ? "—" : `${launch.change24h >= 0 ? "+" : ""}${launch.change24h.toFixed(1)}%`}
           </div>
         </div>

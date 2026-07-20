@@ -1,7 +1,7 @@
 "use client";
 
 import { notFound, useParams } from "next/navigation";
-import { useAccount, useReadContract } from "wagmi";
+import { useReadContract } from "wagmi";
 import { formatEther } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, launchTokenAbi } from "@/config/abis";
@@ -27,7 +27,6 @@ export default function TokenDetailPage() {
 
   const tokenAddress = params.address as `0x${string}`;
   const { data: token, isLoading, isError } = useToken(chainConfig, tokenAddress);
-  const { address } = useAccount();
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(
     token?.pool_address as `0x${string}` | undefined,
@@ -79,7 +78,6 @@ export default function TokenDetailPage() {
     : (token?.launch_metadata ?? null);
 
   const ready = token && projectTokenIsToken0 !== null;
-  const isCreator = !!address && !!token && address.toLowerCase() === token.creator.toLowerCase();
 
   return (
     <PageChrome>
@@ -116,20 +114,19 @@ export default function TokenDetailPage() {
                 />
               </div>
               <div>
-                {/* Buy / Sell / Burn — spontaneous burning now lives here,
-                    available to any holder, not just the creator. */}
+                {/* Buy / Sell / Burn — spontaneous burning is available to
+                    any holder, not just the creator. */}
                 <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
                 <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0!} />
-                {/* Creator-only: claim accrued fees. The auto-burn-on-claim
-                    allocation (creatorBurnBps) and its statistics belong to
-                    this panel's settings UI — pending a follow-up update
-                    to ClaimFeesPanel.tsx to surface getPositionStats(). */}
+                {/* Fee claiming is permissionless under the current
+                    FeeLocker.sol — anyone can trigger collectAndDistribute,
+                    which routes fees to staking/burn per protocol-level
+                    parameters. No creator gating needed here anymore. */}
                 <ClaimFeesPanel
                   chain={chainConfig}
                   positionId={token.position_id ? BigInt(token.position_id) : undefined}
                   symbol={token.symbol}
                   projectTokenIsToken0={projectTokenIsToken0}
-                  isCreator={isCreator}
                 />
               </div>
             </div>

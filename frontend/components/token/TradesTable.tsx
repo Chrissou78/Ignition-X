@@ -10,7 +10,8 @@ const TYPE_STYLE: Record<string, string> = {
   burn: "text-orange-400",
 };
 
-function shortAddr(addr: string) {
+function shortAddr(addr: string | null | undefined) {
+  if (!addr) return "—";
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
@@ -60,7 +61,7 @@ export function TradesTable({
                 href={`${chain.explorerUrl}/tx/${t.txHash}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-gold text-xs hover:underline"
+                className="text-green text-xs hover:underline"
               >
                 ↗
               </a>

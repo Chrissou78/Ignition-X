@@ -6,13 +6,15 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface DisperseFeeInterface extends Interface {
-    getFunction(nameOrSignature: "MAX_RECIPIENTS" | "MAX_TRANSFER_GAS_LIMIT" | "MIN_TRANSFER_GAS_LIMIT" | "disperseEther" | "disperseToken" | "feeRecipient" | "flatFee" | "owner" | "renounceOwnership" | "setFeeRecipient" | "setFlatFee" | "setTransferGasLimit" | "transferGasLimit" | "transferOwnership" | "unclaimed" | "withdrawUnclaimed"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_RECIPIENTS" | "MAX_TRANSFER_GAS_LIMIT" | "MIN_TRANSFER_GAS_LIMIT" | "accruedFee" | "claimFee" | "disperseEther" | "disperseToken" | "feeRecipient" | "flatFee" | "owner" | "renounceOwnership" | "setFeeRecipient" | "setFlatFee" | "setTransferGasLimit" | "transferGasLimit" | "transferOwnership" | "unclaimed" | "withdrawUnclaimed"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "DisperseEther" | "DisperseToken" | "FeeRecipientUpdated" | "FlatFeeUpdated" | "OwnershipTransferred" | "TransferFailedForRecipient" | "TransferGasLimitUpdated" | "UnclaimedWithdrawn"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "DisperseEther" | "DisperseToken" | "FeeAccrued" | "FeeClaimed" | "FeeRecipientUpdated" | "FlatFeeUpdated" | "OwnershipTransferred" | "TransferFailedForRecipient" | "TransferGasLimitUpdated" | "UnclaimedWithdrawn"): EventFragment;
 
     encodeFunctionData(functionFragment: 'MAX_RECIPIENTS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'MAX_TRANSFER_GAS_LIMIT', values?: undefined): string;
 encodeFunctionData(functionFragment: 'MIN_TRANSFER_GAS_LIMIT', values?: undefined): string;
+encodeFunctionData(functionFragment: 'accruedFee', values?: undefined): string;
+encodeFunctionData(functionFragment: 'claimFee', values?: undefined): string;
 encodeFunctionData(functionFragment: 'disperseEther', values: [AddressLike[], BigNumberish[]]): string;
 encodeFunctionData(functionFragment: 'disperseToken', values: [AddressLike, AddressLike[], BigNumberish[]]): string;
 encodeFunctionData(functionFragment: 'feeRecipient', values?: undefined): string;
@@ -30,6 +32,8 @@ encodeFunctionData(functionFragment: 'withdrawUnclaimed', values?: undefined): s
     decodeFunctionResult(functionFragment: 'MAX_RECIPIENTS', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'MAX_TRANSFER_GAS_LIMIT', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'MIN_TRANSFER_GAS_LIMIT', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'accruedFee', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'claimFee', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'disperseEther', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'disperseToken', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'feeRecipient', data: BytesLike): Result;
@@ -62,6 +66,30 @@ decodeFunctionResult(functionFragment: 'withdrawUnclaimed', data: BytesLike): Re
       export type InputTuple = [token: AddressLike, sender: AddressLike, totalSent: BigNumberish, fee: BigNumberish, recipientsCount: BigNumberish];
       export type OutputTuple = [token: string, sender: string, totalSent: bigint, fee: bigint, recipientsCount: bigint];
       export interface OutputObject {token: string, sender: string, totalSent: bigint, fee: bigint, recipientsCount: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace FeeAccruedEvent {
+      export type InputTuple = [amount: BigNumberish];
+      export type OutputTuple = [amount: bigint];
+      export interface OutputObject {amount: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace FeeClaimedEvent {
+      export type InputTuple = [amount: BigNumberish, caller: AddressLike];
+      export type OutputTuple = [amount: bigint, caller: string];
+      export interface OutputObject {amount: bigint, caller: string };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -200,6 +228,22 @@ decodeFunctionResult(functionFragment: 'withdrawUnclaimed', data: BytesLike): Re
     
 
     
+    accruedFee: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
+    claimFee: TypedContractMethod<
+      [],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     disperseEther: TypedContractMethod<
       [recipients: AddressLike[], amounts: BigNumberish[], ],
       [void],
@@ -321,6 +365,16 @@ getFunction(nameOrSignature: 'MIN_TRANSFER_GAS_LIMIT'): TypedContractMethod<
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'accruedFee'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'claimFee'): TypedContractMethod<
+      [],
+      [void],
+      'nonpayable'
+    >;
 getFunction(nameOrSignature: 'disperseEther'): TypedContractMethod<
       [recipients: AddressLike[], amounts: BigNumberish[], ],
       [void],
@@ -389,6 +443,8 @@ getFunction(nameOrSignature: 'withdrawUnclaimed'): TypedContractMethod<
 
     getEvent(key: 'DisperseEther'): TypedContractEvent<DisperseEtherEvent.InputTuple, DisperseEtherEvent.OutputTuple, DisperseEtherEvent.OutputObject>;
 getEvent(key: 'DisperseToken'): TypedContractEvent<DisperseTokenEvent.InputTuple, DisperseTokenEvent.OutputTuple, DisperseTokenEvent.OutputObject>;
+getEvent(key: 'FeeAccrued'): TypedContractEvent<FeeAccruedEvent.InputTuple, FeeAccruedEvent.OutputTuple, FeeAccruedEvent.OutputObject>;
+getEvent(key: 'FeeClaimed'): TypedContractEvent<FeeClaimedEvent.InputTuple, FeeClaimedEvent.OutputTuple, FeeClaimedEvent.OutputObject>;
 getEvent(key: 'FeeRecipientUpdated'): TypedContractEvent<FeeRecipientUpdatedEvent.InputTuple, FeeRecipientUpdatedEvent.OutputTuple, FeeRecipientUpdatedEvent.OutputObject>;
 getEvent(key: 'FlatFeeUpdated'): TypedContractEvent<FlatFeeUpdatedEvent.InputTuple, FlatFeeUpdatedEvent.OutputTuple, FlatFeeUpdatedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
@@ -404,6 +460,14 @@ getEvent(key: 'UnclaimedWithdrawn'): TypedContractEvent<UnclaimedWithdrawnEvent.
 
       'DisperseToken(address,address,uint256,uint256,uint256)': TypedContractEvent<DisperseTokenEvent.InputTuple, DisperseTokenEvent.OutputTuple, DisperseTokenEvent.OutputObject>;
       DisperseToken: TypedContractEvent<DisperseTokenEvent.InputTuple, DisperseTokenEvent.OutputTuple, DisperseTokenEvent.OutputObject>;
+    
+
+      'FeeAccrued(uint256)': TypedContractEvent<FeeAccruedEvent.InputTuple, FeeAccruedEvent.OutputTuple, FeeAccruedEvent.OutputObject>;
+      FeeAccrued: TypedContractEvent<FeeAccruedEvent.InputTuple, FeeAccruedEvent.OutputTuple, FeeAccruedEvent.OutputObject>;
+    
+
+      'FeeClaimed(uint256,address)': TypedContractEvent<FeeClaimedEvent.InputTuple, FeeClaimedEvent.OutputTuple, FeeClaimedEvent.OutputObject>;
+      FeeClaimed: TypedContractEvent<FeeClaimedEvent.InputTuple, FeeClaimedEvent.OutputTuple, FeeClaimedEvent.OutputObject>;
     
 
       'FeeRecipientUpdated(address)': TypedContractEvent<FeeRecipientUpdatedEvent.InputTuple, FeeRecipientUpdatedEvent.OutputTuple, FeeRecipientUpdatedEvent.OutputObject>;

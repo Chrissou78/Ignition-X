@@ -5,15 +5,17 @@ import { notFound, useParams } from "next/navigation";
 import Link from "next/link";
 import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useWalletProfile } from "@/hooks/useWalletProfile";
+import { useToggleSet } from "@/hooks/useToggleSet";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
-import { CreatorFeeSettings } from "@/components/profile/CreatorFeeSettings";
+import { StakingPanel } from "@/components/profile/StakingPanel";
 
 export default function ProfilePage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
   const { address, isConnected } = useAccount();
   const { created, invested, isLoading } = useWalletProfile(chainConfig as ChainUiConfig, address);
+  const { isOpen, toggle } = useToggleSet();
 
   if (!chainConfig) return notFound();
 
@@ -31,8 +33,17 @@ export default function ProfilePage() {
               <div className="space-y-4">
                 {created.map((l) => (
                   <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4">
-                    <Link href={`/${chainConfig.slug}/token/${l.token_address}`} className="font-bold hover:text-gold">{l.name} <span className="text-gold">${l.symbol}</span></Link>
-                    <CreatorFeeSettings chain={chainConfig} launch={l} />
+                    <div className="flex items-center justify-between">
+                      <Link href={`/${chainConfig.slug}/token/${l.token_address}`} className="font-bold hover:text-green">
+                        {l.name} <span className="text-green">${l.symbol}</span>
+                      </Link>
+                      <button onClick={() => toggle(l.id)} className="text-xs text-muted hover:text-gold transition-colors">
+                        {isOpen(l.id) ? "Hide staking ▾" : "Stake ▸"}
+                      </button>
+                    </div>
+                    {isOpen(l.id) && (
+                      <StakingPanel chain={chainConfig} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} />
+                    )}
                   </div>
                 ))}
               </div>
@@ -43,11 +54,23 @@ export default function ProfilePage() {
               {!isLoading && invested.length === 0 && <p className="text-muted text-sm">No holdings found yet.</p>}
               <div className="space-y-2">
                 {invested.map((h) => (
-                  <Link key={h.launch_id} href={`/${chainConfig.slug}/token/${h.token_address}`}
-                    className="flex justify-between items-center border border-line rounded-panel bg-grad-panel p-3 hover:border-gold transition-colors">
-                    <span>{h.name} <span className="text-gold-lite text-sm">${h.symbol}</span></span>
-                    <span className="font-mono text-sm text-gold-lite">{h.balance.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                  </Link>
+                  <div key={h.launch_id} className="border border-line rounded-panel bg-grad-panel p-3">
+                    <div className="flex justify-between items-center">
+                      <Link href={`/${chainConfig.slug}/token/${h.token_address}`}
+                        className="flex-1 flex justify-between items-center hover:text-green transition-colors">
+                        <span>{h.name} <span className="text-green-lite text-sm">${h.symbol}</span></span>
+                        <span className="font-mono text-sm text-green-lite mr-3">
+                          {h.balance.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </span>
+                      </Link>
+                      <button onClick={() => toggle(h.launch_id)} className="text-xs text-muted hover:text-gold transition-colors">
+                        {isOpen(h.launch_id) ? "Hide staking ▾" : "Stake ▸"}
+                      </button>
+                    </div>
+                    {isOpen(h.launch_id) && (
+                      <StakingPanel chain={chainConfig} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} />
+                    )}
+                  </div>
                 ))}
               </div>
             </section>

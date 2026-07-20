@@ -3,3 +3,4 @@
 /* eslint-disable */
 export { FeeLocker__factory } from './FeeLocker__factory.js';
 export { IBurnable__factory } from './IBurnable__factory.js';
+export { IStakingPoolReward__factory } from './IStakingPoolReward__factory.js';

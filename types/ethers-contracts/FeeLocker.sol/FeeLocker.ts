@@ -6,11 +6,12 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface FeeLockerInterface extends Interface {
-    getFunction(nameOrSignature: "BPS_DENOMINATOR" | "acceptOwnership" | "collectAndDistribute" | "getPositionStats" | "owner" | "pendingOwner" | "platformRecipient" | "positionManager" | "positions" | "registerPosition" | "renounceOwnership" | "renounceRecipientControl" | "setCreatorBurnBps" | "setCreatorRecipient" | "setPlatformRecipient" | "setTokenDistribution" | "setWethDistribution" | "tokenBurnBps" | "tokenCreatorBps" | "transferCreatorOwnership" | "transferOwnership" | "wethCreatorBps" | "wethPlatformBps"): FunctionFragment;
+    getFunction(nameOrSignature: "BPS_DENOMINATOR" | "MAX_PLATFORM_BPS" | "acceptOwnership" | "collectAndDistribute" | "getPositionStats" | "owner" | "pendingOwner" | "platformRecipient" | "positionManager" | "positions" | "registerPosition" | "renounceOwnership" | "setPlatformRecipient" | "setStakingPool" | "setTokenDistribution" | "setWethDistribution" | "tokenBurnBps" | "tokenStakingBps" | "transferOwnership" | "wethPlatformBps" | "wethStakingBps"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "CreatorBurnBpsChanged" | "CreatorOwnerChanged" | "CreatorRecipientChanged" | "FeesDistributed" | "OwnershipTransferStarted" | "OwnershipTransferred" | "PlatformRecipientChanged" | "PositionLocked" | "RecipientRenounced" | "TokenDistributionUpdated" | "WethDistributionUpdated"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "FeesDistributed" | "OwnershipTransferStarted" | "OwnershipTransferred" | "PlatformRecipientChanged" | "PositionLocked" | "StakingPoolChanged" | "TokenDistributionUpdated" | "WethDistributionUpdated"): EventFragment;
 
     encodeFunctionData(functionFragment: 'BPS_DENOMINATOR', values?: undefined): string;
+encodeFunctionData(functionFragment: 'MAX_PLATFORM_BPS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
 encodeFunctionData(functionFragment: 'collectAndDistribute', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'getPositionStats', values: [BigNumberish]): string;
@@ -21,20 +22,18 @@ encodeFunctionData(functionFragment: 'positionManager', values?: undefined): str
 encodeFunctionData(functionFragment: 'positions', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'registerPosition', values: [BigNumberish, BigNumberish, AddressLike, AddressLike, AddressLike]): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
-encodeFunctionData(functionFragment: 'renounceRecipientControl', values: [BigNumberish]): string;
-encodeFunctionData(functionFragment: 'setCreatorBurnBps', values: [BigNumberish, BigNumberish]): string;
-encodeFunctionData(functionFragment: 'setCreatorRecipient', values: [BigNumberish, AddressLike]): string;
 encodeFunctionData(functionFragment: 'setPlatformRecipient', values: [AddressLike]): string;
+encodeFunctionData(functionFragment: 'setStakingPool', values: [BigNumberish, AddressLike]): string;
 encodeFunctionData(functionFragment: 'setTokenDistribution', values: [BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setWethDistribution', values: [BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'tokenBurnBps', values?: undefined): string;
-encodeFunctionData(functionFragment: 'tokenCreatorBps', values?: undefined): string;
-encodeFunctionData(functionFragment: 'transferCreatorOwnership', values: [BigNumberish, AddressLike]): string;
+encodeFunctionData(functionFragment: 'tokenStakingBps', values?: undefined): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
-encodeFunctionData(functionFragment: 'wethCreatorBps', values?: undefined): string;
 encodeFunctionData(functionFragment: 'wethPlatformBps', values?: undefined): string;
+encodeFunctionData(functionFragment: 'wethStakingBps', values?: undefined): string;
 
     decodeFunctionResult(functionFragment: 'BPS_DENOMINATOR', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'MAX_PLATFORM_BPS', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'acceptOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'collectAndDistribute', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'getPositionStats', data: BytesLike): Result;
@@ -45,61 +44,22 @@ decodeFunctionResult(functionFragment: 'positionManager', data: BytesLike): Resu
 decodeFunctionResult(functionFragment: 'positions', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'registerPosition', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'renounceRecipientControl', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'setCreatorBurnBps', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'setCreatorRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setPlatformRecipient', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'setStakingPool', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setTokenDistribution', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setWethDistribution', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'tokenBurnBps', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'tokenCreatorBps', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'transferCreatorOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'tokenStakingBps', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'wethCreatorBps', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'wethStakingBps', data: BytesLike): Result;
   }
 
   
-    export namespace CreatorBurnBpsChangedEvent {
-      export type InputTuple = [positionId: BigNumberish, oldBps: BigNumberish, newBps: BigNumberish];
-      export type OutputTuple = [positionId: bigint, oldBps: bigint, newBps: bigint];
-      export interface OutputObject {positionId: bigint, oldBps: bigint, newBps: bigint };
-      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
-      export type Filter = TypedDeferredTopicFilter<Event>
-      export type Log = TypedEventLog<Event>
-      export type LogDescription = TypedLogDescription<Event>
-    }
-
-  
-
-    export namespace CreatorOwnerChangedEvent {
-      export type InputTuple = [positionId: BigNumberish, oldOwner: AddressLike, newOwner: AddressLike];
-      export type OutputTuple = [positionId: bigint, oldOwner: string, newOwner: string];
-      export interface OutputObject {positionId: bigint, oldOwner: string, newOwner: string };
-      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
-      export type Filter = TypedDeferredTopicFilter<Event>
-      export type Log = TypedEventLog<Event>
-      export type LogDescription = TypedLogDescription<Event>
-    }
-
-  
-
-    export namespace CreatorRecipientChangedEvent {
-      export type InputTuple = [positionId: BigNumberish, oldRecipient: AddressLike, newRecipient: AddressLike];
-      export type OutputTuple = [positionId: bigint, oldRecipient: string, newRecipient: string];
-      export interface OutputObject {positionId: bigint, oldRecipient: string, newRecipient: string };
-      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
-      export type Filter = TypedDeferredTopicFilter<Event>
-      export type Log = TypedEventLog<Event>
-      export type LogDescription = TypedLogDescription<Event>
-    }
-
-  
-
     export namespace FeesDistributedEvent {
-      export type InputTuple = [positionId: BigNumberish, tokenBurnedByAdminSplit: BigNumberish, tokenBurnedByCreatorChoice: BigNumberish, tokenToCreator: BigNumberish, wethToCreator: BigNumberish, wethToPlatform: BigNumberish];
-      export type OutputTuple = [positionId: bigint, tokenBurnedByAdminSplit: bigint, tokenBurnedByCreatorChoice: bigint, tokenToCreator: bigint, wethToCreator: bigint, wethToPlatform: bigint];
-      export interface OutputObject {positionId: bigint, tokenBurnedByAdminSplit: bigint, tokenBurnedByCreatorChoice: bigint, tokenToCreator: bigint, wethToCreator: bigint, wethToPlatform: bigint };
+      export type InputTuple = [positionId: BigNumberish, tokenBurned: BigNumberish, tokenToStaking: BigNumberish, wethToStaking: BigNumberish, wethToPlatform: BigNumberish];
+      export type OutputTuple = [positionId: bigint, tokenBurned: bigint, tokenToStaking: bigint, wethToStaking: bigint, wethToPlatform: bigint];
+      export interface OutputObject {positionId: bigint, tokenBurned: bigint, tokenToStaking: bigint, wethToStaking: bigint, wethToPlatform: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -145,9 +105,9 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
   
 
     export namespace PositionLockedEvent {
-      export type InputTuple = [positionId: BigNumberish, nftTokenId: BigNumberish, projectToken: AddressLike, creator: AddressLike];
-      export type OutputTuple = [positionId: bigint, nftTokenId: bigint, projectToken: string, creator: string];
-      export interface OutputObject {positionId: bigint, nftTokenId: bigint, projectToken: string, creator: string };
+      export type InputTuple = [positionId: BigNumberish, nftTokenId: BigNumberish, projectToken: AddressLike, stakingPool: AddressLike];
+      export type OutputTuple = [positionId: bigint, nftTokenId: bigint, projectToken: string, stakingPool: string];
+      export interface OutputObject {positionId: bigint, nftTokenId: bigint, projectToken: string, stakingPool: string };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -156,10 +116,10 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
 
   
 
-    export namespace RecipientRenouncedEvent {
-      export type InputTuple = [positionId: BigNumberish];
-      export type OutputTuple = [positionId: bigint];
-      export interface OutputObject {positionId: bigint };
+    export namespace StakingPoolChangedEvent {
+      export type InputTuple = [positionId: BigNumberish, oldPool: AddressLike, newPool: AddressLike];
+      export type OutputTuple = [positionId: bigint, oldPool: string, newPool: string];
+      export interface OutputObject {positionId: bigint, oldPool: string, newPool: string };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -169,9 +129,9 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
   
 
     export namespace TokenDistributionUpdatedEvent {
-      export type InputTuple = [burnBps: BigNumberish, creatorBps: BigNumberish];
-      export type OutputTuple = [burnBps: bigint, creatorBps: bigint];
-      export interface OutputObject {burnBps: bigint, creatorBps: bigint };
+      export type InputTuple = [burnBps: BigNumberish, stakingBps: BigNumberish];
+      export type OutputTuple = [burnBps: bigint, stakingBps: bigint];
+      export interface OutputObject {burnBps: bigint, stakingBps: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -181,9 +141,9 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
   
 
     export namespace WethDistributionUpdatedEvent {
-      export type InputTuple = [platformBps: BigNumberish, creatorBps: BigNumberish];
-      export type OutputTuple = [platformBps: bigint, creatorBps: bigint];
-      export interface OutputObject {platformBps: bigint, creatorBps: bigint };
+      export type InputTuple = [platformBps: BigNumberish, stakingBps: BigNumberish];
+      export type OutputTuple = [platformBps: bigint, stakingBps: bigint];
+      export interface OutputObject {platformBps: bigint, stakingBps: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -234,6 +194,14 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
 
     
+    MAX_PLATFORM_BPS: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     acceptOwnership: TypedContractMethod<
       [],
       [void],
@@ -252,7 +220,7 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
     getPositionStats: TypedContractMethod<
       [positionId: BigNumberish, ],
-      [[bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {creatorBurnBps: bigint, totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToCreator: bigint, totalWethClaimedToCreator: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
+      [[bigint, bigint, bigint, bigint, bigint, bigint] & {totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToStaking: bigint, totalWethClaimedToStaking: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
       'view'
     >
     
@@ -292,14 +260,14 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
     positions: TypedContractMethod<
       [arg0: BigNumberish, ],
-      [[bigint, string, string, string, string, boolean, boolean, bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {tokenId: bigint, projectToken: string, weth: string, creatorOwner: string, creatorRecipient: string, recipientRenounced: boolean, exists: boolean, creatorBurnBps: bigint, totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToCreator: bigint, totalWethClaimedToCreator: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
+      [[bigint, string, string, string, boolean, bigint, bigint, bigint, bigint, bigint, bigint] & {tokenId: bigint, projectToken: string, weth: string, stakingPool: string, exists: boolean, totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToStaking: bigint, totalWethClaimedToStaking: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
       'view'
     >
     
 
     
     registerPosition: TypedContractMethod<
-      [positionId: BigNumberish, nftTokenId: BigNumberish, projectToken: AddressLike, weth: AddressLike, creator: AddressLike, ],
+      [positionId: BigNumberish, nftTokenId: BigNumberish, projectToken: AddressLike, weth: AddressLike, stakingPool: AddressLike, ],
       [void],
       'nonpayable'
     >
@@ -314,30 +282,6 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
 
     
-    renounceRecipientControl: TypedContractMethod<
-      [positionId: BigNumberish, ],
-      [void],
-      'nonpayable'
-    >
-    
-
-    
-    setCreatorBurnBps: TypedContractMethod<
-      [positionId: BigNumberish, bps: BigNumberish, ],
-      [void],
-      'nonpayable'
-    >
-    
-
-    
-    setCreatorRecipient: TypedContractMethod<
-      [positionId: BigNumberish, newRecipient: AddressLike, ],
-      [void],
-      'nonpayable'
-    >
-    
-
-    
     setPlatformRecipient: TypedContractMethod<
       [newRecipient: AddressLike, ],
       [void],
@@ -346,8 +290,16 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
 
     
+    setStakingPool: TypedContractMethod<
+      [positionId: BigNumberish, newPool: AddressLike, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     setTokenDistribution: TypedContractMethod<
-      [burnBps: BigNumberish, creatorBps: BigNumberish, ],
+      [burnBps: BigNumberish, stakingBps: BigNumberish, ],
       [void],
       'nonpayable'
     >
@@ -355,7 +307,7 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
 
     
     setWethDistribution: TypedContractMethod<
-      [platformBps: BigNumberish, creatorBps: BigNumberish, ],
+      [platformBps: BigNumberish, stakingBps: BigNumberish, ],
       [void],
       'nonpayable'
     >
@@ -370,18 +322,10 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
 
     
-    tokenCreatorBps: TypedContractMethod<
+    tokenStakingBps: TypedContractMethod<
       [],
       [bigint],
       'view'
-    >
-    
-
-    
-    transferCreatorOwnership: TypedContractMethod<
-      [positionId: BigNumberish, newOwner: AddressLike, ],
-      [void],
-      'nonpayable'
     >
     
 
@@ -394,7 +338,7 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
 
     
-    wethCreatorBps: TypedContractMethod<
+    wethPlatformBps: TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -402,7 +346,7 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     
 
     
-    wethPlatformBps: TypedContractMethod<
+    wethStakingBps: TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -413,6 +357,11 @@ decodeFunctionResult(functionFragment: 'wethPlatformBps', data: BytesLike): Resu
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
     getFunction(nameOrSignature: 'BPS_DENOMINATOR'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'MAX_PLATFORM_BPS'): TypedContractMethod<
       [],
       [bigint],
       'view'
@@ -429,7 +378,7 @@ getFunction(nameOrSignature: 'collectAndDistribute'): TypedContractMethod<
     >;
 getFunction(nameOrSignature: 'getPositionStats'): TypedContractMethod<
       [positionId: BigNumberish, ],
-      [[bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {creatorBurnBps: bigint, totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToCreator: bigint, totalWethClaimedToCreator: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
+      [[bigint, bigint, bigint, bigint, bigint, bigint] & {totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToStaking: bigint, totalWethClaimedToStaking: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
       'view'
     >;
 getFunction(nameOrSignature: 'owner'): TypedContractMethod<
@@ -454,11 +403,11 @@ getFunction(nameOrSignature: 'positionManager'): TypedContractMethod<
     >;
 getFunction(nameOrSignature: 'positions'): TypedContractMethod<
       [arg0: BigNumberish, ],
-      [[bigint, string, string, string, string, boolean, boolean, bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {tokenId: bigint, projectToken: string, weth: string, creatorOwner: string, creatorRecipient: string, recipientRenounced: boolean, exists: boolean, creatorBurnBps: bigint, totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToCreator: bigint, totalWethClaimedToCreator: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
+      [[bigint, string, string, string, boolean, bigint, bigint, bigint, bigint, bigint, bigint] & {tokenId: bigint, projectToken: string, weth: string, stakingPool: string, exists: boolean, totalTokenBurned: bigint, burnCount: bigint, totalTokenClaimedToStaking: bigint, totalWethClaimedToStaking: bigint, totalWethClaimedToPlatform: bigint, claimCount: bigint }],
       'view'
     >;
 getFunction(nameOrSignature: 'registerPosition'): TypedContractMethod<
-      [positionId: BigNumberish, nftTokenId: BigNumberish, projectToken: AddressLike, weth: AddressLike, creator: AddressLike, ],
+      [positionId: BigNumberish, nftTokenId: BigNumberish, projectToken: AddressLike, weth: AddressLike, stakingPool: AddressLike, ],
       [void],
       'nonpayable'
     >;
@@ -467,33 +416,23 @@ getFunction(nameOrSignature: 'renounceOwnership'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
-getFunction(nameOrSignature: 'renounceRecipientControl'): TypedContractMethod<
-      [positionId: BigNumberish, ],
-      [void],
-      'nonpayable'
-    >;
-getFunction(nameOrSignature: 'setCreatorBurnBps'): TypedContractMethod<
-      [positionId: BigNumberish, bps: BigNumberish, ],
-      [void],
-      'nonpayable'
-    >;
-getFunction(nameOrSignature: 'setCreatorRecipient'): TypedContractMethod<
-      [positionId: BigNumberish, newRecipient: AddressLike, ],
-      [void],
-      'nonpayable'
-    >;
 getFunction(nameOrSignature: 'setPlatformRecipient'): TypedContractMethod<
       [newRecipient: AddressLike, ],
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'setStakingPool'): TypedContractMethod<
+      [positionId: BigNumberish, newPool: AddressLike, ],
+      [void],
+      'nonpayable'
+    >;
 getFunction(nameOrSignature: 'setTokenDistribution'): TypedContractMethod<
-      [burnBps: BigNumberish, creatorBps: BigNumberish, ],
+      [burnBps: BigNumberish, stakingBps: BigNumberish, ],
       [void],
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'setWethDistribution'): TypedContractMethod<
-      [platformBps: BigNumberish, creatorBps: BigNumberish, ],
+      [platformBps: BigNumberish, stakingBps: BigNumberish, ],
       [void],
       'nonpayable'
     >;
@@ -502,59 +441,39 @@ getFunction(nameOrSignature: 'tokenBurnBps'): TypedContractMethod<
       [bigint],
       'view'
     >;
-getFunction(nameOrSignature: 'tokenCreatorBps'): TypedContractMethod<
+getFunction(nameOrSignature: 'tokenStakingBps'): TypedContractMethod<
       [],
       [bigint],
       'view'
-    >;
-getFunction(nameOrSignature: 'transferCreatorOwnership'): TypedContractMethod<
-      [positionId: BigNumberish, newOwner: AddressLike, ],
-      [void],
-      'nonpayable'
     >;
 getFunction(nameOrSignature: 'transferOwnership'): TypedContractMethod<
       [newOwner: AddressLike, ],
       [void],
       'nonpayable'
     >;
-getFunction(nameOrSignature: 'wethCreatorBps'): TypedContractMethod<
-      [],
-      [bigint],
-      'view'
-    >;
 getFunction(nameOrSignature: 'wethPlatformBps'): TypedContractMethod<
       [],
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'wethStakingBps'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
 
-    getEvent(key: 'CreatorBurnBpsChanged'): TypedContractEvent<CreatorBurnBpsChangedEvent.InputTuple, CreatorBurnBpsChangedEvent.OutputTuple, CreatorBurnBpsChangedEvent.OutputObject>;
-getEvent(key: 'CreatorOwnerChanged'): TypedContractEvent<CreatorOwnerChangedEvent.InputTuple, CreatorOwnerChangedEvent.OutputTuple, CreatorOwnerChangedEvent.OutputObject>;
-getEvent(key: 'CreatorRecipientChanged'): TypedContractEvent<CreatorRecipientChangedEvent.InputTuple, CreatorRecipientChangedEvent.OutputTuple, CreatorRecipientChangedEvent.OutputObject>;
-getEvent(key: 'FeesDistributed'): TypedContractEvent<FeesDistributedEvent.InputTuple, FeesDistributedEvent.OutputTuple, FeesDistributedEvent.OutputObject>;
+    getEvent(key: 'FeesDistributed'): TypedContractEvent<FeesDistributedEvent.InputTuple, FeesDistributedEvent.OutputTuple, FeesDistributedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
 getEvent(key: 'PlatformRecipientChanged'): TypedContractEvent<PlatformRecipientChangedEvent.InputTuple, PlatformRecipientChangedEvent.OutputTuple, PlatformRecipientChangedEvent.OutputObject>;
 getEvent(key: 'PositionLocked'): TypedContractEvent<PositionLockedEvent.InputTuple, PositionLockedEvent.OutputTuple, PositionLockedEvent.OutputObject>;
-getEvent(key: 'RecipientRenounced'): TypedContractEvent<RecipientRenouncedEvent.InputTuple, RecipientRenouncedEvent.OutputTuple, RecipientRenouncedEvent.OutputObject>;
+getEvent(key: 'StakingPoolChanged'): TypedContractEvent<StakingPoolChangedEvent.InputTuple, StakingPoolChangedEvent.OutputTuple, StakingPoolChangedEvent.OutputObject>;
 getEvent(key: 'TokenDistributionUpdated'): TypedContractEvent<TokenDistributionUpdatedEvent.InputTuple, TokenDistributionUpdatedEvent.OutputTuple, TokenDistributionUpdatedEvent.OutputObject>;
 getEvent(key: 'WethDistributionUpdated'): TypedContractEvent<WethDistributionUpdatedEvent.InputTuple, WethDistributionUpdatedEvent.OutputTuple, WethDistributionUpdatedEvent.OutputObject>;
 
     filters: {
       
-      'CreatorBurnBpsChanged(uint256,uint16,uint16)': TypedContractEvent<CreatorBurnBpsChangedEvent.InputTuple, CreatorBurnBpsChangedEvent.OutputTuple, CreatorBurnBpsChangedEvent.OutputObject>;
-      CreatorBurnBpsChanged: TypedContractEvent<CreatorBurnBpsChangedEvent.InputTuple, CreatorBurnBpsChangedEvent.OutputTuple, CreatorBurnBpsChangedEvent.OutputObject>;
-    
-
-      'CreatorOwnerChanged(uint256,address,address)': TypedContractEvent<CreatorOwnerChangedEvent.InputTuple, CreatorOwnerChangedEvent.OutputTuple, CreatorOwnerChangedEvent.OutputObject>;
-      CreatorOwnerChanged: TypedContractEvent<CreatorOwnerChangedEvent.InputTuple, CreatorOwnerChangedEvent.OutputTuple, CreatorOwnerChangedEvent.OutputObject>;
-    
-
-      'CreatorRecipientChanged(uint256,address,address)': TypedContractEvent<CreatorRecipientChangedEvent.InputTuple, CreatorRecipientChangedEvent.OutputTuple, CreatorRecipientChangedEvent.OutputObject>;
-      CreatorRecipientChanged: TypedContractEvent<CreatorRecipientChangedEvent.InputTuple, CreatorRecipientChangedEvent.OutputTuple, CreatorRecipientChangedEvent.OutputObject>;
-    
-
-      'FeesDistributed(uint256,uint256,uint256,uint256,uint256,uint256)': TypedContractEvent<FeesDistributedEvent.InputTuple, FeesDistributedEvent.OutputTuple, FeesDistributedEvent.OutputObject>;
+      'FeesDistributed(uint256,uint256,uint256,uint256,uint256)': TypedContractEvent<FeesDistributedEvent.InputTuple, FeesDistributedEvent.OutputTuple, FeesDistributedEvent.OutputObject>;
       FeesDistributed: TypedContractEvent<FeesDistributedEvent.InputTuple, FeesDistributedEvent.OutputTuple, FeesDistributedEvent.OutputObject>;
     
 
@@ -574,8 +493,8 @@ getEvent(key: 'WethDistributionUpdated'): TypedContractEvent<WethDistributionUpd
       PositionLocked: TypedContractEvent<PositionLockedEvent.InputTuple, PositionLockedEvent.OutputTuple, PositionLockedEvent.OutputObject>;
     
 
-      'RecipientRenounced(uint256)': TypedContractEvent<RecipientRenouncedEvent.InputTuple, RecipientRenouncedEvent.OutputTuple, RecipientRenouncedEvent.OutputObject>;
-      RecipientRenounced: TypedContractEvent<RecipientRenouncedEvent.InputTuple, RecipientRenouncedEvent.OutputTuple, RecipientRenouncedEvent.OutputObject>;
+      'StakingPoolChanged(uint256,address,address)': TypedContractEvent<StakingPoolChangedEvent.InputTuple, StakingPoolChangedEvent.OutputTuple, StakingPoolChangedEvent.OutputObject>;
+      StakingPoolChanged: TypedContractEvent<StakingPoolChangedEvent.InputTuple, StakingPoolChangedEvent.OutputTuple, StakingPoolChangedEvent.OutputObject>;
     
 
       'TokenDistributionUpdated(uint16,uint16)': TypedContractEvent<TokenDistributionUpdatedEvent.InputTuple, TokenDistributionUpdatedEvent.OutputTuple, TokenDistributionUpdatedEvent.OutputObject>;

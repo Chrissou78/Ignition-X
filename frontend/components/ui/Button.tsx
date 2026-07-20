@@ -4,7 +4,7 @@ interface ButtonProps {
   children: React.ReactNode;
   href?: string;
   onClick?: () => void;
-  variant?: "gold" | "ghost";
+  variant?: "green" | "gold" | "ghost" | "danger";
   size?: "sm" | "md";
   type?: "button" | "submit";
   disabled?: boolean;
@@ -14,18 +14,22 @@ export function Button({
   children,
   href,
   onClick,
-  variant = "gold",
+  variant = "green",
   size = "md",
   type = "button",
   disabled = false,
 }: ButtonProps) {
   const base =
-    "inline-flex items-center justify-center gap-2 font-bold rounded-full transition-transform duration-200 whitespace-nowrap hover:-translate-y-0.5";
+    "inline-flex items-center justify-center gap-2 font-extrabold rounded-full transition-all duration-200 whitespace-nowrap hover:-translate-y-0.5";
   const sizing = size === "sm" ? "px-4 py-2 text-sm" : "px-6 py-3 text-base";
   const variantClass =
-    variant === "gold"
-      ? "bg-grad-gold text-[#26180a] shadow-goldGlow"
-      : "bg-white/5 text-cream border border-line backdrop-blur hover:border-gold hover:text-gold-lite";
+    variant === "green"
+      ? "bg-grad-green text-[#04160C] shadow-greenGlow hover:brightness-110"
+      : variant === "gold"
+      ? "bg-grad-gold text-[#26180a] shadow-goldGlow hover:brightness-110"
+      : variant === "danger"
+      ? "bg-gradient-to-b from-down to-[#c8323f] text-white shadow-[0_0_30px_-8px_rgba(255,90,110,0.5)] hover:brightness-110"
+      : "bg-white/5 text-cream border border-line backdrop-blur hover:border-green hover:text-green-lite";
   const disabledClass = disabled
     ? "opacity-40 cursor-not-allowed pointer-events-none hover:-translate-y-0 hover:translate-y-0"
     : "";

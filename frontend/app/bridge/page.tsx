@@ -14,8 +14,8 @@ export default function BridgePage() {
 
       <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
         <div className="mb-8 text-center">
-          <h1 className="font-display font-black text-3xl md:text-4xl mb-3">
-            Bridge <span className="bg-grad-gold bg-clip-text text-transparent">Robinhood Chain</span>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl mb-3">
+            Bridge <span className="text-green">Robinhood Chain</span>
           </h1>
           <p className="text-muted max-w-lg mx-auto">
             Move ETH, USDC, or USDG between Robinhood Chain and Ethereum, Arbitrum, Base, and more — funds settle in seconds via Across, in either direction.

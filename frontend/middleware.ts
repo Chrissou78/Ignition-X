@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { chains } from "@/config/chains";
 
 const CHAIN_FEATURES: Record<string, string> = {
   swap: "swap",
@@ -11,6 +12,12 @@ const CHAIN_FEATURES: Record<string, string> = {
 
 const DEFAULT_CHAIN = "robinhood";
 const ROOT_DOMAINS = ["hoodxchange.com", "www.hoodxchange.com"];
+
+// Single source of truth for "is this segment a chain, not a resource id" —
+// pulled from config/chains.ts so this list can never drift out of sync
+// with the chains the rest of the app actually supports (includes
+// robinhood-testnet intentionally, since it's a real routable chain).
+const KNOWN_CHAIN_SLUGS = new Set(chains.map((c) => c.slug));
 
 export function middleware(req: NextRequest) {
   const host = req.headers.get("host") || "";
@@ -32,14 +39,34 @@ export function middleware(req: NextRequest) {
       return NextResponse.redirect(redirectUrl, 308);
     }
 
-    // chain-scoped features -> feature.hoodxchange.com[/chain]
-    const maybeFeature = segments[0] in CHAIN_FEATURES ? segments[0] : segments[1];
-    const maybeChain = segments[0] in CHAIN_FEATURES ? DEFAULT_CHAIN : segments[0];
+    // chain-scoped features -> feature.hoodxchange.com[/chain]/[...rest]
+    // segments[0] being a known feature is unambiguous (chain implied as
+    // default). Otherwise, segments[0] is only treated as a chain if it's
+    // actually one of ours — this is what stops arbitrary paths like
+    // /about from being misread as chain-scoped routes.
+    let feature: string | undefined;
+    let chain: string = DEFAULT_CHAIN;
+    let rest: string[] = [];
 
-    if (maybeFeature && CHAIN_FEATURES[maybeFeature]) {
-      const chainSegment = maybeChain === DEFAULT_CHAIN ? "" : `/${maybeChain}`;
+    if (segments[0] && CHAIN_FEATURES[segments[0]]) {
+      feature = segments[0];
+      rest = segments.slice(1);
+    } else if (
+      segments[0] &&
+      KNOWN_CHAIN_SLUGS.has(segments[0]) &&
+      segments[1] &&
+      CHAIN_FEATURES[segments[1]]
+    ) {
+      chain = segments[0];
+      feature = segments[1];
+      rest = segments.slice(2);
+    }
+
+    if (feature) {
+      const chainSegment = chain === DEFAULT_CHAIN ? "" : `/${chain}`;
+      const restSegment = rest.length ? `/${rest.join("/")}` : "";
       const redirectUrl = new URL(
-        `https://${maybeFeature}.hoodxchange.com${chainSegment}`,
+        `https://${feature}.hoodxchange.com${chainSegment}${restSegment}`,
         req.url
       );
       return NextResponse.redirect(redirectUrl, 308);
@@ -53,11 +80,15 @@ export function middleware(req: NextRequest) {
     return NextResponse.rewrite(new URL(rewritten, req.url));
   }
 
-  // Case 3: chain-scoped feature subdomain -> rewrite internally to /[chain]/[feature]
+  // Case 3: chain-scoped feature subdomain -> rewrite internally to /[chain]/[feature]/[...rest]
+  // Only consume the first path segment as a chain slug if it's actually
+  // a known one — otherwise it's part of the resource path (e.g. a wallet
+  // address on the default chain) and must not be swallowed as a chain.
   if (CHAIN_FEATURES[subdomain]) {
     const segments = pathname.split("/").filter(Boolean);
-    const chain = segments[0] || DEFAULT_CHAIN;
-    const rest = segments[0] ? segments.slice(1) : segments;
+    const firstIsChain = Boolean(segments[0] && KNOWN_CHAIN_SLUGS.has(segments[0]));
+    const chain = firstIsChain ? segments[0] : DEFAULT_CHAIN;
+    const rest = firstIsChain ? segments.slice(1) : segments;
     const rewritten = `/${chain}/${CHAIN_FEATURES[subdomain]}${rest.length ? "/" + rest.join("/") : ""}`;
     return NextResponse.rewrite(new URL(rewritten, req.url));
   }

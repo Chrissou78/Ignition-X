@@ -37,7 +37,7 @@ export function TokenTabs({
             key={t.key}
             onClick={() => setTab(t.key)}
             className={`px-4 py-2 text-sm font-bold uppercase tracking-wide transition-colors ${
-              tab === t.key ? "text-gold border-b-2 border-gold" : "text-muted hover:text-cream"
+              tab === t.key ? "text-green border-b-2 border-green" : "text-muted hover:text-cream"
             }`}
           >
             {t.label}

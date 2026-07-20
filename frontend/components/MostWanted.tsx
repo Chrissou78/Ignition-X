@@ -11,7 +11,7 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
       href={`/${chain.slug}/token/${launch.token_address}`}
       className="block border border-gold/60 rounded-panel bg-gradient-to-b from-bg-2 to-bg p-5 relative overflow-hidden transition-transform hover:-translate-y-1"
     >
-      <div className="font-mono text-[11px] tracking-[0.2em] text-gold uppercase mb-3">★ Most Wanted</div>
+      <div className="font-mono text-[11px] tracking-[0.2em] text-gold uppercase mb-3">🏹 Most Wanted</div>
       <div className="flex items-center gap-3">
         <div className="w-14 h-14 rounded-xl bg-bg-2 border border-line flex items-center justify-center overflow-hidden shrink-0">
           {logoUrl ? (
@@ -21,13 +21,13 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
           )}
         </div>
         <div>
-          <h3 className="font-display font-bold text-xl">
-            {launch.name} <span className="text-gold text-base">${launch.symbol}</span>
+          <h3 className="font-display font-bold text-xl uppercase tracking-wide">
+            {launch.name} <span className="text-green text-base normal-case">${launch.symbol}</span>
           </h3>
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted font-mono">
             {launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "—"} MC
             {launch.change24h != null && (
-              <span className={launch.change24h >= 0 ? "text-green-lite" : "text-red-400"}>
+              <span className={launch.change24h >= 0 ? "text-green" : "text-down"}>
                 {" "}· {launch.change24h >= 0 ? "+" : ""}{launch.change24h.toFixed(1)}%
               </span>
             )}

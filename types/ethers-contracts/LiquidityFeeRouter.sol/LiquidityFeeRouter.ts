@@ -13,12 +13,14 @@ export declare namespace IPositionManagerV3 {
     }
 
   export interface LiquidityFeeRouterInterface extends Interface {
-    getFunction(nameOrSignature: "MAX_FEE_BPS" | "acceptOwnership" | "feeRecipient" | "liquidityFeeBps" | "mintWithFee" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "rescueERC20" | "rescueETH" | "setFeeRecipient" | "setLiquidityFeeBps" | "transferOwnership" | "weth"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_FEE_BPS" | "acceptOwnership" | "accruedFees" | "claimFees" | "feeRecipient" | "liquidityFeeBps" | "mintWithFee" | "owner" | "pendingOwner" | "positionManager" | "renounceOwnership" | "rescueERC20" | "rescueETH" | "setFeeRecipient" | "setLiquidityFeeBps" | "transferOwnership" | "weth"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "FeeParamsUpdated" | "LiquidityMinted" | "OwnershipTransferStarted" | "OwnershipTransferred"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "FeeParamsUpdated" | "FeesAccrued" | "FeesClaimed" | "LiquidityMinted" | "OwnershipTransferStarted" | "OwnershipTransferred"): EventFragment;
 
     encodeFunctionData(functionFragment: 'MAX_FEE_BPS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
+encodeFunctionData(functionFragment: 'accruedFees', values: [AddressLike]): string;
+encodeFunctionData(functionFragment: 'claimFees', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'feeRecipient', values?: undefined): string;
 encodeFunctionData(functionFragment: 'liquidityFeeBps', values?: undefined): string;
 encodeFunctionData(functionFragment: 'mintWithFee', values: [IPositionManagerV3.MintParamsStruct, boolean]): string;
@@ -35,6 +37,8 @@ encodeFunctionData(functionFragment: 'weth', values?: undefined): string;
 
     decodeFunctionResult(functionFragment: 'MAX_FEE_BPS', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'acceptOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'accruedFees', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'claimFees', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'feeRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'liquidityFeeBps', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'mintWithFee', data: BytesLike): Result;
@@ -55,6 +59,30 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
       export type InputTuple = [newBps: BigNumberish, newRecipient: AddressLike];
       export type OutputTuple = [newBps: bigint, newRecipient: string];
       export interface OutputObject {newBps: bigint, newRecipient: string };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace FeesAccruedEvent {
+      export type InputTuple = [token: AddressLike, amount: BigNumberish];
+      export type OutputTuple = [token: string, amount: bigint];
+      export interface OutputObject {token: string, amount: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace FeesClaimedEvent {
+      export type InputTuple = [token: AddressLike, amount: BigNumberish, caller: AddressLike];
+      export type OutputTuple = [token: string, amount: bigint, caller: string];
+      export interface OutputObject {token: string, amount: bigint, caller: string };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -143,6 +171,22 @@ decodeFunctionResult(functionFragment: 'weth', data: BytesLike): Result;
     
     acceptOwnership: TypedContractMethod<
       [],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    accruedFees: TypedContractMethod<
+      [arg0: AddressLike, ],
+      [bigint],
+      'view'
+    >
+    
+
+    
+    claimFees: TypedContractMethod<
+      [token: AddressLike, ],
       [void],
       'nonpayable'
     >
@@ -265,6 +309,16 @@ getFunction(nameOrSignature: 'acceptOwnership'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'accruedFees'): TypedContractMethod<
+      [arg0: AddressLike, ],
+      [bigint],
+      'view'
+    >;
+getFunction(nameOrSignature: 'claimFees'): TypedContractMethod<
+      [token: AddressLike, ],
+      [void],
+      'nonpayable'
+    >;
 getFunction(nameOrSignature: 'feeRecipient'): TypedContractMethod<
       [],
       [string],
@@ -332,6 +386,8 @@ getFunction(nameOrSignature: 'weth'): TypedContractMethod<
     >;
 
     getEvent(key: 'FeeParamsUpdated'): TypedContractEvent<FeeParamsUpdatedEvent.InputTuple, FeeParamsUpdatedEvent.OutputTuple, FeeParamsUpdatedEvent.OutputObject>;
+getEvent(key: 'FeesAccrued'): TypedContractEvent<FeesAccruedEvent.InputTuple, FeesAccruedEvent.OutputTuple, FeesAccruedEvent.OutputObject>;
+getEvent(key: 'FeesClaimed'): TypedContractEvent<FeesClaimedEvent.InputTuple, FeesClaimedEvent.OutputTuple, FeesClaimedEvent.OutputObject>;
 getEvent(key: 'LiquidityMinted'): TypedContractEvent<LiquidityMintedEvent.InputTuple, LiquidityMintedEvent.OutputTuple, LiquidityMintedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
@@ -340,6 +396,14 @@ getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEv
       
       'FeeParamsUpdated(uint256,address)': TypedContractEvent<FeeParamsUpdatedEvent.InputTuple, FeeParamsUpdatedEvent.OutputTuple, FeeParamsUpdatedEvent.OutputObject>;
       FeeParamsUpdated: TypedContractEvent<FeeParamsUpdatedEvent.InputTuple, FeeParamsUpdatedEvent.OutputTuple, FeeParamsUpdatedEvent.OutputObject>;
+    
+
+      'FeesAccrued(address,uint256)': TypedContractEvent<FeesAccruedEvent.InputTuple, FeesAccruedEvent.OutputTuple, FeesAccruedEvent.OutputObject>;
+      FeesAccrued: TypedContractEvent<FeesAccruedEvent.InputTuple, FeesAccruedEvent.OutputTuple, FeesAccruedEvent.OutputObject>;
+    
+
+      'FeesClaimed(address,uint256,address)': TypedContractEvent<FeesClaimedEvent.InputTuple, FeesClaimedEvent.OutputTuple, FeesClaimedEvent.OutputObject>;
+      FeesClaimed: TypedContractEvent<FeesClaimedEvent.InputTuple, FeesClaimedEvent.OutputTuple, FeesClaimedEvent.OutputObject>;
     
 
       'LiquidityMinted(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)': TypedContractEvent<LiquidityMintedEvent.InputTuple, LiquidityMintedEvent.OutputTuple, LiquidityMintedEvent.OutputObject>;

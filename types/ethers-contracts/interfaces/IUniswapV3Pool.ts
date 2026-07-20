@@ -6,14 +6,18 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface IUniswapV3PoolInterface extends Interface {
-    getFunction(nameOrSignature: "initialize" | "slot0"): FunctionFragment;
+    getFunction(nameOrSignature: "increaseObservationCardinalityNext" | "initialize" | "observe" | "slot0"): FunctionFragment;
 
     
 
-    encodeFunctionData(functionFragment: 'initialize', values: [BigNumberish]): string;
+    encodeFunctionData(functionFragment: 'increaseObservationCardinalityNext', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'initialize', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'observe', values: [BigNumberish[]]): string;
 encodeFunctionData(functionFragment: 'slot0', values?: undefined): string;
 
-    decodeFunctionResult(functionFragment: 'initialize', data: BytesLike): Result;
+    decodeFunctionResult(functionFragment: 'increaseObservationCardinalityNext', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'initialize', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'observe', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'slot0', data: BytesLike): Result;
   }
 
@@ -53,10 +57,26 @@ decodeFunctionResult(functionFragment: 'slot0', data: BytesLike): Result;
 
     
     
+    increaseObservationCardinalityNext: TypedContractMethod<
+      [observationCardinalityNext: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     initialize: TypedContractMethod<
       [sqrtPriceX96: BigNumberish, ],
       [void],
       'nonpayable'
+    >
+    
+
+    
+    observe: TypedContractMethod<
+      [secondsAgos: BigNumberish[], ],
+      [[bigint[], bigint[]] & {tickCumulatives: bigint[], secondsPerLiquidityCumulativeX128s: bigint[] }],
+      'view'
     >
     
 
@@ -71,10 +91,20 @@ decodeFunctionResult(functionFragment: 'slot0', data: BytesLike): Result;
 
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
-    getFunction(nameOrSignature: 'initialize'): TypedContractMethod<
+    getFunction(nameOrSignature: 'increaseObservationCardinalityNext'): TypedContractMethod<
+      [observationCardinalityNext: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'initialize'): TypedContractMethod<
       [sqrtPriceX96: BigNumberish, ],
       [void],
       'nonpayable'
+    >;
+getFunction(nameOrSignature: 'observe'): TypedContractMethod<
+      [secondsAgos: BigNumberish[], ],
+      [[bigint[], bigint[]] & {tickCumulatives: bigint[], secondsPerLiquidityCumulativeX128s: bigint[] }],
+      'view'
     >;
 getFunction(nameOrSignature: 'slot0'): TypedContractMethod<
       [],

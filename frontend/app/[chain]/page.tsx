@@ -104,50 +104,71 @@ export default function ChainListingPage() {
       <Ticker items={tickerItems} />
       <Nav activeChainSlug={chainConfig.slug} />
 
-      <main className="max-w-6xl mx-auto px-4 pt-10 pb-16">
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10 items-stretch">
-          <div className="lg:col-span-2 flex flex-col justify-center">
-            <div className="flex mb-4"><ChainBadge chainName={chainConfig.name} /></div>
-            <h1 className="font-display font-black text-4xl md:text-5xl mb-4">
-              Launch. Trade. <span className="bg-grad-gold bg-clip-text text-transparent">Hold.</span>
-            </h1>
-            <p className="text-muted max-w-xl mb-6">
-              Fair-launch tokens on {chainConfig.name}, seeded with locked Uniswap V3 liquidity from block one.
-            </p>
-            <div className="flex gap-3">
-              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="gold">Launch a token</Button>
-              <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">Swap tokens</Button>
+      <main>
+        <section className="relative overflow-hidden pt-28 pb-16">
+          <div
+            className="absolute inset-0 -z-10 bg-cover bg-[center_top]"
+            style={{ backgroundImage: "url('/hx-art/hero-forest.jpg')" }}
+            aria-hidden="true"
+          />
+          <div
+            className="absolute inset-0 -z-10"
+            style={{
+              background:
+                "linear-gradient(90deg, #04060A 6%, rgba(4,6,10,.72) 42%, rgba(4,6,10,.15) 76%), linear-gradient(0deg, #04060A, transparent 46%)",
+            }}
+            aria-hidden="true"
+          />
+
+          <div className="max-w-6xl mx-auto px-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+              <div className="lg:col-span-2 flex flex-col justify-center">
+                <div className="flex mb-4"><ChainBadge chainName={chainConfig.name} /></div>
+                <div className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.28em] text-green mb-3">
+                  <span className="w-6 h-px bg-green" />
+                  Launchpad for the people
+                </div>
+                <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
+                  Launch. Trade. <span className="text-green">Hold.</span>
+                </h1>
+                <p className="text-muted max-w-xl mb-6 text-base">
+                  Fair-launch tokens on {chainConfig.name}, seeded with locked Uniswap V3 liquidity from block one — no presale, no team bag, no snipe edge.
+                </p>
+                <div className="flex gap-3 mb-8">
+                  <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">Launch a token →</Button>
+                  <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">Swap tokens</Button>
+                </div>
+                <div className="flex gap-8 flex-wrap">
+                  <div>
+                    <div className="font-display font-black text-3xl text-green leading-none">{formatNumber(platformStats.totalLaunches)}</div>
+                    <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Projects launched</div>
+                  </div>
+                  <div>
+                    <div className="font-display font-black text-3xl text-green leading-none">{platformStats.totalTvlEth.toFixed(2)} {chainConfig.nativeCurrencyLabel}</div>
+                    <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Total value locked</div>
+                  </div>
+                  <div>
+                    <div className="font-display font-black text-3xl text-gold leading-none">{formatCompactUsd(platformStats.totalMcUsd)}</div>
+                    <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Market cap generated</div>
+                  </div>
+                </div>
+              </div>
+
+              {mostWanted && <MostWanted chain={chainConfig} launch={mostWanted} />}
             </div>
           </div>
-
-          {mostWanted && <MostWanted chain={chainConfig} launch={mostWanted} />}
         </section>
 
-        {/* Platform stats bar */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
-          <div className="border border-line rounded-panel bg-grad-panel p-4 text-center">
-            <div className="text-2xl font-display font-black text-gold">{formatNumber(platformStats.totalLaunches)}</div>
-            <div className="text-xs text-muted mt-1">Projects launched</div>
-          </div>
-          <div className="border border-line rounded-panel bg-grad-panel p-4 text-center">
-            <div className="text-2xl font-display font-black text-gold">{platformStats.totalTvlEth.toFixed(2)} {chainConfig.nativeCurrencyLabel}</div>
-            <div className="text-xs text-muted mt-1">Total value locked</div>
-          </div>
-          <div className="border border-line rounded-panel bg-grad-panel p-4 text-center">
-            <div className="text-2xl font-display font-black text-gold">{formatCompactUsd(platformStats.totalMcUsd)}</div>
-            <div className="text-xs text-muted mt-1">Total market cap generated</div>
-          </div>
-        </section>
-
-        <section className="mb-10">
-          <h2 className="font-display font-bold text-xl mb-4">
-            Why launch on <span className="text-gold">{chainConfig.name}</span>
+        <div className="max-w-6xl mx-auto px-4 pb-16">
+        <section className="mb-10 mt-10">
+          <h2 className="font-display font-bold uppercase text-xl mb-4">
+            Why launch on <span className="text-green">{chainConfig.name}</span>
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {DIFFERENTIATORS.map((d) => (
-              <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4">
+              <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow">
                 <div className="text-2xl mb-2">{d.icon}</div>
-                <h3 className="font-display font-bold text-sm mb-1">{d.title}</h3>
+                <h3 className="font-display font-bold text-sm mb-1 uppercase tracking-wide">{d.title}</h3>
                 <p className="text-xs text-muted">{d.desc}</p>
               </div>
             ))}
@@ -165,7 +186,7 @@ export default function ChainListingPage() {
               <p className="text-muted mb-4">
                 {search ? "No tokens match your search." : "No projects match this filter yet."}
               </p>
-              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="gold" size="sm">Launch one</Button>
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">Launch one</Button>
             </div>
           )}
 
@@ -191,6 +212,7 @@ export default function ChainListingPage() {
             </div>
           )}
         </section>
+        </div>
       </main>
     </PageChrome>
   );

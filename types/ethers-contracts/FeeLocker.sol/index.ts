@@ -3,3 +3,4 @@
 /* eslint-disable */
 export type { FeeLocker } from './FeeLocker.js';
 export type { IBurnable } from './IBurnable.js';
+export type { IStakingPoolReward } from './IStakingPoolReward.js';

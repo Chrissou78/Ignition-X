@@ -118,7 +118,7 @@ export default function DisperseTokensPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-6">
-        <h1 className="font-display font-black text-2xl">Disperse tokens</h1>
+        <h1 className="font-display font-black uppercase text-2xl">Disperse tokens</h1>
         <p className="text-muted text-sm">
           Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses in one transaction.
           A {feeQuery.data !== undefined ? (Number(fee) / 1e18).toFixed(6) : "—"} fee is added on top.
@@ -127,13 +127,13 @@ export default function DisperseTokensPage() {
         <Panel>
           <div className="flex gap-3 mb-4">
             <button
-              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "eth" ? "bg-gold text-bg" : "text-muted"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "eth" ? "bg-grad-green text-[#04160C] font-bold" : "text-muted"}`}
               onClick={() => setMode("eth")}
             >
               {chainConfig.nativeCurrencyLabel}
             </button>
             <button
-              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "token" ? "bg-gold text-bg" : "text-muted"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "token" ? "bg-grad-green text-[#04160C] font-bold" : "text-muted"}`}
               onClick={() => setMode("token")}
             >
               ERC-20 token

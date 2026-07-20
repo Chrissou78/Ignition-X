@@ -3,8 +3,8 @@
 import { useTokenHolders } from "@/hooks/useTokenHolders";
 import { ChainUiConfig } from "@/config/chains";
 
-function shortenAddress(addr: string) {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+function shortenAddress(addr: string | null | undefined) {
+  return addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "—";
 }
 
 export function HoldersList({
@@ -36,11 +36,11 @@ export function HoldersList({
             <tr key={h.address} className="border-b border-line/50 last:border-0">
               <td className="px-4 py-3 text-muted">{i + 1}</td>
               <td className="px-4 py-3 font-mono text-xs">
-                <a href={`${chain.explorerUrl}/address/${h.address}`} target="_blank" rel="noopener noreferrer" className="hover:text-gold">
+                <a href={`${chain.explorerUrl}/address/${h.address}`} target="_blank" rel="noopener noreferrer" className="hover:text-green">
                   {shortenAddress(h.address)}
                 </a>
               </td>
-              <td className="px-4 py-3 text-gold-lite">{h.percentage.toFixed(2)}%</td>
+              <td className="px-4 py-3 text-green-lite">{h.percentage.toFixed(2)}%</td>
             </tr>
           ))}
         </tbody>

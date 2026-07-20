@@ -41,7 +41,7 @@ function ImagePicker({
     <div>
       <label className="text-sm text-muted block mb-1">{label}</label>
       <label
-        className={`block ${aspect} border border-dashed border-line rounded-lg cursor-pointer bg-bg-2 overflow-hidden flex items-center justify-center hover:border-gold transition-colors`}
+        className={`block ${aspect} border border-dashed border-line rounded-lg cursor-pointer bg-bg-2 overflow-hidden flex items-center justify-center hover:border-green transition-colors`}
       >
         {preview ? (
           <img src={preview} className="w-full h-full object-cover" alt={label} />
@@ -242,10 +242,13 @@ export default function CreateTokenPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
-        <h1 className="font-display font-black text-2xl">Launch a token</h1>
-        <p className="text-muted text-sm">
-          Deploys your token, seeds Uniswap V3 liquidity, and locks it permanently — all in one transaction.
-        </p>
+        <div className="text-center">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Gas-only · fair launch · LP locked</div>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Launch a token</h1>
+          <p className="text-muted text-sm mt-2">
+            Deploys your token, seeds Uniswap V3 liquidity, and locks it permanently — all in one transaction.
+          </p>
+        </div>
 
         <Panel>
           <div className="space-y-4">
@@ -255,7 +258,7 @@ export default function CreateTokenPage() {
             <div>
               <label className="text-sm text-muted block mb-1">Token name</label>
               <input
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
                 placeholder="e.g. Cash Cat"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -266,7 +269,7 @@ export default function CreateTokenPage() {
             <div>
               <label className="text-sm text-muted block mb-1">Ticker (max 12 characters)</label>
               <input
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm font-mono uppercase"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono uppercase"
                 placeholder="e.g. CASHCAT"
                 value={symbol}
                 maxLength={12}
@@ -278,7 +281,7 @@ export default function CreateTokenPage() {
             <div>
               <label className="text-sm text-muted block mb-1">Description</label>
               <textarea
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm min-h-[80px]"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[80px]"
                 placeholder="What's this token about?"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -286,10 +289,10 @@ export default function CreateTokenPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
             </div>
 
             <div>
@@ -297,7 +300,7 @@ export default function CreateTokenPage() {
                 First buy (optional) — buy your own token the instant it launches
               </label>
               <input
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm font-mono"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono"
                 placeholder="0.0"
                 value={firstBuyEth}
                 onChange={(e) => setFirstBuyEth(e.target.value)}
@@ -331,7 +334,7 @@ export default function CreateTokenPage() {
                   {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
                   {launchedToken && metaStatus !== "saving" && "Launched! Redirecting…"}
                 </p>
-                <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-gold text-xs">
+                <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-green text-xs">
                   View transaction
                 </a>
               </div>

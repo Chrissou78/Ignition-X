@@ -1,0 +1,323 @@
+// components/profile/StakingPanel.tsx
+"use client";
+
+import { useMemo, useState } from "react";
+import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { parseUnits, formatUnits, zeroAddress } from "viem";
+import { erc20Abi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
+import { ChainUiConfig } from "@/config/chains";
+import { Button } from "@/components/ui/Button";
+import { Panel } from "@/components/ui/Panel";
+import { formatTokenAmount } from "@/lib/format";
+
+export function StakingPanel({
+  chain,
+  tokenAddress,
+  symbol,
+  decimals = 18,
+}: {
+  chain: ChainUiConfig;
+  tokenAddress: `0x${string}`;
+  symbol: string;
+  decimals?: number;
+}) {
+  const { address } = useAccount();
+
+  const { data: poolAddress, isLoading: isPoolLoading } = useReadContract({
+    address: chain.factoryAddress,
+    abi: launchFactoryAbi,
+    functionName: "stakingPoolOf",
+    args: [tokenAddress],
+    query: { enabled: !!tokenAddress },
+  });
+
+  const hasPool = !!poolAddress && poolAddress !== zeroAddress;
+
+  const { data: info, refetch: refetchInfo } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "userInfo",
+    args: address ? [address] : undefined,
+    query: { enabled: hasPool && !!address },
+  });
+
+  const { data: pending, refetch: refetchPending } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "pendingRewards",
+    args: address ? [address] : undefined,
+    query: { enabled: hasPool && !!address },
+  });
+
+  const { data: freeBal, refetch: refetchFree } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "freeBalance",
+    args: address ? [address] : undefined,
+    query: { enabled: hasPool && !!address },
+  });
+
+  const { data: lockHead } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "lockHead",
+    args: address ? [address] : undefined,
+    query: { enabled: hasPool && !!address },
+  });
+
+  const { data: locks } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "getLocks",
+    args: address ? [address] : undefined,
+    query: { enabled: hasPool && !!address },
+  });
+
+  const activeLocks = useMemo(() => {
+    if (!locks || lockHead === undefined) return [];
+    return (locks as { amount: bigint; unlockAt: bigint }[]).slice(Number(lockHead));
+  }, [locks, lockHead]);
+
+  // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
+  const { data: walletBalance, refetch: refetchWalletBalance } = useReadContract({
+    address: tokenAddress,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address },
+  });
+
+  const { data: allowance, refetch: refetchAllowance } = useReadContract({
+    address: tokenAddress,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address && poolAddress ? [address, poolAddress as `0x${string}`] : undefined,
+    query: { enabled: hasPool && !!address },
+  });
+
+  const staked = info?.[0] ?? 0n;
+  const pendingWeth = pending?.[0] ?? 0n;
+  const pendingToken = pending?.[1] ?? 0n;
+  const free = (freeBal as bigint) ?? 0n;
+  const wallet = (walletBalance as bigint) ?? 0n;
+
+  // --- Stake / unstake amount input ---
+  const [amountStr, setAmountStr] = useState("");
+  const amount = useMemo(() => {
+    try {
+      return amountStr ? parseUnits(amountStr, decimals) : 0n;
+    } catch {
+      return 0n;
+    }
+  }, [amountStr, decimals]);
+
+  const exceedsWalletForStake = amount > wallet;
+  const exceedsFreeForUnstake = amount > free;
+
+  const needsApproval = hasPool && amount > 0n && !exceedsWalletForStake && (allowance as bigint | undefined ?? 0n) < amount;
+
+  const { writeContract: approveStake, data: approveHash, isPending: isApproving } = useWriteContract();
+  const { isLoading: isApproveConfirming, isSuccess: approveSucceeded } = useWaitForTransactionReceipt({
+    hash: approveHash,
+    query: { enabled: !!approveHash },
+  });
+
+  const { writeContract: stakeWrite, data: stakeHash, isPending: isStaking, reset: resetStake } = useWriteContract();
+  const { isLoading: isStakeConfirming, isSuccess: stakeSucceeded } = useWaitForTransactionReceipt({
+    hash: stakeHash,
+    query: { enabled: !!stakeHash },
+  });
+
+  const { writeContract: unstakeWrite, data: unstakeHash, isPending: isUnstaking, reset: resetUnstake } = useWriteContract();
+  const { isLoading: isUnstakeConfirming, isSuccess: unstakeSucceeded } = useWaitForTransactionReceipt({
+    hash: unstakeHash,
+    query: { enabled: !!unstakeHash },
+  });
+
+  const { writeContract: claimWrite, data: claimHash, isPending: isClaiming, reset: resetClaim } = useWriteContract();
+  const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({
+    hash: claimHash,
+    query: { enabled: !!claimHash },
+  });
+
+  const refetchAll = () => {
+    refetchInfo();
+    refetchPending();
+    refetchFree();
+    refetchWalletBalance();
+    refetchAllowance();
+  };
+
+  if (approveSucceeded) refetchAllowance();
+  if (stakeSucceeded) { refetchAll(); resetStake(); }
+  if (unstakeSucceeded) { refetchAll(); resetUnstake(); }
+  if (claimSucceeded) { refetchAll(); resetClaim(); }
+
+  const handleApprove = () => {
+    if (!poolAddress) return;
+    approveStake({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [poolAddress as `0x${string}`, amount], chainId: chain.chainId });
+  };
+  const handleStake = () => {
+    if (!poolAddress || amount === 0n || exceedsWalletForStake) return;
+    stakeWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "stake", args: [amount], chainId: chain.chainId });
+  };
+  const handleUnstake = () => {
+    if (!poolAddress || amount === 0n || exceedsFreeForUnstake) return;
+    unstakeWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "unstake", args: [amount], chainId: chain.chainId });
+  };
+  const handleClaim = () => {
+    if (!poolAddress) return;
+    claimWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "claim", chainId: chain.chainId });
+  };
+
+  // ---------------------------------------------------------------
+  // Bonus conversion — confirmed against source: convertToBonus draws
+  // from the caller's ALREADY-ACCRUED pendingWeth reward inside the
+  // contract (u.pendingWeth -= wethAmount), never from the wallet. No
+  // transferFrom, no approval, no wallet-balance check. The only cap is
+  // the user's own pending WETH reward — the same number shown above.
+  // ---------------------------------------------------------------
+  const [wethAmountStr, setWethAmountStr] = useState("");
+  const wethAmount = useMemo(() => {
+    try {
+      return wethAmountStr ? parseUnits(wethAmountStr, 18) : 0n;
+    } catch {
+      return 0n;
+    }
+  }, [wethAmountStr]);
+
+  const exceedsPendingForConvert = wethAmount > pendingWeth;
+
+  const { data: quotedTokens } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "quoteBonusTokens",
+    args: [wethAmount],
+    query: { enabled: hasPool && wethAmount > 0n },
+  });
+
+  const { writeContract: convertWrite, data: convertHash, isPending: isConverting, reset: resetConvert } = useWriteContract();
+  const { isLoading: isConvertConfirming, isSuccess: convertSucceeded } = useWaitForTransactionReceipt({
+    hash: convertHash,
+    query: { enabled: !!convertHash },
+  });
+  if (convertSucceeded) { refetchAll(); resetConvert(); }
+
+  const handleConvert = () => {
+    if (!poolAddress || wethAmount === 0n || exceedsPendingForConvert) return;
+    convertWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "convertToBonus", args: [wethAmount], chainId: chain.chainId });
+  };
+
+  if (isPoolLoading) return <Panel className="mt-3"><p className="text-xs text-muted">Checking staking availability…</p></Panel>;
+  if (!hasPool) return <Panel className="mt-3"><p className="text-xs text-muted">No staking pool exists for {symbol} yet.</p></Panel>;
+
+  return (
+    <Panel className="mt-3 space-y-4">
+      <div className="grid grid-cols-2 gap-3 text-xs">
+        <Stat label="Staked" value={`${formatTokenAmount(staked, decimals)} ${symbol}`} />
+        <Stat label="Available to unstake" value={`${formatTokenAmount(free, decimals)} ${symbol}`} />
+        <Stat label="Pending WETH" value={formatTokenAmount(pendingWeth, 18)} />
+        <Stat label={`Pending ${symbol}`} value={formatTokenAmount(pendingToken, decimals)} />
+        <Stat label="Wallet balance" value={`${formatTokenAmount(wallet, decimals)} ${symbol}`} />
+      </div>
+
+      <div className="border-t border-line pt-3">
+        <div className="flex justify-between items-baseline mb-1">
+          <label className="text-xs text-muted">Amount to stake / unstake</label>
+          <div className="flex gap-2 text-xs">
+            <button type="button" className="text-gold-lite hover:text-gold" onClick={() => setAmountStr(formatUnits(wallet, decimals))}>
+              Max wallet
+            </button>
+            <button type="button" className="text-gold-lite hover:text-gold" onClick={() => setAmountStr(formatUnits(free, decimals))}>
+              Max unstake
+            </button>
+          </div>
+        </div>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={amountStr}
+          onChange={(e) => setAmountStr(e.target.value)}
+          placeholder="0.0"
+          className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
+        />
+        {exceedsWalletForStake && amount > 0n && (
+          <p className="text-red-400 text-xs mb-2">Exceeds wallet balance ({formatTokenAmount(wallet, decimals)} {symbol}) — staking will fail.</p>
+        )}
+        {exceedsFreeForUnstake && amount > 0n && (
+          <p className="text-red-400 text-xs mb-2">Exceeds unstakeable balance ({formatTokenAmount(free, decimals)} {symbol}).</p>
+        )}
+        <div className="flex gap-2">
+          {needsApproval ? (
+            <Button variant="ghost" onClick={handleApprove} disabled={isApproving || isApproveConfirming}>
+              {isApproving || isApproveConfirming ? "Approving…" : "Approve"}
+            </Button>
+          ) : (
+            <Button variant="gold" onClick={handleStake} disabled={amount === 0n || exceedsWalletForStake || isStaking || isStakeConfirming}>
+              {isStaking || isStakeConfirming ? "Staking…" : "Stake"}
+            </Button>
+          )}
+          <Button variant="ghost" onClick={handleUnstake} disabled={amount === 0n || exceedsFreeForUnstake || isUnstaking || isUnstakeConfirming}>
+            {isUnstaking || isUnstakeConfirming ? "Unstaking…" : "Unstake"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="border-t border-line pt-3">
+        <Button variant="ghost" onClick={handleClaim} disabled={(pendingWeth === 0n && pendingToken === 0n) || isClaiming || isClaimConfirming}>
+          {isClaiming || isClaimConfirming ? "Claiming…" : "Claim rewards"}
+        </Button>
+        {claimSucceeded && <p className="text-green-lite text-xs mt-2">Rewards claimed ✓</p>}
+      </div>
+
+      <div className="border-t border-line pt-3">
+        <div className="flex justify-between items-baseline mb-1">
+          <label className="text-xs text-muted">Convert pending WETH reward to bonus {symbol} (10% better than TWAP, 7-day lock)</label>
+          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setWethAmountStr(formatUnits(pendingWeth, 18))}>
+            Max
+          </button>
+        </div>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={wethAmountStr}
+          onChange={(e) => setWethAmountStr(e.target.value)}
+          placeholder="0.0"
+          className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
+        />
+        {exceedsPendingForConvert && wethAmount > 0n && (
+          <p className="text-red-400 text-xs mb-2">Exceeds your pending WETH reward ({formatTokenAmount(pendingWeth, 18)}) — this converts reward, not wallet funds.</p>
+        )}
+        {quotedTokens !== undefined && wethAmount > 0n && !exceedsPendingForConvert && (
+          <p className="text-xs text-muted mb-2">≈ {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, locked 7 days</p>
+        )}
+        <Button variant="gold" onClick={handleConvert} disabled={wethAmount === 0n || exceedsPendingForConvert || isConverting || isConvertConfirming}>
+          {isConverting || isConvertConfirming ? "Converting…" : "Convert"}
+        </Button>
+      </div>
+
+      {activeLocks.length > 0 && (
+        <div className="border-t border-line pt-3">
+          <p className="text-xs text-muted mb-2">Locked bonus conversions</p>
+          <div className="space-y-1">
+            {activeLocks.map((lock, i) => (
+              <div key={i} className="flex justify-between text-xs font-mono">
+                <span>{formatTokenAmount(lock.amount, decimals)} {symbol}</span>
+                <span className="text-muted">unlocks {new Date(Number(lock.unlockAt) * 1000).toLocaleDateString()}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-muted">{label}</div>
+      <div className="font-mono text-text">{value}</div>
+    </div>
+  );
+}

@@ -2,7 +2,7 @@
 import { useBurnHistory } from "@/hooks/useBurnHistory";
 import { ChainUiConfig } from "@/config/chains";
 
-function shortenAddress(a: string) { return `${a.slice(0, 6)}…${a.slice(-4)}`; }
+function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
 
 export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; launchId: number | undefined }) {
   const { data: burns, isLoading } = useBurnHistory(launchId);
@@ -24,10 +24,10 @@ export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; lau
           {burns.map((b, i) => (
             <tr key={i} className="border-b border-line/50 last:border-0">
               <td className="px-4 py-3 font-mono text-xs text-muted">{shortenAddress(b.burner)}</td>
-              <td className="px-4 py-3 text-red-400 font-bold">{b.amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+              <td className="px-4 py-3 text-burn font-bold">🔥 {b.amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
               <td className="px-4 py-3 text-muted">{new Date(b.timestamp).toLocaleString()}</td>
               <td className="px-4 py-3">
-                <a href={`${chain.explorerUrl}/tx/${b.txHash}`} target="_blank" rel="noopener noreferrer" className="text-gold-lite hover:text-gold font-mono text-xs">
+                <a href={`${chain.explorerUrl}/tx/${b.txHash}`} target="_blank" rel="noopener noreferrer" className="text-green-lite hover:text-green font-mono text-xs">
                   {b.txHash.slice(0, 10)}…
                 </a>
               </td>

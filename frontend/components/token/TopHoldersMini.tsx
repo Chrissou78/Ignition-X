@@ -2,7 +2,7 @@
 "use client";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
 
-function shortenAddress(a: string) { return `${a.slice(0, 6)}…${a.slice(-4)}`; }
+function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
 
 export function TopHoldersMini({
   launchId,
@@ -21,7 +21,7 @@ export function TopHoldersMini({
         {holders?.map((h, i) => (
           <div key={h.address} className="flex justify-between text-xs">
             <span className="text-muted">{i + 1}. {shortenAddress(h.address)}</span>
-            <span className="text-gold-lite">{h.percentage.toFixed(2)}%</span>
+            <span className="text-green-lite">{h.percentage.toFixed(2)}%</span>
           </div>
         ))}
       </div>

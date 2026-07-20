@@ -35,7 +35,7 @@ export default function LeaderboardPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-32 pb-16">
-        <h1 className="font-display font-black text-2xl mb-6">Builder Leaderboard</h1>
+        <h1 className="font-display font-black uppercase text-2xl mb-6">🏹 Builder Leaderboard</h1>
         {isLoading && <p className="text-muted">Loading…</p>}
         <div className="border border-line rounded-panel bg-grad-panel overflow-hidden">
           <table className="w-full text-sm">
@@ -47,8 +47,8 @@ export default function LeaderboardPage() {
                 <tr key={r.creator} className="border-b border-line/50 last:border-0">
                   <td className="px-4 py-3 text-muted">{i + 1}</td>
                   <td className="px-4 py-3 font-mono text-xs">{shortenAddress(r.creator)}</td>
-                  <td className="px-4 py-3 text-gold-lite">{r.launch_count}</td>
-                  <td className="px-4 py-3 text-red-400">{Number(r.total_burned).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+                  <td className="px-4 py-3 text-green-lite font-mono">{r.launch_count}</td>
+                  <td className="px-4 py-3 text-burn font-mono">🔥 {Number(r.total_burned).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
                 </tr>
               ))}
             </tbody>
