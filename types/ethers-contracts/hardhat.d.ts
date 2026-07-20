@@ -31,15 +31,15 @@ getContractFactory(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | Fact
 getContractFactory(name: 'IUniswapV3Factory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IUniswapV3Factory__factory>
 getContractFactory(name: 'IWETH9', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IWETH9__factory>
 getContractFactory(name: 'IUniswapV3Pool', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IUniswapV3Pool__factory>
-getContractFactory(name: 'IStakingPoolReward', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IStakingPoolReward__factory>
-getContractFactory(name: 'MockFeeLocker', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockFeeLocker__factory>
 getContractFactory(name: 'MockERC20', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockERC20__factory>
 getContractFactory(name: 'MockPositionManager', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockPositionManager__factory>
+getContractFactory(name: 'IStakingPoolReward', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.IStakingPoolReward__factory>
+getContractFactory(name: 'MockFeeLocker', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockFeeLocker__factory>
 getContractFactory(name: 'MockSwapRouter02', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockSwapRouter02__factory>
-getContractFactory(name: 'MockUniswapV3Factory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockUniswapV3Factory__factory>
-getContractFactory(name: 'MockUniswapV3Pool', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockUniswapV3Pool__factory>
 getContractFactory(name: 'WETH9', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.WETH9__factory>
+getContractFactory(name: 'MockUniswapV3Pool', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockUniswapV3Pool__factory>
 getContractFactory(name: 'MockWETH9', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockWETH9__factory>
+getContractFactory(name: 'MockUniswapV3Factory', signerOrOptions?: ethers.Signer | FactoryOptions): Promise<Contracts.MockUniswapV3Factory__factory>
 
   getContractAt(name: 'DisperseFee', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.DisperseFee>
 getContractAt(name: 'FeeLocker', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.FeeLocker>
@@ -62,15 +62,15 @@ getContractAt(name: 'ISwapRouter02', address: string | ethers.Addressable, signe
 getContractAt(name: 'IUniswapV3Factory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IUniswapV3Factory>
 getContractAt(name: 'IWETH9', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IWETH9>
 getContractAt(name: 'IUniswapV3Pool', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IUniswapV3Pool>
-getContractAt(name: 'IStakingPoolReward', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IStakingPoolReward>
-getContractAt(name: 'MockFeeLocker', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockFeeLocker>
 getContractAt(name: 'MockERC20', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockERC20>
 getContractAt(name: 'MockPositionManager', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockPositionManager>
+getContractAt(name: 'IStakingPoolReward', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.IStakingPoolReward>
+getContractAt(name: 'MockFeeLocker', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockFeeLocker>
 getContractAt(name: 'MockSwapRouter02', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockSwapRouter02>
-getContractAt(name: 'MockUniswapV3Factory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockUniswapV3Factory>
-getContractAt(name: 'MockUniswapV3Pool', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockUniswapV3Pool>
 getContractAt(name: 'WETH9', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.WETH9>
+getContractAt(name: 'MockUniswapV3Pool', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockUniswapV3Pool>
 getContractAt(name: 'MockWETH9', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockWETH9>
+getContractAt(name: 'MockUniswapV3Factory', address: string | ethers.Addressable, signer?: ethers.Signer): Promise<Contracts.MockUniswapV3Factory>
 
   deployContract(name: 'DisperseFee', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.DisperseFee>
 deployContract(name: 'FeeLocker', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.FeeLocker>
@@ -93,15 +93,15 @@ deployContract(name: 'ISwapRouter02', signerOrOptions?: ethers.Signer | DeployCo
 deployContract(name: 'IUniswapV3Factory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Factory>
 deployContract(name: 'IWETH9', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IWETH9>
 deployContract(name: 'IUniswapV3Pool', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Pool>
-deployContract(name: 'IStakingPoolReward', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IStakingPoolReward>
-deployContract(name: 'MockFeeLocker', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockFeeLocker>
 deployContract(name: 'MockERC20', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockERC20>
 deployContract(name: 'MockPositionManager', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockPositionManager>
+deployContract(name: 'IStakingPoolReward', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IStakingPoolReward>
+deployContract(name: 'MockFeeLocker', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockFeeLocker>
 deployContract(name: 'MockSwapRouter02', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockSwapRouter02>
-deployContract(name: 'MockUniswapV3Factory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Factory>
-deployContract(name: 'MockUniswapV3Pool', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Pool>
 deployContract(name: 'WETH9', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.WETH9>
+deployContract(name: 'MockUniswapV3Pool', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Pool>
 deployContract(name: 'MockWETH9', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockWETH9>
+deployContract(name: 'MockUniswapV3Factory', signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Factory>
 
   deployContract(name: 'DisperseFee', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.DisperseFee>
 deployContract(name: 'FeeLocker', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.FeeLocker>
@@ -124,15 +124,15 @@ deployContract(name: 'ISwapRouter02', args: any[], signerOrOptions?: ethers.Sign
 deployContract(name: 'IUniswapV3Factory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Factory>
 deployContract(name: 'IWETH9', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IWETH9>
 deployContract(name: 'IUniswapV3Pool', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IUniswapV3Pool>
-deployContract(name: 'IStakingPoolReward', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IStakingPoolReward>
-deployContract(name: 'MockFeeLocker', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockFeeLocker>
 deployContract(name: 'MockERC20', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockERC20>
 deployContract(name: 'MockPositionManager', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockPositionManager>
+deployContract(name: 'IStakingPoolReward', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.IStakingPoolReward>
+deployContract(name: 'MockFeeLocker', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockFeeLocker>
 deployContract(name: 'MockSwapRouter02', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockSwapRouter02>
-deployContract(name: 'MockUniswapV3Factory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Factory>
-deployContract(name: 'MockUniswapV3Pool', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Pool>
 deployContract(name: 'WETH9', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.WETH9>
+deployContract(name: 'MockUniswapV3Pool', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Pool>
 deployContract(name: 'MockWETH9', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockWETH9>
+deployContract(name: 'MockUniswapV3Factory', args: any[], signerOrOptions?: ethers.Signer | DeployContractOptions): Promise<Contracts.MockUniswapV3Factory>
 
     // default types
     getContractFactory(

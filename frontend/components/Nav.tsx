@@ -41,7 +41,6 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   const navLinks = (
     <>
-      <FeatureLink feature="create" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Launch a token</FeatureLink>
       <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
       <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
       <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Disperse</FeatureLink>

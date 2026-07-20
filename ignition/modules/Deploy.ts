@@ -12,6 +12,11 @@ export default buildModule("HoodXchangeDeploy", (m) => {
   const disperseFlatFee = m.getParameter("disperseFlatFee");
   const disperseTransferGasLimit = m.getParameter("disperseTransferGasLimit");
 
+  // LaunchFactory's constructor takes a 7th arg (stakingPoolFactory) since the
+  // V4 update wired per-launch StakingPool deployment through it — deploy it
+  // first so its address exists to pass in.
+  const stakingPoolFactory = m.contract("StakingPoolFactory", []);
+
   const launchFactory = m.contract("LaunchFactory", [
     uniswapFactory,
     positionManager,
@@ -19,6 +24,7 @@ export default buildModule("HoodXchangeDeploy", (m) => {
     admin,
     platformRecipient,
     swapRouter,
+    stakingPoolFactory,
   ]);
 
   const disperseFee = m.contract("DisperseFee", [
@@ -42,5 +48,5 @@ export default buildModule("HoodXchangeDeploy", (m) => {
     admin,
   ]);
 
-  return { launchFactory, disperseFee, platformFeeRouterV2, liquidityFeeRouter };
+  return { launchFactory, stakingPoolFactory, disperseFee, platformFeeRouterV2, liquidityFeeRouter };
 });
