@@ -3,7 +3,6 @@
 /* eslint-disable */
 export * as feeLockerSol from './FeeLocker.sol/index.js';
 export * as liquidityFeeRouterSol from './LiquidityFeeRouter.sol/index.js';
-export * as platformFeeRouterSol from './PlatformFeeRouter.sol/index.js';
 export * as platformFeeRouterV2Sol from './PlatformFeeRouterV2.sol/index.js';
 export * as stakingPoolSol from './StakingPool.sol/index.js';
 export * as interfaces from './interfaces/index.js';

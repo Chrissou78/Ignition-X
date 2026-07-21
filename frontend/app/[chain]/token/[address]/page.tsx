@@ -30,14 +30,11 @@ export default function TokenDetailPage() {
   const tokenAddress = params.address as `0x${string}`;
   const { data: token, isLoading, isError } = useToken(chainConfig, tokenAddress);
 
-  const { projectTokenIsToken0 } = usePoolTokenOrder(
-    token?.pool_address as `0x${string}` | undefined,
-    tokenAddress
-  );
+  const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chainConfig.wethAddress);
 
   const { price, tick } = usePoolPrice(
     token?.pool_address as `0x${string}` | undefined,
-    projectTokenIsToken0 ?? true
+    projectTokenIsToken0
   );
 
   const { data: prices } = useTokenPrices([
@@ -50,7 +47,7 @@ export default function TokenDetailPage() {
   // fetch. Falls back to the seeded launch price when the token is younger
   // than 24h (there's no "24h ago" trade to compare against yet).
   const change24h = useMemo(() => {
-    if (!token || price === null || projectTokenIsToken0 === null) return null;
+    if (!token || price === null) return null;
     const cutoffMs = Date.now() - 24 * 3600 * 1000;
     const launchMs = new Date(token.timestamp).getTime();
     const priorSwaps = token.swaps.filter((s) => new Date(s.timestamp).getTime() <= cutoffMs);
@@ -76,6 +73,16 @@ export default function TokenDetailPage() {
   });
   const ethCollected = wethInPool ? Number(formatEther(wethInPool as bigint)) : null;
 
+  // ERC20Burnable decrements totalSupply() on every burn, so this is already
+  // "supply minus burnt" straight from the token itself — no need to also
+  // read FeeLocker's burn stats and subtract.
+  const { data: circulatingSupply } = useReadContract({
+    address: tokenAddress,
+    abi: erc20Abi,
+    functionName: "totalSupply",
+    query: { enabled: Boolean(tokenAddress) },
+  });
+
   // On-chain metadata is the source of truth for logo/description/socials —
   // it's set once in the LaunchToken constructor and can never drift or be
   // silently lost the way a failed Supabase write could. Banner still comes
@@ -100,8 +107,6 @@ export default function TokenDetailPage() {
       }
     : (token?.launch_metadata ?? null);
 
-  const ready = token && projectTokenIsToken0 !== null;
-
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
@@ -109,7 +114,7 @@ export default function TokenDetailPage() {
         {isLoading && <p className="text-muted">Loading token…</p>}
         {isError && <p role="alert" className="text-red-400">Couldn't load this token.</p>}
 
-        {ready && (
+        {token && (
           <>
             <TokenHeader
               name={token.name}
@@ -119,13 +124,14 @@ export default function TokenDetailPage() {
               timestamp={token.timestamp}
               price={price}
               change24h={change24h}
+              circulatingSupply={circulatingSupply as bigint | undefined}
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
             />
             <MarketCapBar
               marketCapUsd={marketCapUsd}
               tick={tick}
-              projectTokenIsToken0={projectTokenIsToken0!}
+              projectTokenIsToken0={projectTokenIsToken0}
               ethCollected={ethCollected}
               symbol={token.symbol}
             />
@@ -134,16 +140,28 @@ export default function TokenDetailPage() {
               <div className="lg:col-span-2">
                 <PriceChart
                   swaps={token.swaps}
-                  projectTokenIsToken0={projectTokenIsToken0!}
+                  projectTokenIsToken0={projectTokenIsToken0}
                   wethUsdPrice={wethUsdPrice}
                   launchTimestamp={token.timestamp}
                 />
+                {/* Trades/Holders/Chat/Burns sit directly under the chart,
+                    in the same column — mirrors the mockup's layout instead
+                    of running full-width below the whole grid. */}
+                <div className="mt-4">
+                  <TokenTabs
+                    chain={chainConfig}
+                    launchId={token.id}
+                    tokenAddress={tokenAddress}
+                    symbol={token.symbol}
+                    projectTokenIsToken0={projectTokenIsToken0}
+                  />
+                </div>
               </div>
               <div>
                 {/* Buy / Sell / Burn — spontaneous burning is available to
                     any holder, not just the creator. */}
                 <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
-                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0!} />
+                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} />
                 {/* Fee claiming is permissionless under the current
                     FeeLocker.sol — anyone can trigger collectAndDistribute,
                     which routes fees to staking/burn per protocol-level
@@ -156,14 +174,6 @@ export default function TokenDetailPage() {
                 />
               </div>
             </div>
-
-            <TokenTabs
-              chain={chainConfig}
-              launchId={token.id}
-              tokenAddress={tokenAddress}
-              symbol={token.symbol}
-              projectTokenIsToken0={projectTokenIsToken0!}
-            />
           </>
         )}
       </main>

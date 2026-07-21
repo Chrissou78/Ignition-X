@@ -360,9 +360,9 @@ export function BridgePanel() {
       : null;
 
   return (
-    <div className="max-w-md mx-auto rounded-2xl border border-white/10 bg-black/40 p-6 space-y-4">
+    <div className="max-w-md mx-auto rounded-panel border border-line bg-grad-panel p-6 space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">
+        <h2 className="font-display font-bold uppercase tracking-wide text-lg">
           {useSolanaOrigin
             ? "Bridge from Solana"
             : direction === "in"
@@ -372,7 +372,7 @@ export function BridgePanel() {
         {!useSolanaOrigin && (
           <button
             onClick={toggleDirection}
-            className="text-sm px-2 py-1 rounded-lg border border-white/10 text-white/60 hover:text-white"
+            className="text-sm px-2 py-1 rounded-lg border border-line text-muted hover:text-green hover:border-green transition-colors"
             title="Reverse direction"
           >
             ⇄
@@ -382,8 +382,8 @@ export function BridgePanel() {
 
       <button
         onClick={toggleSolanaOrigin}
-        className={`w-full text-sm px-3 py-2 rounded-lg border ${
-          useSolanaOrigin ? "border-green text-green" : "border-white/10 text-white/60"
+        className={`w-full text-sm px-3 py-2 rounded-lg border transition-colors ${
+          useSolanaOrigin ? "border-green text-green" : "border-line text-muted hover:border-green/50"
         }`}
       >
         {useSolanaOrigin ? "◎ Bridging from Solana — switch to EVM chains" : "◎ Bridge from Solana instead"}
@@ -391,9 +391,9 @@ export function BridgePanel() {
 
       {!useSolanaOrigin && (
         <div className="space-y-2">
-          <label className="text-sm text-white/60">{direction === "in" ? "From" : "To"}</label>
+          <label className="text-sm text-muted">{direction === "in" ? "From" : "To"}</label>
           <select
-            className="w-full rounded-lg bg-white/5 border border-white/10 p-2 text-white [&>option]:bg-neutral-900 [&>option]:text-white"
+            className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream outline-none focus:border-green [&>option]:bg-panel [&>option]:text-cream"
             value={externalChainId ?? ""}
             onChange={(e) => {
               setExternalChainId(Number(e.target.value));
@@ -401,7 +401,7 @@ export function BridgePanel() {
             }}
           >
             {chains.map((c) => (
-              <option key={c.chainId} value={c.chainId} className="bg-neutral-900 text-white">
+              <option key={c.chainId} value={c.chainId} className="bg-panel text-cream">
                 {c.name}
               </option>
             ))}
@@ -410,9 +410,9 @@ export function BridgePanel() {
       )}
 
       {useSolanaOrigin && (
-        <div className="rounded-lg bg-white/5 border border-white/10 p-3 text-sm">
+        <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm">
           {solanaConnected ? (
-            <span className="text-green-400">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
+            <span className="text-green-lite">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
           ) : (
             <button onClick={() => setSolanaModalVisible(true)} className="text-green hover:underline">
               Connect Phantom / Solflare
@@ -422,7 +422,7 @@ export function BridgePanel() {
       )}
 
       <div className="space-y-2">
-        <label className="text-sm text-white/60">Asset</label>
+        <label className="text-sm text-muted">Asset</label>
         <div className="flex gap-2 flex-wrap">
           {originTokens.map((t) => (
             <button
@@ -431,8 +431,8 @@ export function BridgePanel() {
                 setSymbol(t.symbol);
                 reset();
               }}
-              className={`px-3 py-1 rounded-lg text-sm border ${
-                symbol === t.symbol ? "border-green text-green" : "border-white/10 text-white/60"
+              className={`px-3 py-1 rounded-lg text-sm border transition-colors ${
+                symbol === t.symbol ? "border-green text-green" : "border-line text-muted hover:border-green/50"
               }`}
             >
               {t.symbol}
@@ -443,8 +443,8 @@ export function BridgePanel() {
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-sm text-white/60">Amount</label>
-          <span className="text-xs text-white/40">
+          <label className="text-sm text-muted">Amount</label>
+          <span className="text-xs text-muted/70">
             {balanceLoading
               ? "Loading balance…"
               : balanceFormatted != null
@@ -468,21 +468,21 @@ export function BridgePanel() {
             reset();
           }}
           placeholder="0.0"
-          className="w-full rounded-lg bg-white/5 border border-white/10 p-2"
+          className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream font-mono outline-none focus:border-green"
         />
       </div>
 
       {useSolanaOrigin && (
         <div className="space-y-2">
-          <label className="text-sm text-white/60">Destination EVM address (Robinhood Chain)</label>
+          <label className="text-sm text-muted">Destination EVM address (Robinhood Chain)</label>
           <input
             type="text"
             value={recipientOverride}
             onChange={(e) => setRecipientOverride(e.target.value)}
             placeholder={address ?? "0x..."}
-            className="w-full rounded-lg bg-white/5 border border-white/10 p-2 font-mono text-sm"
+            className="w-full rounded-lg bg-bg/60 border border-line p-2 font-mono text-sm text-cream outline-none focus:border-green"
           />
-          <p className="text-xs text-white/40">
+          <p className="text-xs text-muted/70">
             Solana wallets don't hold an EVM address — tell us where on Robinhood Chain your funds should land.
           </p>
         </div>
@@ -495,22 +495,22 @@ export function BridgePanel() {
       )}
 
       {quote && (
-        <div className="rounded-lg bg-white/5 p-3 text-sm space-y-1">
+        <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm space-y-1">
           <div className="flex justify-between">
-            <span className="text-white/60">You send</span>
-            <span>{amount} {symbol}</span>
+            <span className="text-muted">You send</span>
+            <span className="font-mono text-cream">{amount} {symbol}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-white/60">Platform fee (0.3%)</span>
-            <span>included in output</span>
+            <span className="text-muted">Platform fee (0.3%)</span>
+            <span className="text-cream">included in output</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-white/60">Estimated fill time</span>
-            <span>~{(quote as any).expectedFillTime ?? (quote as any).estimatedFillTimeSec}s</span>
+            <span className="text-muted">Estimated fill time</span>
+            <span className="font-mono text-cream">~{(quote as any).expectedFillTime ?? (quote as any).estimatedFillTimeSec}s</span>
           </div>
-          <div className="flex justify-between font-medium">
-            <span className="text-white/60">You receive (min.)</span>
-            <span>{outputPreview ?? "—"} {outputToken?.symbol}</span>
+          <div className="flex justify-between font-bold">
+            <span className="text-muted font-normal">You receive (min.)</span>
+            <span className="font-mono text-green-lite">{outputPreview ?? "—"} {outputToken?.symbol}</span>
           </div>
         </div>
       )}
@@ -526,9 +526,9 @@ export function BridgePanel() {
 
       {(txHash || solanaTxSig) && (
         <div className="text-sm space-y-1">
-          {txHash && isConfirming && <p className="text-white/60">Confirming on {originLabel}…</p>}
+          {txHash && isConfirming && <p className="text-muted">Confirming on {originLabel}…</p>}
           {(isConfirmed || solanaTxSig) && (
-            <p className="text-green-400">
+            <p className="text-green-lite">
               Bridge submitted. Funds should arrive on {destinationLabel} shortly.
             </p>
           )}

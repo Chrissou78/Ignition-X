@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ChainBadge } from "@/components/ChainBadge";
+import { formatTokenAmount } from "@/lib/format";
 
 interface Metadata {
   description: string | null;
@@ -36,6 +37,7 @@ export function TokenHeader({
   timestamp,
   price,
   change24h,
+  circulatingSupply,
   metadata,
   metadataLoading = false,
 }: {
@@ -46,6 +48,7 @@ export function TokenHeader({
   timestamp: string;
   price: number | null;
   change24h: number | null;
+  circulatingSupply?: bigint;
   metadata: Metadata | null;
   metadataLoading?: boolean;
 }) {
@@ -120,6 +123,11 @@ export function TokenHeader({
             {change24h != null && (
               <div className={`font-mono font-bold text-base ${up ? "text-green" : "text-down"}`}>
                 {up ? "▲" : "▼"} {Math.abs(change24h).toFixed(1)}% (24h)
+              </div>
+            )}
+            {circulatingSupply !== undefined && (
+              <div className="text-[11.5px] font-mono text-muted mt-1">
+                {formatTokenAmount(circulatingSupply, 18, 0)} <span className="text-muted/70">${symbol} supply</span>
               </div>
             )}
           </div>

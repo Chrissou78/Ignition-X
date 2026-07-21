@@ -7,6 +7,7 @@ import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useWalletProfile } from "@/hooks/useWalletProfile";
 import { useToggleSet } from "@/hooks/useToggleSet";
 import { PageChrome } from "@/components/ui/PageChrome";
+import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
 import { StakingPanel } from "@/components/profile/StakingPanel";
 
@@ -23,16 +24,25 @@ export default function ProfilePage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-32 pb-16 space-y-10">
-        {!isConnected && <p className="text-muted">Connect your wallet to see your profile.</p>}
+        <div className="text-center">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Your wallet</div>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Profile</h1>
+        </div>
+
+        {!isConnected && (
+          <div className="text-center py-16 border border-line rounded-panel bg-grad-panel">
+            <p className="text-muted">Connect your wallet to see your profile.</p>
+          </div>
+        )}
         {isConnected && (
           <>
-            <section>
-              <h2 className="font-display font-bold text-xl mb-4">Projects you've created</h2>
+            <Reveal>
+              <h2 className="font-display font-bold uppercase tracking-wide text-xl mb-4">Projects you've created</h2>
               {isLoading && <p className="text-muted text-sm">Loading…</p>}
               {!isLoading && created.length === 0 && <p className="text-muted text-sm">You haven't launched anything yet.</p>}
               <div className="space-y-4">
                 {created.map((l) => (
-                  <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4">
+                  <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-200 hover:border-green/50">
                     <div className="flex items-center justify-between">
                       <Link href={`/${chainConfig.slug}/token/${l.token_address}`} className="font-bold hover:text-green">
                         {l.name} <span className="text-green">${l.symbol}</span>
@@ -47,14 +57,14 @@ export default function ProfilePage() {
                   </div>
                 ))}
               </div>
-            </section>
+            </Reveal>
 
-            <section>
-              <h2 className="font-display font-bold text-xl mb-4">Projects you're invested in</h2>
+            <Reveal delayMs={80}>
+              <h2 className="font-display font-bold uppercase tracking-wide text-xl mb-4">Projects you're invested in</h2>
               {!isLoading && invested.length === 0 && <p className="text-muted text-sm">No holdings found yet.</p>}
               <div className="space-y-2">
                 {invested.map((h) => (
-                  <div key={h.launch_id} className="border border-line rounded-panel bg-grad-panel p-3">
+                  <div key={h.launch_id} className="border border-line rounded-panel bg-grad-panel p-3 transition-all duration-200 hover:border-green/50">
                     <div className="flex justify-between items-center">
                       <Link href={`/${chainConfig.slug}/token/${h.token_address}`}
                         className="flex-1 flex justify-between items-center hover:text-green transition-colors">
@@ -73,7 +83,7 @@ export default function ProfilePage() {
                   </div>
                 ))}
               </div>
-            </section>
+            </Reveal>
           </>
         )}
       </main>

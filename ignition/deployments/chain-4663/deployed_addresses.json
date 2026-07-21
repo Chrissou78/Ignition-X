@@ -1,6 +1,7 @@
 {
-  "HoodXchangeDeploy#LaunchFactory": "0xb735Cc26f0DC03373cE0d5518752f75964F783a7",
-  "HoodXchangeDeploy#PlatformFeeRouterV2": "0x82ba2c1083E748f3A9b280A57D5047Ac57a468a9",
-  "HoodXchangeDeploy#DisperseFee": "0xcEfc3Bc6950A67B8Ab8ecD20EB9d93f84B8EaB56",
-  "HoodXchangeDeploy#LiquidityFeeRouter": "0x367677ABe0c895A772A2Ab0D2e97AFBae84A319a"
+  "HoodXchangeDeploy#DisperseFee": "0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361",
+  "HoodXchangeDeploy#LiquidityFeeRouter": "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
+  "HoodXchangeDeploy#PlatformFeeRouterV2": "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
+  "HoodXchangeDeploy#StakingPoolFactory": "0x48EB71Cd23210F51fe049e3a2F59bF73488192D8",
+  "HoodXchangeDeploy#LaunchFactory": "0x1b28feDC889044fE937e3cbC02586D33bC6044Dd"
 }

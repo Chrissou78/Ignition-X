@@ -338,9 +338,14 @@ export default function StakePage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-4">
+        <div className="text-center mb-2">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Advanced · V3 liquidity</div>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Provide Liquidity</h1>
+          <p className="text-muted text-sm mt-2">
+            Add concentrated or full-range liquidity to any token's Uniswap V3 pool on {chainConfig.name}.
+          </p>
+        </div>
         <Panel>
-          <h1 className="font-display uppercase text-2xl text-green-lite mb-4">Provide Liquidity (V3)</h1>
-
           <label className="text-sm text-muted block mb-1">Project token</label>
           <div className="mb-4">
             <TokenSelector chain={chainConfig} value={projectToken} onSelect={setProjectToken} />

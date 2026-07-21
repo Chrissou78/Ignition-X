@@ -118,11 +118,14 @@ export default function DisperseTokensPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-6">
-        <h1 className="font-display font-black uppercase text-2xl">Disperse tokens</h1>
-        <p className="text-muted text-sm">
-          Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses in one transaction.
-          A {feeQuery.data !== undefined ? (Number(fee) / 1e18).toFixed(6) : "—"} fee is added on top.
-        </p>
+        <div className="text-center">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Batch send · one transaction</div>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Disperse tokens</h1>
+          <p className="text-muted text-sm mt-2">
+            Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses in one transaction.
+            A {feeQuery.data !== undefined ? (Number(fee) / 1e18).toFixed(6) : "—"} fee is added on top.
+          </p>
+        </div>
 
         <Panel>
           <div className="flex gap-3 mb-4">

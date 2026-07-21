@@ -372,9 +372,19 @@ export default function SwapPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-4">
+        <div className="text-center mb-2">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Trade instantly</div>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
+            {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}
+          </h1>
+          <p className="text-muted text-sm mt-2">
+            Best route across every pool, wrap/unwrap and multi-hop handled automatically.
+          </p>
+        </div>
+
         <AdBanner chainId={chainConfig.chainId} />
 
-        <div className="rounded-2xl border border-white/10 bg-black/40 p-6 space-y-4">
+        <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
           <PriceChart
             poolAddress={hasPool && !isWrapPair ? (poolAddress as `0x${string}`) : undefined}
             projectTokenIsToken0={projectTokenIsToken0}
@@ -382,29 +392,27 @@ export default function SwapPage() {
             chainSlug={chainConfig.slug}
           />
           {slot0 && (
-            <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-white/10 pt-3">
-              <div><span className="text-white/60">Current tick</span><div className="font-mono text-white">{slot0[1]}</div></div>
-              <div><span className="text-white/60">Fee tier</span><div className="font-mono text-white">{(activeFee / 10000).toFixed(2)}%</div></div>
+            <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-line pt-3">
+              <div><span className="text-muted">Current tick</span><div className="font-mono text-cream">{slot0[1]}</div></div>
+              <div><span className="text-muted">Fee tier</span><div className="font-mono text-cream">{(activeFee / 10000).toFixed(2)}%</div></div>
             </div>
           )}
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-black/40 p-6 space-y-4">
-          <h1 className="font-display uppercase text-2xl text-green mb-4">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}</h1>
-
-          <div className="border border-white/10 rounded-xl p-3 mb-3">
+        <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
+          <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-xs text-white/60">You pay</span>
+              <span className="text-xs text-muted">You pay</span>
               <TokenSelector chain={chainConfig} value={tokenIn} onSelect={setTokenIn} />
             </div>
             <input
-              className="w-full bg-transparent text-2xl outline-none"
+              className="w-full bg-transparent text-2xl outline-none font-mono"
               placeholder="0.0"
               value={amountIn}
               onChange={(e) => setAmountIn(e.target.value)}
             />
             {(usdIn || wrapUsd) && (
-              <div className="text-xs text-white/60 mt-1">{isWrapPair ? wrapUsd : usdIn}</div>
+              <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdIn}</div>
             )}
             <div className="flex gap-2 mt-2">
               {[10, 25, 50].map((pct) => (
@@ -413,7 +421,7 @@ export default function SwapPage() {
                   type="button"
                   onClick={() => setPercentAmount(pct)}
                   disabled={!tokenIn || tokenInBalance === 0n}
-                  className="text-xs px-2 py-1 rounded-md border border-white/10 text-white/60 hover:border-green hover:text-green disabled:opacity-40"
+                  className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
                 >
                   {pct}%
                 </button>
@@ -422,7 +430,7 @@ export default function SwapPage() {
                 type="button"
                 onClick={() => setPercentAmount(100)}
                 disabled={!tokenIn || tokenInBalance === 0n}
-                className="text-xs px-2 py-1 rounded-md border border-white/10 text-white/60 hover:border-green hover:text-green disabled:opacity-40"
+                className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
               >
                 MAX
               </button>
@@ -434,25 +442,25 @@ export default function SwapPage() {
               type="button"
               onClick={flipTokens}
               disabled={!tokenIn || !tokenOut}
-              className="bg-black/60 border border-white/10 rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
+              className="bg-bg border border-line rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
               ↓↑
             </button>
           </div>
 
-          <div className="border border-white/10 rounded-xl p-3 mb-3">
+          <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-xs text-white/60">You receive</span>
+              <span className="text-xs text-muted">You receive</span>
               <TokenSelector chain={chainConfig} value={tokenOut} onSelect={setTokenOut} />
             </div>
-            <div className="text-2xl text-white/60">
+            <div className="text-2xl text-muted font-mono">
               {isWrapPair
                 ? (amountIn || "0.0")
                 : (netOut > 0n ? formatTokenAmount(netOut, tokenOut?.decimals ?? 18, 6) : "0.0")}
             </div>
             {(usdOut || wrapUsd) && (
-              <div className="text-xs text-white/60 mt-1">{isWrapPair ? wrapUsd : usdOut}</div>
+              <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdOut}</div>
             )}
           </div>
 
@@ -463,20 +471,20 @@ export default function SwapPage() {
           )}
 
           {!isWrapPair && rate !== null && tokenIn && tokenOut && (
-            <p className="text-xs text-white/60 mb-2">
+            <p className="text-xs text-muted mb-2">
               1 {tokenIn.symbol} ≈ {formatNumber(rate, 6)} {tokenOut.symbol}
               {usdTokenIn && ` (≈ ${usdTokenIn})`}
             </p>
           )}
 
           {isWrapPair && (
-            <p className="text-xs text-white/60 mb-2">
+            <p className="text-xs text-muted mb-2">
               1:1 conversion, no slippage, no platform fee — this calls the WETH contract directly.
             </p>
           )}
 
           {!isWrapPair && feeBps !== undefined && grossOut > 0n && (
-            <div className="text-xs text-white/60 mb-4 space-y-0.5">
+            <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>
                 Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
                 {usdFee && ` (${usdFee})`}
@@ -506,7 +514,7 @@ export default function SwapPage() {
             </Button>
           )}
 
-          {isSuccess && <p className="text-green-400 text-sm mt-3">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"} confirmed.</p>}
+          {isSuccess && <p className="text-green-lite text-sm mt-3">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"} confirmed.</p>}
         </div>
       </main>
     </PageChrome>

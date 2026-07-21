@@ -14,6 +14,7 @@ export default function BridgePage() {
 
       <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
         <div className="mb-8 text-center">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Cross-chain · via Across</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl mb-3">
             Bridge <span className="text-green">Robinhood Chain</span>
           </h1>
