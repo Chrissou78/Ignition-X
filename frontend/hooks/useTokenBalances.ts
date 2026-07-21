@@ -6,12 +6,12 @@ import { TokenListEntry } from "@/hooks/useTokenList";
 // Batches a balanceOf multicall for every ERC-20 in the list plus one native balance
 // read, instead of firing a separate RPC call per row — keeps the dropdown fast even
 // as the token list grows.
-export function useTokenBalances(tokens: TokenListEntry[]): Record<string, bigint> {
+export function useTokenBalances(tokens: TokenListEntry[], chainId?: number): Record<string, bigint> {
   const { address } = useAccount();
   const nativeToken = tokens.find((t) => t.isNative) ?? null;
   const erc20Tokens = useMemo(() => tokens.filter((t) => !t.isNative), [tokens]);
 
-  const nativeBal = useBalance({ address, query: { enabled: !!nativeToken && !!address } });
+  const nativeBal = useBalance({ address, chainId, query: { enabled: !!nativeToken && !!address } });
 
   const { data: erc20Data } = useReadContracts({
     contracts: address
@@ -20,6 +20,7 @@ export function useTokenBalances(tokens: TokenListEntry[]): Record<string, bigin
           abi: erc20Abi,
           functionName: "balanceOf" as const,
           args: [address] as const,
+          chainId,
         }))
       : [],
     query: { enabled: !!address && erc20Tokens.length > 0 },

@@ -82,23 +82,27 @@ export default function CreateTokenPage() {
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
 
-  const ethBalance = useBalance({ address: sender, query: { enabled: Boolean(sender) } });
+  const ethBalance = useBalance({ address: sender, chainId: chainConfig?.chainId, query: { enabled: Boolean(sender) } });
 
   const launchFeeQuery = useReadContract({
     address: chainConfig?.factoryAddress, abi: launchFactoryAbi, functionName: "launchFee",
+    chainId: chainConfig?.chainId,
     query: { enabled: Boolean(chainConfig) },
   });
   const minBalanceQuery = useReadContract({
     address: chainConfig?.factoryAddress, abi: launchFactoryAbi, functionName: "minWalletBalance",
+    chainId: chainConfig?.chainId,
     query: { enabled: Boolean(chainConfig) },
   });
   const cooldownQuery = useReadContract({
     address: chainConfig?.factoryAddress, abi: launchFactoryAbi, functionName: "launchCooldown",
+    chainId: chainConfig?.chainId,
     query: { enabled: Boolean(chainConfig) },
   });
   const lastLaunchQuery = useReadContract({
     address: chainConfig?.factoryAddress, abi: launchFactoryAbi, functionName: "lastLaunchAt",
     args: sender ? [sender] : undefined,
+    chainId: chainConfig?.chainId,
     query: { enabled: Boolean(chainConfig) && Boolean(sender) },
   });
 
@@ -232,6 +236,7 @@ export default function CreateTokenPage() {
         // price for anyone to have sandwiched.
         args: [name.trim(), symbol.trim(), firstBuyWei, 0n, info],
         value: totalRequired,
+        chainId: chainConfig.chainId,
       });
       setSubmittedHash(hash);
     } catch (err: any) {
@@ -262,7 +267,7 @@ export default function CreateTokenPage() {
               <label className="text-sm text-muted block mb-1">Token name</label>
               <input
                 className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
-                placeholder="e.g. Cash Cat"
+                placeholder="e.g. Hood X"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={Boolean(submittedHash)}
@@ -273,7 +278,7 @@ export default function CreateTokenPage() {
               <label className="text-sm text-muted block mb-1">Ticker (max 12 characters)</label>
               <input
                 className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono uppercase"
-                placeholder="e.g. CASHCAT"
+                placeholder="e.g. $HOODX"
                 value={symbol}
                 maxLength={12}
                 onChange={(e) => setSymbol(e.target.value)}

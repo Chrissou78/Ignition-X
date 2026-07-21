@@ -34,7 +34,8 @@ export default function TokenDetailPage() {
 
   const { price, tick } = usePoolPrice(
     token?.pool_address as `0x${string}` | undefined,
-    projectTokenIsToken0
+    projectTokenIsToken0,
+    chainConfig.chainId
   );
 
   const { data: prices } = useTokenPrices([
@@ -69,6 +70,7 @@ export default function TokenDetailPage() {
     abi: erc20Abi,
     functionName: "balanceOf",
     args: token?.pool_address ? [token.pool_address as `0x${string}`] : undefined,
+    chainId: chainConfig.chainId,
     query: { enabled: !!token?.pool_address },
   });
   const ethCollected = wethInPool ? Number(formatEther(wethInPool as bigint)) : null;
@@ -80,6 +82,7 @@ export default function TokenDetailPage() {
     address: tokenAddress,
     abi: erc20Abi,
     functionName: "totalSupply",
+    chainId: chainConfig.chainId,
     query: { enabled: Boolean(tokenAddress) },
   });
 
@@ -91,6 +94,7 @@ export default function TokenDetailPage() {
     address: tokenAddress,
     abi: launchTokenAbi,
     functionName: "getTokenInfo",
+    chainId: chainConfig.chainId,
     query: { enabled: Boolean(tokenAddress) },
   });
 

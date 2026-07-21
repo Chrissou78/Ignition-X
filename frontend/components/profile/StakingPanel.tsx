@@ -28,6 +28,7 @@ export function StakingPanel({
     abi: launchFactoryAbi,
     functionName: "stakingPoolOf",
     args: [tokenAddress],
+    chainId: chain.chainId,
     query: { enabled: !!tokenAddress },
   });
 
@@ -38,6 +39,7 @@ export function StakingPanel({
     abi: stakingPoolAbi,
     functionName: "userInfo",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: hasPool && !!address },
   });
 
@@ -46,6 +48,7 @@ export function StakingPanel({
     abi: stakingPoolAbi,
     functionName: "pendingRewards",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: hasPool && !!address },
   });
 
@@ -54,6 +57,7 @@ export function StakingPanel({
     abi: stakingPoolAbi,
     functionName: "freeBalance",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: hasPool && !!address },
   });
 
@@ -62,6 +66,7 @@ export function StakingPanel({
     abi: stakingPoolAbi,
     functionName: "lockHead",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: hasPool && !!address },
   });
 
@@ -70,6 +75,7 @@ export function StakingPanel({
     abi: stakingPoolAbi,
     functionName: "getLocks",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: hasPool && !!address },
   });
 
@@ -84,6 +90,7 @@ export function StakingPanel({
     abi: erc20Abi,
     functionName: "balanceOf",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: !!address },
   });
 
@@ -92,6 +99,7 @@ export function StakingPanel({
     abi: erc20Abi,
     functionName: "allowance",
     args: address && poolAddress ? [address, poolAddress as `0x${string}`] : undefined,
+    chainId: chain.chainId,
     query: { enabled: hasPool && !!address },
   });
 
@@ -193,6 +201,7 @@ export function StakingPanel({
     abi: stakingPoolAbi,
     functionName: "quoteBonusTokens",
     args: [wethAmount],
+    chainId: chain.chainId,
     query: { enabled: hasPool && wethAmount > 0n },
   });
 

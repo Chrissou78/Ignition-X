@@ -27,14 +27,14 @@ export function useTokenMarketCaps(
 
   const { data: slot0Results } = useReadContracts({
     contracts: chain
-      ? poolAddresses.map((addr) => ({ address: addr, abi: poolAbi, functionName: "slot0" as const }))
+      ? poolAddresses.map((addr) => ({ address: addr, abi: poolAbi, functionName: "slot0" as const, chainId: chain.chainId }))
       : [],
     query: { enabled: !!chain && poolAddresses.length > 0, refetchInterval: 15000 },
   });
 
   const { data: token0Results } = useReadContracts({
     contracts: chain
-      ? poolAddresses.map((addr) => ({ address: addr, abi: poolAbi, functionName: "token0" as const }))
+      ? poolAddresses.map((addr) => ({ address: addr, abi: poolAbi, functionName: "token0" as const, chainId: chain.chainId }))
       : [],
     query: { enabled: !!chain && poolAddresses.length > 0 },
   });

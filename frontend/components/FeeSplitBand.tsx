@@ -12,7 +12,7 @@ import { Reveal } from "@/components/ui/Reveal";
 /// honest about there being two independent splits (project token, and ETH)
 /// rather than forcing a single fictional 3-way split.
 export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
-  const contractBase = { address: chain.feeLockerAddress, abi: feeLockerAbi } as const;
+  const contractBase = { address: chain.feeLockerAddress, abi: feeLockerAbi, chainId: chain.chainId } as const;
 
   const { data } = useReadContracts({
     contracts: [

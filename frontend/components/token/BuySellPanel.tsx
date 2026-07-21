@@ -54,13 +54,14 @@ export function BuySellPanel({
     }
   };
 
-  const nativeBalance = useBalance({ address, query: { enabled: isBuy && !!address } });
+  const nativeBalance = useBalance({ address, chainId: chain.chainId, query: { enabled: isBuy && !!address } });
 
   const { data: tokenBalance, refetch: refetchTokenBalance } = useReadContract({
     address: tokenAddress,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: address ? [address] : undefined,
+    chainId: chain.chainId,
     query: { enabled: !isBuy && !!address },
   });
 
@@ -73,6 +74,7 @@ export function BuySellPanel({
     abi: erc20Abi,
     functionName: "allowance",
     args: address ? [address, routerAddress] : undefined,
+    chainId: chain.chainId,
     query: { enabled: !isBuy && !!address },
   });
 
@@ -144,6 +146,7 @@ export function BuySellPanel({
       fee: POOL_FEE,
       sqrtPriceLimitX96: 0n,
     }],
+    chainId: chain.chainId,
     query: { enabled: debouncedAmountWei > 0n },
   });
 

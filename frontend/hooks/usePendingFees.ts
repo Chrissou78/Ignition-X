@@ -13,6 +13,7 @@ export function usePendingFees(
     address: chain?.factoryAddress,
     abi: launchFactoryAbi,
     functionName: "feeLocker",
+    chainId: chain?.chainId,
     query: { enabled: !!chain },
   });
 
@@ -21,6 +22,7 @@ export function usePendingFees(
     abi: feeLockerAbi,
     functionName: "positions",
     args: positionId !== undefined ? [BigInt(positionId)] : undefined,
+    chainId: chain?.chainId,
     query: { enabled: !!feeLockerAddress && positionId !== undefined },
   });
 
@@ -37,6 +39,7 @@ export function usePendingFees(
       amount1Max: MAX_UINT128,
     }] : undefined,
     account: feeLockerAddress as `0x${string}` | undefined,
+    chainId: chain?.chainId,
     query: {
       enabled: !!feeLockerAddress && tokenId !== undefined && projectTokenIsToken0 !== null,
       refetchInterval: 20000,

@@ -4,12 +4,14 @@ import { tickToPrice } from "@/lib/uniswapMath";
 
 export function usePoolPrice(
   poolAddress: `0x${string}` | undefined,
-  projectTokenIsToken0: boolean
+  projectTokenIsToken0: boolean,
+  chainId?: number
 ) {
   const { data, isLoading, isError } = useReadContract({
     address: poolAddress,
     abi: poolAbi,
     functionName: "slot0",
+    chainId,
     query: {
       enabled: Boolean(poolAddress),
       refetchInterval: 6000,

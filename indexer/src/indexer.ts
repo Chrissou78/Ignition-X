@@ -83,7 +83,13 @@ async function indexChain(cfg: (typeof chains)[number]) {
         // computed here once instead of every client re-deriving it via an RPC call.
         project_token_is_token0: BigInt(getAddress(token)) < BigInt(getAddress(cfg.wethAddress)),
       },
-      { onConflict: "chain_id,position_id" }
+      // token_address, not position_id: positionId resets to 0 on every fresh
+      // LaunchFactory deploy, so keying on (chain_id, position_id) collides
+      // with — and silently overwrites — a launch from a prior factory
+      // generation the moment a new factory's counter reaches the same
+      // number. token_address is a fresh CREATE2 deploy every time and can
+      // never collide across factory generations.
+      { onConflict: "chain_id,token_address" }
     );
     if (error) console.error(`[${cfg.slug}] launch upsert error:`, error);
   }
@@ -114,20 +120,24 @@ async function indexChain(cfg: (typeof chains)[number]) {
     const block = await client.getBlock({ blockNumber: log.blockNumber! });
 
     if (log.eventName === "PositionLocked") {
-      const { positionId, creator } = log.args as any;
+      const { positionId } = log.args as any;
       const { data: launch } = await supabase
         .from("launches")
-        .select("id")
+        .select("id, creator")
         .eq("chain_id", chainRow.id)
         .eq("position_id", (positionId as bigint).toString())
         .maybeSingle();
       if (!launch) continue;
 
+      // FeeLocker no longer tracks a per-position creator/recipient (fees
+      // route entirely to burn/staking now) — these columns are unused by
+      // the frontend today, so we just mirror the launch's own creator
+      // instead of the previously-mislabeled stakingPool address.
       const { error } = await supabase.from("fee_locker_positions").upsert(
         {
           launch_id: launch.id,
-          creator_owner: getAddress(creator),
-          creator_recipient: getAddress(creator),
+          creator_owner: launch.creator,
+          creator_recipient: launch.creator,
         },
         { onConflict: "launch_id" }
       );

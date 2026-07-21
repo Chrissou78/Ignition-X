@@ -48,6 +48,7 @@ export default function DisperseTokensPage() {
     address: mode === "token" && isAddress(tokenAddress) ? (tokenAddress as `0x${string}`) : undefined,
     abi: erc20Abi,
     functionName: "decimals",
+    chainId: chainConfig?.chainId,
     query: { enabled: mode === "token" && isAddress(tokenAddress) },
   });
   const effectiveDecimals = mode === "token" ? (tokenDecimalsQuery.data as number | undefined) ?? 18 : 18;
@@ -62,6 +63,7 @@ export default function DisperseTokensPage() {
     address: chainConfig?.disperseAddress,
     abi: disperseAbi,
     functionName: "flatFee",
+    chainId: chainConfig?.chainId,
     query: { enabled: Boolean(chainConfig) },
   });
   const fee = (feeQuery.data as bigint | undefined) ?? 0n;
@@ -71,6 +73,7 @@ export default function DisperseTokensPage() {
     abi: erc20Abi,
     functionName: "allowance",
     args: sender && chainConfig ? [sender, chainConfig.disperseAddress] : undefined,
+    chainId: chainConfig?.chainId,
     query: { enabled: mode === "token" && isAddress(tokenAddress) && Boolean(sender) && Boolean(chainConfig) },
   });
   const allowance = (allowanceQuery.data as bigint | undefined) ?? 0n;
@@ -88,6 +91,7 @@ export default function DisperseTokensPage() {
       abi: erc20Abi,
       functionName: "approve",
       args: [chainConfig!.disperseAddress, totalAmount + fee],
+      chainId: chainConfig!.chainId,
     });
   }
 
@@ -103,6 +107,7 @@ export default function DisperseTokensPage() {
         functionName: "disperseEther",
         args: [recipients, amounts],
         value: totalAmount + fee,
+        chainId: chainConfig!.chainId,
       });
     } else {
       writeContract({
@@ -110,6 +115,7 @@ export default function DisperseTokensPage() {
         abi: disperseAbi,
         functionName: "disperseToken",
         args: [tokenAddress as `0x${string}`, recipients, amounts],
+        chainId: chainConfig!.chainId,
       });
     }
   }

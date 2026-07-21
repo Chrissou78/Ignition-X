@@ -40,6 +40,7 @@ export function ClaimFeesPanel({
     abi: feeLockerAbi,
     functionName: "getPositionStats",
     args: positionIdBigInt !== undefined ? [positionIdBigInt] : undefined,
+    chainId: chain.chainId,
     query: { enabled: positionIdBigInt !== undefined },
   });
 

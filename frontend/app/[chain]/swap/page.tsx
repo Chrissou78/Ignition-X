@@ -53,7 +53,7 @@ export default function SwapPage() {
     }
   }, [tokenList, nativeEntry, wethEntry]);
 
-  const tokenInBalance = useTokenBalance(tokenIn);
+  const tokenInBalance = useTokenBalance(tokenIn, chainConfig?.chainId);
 
   // Only for pool discovery / quoting — Uniswap pools only ever exist against
   // the real WETH contract, never against our UI's native-ETH placeholder address.
@@ -88,6 +88,7 @@ export default function SwapPage() {
             tokenOut.isNative ? chainConfig.wethAddress : tokenOut.address,
             fee,
           ] as const,
+          chainId: chainConfig.chainId,
         }))
       : [],
     query: { enabled: !!tokenIn && !!tokenOut && !!chainConfig && !isWrapPair },
@@ -112,6 +113,7 @@ export default function SwapPage() {
       address: c.pool,
       abi: poolAbi,
       functionName: "liquidity" as const,
+      chainId: chainConfig?.chainId,
     })),
     query: { enabled: candidatePools.length > 0 },
   });
@@ -135,6 +137,7 @@ export default function SwapPage() {
 
   const { data: slot0 } = useReadContract({
     address: poolAddress as `0x${string}`, abi: poolAbi, functionName: "slot0",
+    chainId: chainConfig?.chainId,
     query: { enabled: hasPool && !isWrapPair, refetchInterval: 6000 },
   });
 
@@ -163,6 +166,7 @@ export default function SwapPage() {
     address: chainConfig?.platformFeeRouterV2Address,
     abi: platformFeeRouterV2Abi,
     functionName: "swapFeeBps",
+    chainId: chainConfig?.chainId,
     query: { enabled: !!chainConfig?.platformFeeRouterV2Address && !isWrapPair },
   });
 
@@ -258,6 +262,7 @@ export default function SwapPage() {
     abi: erc20Abi,
     functionName: "allowance",
     args: address && routerV2 ? [address, routerV2] : undefined,
+    chainId: chainConfig?.chainId,
     query: { enabled: !isEthIn && !isWrapPair && !!tokenIn && !!address && !!routerV2 },
   });
 
@@ -271,12 +276,13 @@ export default function SwapPage() {
   }, [isApproveSuccess, refetchAllowance]);
 
   const handleApprove = () => {
-    if (!tokenIn || !routerV2) return;
+    if (!tokenIn || !routerV2 || !chainConfig) return;
     writeApprove({
       address: tokenIn.address,
       abi: erc20Abi,
       functionName: "approve",
       args: [routerV2, parsedAmountIn],
+      chainId: chainConfig.chainId,
     });
   };
 
@@ -295,12 +301,14 @@ export default function SwapPage() {
           // it only guards the router's own fee-liquidation leg, not user funds.
           args: [route.path, minOut, feeLiquidationPath, 0n],
           value: parsedAmountIn,
+          chainId: chainConfig.chainId,
         });
       } else {
         writeContract({
           address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactETHForToken",
           args: [tokenOut.address, route.fees[0], minOut, feeLiquidationPath, 0n],
           value: parsedAmountIn,
+          chainId: chainConfig.chainId,
         });
       }
     } else if (tokenOut.isNative) {
@@ -308,11 +316,13 @@ export default function SwapPage() {
         writeContract({
           address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForETHMultihop",
           args: [route.path, tokenIn.address, parsedAmountIn, minOut],
+          chainId: chainConfig.chainId,
         });
       } else {
         writeContract({
           address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForETH",
           args: [tokenIn.address, route.fees[0], parsedAmountIn, minOut],
+          chainId: chainConfig.chainId,
         });
       }
     } else {
@@ -322,6 +332,7 @@ export default function SwapPage() {
       writeContract({
         address: routerV2, abi: platformFeeRouterV2Abi, functionName: "swapExactTokenForTokenMultihop",
         args: [route.path, tokenIn.address, parsedAmountIn, minOut, feeLiquidationPath, 0n],
+        chainId: chainConfig.chainId,
       });
     }
   };
@@ -329,9 +340,9 @@ export default function SwapPage() {
   const handleWrap = () => {
     if (!chainConfig || parsedAmountIn === 0n) return;
     if (isWrapping) {
-      writeContract({ address: chainConfig.wethAddress, abi: wethAbi, functionName: "deposit", value: parsedAmountIn });
+      writeContract({ address: chainConfig.wethAddress, abi: wethAbi, functionName: "deposit", value: parsedAmountIn, chainId: chainConfig.chainId });
     } else {
-      writeContract({ address: chainConfig.wethAddress, abi: wethAbi, functionName: "withdraw", args: [parsedAmountIn] });
+      writeContract({ address: chainConfig.wethAddress, abi: wethAbi, functionName: "withdraw", args: [parsedAmountIn], chainId: chainConfig.chainId });
     }
   };
 

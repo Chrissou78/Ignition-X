@@ -32,8 +32,8 @@ export function TokenSelector({
     textSearchResults, isSearching,
     addCustomToken, removeCustomToken,
   } = useTokenList(chain);
-  const balance = useTokenBalance(value);
-  const balances = useTokenBalances(tokens);
+  const balance = useTokenBalance(value, chain?.chainId);
+  const balances = useTokenBalances(tokens, chain?.chainId);
   const { data: prices } = useTokenPrices(tokens);
 
   useEffect(() => {

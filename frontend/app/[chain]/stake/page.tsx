@@ -97,6 +97,7 @@ export default function StakePage() {
           abi: factoryAbi,
           functionName: "getPool" as const,
           args: [token0Addr, token1Addr, f.fee] as const,
+          chainId: chainConfig.chainId,
         }))
       : [],
     query: { enabled: !!chainConfig && !!token0Addr && !!token1Addr },
@@ -111,8 +112,8 @@ export default function StakePage() {
   }, [poolResults]);
 
   const existingPoolContracts = poolAddresses
-    .map((addr) => (addr ? { address: addr, abi: poolAbi, functionName: "liquidity" as const } : null))
-    .filter((c): c is { address: `0x${string}`; abi: typeof poolAbi; functionName: "liquidity" } => c !== null);
+    .map((addr) => (addr ? { address: addr, abi: poolAbi, functionName: "liquidity" as const, chainId: chainConfig?.chainId } : null))
+    .filter((c): c is { address: `0x${string}`; abi: typeof poolAbi; functionName: "liquidity"; chainId: number | undefined } => c !== null);
 
   const { data: liquidityResults } = useReadContracts({
     contracts: existingPoolContracts,
@@ -139,6 +140,7 @@ export default function StakePage() {
     address: activePoolAddress,
     abi: poolAbi,
     functionName: "slot0",
+    chainId: chainConfig?.chainId,
     query: { enabled: !!activePoolAddress, refetchInterval: 8000 },
   });
   const currentTick = slot0 ? slot0[1] : undefined;
@@ -192,6 +194,7 @@ export default function StakePage() {
     address: chainConfig?.liquidityFeeRouterAddress,
     abi: liquidityFeeRouterAbi,
     functionName: "liquidityFeeBps",
+    chainId: chainConfig?.chainId,
     query: { enabled: !!chainConfig },
   });
   const feeBps = liquidityFeeBpsRaw ?? 30n;
@@ -205,6 +208,7 @@ export default function StakePage() {
     abi: erc20Abi,
     functionName: "allowance",
     args: address && chainConfig ? [address, chainConfig.liquidityFeeRouterAddress] : undefined,
+    chainId: chainConfig?.chainId,
     query: { enabled: !!address && !!validProjectToken && !!chainConfig },
   });
   const needsApproval = parsedProjectAmount > 0n && (erc20Allowance ?? 0n) < parsedProjectAmount;
@@ -218,6 +222,7 @@ export default function StakePage() {
     approve({
       address: validProjectToken.address, abi: erc20Abi, functionName: "approve",
       args: [chainConfig.liquidityFeeRouterAddress, 2n ** 256n - 1n],
+      chainId: chainConfig.chainId,
     });
   };
 
@@ -235,6 +240,7 @@ export default function StakePage() {
       abi: positionManagerAbi,
       functionName: "createAndInitializePoolIfNecessary",
       args: [token0Addr, token1Addr, activeFeeTier.fee, sqrtPriceX96],
+      chainId: chainConfig.chainId,
     });
   };
 
@@ -303,6 +309,7 @@ export default function StakePage() {
         wethIsToken0,
       ],
       value: ethValue,
+      chainId: chainConfig.chainId,
     });
   };
 
