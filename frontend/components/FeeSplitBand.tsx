@@ -8,6 +8,9 @@ import { Reveal } from "@/components/ui/Reveal";
 /// Reads the live, on-chain fee split straight from FeeLocker instead of
 /// hardcoding marketing numbers — these bps are owner-adjustable, so this is
 /// the only way this section can't go stale or misrepresent the protocol.
+/// Visually mirrors the mockup's feeband (3 big cards + a segment bar), but
+/// honest about there being two independent splits (project token, and ETH)
+/// rather than forcing a single fictional 3-way split.
 export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
   const contractBase = { address: chain.feeLockerAddress, abi: feeLockerAbi } as const;
 
@@ -24,17 +27,27 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
   const tokenStakingBps = Number(data?.[1]?.result ?? 5000);
   const wethStakingBps = Number(data?.[2]?.result ?? 5000);
   const wethPlatformBps = Number(data?.[3]?.result ?? 5000);
-
   const pct = (bps: number) => (bps / 100).toFixed(0) + "%";
 
   return (
-    <section className="border-t border-line bg-gradient-to-b from-bg to-bg-2">
-      <div className="max-w-6xl mx-auto px-4 py-16 md:py-20">
+    <section
+      className="relative isolate border-t border-b border-line overflow-hidden py-16 md:py-24"
+      style={{ background: "radial-gradient(1000px 500px at 50% -10%, rgba(245,196,69,.10), transparent 60%), linear-gradient(180deg, #05070B, #070B10)" }}
+    >
+      <div className="max-w-5xl mx-auto px-4">
         <Reveal className="text-center max-w-2xl mx-auto mb-10">
           <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-gold mb-2">
             The split · every trade
           </div>
-          <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
+          <h2
+            className="font-display font-black uppercase text-4xl md:text-6xl leading-[0.95]"
+            style={{
+              background: "linear-gradient(180deg, #FFEAA0, #F5C445 52%, #B8860B)",
+              WebkitBackgroundClip: "text",
+              backgroundClip: "text",
+              color: "transparent",
+            }}
+          >
             Where the fees go
           </h2>
           <p className="text-muted mt-4">
@@ -42,28 +55,58 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
           </p>
         </Reveal>
 
-        <Reveal delayMs={100} className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
-          <div className="border border-line rounded-panel bg-grad-panel p-6">
-            <div className="text-xs font-bold uppercase tracking-wide text-muted mb-3">Project token fees</div>
-            <div className="flex h-3.5 rounded-full overflow-hidden border border-line mb-3">
-              <div className="bg-burn" style={{ width: `${tokenBurnBps / 100}%` }} />
-              <div className="bg-grad-gold" style={{ width: `${tokenStakingBps / 100}%` }} />
-            </div>
-            <div className="flex justify-between text-sm">
-              <span><span className="text-burn font-bold">{pct(tokenBurnBps)}</span> <span className="text-muted">burned forever</span></span>
-              <span><span className="text-gold font-bold">{pct(tokenStakingBps)}</span> <span className="text-muted">to staking pool</span></span>
-            </div>
+        <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto mb-10 items-stretch">
+          <div className="border border-burn/40 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0F1620]/90 to-[#0B1017]/90 shadow-panel">
+            <div className="text-3xl mb-1">🔥</div>
+            <div className="font-display font-black text-5xl md:text-6xl leading-none text-burn">{pct(tokenBurnBps)}</div>
+            <div className="font-display font-bold uppercase text-lg mt-1">Burned</div>
+            <div className="text-muted text-xs mt-2">Project token supply — gone forever</div>
           </div>
 
-          <div className="border border-line rounded-panel bg-grad-panel p-6">
-            <div className="text-xs font-bold uppercase tracking-wide text-muted mb-3">{chain.nativeCurrencyLabel} fees</div>
-            <div className="flex h-3.5 rounded-full overflow-hidden border border-line mb-3">
-              <div className="bg-grad-gold" style={{ width: `${wethStakingBps / 100}%` }} />
-              <div className="bg-grad-green" style={{ width: `${wethPlatformBps / 100}%` }} />
+          <div
+            className="border border-gold/55 rounded-2xl p-7 text-center sm:-translate-y-2 shadow-panel relative overflow-hidden"
+            style={{ background: "linear-gradient(180deg, rgba(245,196,69,.14), rgba(245,196,69,.03)), rgba(11,16,23,.92)" }}
+          >
+            <div className="text-3xl mb-1">🎁</div>
+            <div
+              className="font-display font-black text-4xl md:text-5xl leading-none"
+              style={{ background: "linear-gradient(180deg, #FFEAA0, #F5C445 60%, #C9971A)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
+            >
+              {pct(tokenStakingBps)} · {pct(wethStakingBps)}
             </div>
-            <div className="flex justify-between text-sm">
-              <span><span className="text-gold font-bold">{pct(wethStakingBps)}</span> <span className="text-muted">to staking pool</span></span>
-              <span><span className="text-green font-bold">{pct(wethPlatformBps)}</span> <span className="text-muted">keeps the lights on</span></span>
+            <div className="font-display font-bold uppercase text-lg mt-1 text-gold">Staking pool</div>
+            <div className="text-muted text-xs mt-2">Token side · {chain.nativeCurrencyLabel} side — both fund stakers</div>
+          </div>
+
+          <div className="border border-green/30 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0F1620]/90 to-[#0B1017]/90 shadow-panel">
+            <div className="text-3xl mb-1">🏹</div>
+            <div className="font-display font-black text-5xl md:text-6xl leading-none text-green">{pct(wethPlatformBps)}</div>
+            <div className="font-display font-bold uppercase text-lg mt-1">Platform</div>
+            <div className="text-muted text-xs mt-2">Keeps the lights on</div>
+          </div>
+        </Reveal>
+
+        <Reveal delayMs={180} className="max-w-3xl mx-auto space-y-3">
+          <div>
+            <div className="text-[11px] text-muted uppercase tracking-wide mb-1">Project token fees</div>
+            <div className="flex h-4 rounded-full overflow-hidden border border-line text-[10px] font-bold uppercase">
+              <div className="bg-burn flex items-center justify-center text-[#1a1204]" style={{ width: `${tokenBurnBps / 100}%` }}>
+                {tokenBurnBps >= 1200 && `${pct(tokenBurnBps)} burn`}
+              </div>
+              <div className="bg-grad-gold flex items-center justify-center text-[#1a1204]" style={{ width: `${tokenStakingBps / 100}%` }}>
+                {tokenStakingBps >= 1200 && `${pct(tokenStakingBps)} staking`}
+              </div>
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-muted uppercase tracking-wide mb-1">{chain.nativeCurrencyLabel} fees</div>
+            <div className="flex h-4 rounded-full overflow-hidden border border-line text-[10px] font-bold uppercase">
+              <div className="bg-grad-gold flex items-center justify-center text-[#1a1204]" style={{ width: `${wethStakingBps / 100}%` }}>
+                {wethStakingBps >= 1200 && `${pct(wethStakingBps)} staking`}
+              </div>
+              <div className="bg-grad-green flex items-center justify-center text-[#04160C]" style={{ width: `${wethPlatformBps / 100}%` }}>
+                {wethPlatformBps >= 1200 && `${pct(wethPlatformBps)} platform`}
+              </div>
             </div>
           </div>
         </Reveal>

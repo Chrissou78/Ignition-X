@@ -14,12 +14,28 @@ interface Metadata {
   farcaster_url?: string | null; // optional: absent for pre-v4 tokens with no on-chain socials
 }
 
+function shortenAddress(addr: string) {
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+}
+
+function timeAgo(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
 export function TokenHeader({
   name,
   symbol,
   tokenAddress,
   chainName,
+  timestamp,
   price,
+  change24h,
   metadata,
   metadataLoading = false,
 }: {
@@ -27,7 +43,9 @@ export function TokenHeader({
   symbol: string;
   tokenAddress: string;
   chainName: string;
+  timestamp: string;
   price: number | null;
+  change24h: number | null;
   metadata: Metadata | null;
   metadataLoading?: boolean;
 }) {
@@ -47,9 +65,11 @@ export function TokenHeader({
     { url: metadata?.farcaster_url, label: "Farcaster" },
   ]; // no longer filtered — every slot always renders, disabled if empty
 
+  const up = change24h != null && change24h >= 0;
+
   return (
     <div
-      className="mb-8 rounded-panel border border-line overflow-hidden relative"
+      className="mb-6 rounded-panel border border-line overflow-hidden relative"
       style={
         metadata?.banner_url
           ? {
@@ -65,26 +85,42 @@ export function TokenHeader({
           <ChainBadge chainName={chainName} />
         </div>
 
-        <div className="flex items-start gap-4 mb-4">
-          <div className="w-16 h-16 rounded-full border-2 border-green shadow-greenGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
+        {/* Hero row — mirrors the mockup's .thero .row: identity left, price right */}
+        <div className="flex items-center gap-4 flex-wrap mb-4">
+          <div className="w-[70px] h-[70px] rounded-2xl border-2 border-green shadow-greenGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
             {metadataLoading ? (
               <div className="w-full h-full animate-pulse bg-bg-2" />
             ) : metadata?.logo_url ? (
               <img src={metadata.logo_url} alt={name} className="w-full h-full object-cover" />
             ) : (
-              <span className="text-2xl font-display font-bold text-green">{symbol.charAt(0)}</span>
+              <span className="text-3xl font-display font-bold text-green">{symbol.charAt(0)}</span>
             )}
           </div>
 
-          <div>
-            <h1 className="font-display font-black uppercase text-3xl md:text-4xl mb-1 flex items-center gap-3 flex-wrap">
-              {name} <span className="text-green normal-case">${symbol}</span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold normal-case tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2.5 py-1">
+          <div className="min-w-0">
+            <div className="font-display font-black text-2xl md:text-3xl flex items-center gap-2.5 flex-wrap">
+              {name}
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2.5 py-1">
                 🔒 LP Locked
               </span>
-            </h1>
-            {price !== null && (
-              <p className="font-mono text-lg text-green-lite">{price.toFixed(8)} ETH</p>
+            </div>
+            <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
+              <span className="text-green font-bold">${symbol}</span>
+              <span>·</span>
+              <button onClick={handleCopy} className="hover:text-green transition-colors" title="Copy contract address">
+                {copied ? "copied ✓" : `${shortenAddress(tokenAddress)} ⧉`}
+              </button>
+              <span>·</span>
+              <span>age {timeAgo(timestamp)}</span>
+            </div>
+          </div>
+
+          <div className="ml-auto text-right">
+            {price !== null && <div className="text-3xl font-bold font-mono">{price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH</div>}
+            {change24h != null && (
+              <div className={`font-mono font-bold text-base ${up ? "text-green" : "text-down"}`}>
+                {up ? "▲" : "▼"} {Math.abs(change24h).toFixed(1)}% (24h)
+              </div>
             )}
           </div>
         </div>
@@ -93,26 +129,11 @@ export function TokenHeader({
           <div className="h-4 w-2/3 max-w-2xl rounded bg-bg-2 animate-pulse mb-4" />
         ) : (
           metadata?.description && (
-            <p className="text-sm text-cream/90 mb-4 max-w-2xl">{metadata.description}</p>
+            <p className="text-sm text-cream/90 mb-4 max-w-2xl leading-relaxed">{metadata.description}</p>
           )
         )}
 
-        <div className="flex items-center gap-3 flex-wrap">
-          <div
-            onClick={handleCopy}
-            className="inline-flex items-center gap-3 max-w-md bg-bg/70 border border-line rounded-full pl-4 pr-1.5 py-1.5 cursor-pointer transition-colors hover:border-green"
-          >
-            <span className="text-xs font-bold tracking-wide text-green">CA</span>
-            <code className="font-mono text-sm text-cream flex-1 truncate">{tokenAddress}</code>
-            <button
-              className={`text-xs font-bold rounded-full px-3 py-1.5 transition-colors ${
-                copied ? "bg-green-lite text-[#08160b]" : "bg-grad-green text-[#04160C]"
-              }`}
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-
+        <div className="flex items-center gap-2 flex-wrap">
           {metadataLoading
             ? socials.map((s) => (
                 <span

@@ -10,6 +10,7 @@ import { Ticker } from "@/components/Ticker";
 import { MostWanted } from "@/components/MostWanted";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
+import { RewardsGrid } from "@/components/RewardsGrid";
 import { HeroFX } from "@/components/HeroFX";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
@@ -136,7 +137,7 @@ export default function ChainListingPage() {
         {/* `isolate` is load-bearing on every section with -z-* children:
             without it they join the root stacking context and paint BEHIND
             PageChrome's opaque fixed .bg-forest layer (z-index -2). */}
-        <section ref={heroRef} className="relative isolate overflow-hidden min-h-[82vh] flex items-center pt-24 pb-16">
+        <section ref={heroRef} className="relative isolate overflow-hidden pt-14 pb-10 md:pt-16 md:pb-14">
           <div
             ref={artRef}
             className="absolute -inset-[6%] -z-20 bg-cover bg-[center_top] will-change-transform"
@@ -154,118 +155,120 @@ export default function ChainListingPage() {
           <HeroFX />
 
           <div className="max-w-6xl mx-auto px-4 w-full">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-              <div className="lg:col-span-2 flex flex-col justify-center">
-                <Reveal mode="mount" delayMs={0} className="flex mb-4">
-                  <ChainBadge chainName={chainConfig.name} />
-                </Reveal>
-                <Reveal
-                  mode="mount"
-                  delayMs={80}
-                  className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.28em] text-green mb-3"
-                >
-                  <span className="w-6 h-px bg-green" />
-                  Launchpad for the people
-                </Reveal>
-                <Reveal mode="mount" delayMs={160}>
-                  <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
-                    Launch. Trade. <span className="text-green">Hold.</span>
-                  </h1>
-                </Reveal>
-                <Reveal mode="mount" delayMs={260} className="text-muted max-w-xl mb-6 text-base">
-                  Fair-launch tokens on {chainConfig.name}, seeded with locked Uniswap V3 liquidity from block one — no presale, no team bag, no snipe edge. Steal from the rig — give it to the builders.
-                </Reveal>
-                <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8">
-                  <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">Launch a token →</Button>
-                  <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">Swap tokens</Button>
-                </Reveal>
-                <Reveal mode="mount" delayMs={460} className="flex gap-8 flex-wrap">
-                  <div>
-                    <div className="font-display font-black text-3xl text-green leading-none">{formatNumber(platformStats.totalLaunches)}</div>
-                    <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Projects launched</div>
-                  </div>
-                  <div>
-                    <div className="font-display font-black text-3xl text-green leading-none">{platformStats.totalTvlEth.toFixed(2)} {chainConfig.nativeCurrencyLabel}</div>
-                    <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Total value locked</div>
-                  </div>
-                  <div>
-                    <div className="font-display font-black text-3xl text-gold leading-none">{formatCompactUsd(platformStats.totalMcUsd)}</div>
-                    <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Market cap generated</div>
-                  </div>
-                </Reveal>
+            <Reveal mode="mount" delayMs={0} className="mb-4">
+              <ChainBadge chainName={chainConfig.name} />
+            </Reveal>
+            <Reveal
+              mode="mount"
+              delayMs={80}
+              className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.28em] text-green mb-3"
+            >
+              <span className="w-6 h-px bg-green" />
+              Launchpad for the people
+            </Reveal>
+            <Reveal mode="mount" delayMs={160}>
+              <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
+                Launch. Trade. <span className="text-green">Hold.</span>
+              </h1>
+            </Reveal>
+            <Reveal mode="mount" delayMs={260} className="text-muted max-w-xl mb-6 text-base">
+              Fair launches on locked liquidity. Real charts, real coins, and a cut of every fee handed back to the people who hold. Steal from the rig — give it to the builders.
+            </Reveal>
+            <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8 flex-wrap">
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">Launch a token →</Button>
+              <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">🎁 Holder rewards</Button>
+            </Reveal>
+            <Reveal mode="mount" delayMs={460} className="flex gap-8 flex-wrap">
+              <div>
+                <div className="font-display font-black text-3xl text-green leading-none">{platformStats.totalTvlEth.toFixed(2)} {chainConfig.nativeCurrencyLabel}</div>
+                <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Value locked</div>
               </div>
-
-              {mostWanted && (
-                <Reveal mode="mount" delayMs={240}>
-                  <MostWanted chain={chainConfig} launch={mostWanted} />
-                </Reveal>
-              )}
-            </div>
+              <div>
+                <div className="font-display font-black text-3xl text-green leading-none">{formatNumber(platformStats.totalLaunches)}</div>
+                <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Live coins</div>
+              </div>
+              <div>
+                <div className="font-display font-black text-3xl text-gold leading-none">{formatCompactUsd(platformStats.totalMcUsd)}</div>
+                <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Market cap generated</div>
+              </div>
+            </Reveal>
           </div>
         </section>
 
-        <div className="max-w-6xl mx-auto px-4 pb-16">
-        <Reveal className="mb-10 mt-10">
-          <h2 className="font-display font-bold uppercase text-xl mb-4">
-            Why launch on <span className="text-green">{chainConfig.name}</span>
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {DIFFERENTIATORS.map((d) => (
-              <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow">
-                <div className="text-2xl mb-2">{d.icon}</div>
-                <h3 className="font-display font-bold text-sm mb-1 uppercase tracking-wide">{d.title}</h3>
-                <p className="text-xs text-muted">{d.desc}</p>
+        {/* BOARD */}
+        <section className="border-t border-line bg-bg-2">
+          <div className="max-w-6xl mx-auto px-4 py-10 md:py-14">
+            <Reveal className="flex items-end justify-between gap-4 flex-wrap mb-6">
+              <div>
+                <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-1">Live on the chain</div>
+                <h2 className="font-display font-black uppercase text-2xl md:text-3xl leading-[0.95]">The board never sleeps.</h2>
               </div>
-            ))}
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">＋ Start a new coin</Button>
+            </Reveal>
+
+            <Reveal delayMs={80}>
+              <FilterTabs filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} search={search} onSearch={setSearch} />
+            </Reveal>
+
+            {mostWanted && (
+              <Reveal delayMs={120} className="mb-4">
+                <MostWanted chain={chainConfig} launch={mostWanted} />
+              </Reveal>
+            )}
+
+            {isLoading && <p className="text-muted">Loading launches…</p>}
+            {isError && <p role="alert" className="text-red-400">Couldn't reach Supabase. Check your env vars and RLS policies.</p>}
+
+            {!isLoading && filtered.length === 0 && (
+              <div className="text-center py-16 border border-line rounded-panel bg-grad-panel">
+                <p className="text-muted mb-4">
+                  {search ? "No tokens match your search." : "No projects match this filter yet."}
+                </p>
+                <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">Launch one</Button>
+              </div>
+            )}
+
+            {filtered.length > 0 && (
+              <div ref={parentRef} className="h-[75vh] overflow-auto">
+                <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+                  {virtualizer.getVirtualItems().map((virtualRow) => {
+                    const rowStart = virtualRow.index * columns;
+                    const rowItems = filtered.slice(rowStart, rowStart + columns);
+                    return (
+                      <div
+                        key={virtualRow.index}
+                        className={`grid gap-3 pb-3 ${columns === 2 ? "grid-cols-2" : "grid-cols-1"}`}
+                        style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
+                      >
+                        {rowItems.map((launch) => (
+                          <TokenCard key={launch.id} chain={chainConfig} launch={launch} />
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-10 pt-10 border-t border-line">
+              {DIFFERENTIATORS.map((d) => (
+                <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow">
+                  <div className="text-2xl mb-2">{d.icon}</div>
+                  <h3 className="font-display font-bold text-sm mb-1 uppercase tracking-wide">{d.title}</h3>
+                  <p className="text-xs text-muted">{d.desc}</p>
+                </div>
+              ))}
+            </Reveal>
           </div>
-        </Reveal>
-
-        <section>
-          <FilterTabs filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} search={search} onSearch={setSearch} />
-
-          {isLoading && <p className="text-muted">Loading launches…</p>}
-          {isError && <p role="alert" className="text-red-400">Couldn't reach Supabase. Check your env vars and RLS policies.</p>}
-
-          {!isLoading && filtered.length === 0 && (
-            <div className="text-center py-16 border border-line rounded-panel bg-grad-panel">
-              <p className="text-muted mb-4">
-                {search ? "No tokens match your search." : "No projects match this filter yet."}
-              </p>
-              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">Launch one</Button>
-            </div>
-          )}
-
-          {filtered.length > 0 && (
-            <div ref={parentRef} className="h-[75vh] overflow-auto">
-              <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-                {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const rowStart = virtualRow.index * columns;
-                  const rowItems = filtered.slice(rowStart, rowStart + columns);
-                  return (
-                    <div
-                      key={virtualRow.index}
-                      className={`grid gap-3 pb-3 ${columns === 2 ? "grid-cols-2" : "grid-cols-1"}`}
-                      style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
-                    >
-                      {rowItems.map((launch) => (
-                        <TokenCard key={launch.id} chain={chainConfig} launch={launch} />
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </section>
-        </div>
 
         {/* How it works */}
-        <section className="border-t border-line bg-bg-2 py-16 md:py-20">
+        <section className="border-t border-line py-16 md:py-20">
           <div className="max-w-6xl mx-auto px-4">
             <Reveal>
               <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-2">The exchange</div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
-                Take from the rigged game.<br />Hand it to the <span className="text-green">builders</span>.
+                Take from the rigged game.<br />Hand it to the <span className="text-green">People</span>.
               </h2>
             </Reveal>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 mt-10 items-center">
@@ -315,17 +318,13 @@ export default function ChainListingPage() {
             aria-hidden="true"
           />
           <div className="max-w-6xl mx-auto px-4 py-20 md:py-24">
-            <Reveal className="max-w-2xl">
+            <Reveal className="mb-8">
               <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-gold mb-2">🎁 The Robinhood vibe</div>
-              <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95] mb-4">
+              <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
                 Hold coins.<br /><span className="text-gold">Get paid.</span>
               </h2>
-              <p className="text-muted mb-6">
-                Every launch spins up its own staking pool. Half of every trading fee funds it directly — stake your bag, and your
-                share of the pool compounds as the token trades. No lockup to start, no middleman skimming the top.
-              </p>
-              <Button href={featureHref("stake", chainConfig.slug, subdomain)} variant="gold">Stake and earn →</Button>
             </Reveal>
+            <RewardsGrid chain={chainConfig} />
           </div>
         </section>
 

@@ -23,13 +23,13 @@ function timeAgo(iso: string): string {
 
 function Badge({ launch }: { launch: EnrichedLaunch }) {
   if (launch.status === "graduated") {
-    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-green/15 text-green border border-green/40">Graduated</span>;
+    return <span className="absolute top-2.5 right-3 text-[9px] font-mono uppercase tracking-wide text-green">🔒 live</span>;
   }
   if (launch.isHot) {
-    return <span className="absolute top-3 right-3 text-[10px] font-mono uppercase tracking-wide px-2 py-1 rounded-full bg-down/15 text-down border border-down/40 animate-pulse">🔥 Hot</span>;
+    return <span className="absolute top-2.5 right-3 text-[10px] font-bold text-down animate-pulse">🔥</span>;
   }
   if (launch.status === "new") {
-    return <span className="absolute top-3 right-3 text-[10px] font-bold text-green border border-green rounded px-1 py-px">NEW</span>;
+    return <span className="absolute top-2.5 right-3 text-[9px] font-bold text-green border border-green rounded px-1 py-px">NEW</span>;
   }
   return null;
 }
@@ -38,57 +38,49 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
   const subdomain = useSubdomain();
   const logoUrl = launch.launch_metadata?.logo_url;
   const description = launch.launch_metadata?.description;
+  const up = launch.change24h != null && launch.change24h >= 0;
 
   return (
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
-      className="group block relative p-4 bg-grad-panel border border-line rounded-panel transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow"
+      className="group flex gap-3 p-3 bg-grad-panel border border-line rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-green hover:shadow-greenGlow"
     >
       <Badge launch={launch} />
 
-      <div className="flex gap-4">
-        <div className="w-16 h-16 shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line flex items-center justify-center">
-          {logoUrl ? (
-            <Image src={logoUrl} alt={launch.symbol} width={64} height={64} className="object-cover w-full h-full" unoptimized />
-          ) : (
-            <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
-          )}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="font-display font-bold text-base truncate uppercase tracking-wide">
-            {launch.name} <span className="text-green">${launch.symbol}</span>
-          </div>
-          <div className="text-[11px] text-muted">by {shortenAddress(launch.creator)} · {timeAgo(launch.timestamp)} ago</div>
-          {description && <p className="text-xs text-muted mt-1 line-clamp-2 min-h-[2.2em]">{description}</p>}
-        </div>
+      <div className="w-[70px] h-[70px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
+        {logoUrl ? (
+          <Image src={logoUrl} alt={launch.symbol} width={70} height={70} className="object-cover w-full h-full" unoptimized />
+        ) : (
+          <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
+        )}
       </div>
 
-      <div className="flex items-center gap-4 mt-3 text-xs">
-        <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted/70">MC</div>
-          <div className="font-bold font-mono text-green-lite">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</div>
+      <div className="min-w-0 flex-1 flex flex-col">
+        <div className="text-[10.5px] text-muted truncate">
+          by <b className="text-cream">{shortenAddress(launch.creator)}</b> · {timeAgo(launch.timestamp)} ago
         </div>
-        <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted/70">24h</div>
-          <div className={`font-bold font-mono ${launch.change24h == null ? "text-muted" : launch.change24h >= 0 ? "text-green" : "text-down"}`}>
-            {launch.change24h == null ? "—" : `${launch.change24h >= 0 ? "+" : ""}${launch.change24h.toFixed(1)}%`}
-          </div>
+        <div className="font-bold text-[14.5px] truncate">
+          {launch.name} <span className="text-muted font-mono text-[11.5px] font-bold">${launch.symbol}</span>
         </div>
-        <div>
-          <div className="text-[10px] uppercase tracking-wide text-muted/70">Trades/24h</div>
-          <div className="font-bold text-cream">{launch.swapCount24h}</div>
-        </div>
-      </div>
+        {description && <p className="text-[11.5px] text-cream/80 leading-tight line-clamp-2 mt-0.5">{description}</p>}
 
-      <div className="mt-3">
-        <div className="h-1.5 rounded-full bg-bg/70 border border-line overflow-hidden">
-          <div className="h-full bg-grad-gold transition-[width] duration-700 ease-out" style={{ width: `${launch.bondingPct}%` }} />
+        <div className="mt-auto pt-2 flex items-center gap-2.5 text-[11.5px]">
+          <span className="text-green font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</span>
+          <span className="text-muted">💬 {launch.swapCount24h}</span>
+          <span
+            className={`ml-auto font-bold text-[10.5px] px-1.5 py-0.5 rounded-md ${
+              launch.change24h == null ? "text-muted" : up ? "bg-green/10 text-green" : "bg-down/10 text-down"
+            }`}
+          >
+            {launch.change24h == null ? "—" : `${up ? "▲" : "▼"} ${Math.abs(launch.change24h).toFixed(1)}%`}
+          </span>
         </div>
-        <div className="flex justify-between text-[11px] text-muted mt-1">
-          <span>{launch.status === "graduated" ? "Trading live" : "Road to graduation"}</span>
-          <b className="text-gold-lite">{launch.bondingPct.toFixed(1)}%</b>
-        </div>
+
+        {launch.status !== "graduated" && (
+          <div className="mt-1.5 h-1 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
+            <div className="h-full bg-grad-gold transition-[width] duration-700 ease-out" style={{ width: `${launch.bondingPct}%` }} />
+          </div>
+        )}
       </div>
     </a>
   );

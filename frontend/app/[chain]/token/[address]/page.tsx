@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useReadContract } from "wagmi";
 import { formatEther } from "viem";
@@ -9,7 +10,8 @@ import { useToken } from "@/hooks/useToken";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
-import { PROJECT_SUPPLY } from "@/lib/launchConstants";
+import { tickToPrice } from "@/lib/uniswapMath";
+import { PROJECT_SUPPLY, TICK_LOWER_BELOW, TICK_UPPER_ABOVE } from "@/lib/launchConstants";
 import { TokenHeader } from "@/components/token/TokenHeader";
 import { MarketCapBar } from "@/components/token/MarketCapBar";
 import { BuySellPanel } from "@/components/token/BuySellPanel";
@@ -43,6 +45,27 @@ export default function TokenDetailPage() {
   ]);
   const wethUsdPrice = prices?.[chainConfig.wethAddress.toLowerCase()];
   const marketCapUsd = price && wethUsdPrice ? price * PROJECT_SUPPLY * wethUsdPrice : null;
+
+  // Derived from the same swap history PriceChart plots — not a separate
+  // fetch. Falls back to the seeded launch price when the token is younger
+  // than 24h (there's no "24h ago" trade to compare against yet).
+  const change24h = useMemo(() => {
+    if (!token || price === null || projectTokenIsToken0 === null) return null;
+    const cutoffMs = Date.now() - 24 * 3600 * 1000;
+    const launchMs = new Date(token.timestamp).getTime();
+    const priorSwaps = token.swaps.filter((s) => new Date(s.timestamp).getTime() <= cutoffMs);
+
+    let oldPrice: number;
+    if (priorSwaps.length > 0) {
+      oldPrice = tickToPrice(priorSwaps[priorSwaps.length - 1].tick, projectTokenIsToken0);
+    } else if (launchMs <= cutoffMs) {
+      return null; // launched >24h ago but no recorded trade before the cutoff — no honest baseline
+    } else {
+      oldPrice = tickToPrice(projectTokenIsToken0 ? TICK_LOWER_BELOW : TICK_UPPER_ABOVE, projectTokenIsToken0);
+    }
+    if (!oldPrice) return null;
+    return ((price - oldPrice) / oldPrice) * 100;
+  }, [token, price, projectTokenIsToken0]);
 
   const { data: wethInPool } = useReadContract({
     address: chainConfig.wethAddress,
@@ -93,7 +116,9 @@ export default function TokenDetailPage() {
               symbol={token.symbol}
               tokenAddress={token.token_address}
               chainName={chainConfig.name}
+              timestamp={token.timestamp}
               price={price}
+              change24h={change24h}
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
             />
@@ -102,6 +127,7 @@ export default function TokenDetailPage() {
               tick={tick}
               projectTokenIsToken0={projectTokenIsToken0!}
               ethCollected={ethCollected}
+              symbol={token.symbol}
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
