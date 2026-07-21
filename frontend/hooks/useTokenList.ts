@@ -192,8 +192,8 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
       if (!base) {
         const results = await readContracts(config, {
           contracts: [
-            { address: addr, abi: erc20Abi, functionName: "symbol" },
-            { address: addr, abi: erc20Abi, functionName: "decimals" },
+            { address: addr, abi: erc20Abi, functionName: "symbol", chainId: chain?.chainId },
+            { address: addr, abi: erc20Abi, functionName: "decimals", chainId: chain?.chainId },
           ],
         });
         const symbolRes = results[0];

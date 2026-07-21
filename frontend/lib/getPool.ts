@@ -7,7 +7,8 @@ export const FEE_TIERS = [500, 3000, 10000] as const;
 export async function findPool(
   factoryAddress: `0x${string}`,
   tokenA: `0x${string}`,
-  tokenB: `0x${string}`
+  tokenB: `0x${string}`,
+  chainId?: number
 ): Promise<{ pool: `0x${string}`; fee: number } | null> {
   const results = await readContracts(config, {
     contracts: FEE_TIERS.map((fee) => ({
@@ -15,6 +16,7 @@ export async function findPool(
       abi: factoryAbi,
       functionName: "getPool",
       args: [tokenA, tokenB, fee],
+      chainId,
     })),
   });
 

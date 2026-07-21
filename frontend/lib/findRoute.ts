@@ -17,12 +17,14 @@ export interface Route {
 async function bestTierForPair(
   factory: `0x${string}`,
   a: `0x${string}`,
-  b: `0x${string}`
+  b: `0x${string}`,
+  chainId: number
 ): Promise<{ pool: `0x${string}`; fee: number } | null> {
   const pools = await readContracts(config, {
     contracts: FEE_TIERS.map((fee) => ({
       address: factory, abi: factoryAbi, functionName: "getPool" as const,
       args: [a, b, fee] as const,
+      chainId,
     })),
   });
   const candidates = pools
@@ -33,7 +35,7 @@ async function bestTierForPair(
   if (candidates.length === 1) return candidates[0];
 
   const liq = await readContracts(config, {
-    contracts: candidates.map((c) => ({ address: c.pool, abi: poolAbi, functionName: "liquidity" as const })),
+    contracts: candidates.map((c) => ({ address: c.pool, abi: poolAbi, functionName: "liquidity" as const, chainId })),
   });
   let best = candidates[0], bestLiq = 0n;
   liq.forEach((r, i) => {
@@ -58,13 +60,13 @@ export async function findRoute(
 
   const candidates: { hops: `0x${string}`[]; fees: number[] }[] = [];
 
-  const direct = await bestTierForPair(chain.uniswapFactoryAddress, tokenIn, tokenOut);
+  const direct = await bestTierForPair(chain.uniswapFactoryAddress, tokenIn, tokenOut, chain.chainId);
   if (direct) candidates.push({ hops: [tokenIn, tokenOut], fees: [direct.fee] });
 
   for (const hub of hubs) {
     const [legA, legB] = await Promise.all([
-      bestTierForPair(chain.uniswapFactoryAddress, tokenIn, hub),
-      bestTierForPair(chain.uniswapFactoryAddress, hub, tokenOut),
+      bestTierForPair(chain.uniswapFactoryAddress, tokenIn, hub, chain.chainId),
+      bestTierForPair(chain.uniswapFactoryAddress, hub, tokenOut, chain.chainId),
     ]);
     if (legA && legB) candidates.push({ hops: [tokenIn, hub, tokenOut], fees: [legA.fee, legB.fee] });
   }
@@ -80,6 +82,7 @@ export async function findRoute(
     contracts: paths.map((path) => ({
       address: chain.quoterV2Address, abi: quoterAbi, functionName: "quoteExactInput" as const,
       args: [path, amountIn] as const,
+      chainId: chain.chainId,
     })),
   });
 
