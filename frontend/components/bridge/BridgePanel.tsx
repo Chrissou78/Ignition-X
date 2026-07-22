@@ -85,6 +85,7 @@ export function BridgePanel() {
 
   const [balanceRaw, setBalanceRaw] = useState<bigint | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
+  const [quoteFetchedAt, setQuoteFetchedAt] = useState<number | null>(null);
 
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({
     hash: typeof txHash === "string" && txHash.startsWith("0x") ? (txHash as `0x${string}`) : undefined,
@@ -335,6 +336,7 @@ export function BridgePanel() {
         depositor: depositorAddress,
         recipient: recipientAddress,
       });
+      setQuoteFetchedAt(Date.now());
     } catch (e: any) {
       setErrorMsg(e.message ?? "Failed to fetch quote");
     }
@@ -349,7 +351,7 @@ export function BridgePanel() {
   async function getFreshQuote() {
     const smallestAmount = toSmallestUnit(amount, inputToken!.decimals);
     const depositorAddress = useSolanaOrigin ? solanaPublicKey?.toBase58() ?? "" : address ?? "";
-    return fetchQuote({
+    const fresh = await fetchQuote({
       originChainId: originChainId!,
       destinationChainId: destinationChainId!,
       inputToken: inputToken!.address,
@@ -358,19 +360,38 @@ export function BridgePanel() {
       depositor: depositorAddress,
       recipient: recipientAddress,
     });
+    setQuoteFetchedAt(Date.now());
+    return fresh;
   }
 
-  // 30s safety margin so the quote doesn't expire while the wallet
-  // confirmation popup is still open.
-  const isQuoteStale = (q: { quoteExpiryTimestamp?: number }) =>
-    !q.quoteExpiryTimestamp || Math.floor(Date.now() / 1000) >= q.quoteExpiryTimestamp - 30;
+  // quoteExpiryTimestamp governs the DEPOSIT's own on-chain validity window,
+  // which Across sets generously (seen an hour+ out) — nowhere near tight
+  // enough to guarantee a route that includes an upfront swap (any
+  // non-directly-bridgeable input, e.g. native ETH) still executes. That
+  // swap's minAmountOut is baked in at quote time from the market price then;
+  // once real price drifts past whatever slippage tolerance was used, the
+  // swap step itself reverts with SwapFailed() — no on-chain timestamp check
+  // involved, so quoteExpiryTimestamp alone never catches it (confirmed: a
+  // ~1hr-old-but-not-yet-"expired" quote failed this way in practice). Treat
+  // any quote older than 45s as stale too, on top of the expiry check.
+  const QUOTE_MAX_AGE_MS = 45_000;
+  const isQuoteStale = (q: { quoteExpiryTimestamp?: number }, fetchedAt: number | null) =>
+    !q.quoteExpiryTimestamp ||
+    Math.floor(Date.now() / 1000) >= q.quoteExpiryTimestamp - 30 ||
+    fetchedAt === null ||
+    Date.now() - fetchedAt > QUOTE_MAX_AGE_MS;
 
   async function handleBridge() {
     if (!quote || !originChainId || !inputToken) return;
     setErrorMsg(null);
 
     try {
-      let activeQuote = isQuoteStale(quote) ? await getFreshQuote() : quote;
+      let activeQuote = quote;
+      let activeFetchedAt = quoteFetchedAt;
+      if (isQuoteStale(activeQuote, activeFetchedAt)) {
+        activeQuote = await getFreshQuote();
+        activeFetchedAt = Date.now();
+      }
 
       if (useSolanaOrigin) {
         const sig = await depositFromSolana({
@@ -400,8 +421,9 @@ export function BridgePanel() {
       // Approvals (if any) can take a while to land — re-check freshness
       // once more right before the actual swap/bridge submission, the
       // highest-risk point for a now-stale quote.
-      if (isQuoteStale(activeQuote)) {
+      if (isQuoteStale(activeQuote, activeFetchedAt)) {
         activeQuote = await getFreshQuote();
+        activeFetchedAt = Date.now();
       }
 
       const hash = await sendTransactionAsync({
@@ -411,7 +433,14 @@ export function BridgePanel() {
       });
       setTxHash(hash);
     } catch (e: any) {
-      setErrorMsg(e?.shortMessage ?? e?.message ?? "Bridge transaction failed");
+      const rawMsg: string = e?.shortMessage ?? e?.message ?? "";
+      if (/SwapFailed/i.test(rawMsg)) {
+        setErrorMsg("Price moved before this could confirm. Get a new quote and try again.");
+        reset();
+        setQuoteFetchedAt(null);
+      } else {
+        setErrorMsg(rawMsg || "Bridge transaction failed");
+      }
     }
   }
 
