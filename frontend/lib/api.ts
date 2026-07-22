@@ -105,7 +105,11 @@ export interface CreateMetadataInput {
 export async function saveLaunchMetadata(input: CreateMetadataInput): Promise<void> {
   const { error } = await supabase.from("launch_metadata").insert({
     chain_id: input.chainId,
-    token_address: input.tokenAddress.toLowerCase(),
+    // Must match launches.token_address exactly (case-sensitive FK) — that
+    // column stores the checksummed (mixed-case) address from viem's
+    // getAddress(), so lowercasing here always violated the FK constraint
+    // and silently failed every metadata save for every token ever launched.
+    token_address: input.tokenAddress,
     description: input.description || null,
     logo_url: input.logoUrl || null,
     banner_url: input.bannerUrl || null,
@@ -199,17 +203,20 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<La
   if (error) throw error;
   if (!launches || launches.length === 0) return [];
 
-  const addresses = launches.map((l) => l.token_address.toLowerCase());
+  // Must match launches.token_address's exact case (checksummed, not
+  // lowercased) — launch_metadata.token_address is stored in that same
+  // case now, and Postgres's IN(...) is a case-sensitive exact match.
+  const addresses = launches.map((l) => l.token_address);
   const { data: metadata } = await supabase
     .from("launch_metadata")
     .select("token_address, logo_url, description")
     .eq("chain_id", chainRow.id)
     .in("token_address", addresses);
 
-  const metaByAddress = new Map((metadata ?? []).map((m) => [m.token_address.toLowerCase(), m]));
+  const metaByAddress = new Map((metadata ?? []).map((m) => [m.token_address, m]));
 
   return launches.map((l) => ({
     ...l,
-    launch_metadata: metaByAddress.get(l.token_address.toLowerCase()) ?? null,
+    launch_metadata: metaByAddress.get(l.token_address) ?? null,
   }));
 }

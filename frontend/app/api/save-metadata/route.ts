@@ -1,7 +1,7 @@
 // frontend/app/api/save-metadata/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { createPublicClient, http, verifyMessage, isAddress } from "viem";
+import { createPublicClient, http, verifyMessage, isAddress, getAddress } from "viem";
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
@@ -104,7 +104,12 @@ export async function POST(req: NextRequest) {
     .upsert(
       {
         chain_id: chainId,
-        token_address: tokenAddress.toLowerCase(),
+        // Must match launches.token_address exactly (case-sensitive FK) —
+        // that column stores the checksummed address (via viem's
+        // getAddress() in the indexer), so lowercasing — or trusting
+        // whatever case the client sent — silently violated the FK
+        // constraint on every metadata update.
+        token_address: getAddress(tokenAddress),
         description,
         logo_url: urls.logoUrl || null,
         banner_url: urls.bannerUrl || null,

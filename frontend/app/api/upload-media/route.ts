@@ -48,7 +48,13 @@ export async function POST(req: NextRequest) {
 
   const data = await res.json();
   const cid = data.IpfsHash as string;
-  const gatewayBase = process.env.PINATA_GATEWAY ?? "https://gateway.pinata.cloud";
+  // PINATA_GATEWAY is configured as a bare hostname (e.g.
+  // "green-cheerful-antelope-843.mypinata.cloud"), not a full URL — without
+  // this normalization the stored logo/banner URL has no protocol, so the
+  // browser resolves it as a path relative to hoodxchange.com instead of
+  // Pinata's actual gateway, and the image silently fails to load.
+  const rawGateway = process.env.PINATA_GATEWAY ?? "gateway.pinata.cloud";
+  const gatewayBase = /^https?:\/\//.test(rawGateway) ? rawGateway : `https://${rawGateway}`;
   const url = `${gatewayBase}/ipfs/${cid}`;
 
   return NextResponse.json({ cid, url });

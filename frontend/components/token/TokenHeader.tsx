@@ -19,6 +19,13 @@ function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
+// Creators often type a bare domain (e.g. "hoodxchange.com") with no
+// protocol. Without this, the browser resolves it as a path relative to the
+// current page instead of an external link.
+function withProtocol(url: string): string {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diffMs / 60000);
@@ -153,7 +160,7 @@ export function TokenHeader({
                 s.url ? (
                   <a
                     key={s.label}
-                    href={s.url}
+                    href={withProtocol(s.url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"

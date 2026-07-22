@@ -29,7 +29,10 @@ export function useTokenHolders(
       if (error) throw error;
       return (data ?? []).map((r: any) => ({
         address: r.address,
-        percentage: (Number(r.balance) / PROJECT_SUPPLY) * 100,
+        // r.balance is the raw on-chain balance (18 decimals) — must convert
+        // to human-readable token units before comparing against
+        // PROJECT_SUPPLY, or the percentage is off by a factor of 1e18.
+        percentage: (Number(r.balance) / 1e18 / PROJECT_SUPPLY) * 100,
       }));
     },
   });

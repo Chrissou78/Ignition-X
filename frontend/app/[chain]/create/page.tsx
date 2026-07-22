@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { formatEther, parseEther, decodeEventLog } from "viem";
 import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
 import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
+import { useSubdomain } from "@/lib/subdomain-context";
+import { tokenHref } from "@/lib/routes";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -122,7 +124,7 @@ function ImagePicker({
 export default function CreateTokenPage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
-  const router = useRouter();
+  const subdomain = useSubdomain();
   const { address: sender } = useAccount();
 
   const [name, setName] = useState("");
@@ -217,7 +219,14 @@ export default function CreateTokenPage() {
       setMetaStatus("saving");
       const { data: chainRow, error: chainRowError } = await supabase
         .from("chains").select("id").eq("slug", chainConfig.slug).single();
-      if (chainRowError || !chainRow) { setMetaStatus("failed"); router.push(`/${chainConfig.slug}/token/${launchedToken}`); return; }
+      if (chainRowError || !chainRow) {
+        setMetaStatus("failed");
+        // Token pages only ever live on the root domain, never on a feature
+        // subdomain like create.hoodxchange.com — router.push can't cross
+        // origins, so use a real navigation via the subdomain-aware helper.
+        window.location.href = tokenHref(chainConfig.slug, launchedToken, subdomain);
+        return;
+      }
 
       let bannerUrl: string | undefined;
       try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
@@ -242,9 +251,9 @@ export default function CreateTokenPage() {
         console.error("Metadata cache save failed:", err);
         setMetaStatus("failed");
       }
-      router.push(`/${chainConfig.slug}/token/${launchedToken}`);
+      window.location.href = tokenHref(chainConfig.slug, launchedToken, subdomain);
     })();
-  }, [launchedToken, chainConfig]);
+  }, [launchedToken, chainConfig, subdomain]);
 
   // Holds the logo URL once uploaded, pre-transaction.
   const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | null>(null);
