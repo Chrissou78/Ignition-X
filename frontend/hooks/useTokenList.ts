@@ -167,7 +167,11 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
     (launches ?? []).forEach((l: any) =>
       pushUnique({
         address: l.token_address as `0x${string}`, symbol: l.symbol, name: l.name,
-        decimals: 18, logoURI: l.logo_url,
+        // logo_url lives nested under launch_metadata (see getLaunches in
+        // lib/api.ts), not directly on the launch row — l.logo_url was
+        // always undefined, silently falling through to the generic
+        // fallback icon for every launched token in the picker.
+        decimals: 18, logoURI: l.launch_metadata?.logo_url,
       })
     );
     return merged;

@@ -178,6 +178,34 @@ export default function SwapPage() {
     ? Number(formatUnits(grossOut, tokenOut?.decimals ?? 18)) / Number(formatUnits(parsedAmountIn, tokenIn?.decimals ?? 18))
     : null;
 
+  // --- Chart fallback: when there's no direct pair pool (e.g. ETH<->USDe,
+  // which only routes via USDG) but a route was still found, chart whichever
+  // leg of that route actually involves the project token — its own real,
+  // most-liquid pool — instead of leaving the chart blank. ---
+  const fallbackLeg = useMemo(() => {
+    if (hasPool || !route || !projectToken || route.hops.length < 2) return null;
+    const isProjectTokenFirst = route.hops[0].toLowerCase() === projectToken.address.toLowerCase();
+    return isProjectTokenFirst
+      ? { a: route.hops[0], b: route.hops[1], fee: route.fees[0] }
+      : { a: route.hops[route.hops.length - 2], b: route.hops[route.hops.length - 1], fee: route.fees[route.fees.length - 1] };
+  }, [hasPool, route, projectToken]);
+
+  const { data: fallbackPoolAddress } = useReadContract({
+    address: chainConfig?.uniswapFactoryAddress,
+    abi: factoryAbi,
+    functionName: "getPool",
+    args: fallbackLeg ? [fallbackLeg.a, fallbackLeg.b, fallbackLeg.fee] : undefined,
+    chainId: chainConfig?.chainId,
+    query: { enabled: !!fallbackLeg && !!chainConfig },
+  });
+
+  const chartPoolAddress = hasPool ? poolAddress : (fallbackPoolAddress as `0x${string}` | undefined);
+  const chartProjectTokenIsToken0 =
+    hasPool || !fallbackLeg || !projectToken
+      ? projectTokenIsToken0
+      : BigInt(projectToken.address) <
+        BigInt(fallbackLeg.a.toLowerCase() === projectToken.address.toLowerCase() ? fallbackLeg.b : fallbackLeg.a);
+
   // --- Fee liquidification: only needed when the swap's output token isn't
   // already WETH. Converts just the fee slice to WETH before it reaches the
   // fee recipient, so revenue never scatters across every launched token. ---
@@ -397,8 +425,8 @@ export default function SwapPage() {
 
         <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
           <PriceChart
-            poolAddress={hasPool && !isWrapPair ? (poolAddress as `0x${string}`) : undefined}
-            projectTokenIsToken0={projectTokenIsToken0}
+            poolAddress={!isWrapPair ? chartPoolAddress : undefined}
+            projectTokenIsToken0={chartProjectTokenIsToken0}
             projectTokenAddress={projectToken?.address}
             chainSlug={chainConfig.slug}
           />

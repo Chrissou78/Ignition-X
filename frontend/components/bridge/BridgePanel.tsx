@@ -15,6 +15,20 @@ const ROBINHOOD_CHAIN_ID = 4663;
 const SOLANA_CHAIN_ID = 34268394551451;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
+// Across's /swap/approval response has no top-level outputAmount — the real
+// final amount (in the destination token's own decimals) lives on whichever
+// step actually terminates the route: steps.destinationSwap when the quote
+// needs an extra swap on the destination chain (e.g. ETH -> USDG -> USDC ->
+// WETH), or steps.bridge when the bridged asset itself is the final output.
+// Reading steps.bridge.outputAmount unconditionally — as this used to do —
+// grabbed the intermediate bridge-hop amount (in the bridge token's own
+// decimals, e.g. USDG's 6) whenever a destinationSwap leg existed, then
+// formatted that with the final output token's decimals (18 for ETH),
+// showing an amount roughly 10^12 too small.
+function finalStepAmounts(quote: any): { outputAmount?: string; minOutputAmount?: string } {
+  return quote?.steps?.destinationSwap ?? quote?.steps?.bridge ?? {};
+}
+
 // Gas buffers reserved when a user hits "Max" on a native token, so the
 // bridge tx itself doesn't fail from having nothing left to pay gas with.
 const EVM_NATIVE_GAS_BUFFER = 2_000_000_000_000_000n; // ~0.002 ETH
@@ -323,7 +337,7 @@ export function BridgePanel() {
           inputToken: inputToken.address,
           outputToken: outputToken!.address,
           inputAmount: toSmallestUnit(amount, inputToken.decimals),
-          outputAmount: (quote as any).outputAmount ?? "0",
+          outputAmount: finalStepAmounts(quote).outputAmount ?? "0",
           destinationChainId: ROBINHOOD_CHAIN_ID,
           recipientEvmAddress: recipientAddress,
         });
@@ -356,7 +370,10 @@ export function BridgePanel() {
 
   const outputPreview =
     quote && outputToken
-      ? formatUnits(BigInt((quote as any).outputAmount ?? (quote as any).steps?.bridge?.outputAmount ?? "0"), outputToken.decimals)
+      ? formatUnits(
+          BigInt(finalStepAmounts(quote).minOutputAmount ?? finalStepAmounts(quote).outputAmount ?? "0"),
+          outputToken.decimals
+        )
       : null;
 
   return (
