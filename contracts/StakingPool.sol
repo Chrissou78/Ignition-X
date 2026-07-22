@@ -52,9 +52,6 @@ contract StakingPool is Ownable2Step {
     uint256 public tokenPerTokenStored;
     uint256 public totalStaked;
 
-    uint256 public pendingWethBeforeFirstStake;
-    uint256 public pendingTokenRewardBeforeFirstStake;
-
     uint256 public bonusReserve;
 
     struct UserInfo {
@@ -79,6 +76,7 @@ contract StakingPool is Ownable2Step {
     event Staked(address indexed user, uint256 amount);
     event Unstaked(address indexed user, uint256 amount);
     event RewardNotified(uint256 wethAmount, uint256 tokenToRewards, uint256 tokenToBonusReserve);
+    event RewardSentToTreasury(uint256 wethAmount, uint256 tokenAmount);
     event Claimed(address indexed user, uint256 wethAmount, uint256 tokenAmount);
     event BonusConverted(address indexed user, uint256 wethConverted, uint256 tokensOut, uint64 unlockAt);
     event TreasuryUpdated(address indexed newTreasury);
@@ -170,16 +168,22 @@ contract StakingPool is Ownable2Step {
     // ---------------------------------------------------------------
 
     function notifyReward(uint256 wethAmount, uint256 tokenAmount) external onlyFeeder {
+        if (totalStaked == 0) {
+            // Nobody is staked to receive these rewards — forward the whole
+            // amount straight to treasury instead of stockpiling it in the
+            // contract for whoever happens to stake first (that previously
+            // let the first staker claim the entire backlog as a windfall).
+            if (wethAmount > 0) weth.safeTransferFrom(msg.sender, treasury, wethAmount);
+            if (tokenAmount > 0) stakingToken.safeTransferFrom(msg.sender, treasury, tokenAmount);
+            emit RewardSentToTreasury(wethAmount, tokenAmount);
+            return;
+        }
+
         uint256 tokenToRewards = (tokenAmount * stakerShareBps) / BPS_DENOMINATOR;
         uint256 tokenToBonus = tokenAmount - tokenToRewards;
 
-        if (totalStaked == 0) {
-            pendingWethBeforeFirstStake += wethAmount;
-            pendingTokenRewardBeforeFirstStake += tokenToRewards;
-        } else {
-            if (wethAmount > 0) wethPerTokenStored += (wethAmount * PRECISION) / totalStaked;
-            if (tokenToRewards > 0) tokenPerTokenStored += (tokenToRewards * PRECISION) / totalStaked;
-        }
+        if (wethAmount > 0) wethPerTokenStored += (wethAmount * PRECISION) / totalStaked;
+        if (tokenToRewards > 0) tokenPerTokenStored += (tokenToRewards * PRECISION) / totalStaked;
         bonusReserve += tokenToBonus;
 
         if (wethAmount > 0) weth.safeTransferFrom(msg.sender, address(this), wethAmount);
@@ -212,20 +216,7 @@ contract StakingPool is Ownable2Step {
 
         stakingToken.safeTransferFrom(msg.sender, address(this), amount);
 
-        bool firstStaker = totalStaked == 0;
         totalStaked += amount;
-
-        if (firstStaker) {
-            if (pendingWethBeforeFirstStake > 0) {
-                wethPerTokenStored += (pendingWethBeforeFirstStake * PRECISION) / totalStaked;
-                pendingWethBeforeFirstStake = 0;
-            }
-            if (pendingTokenRewardBeforeFirstStake > 0) {
-                tokenPerTokenStored += (pendingTokenRewardBeforeFirstStake * PRECISION) / totalStaked;
-                pendingTokenRewardBeforeFirstStake = 0;
-            }
-        }
-
         u.staked += amount;
         emit Staked(msg.sender, amount);
     }

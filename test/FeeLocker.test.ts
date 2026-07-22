@@ -8,7 +8,7 @@ const NFT_TOKEN_ID = 100;
 const POSITION_ID = 1;
 
 async function deployFixture() {
-  const [admin, platformRecipient, alice, other] = await ethers.getSigners();
+  const [admin, platformRecipient, alice, other, stakingTreasury] = await ethers.getSigners();
 
   const MockERC20 = await ethers.getContractFactory("MockERC20");
   const projectToken = await MockERC20.deploy("Project", "PRJ");
@@ -34,12 +34,24 @@ async function deployFixture() {
     await projectToken.getAddress(),
     await weth.getAddress(),
     await dummyPool.getAddress(),
-    platformRecipient.address, // treasury unused in these tests
+    stakingTreasury.address, // distinct from platformRecipient: these tests never stake,
+                              // so the staking-side amount always reroutes here now
     admin.address
   );
   await stakingPool.connect(admin).setFeeder(await feeLocker.getAddress(), true);
 
-  return { admin, platformRecipient, alice, other, projectToken, weth, positionManager, feeLocker, stakingPool };
+  return {
+    admin,
+    platformRecipient,
+    alice,
+    other,
+    stakingTreasury,
+    projectToken,
+    weth,
+    positionManager,
+    feeLocker,
+    stakingPool,
+  };
 }
 
 // Registers a position with a given token0/token1 ordering and loads the
@@ -129,8 +141,10 @@ describe("FeeLocker", function () {
         );
 
       expect(await ctx.projectToken.totalSupply()).to.equal(supplyBefore - grossToken / 2n);
-      expect(await ctx.projectToken.balanceOf(await ctx.stakingPool.getAddress())).to.equal(grossToken / 2n);
-      expect(await ctx.weth.balanceOf(await ctx.stakingPool.getAddress())).to.equal(grossWeth / 2n);
+      // Nobody is staked in this fixture, so StakingPool.notifyReward reroutes
+      // the staking-designated share straight to its own treasury.
+      expect(await ctx.projectToken.balanceOf(ctx.stakingTreasury.address)).to.equal(grossToken / 2n);
+      expect(await ctx.weth.balanceOf(ctx.stakingTreasury.address)).to.equal(grossWeth / 2n);
       expect(await ctx.weth.balanceOf(ctx.platformRecipient.address)).to.equal(grossWeth / 2n);
     });
 
@@ -142,8 +156,8 @@ describe("FeeLocker", function () {
 
       await ctx.feeLocker.connect(ctx.other).collectAndDistribute(POSITION_ID);
 
-      expect(await ctx.projectToken.balanceOf(await ctx.stakingPool.getAddress())).to.equal(grossToken / 2n);
-      expect(await ctx.weth.balanceOf(await ctx.stakingPool.getAddress())).to.equal(grossWeth / 2n);
+      expect(await ctx.projectToken.balanceOf(ctx.stakingTreasury.address)).to.equal(grossToken / 2n);
+      expect(await ctx.weth.balanceOf(ctx.stakingTreasury.address)).to.equal(grossWeth / 2n);
       expect(await ctx.weth.balanceOf(ctx.platformRecipient.address)).to.equal(grossWeth / 2n);
     });
 
@@ -318,7 +332,7 @@ describe("FeeLocker", function () {
         const expectedBurn = (grossToken2 * 9000n) / 10000n;
         const expectedStaking = grossToken2 - expectedBurn;
         expect(supplyBefore - (await ctx.projectToken.totalSupply())).to.equal(expectedBurn);
-        expect(await ctx.projectToken.balanceOf(await ctx.stakingPool.getAddress())).to.equal(
+        expect(await ctx.projectToken.balanceOf(ctx.stakingTreasury.address)).to.equal(
         ethers.parseEther("50") + expectedStaking // 50 from the first, default-split collect
         );
     });
@@ -330,7 +344,7 @@ describe("FeeLocker", function () {
         await ctx.feeLocker.connect(ctx.admin).setWethDistribution(0, 10000);
         await expect(ctx.feeLocker.connect(ctx.other).collectAndDistribute(POSITION_ID)).to.not.be.revert(ethers);
         expect(await ctx.weth.balanceOf(ctx.platformRecipient.address)).to.equal(0);
-        expect(await ctx.weth.balanceOf(await ctx.stakingPool.getAddress())).to.equal(ethers.parseEther("5"));
+        expect(await ctx.weth.balanceOf(ctx.stakingTreasury.address)).to.equal(ethers.parseEther("5"));
     });
 
     it("rejects 10000/0 on the weth split — platform share would exceed the cap", async function () {
@@ -349,7 +363,7 @@ describe("FeeLocker", function () {
         await ctx.feeLocker.connect(ctx.other).collectAndDistribute(POSITION_ID);
 
         expect(await ctx.projectToken.totalSupply()).to.equal(supplyBefore); // nothing burned
-        expect(await ctx.projectToken.balanceOf(await ctx.stakingPool.getAddress())).to.equal(ethers.parseEther("100"));
+        expect(await ctx.projectToken.balanceOf(ctx.stakingTreasury.address)).to.equal(ethers.parseEther("100"));
     });
     });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { parseUnits, formatUnits, isAddress } from "viem";
 import {
@@ -12,6 +12,7 @@ import {
 import { getChainConfig } from "@/config/chains";
 import { disperseAbi } from "@/config/abis";
 import { erc20Abi } from "@/config/abis";
+import { claimDisperseFee } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -81,6 +82,13 @@ export default function DisperseTokensPage() {
 
   const { writeContract, data: txHash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
+
+  // DisperseFee accrues its flat fee in-contract instead of forwarding it
+  // inline — claim on every disperse rather than batching, since disperse
+  // is already an infrequent, deliberate action (unlike swap/bridge).
+  useEffect(() => {
+    if (isSuccess && chainConfig) claimDisperseFee(chainConfig);
+  }, [isSuccess, txHash]);
 
   if (!chainConfig) return notFound();
 

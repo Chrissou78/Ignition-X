@@ -186,7 +186,7 @@ export async function getActiveAd(chainId: number): Promise<AdSlot | null> {
 }
 
 export interface LaunchListRow extends LaunchRow {
-  launch_metadata: { logo_url: string | null; description: string | null } | null;
+  launch_metadata: { logo_url: string | null; banner_url: string | null; description: string | null } | null;
 }
 
 export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchListRow[]> {
@@ -209,7 +209,7 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<La
   const addresses = launches.map((l) => l.token_address);
   const { data: metadata } = await supabase
     .from("launch_metadata")
-    .select("token_address, logo_url, description")
+    .select("token_address, logo_url, banner_url, description")
     .eq("chain_id", chainRow.id)
     .in("token_address", addresses);
 

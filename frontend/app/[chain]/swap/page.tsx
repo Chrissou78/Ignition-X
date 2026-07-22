@@ -11,6 +11,7 @@ import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTok
 import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { findRoute } from "@/lib/findRoute";
+import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Button } from "@/components/ui/Button";
@@ -317,6 +318,15 @@ export default function SwapPage() {
   const { writeContract, data: hash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
+  // PlatformFeeRouterV2 accrues its fee in-contract instead of forwarding it
+  // inline — nothing ever swept it to the treasury otherwise. Best-effort,
+  // every 10th swap (wrap/unwrap never touches the fee router at all).
+  useEffect(() => {
+    if (isSuccess && !isWrapPair && chainConfig && tokenOutAddr) {
+      maybeClaimSwapBridgeFees(chainConfig, tokenOutAddr as `0x${string}`);
+    }
+  }, [isSuccess, hash]);
+
   const handleSwap = () => {
     if (!chainConfig || !tokenIn || !tokenOut || !routerV2 || !route) return;
 
@@ -423,20 +433,22 @@ export default function SwapPage() {
 
         <AdBanner chainId={chainConfig.chainId} />
 
-        <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
-          <PriceChart
-            poolAddress={!isWrapPair ? chartPoolAddress : undefined}
-            projectTokenIsToken0={chartProjectTokenIsToken0}
-            projectTokenAddress={projectToken?.address}
-            chainSlug={chainConfig.slug}
-          />
-          {slot0 && (
-            <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-line pt-3">
-              <div><span className="text-muted">Current tick</span><div className="font-mono text-cream">{slot0[1]}</div></div>
-              <div><span className="text-muted">Fee tier</span><div className="font-mono text-cream">{(activeFee / 10000).toFixed(2)}%</div></div>
-            </div>
-          )}
-        </div>
+        {(!isWrapPair && chartPoolAddress) || slot0 ? (
+          <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
+            <PriceChart
+              poolAddress={!isWrapPair ? chartPoolAddress : undefined}
+              projectTokenIsToken0={chartProjectTokenIsToken0}
+              projectTokenAddress={projectToken?.address}
+              chainSlug={chainConfig.slug}
+            />
+            {slot0 && (
+              <div className="grid grid-cols-2 gap-3 mt-3 text-sm border-t border-line pt-3">
+                <div><span className="text-muted">Current tick</span><div className="font-mono text-cream">{slot0[1]}</div></div>
+                <div><span className="text-muted">Fee tier</span><div className="font-mono text-cream">{(activeFee / 10000).toFixed(2)}%</div></div>
+              </div>
+            )}
+          </div>
+        ) : null}
 
         <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
           <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">

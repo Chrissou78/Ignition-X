@@ -11,6 +11,7 @@ import {
   nearestUsableTick, fullRangeTicks, priceToTick, tickToPrice, priceToSqrtPriceX96, ratioToHumanPrice,
 } from "@/lib/uniswapV4"; // pure tick math — protocol-agnostic despite the filename
 import { formatTokenAmount, formatInputAmount, formatNumber } from "@/lib/format";
+import { maybeClaimLpFees } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -247,6 +248,12 @@ export default function StakePage() {
   // --- Mint position (through the fee router, net-of-fee amounts) ---
   const { writeContract: mint, data: mintHash, isPending: isMinting } = useWriteContract();
   const { isLoading: isConfirmingMint, isSuccess: mintSuccess } = useWaitForTransactionReceipt({ hash: mintHash });
+
+  useEffect(() => {
+    if (mintSuccess && chainConfig && token0Addr && token1Addr) {
+      maybeClaimLpFees(chainConfig, token0Addr, token1Addr);
+    }
+  }, [mintSuccess, mintHash]);
 
   const handleAddLiquidity = () => {
     if (!chainConfig || !token0Addr || !token1Addr || !address || currentTick === undefined) return;

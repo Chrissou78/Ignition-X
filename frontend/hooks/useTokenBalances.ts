@@ -11,7 +11,13 @@ export function useTokenBalances(tokens: TokenListEntry[], chainId?: number): Re
   const nativeToken = tokens.find((t) => t.isNative) ?? null;
   const erc20Tokens = useMemo(() => tokens.filter((t) => !t.isNative), [tokens]);
 
-  const nativeBal = useBalance({ address, chainId, query: { enabled: !!nativeToken && !!address } });
+  // Polls every 5s so balances stay current without a manual page refresh.
+  const BALANCE_POLL_MS = 5000;
+
+  const nativeBal = useBalance({
+    address, chainId,
+    query: { enabled: !!nativeToken && !!address, refetchInterval: BALANCE_POLL_MS },
+  });
 
   const { data: erc20Data } = useReadContracts({
     contracts: address
@@ -23,7 +29,7 @@ export function useTokenBalances(tokens: TokenListEntry[], chainId?: number): Re
           chainId,
         }))
       : [],
-    query: { enabled: !!address && erc20Tokens.length > 0 },
+    query: { enabled: !!address && erc20Tokens.length > 0, refetchInterval: BALANCE_POLL_MS },
   });
 
   return useMemo(() => {

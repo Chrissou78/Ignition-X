@@ -15,24 +15,33 @@ export const chains: ChainConfig[] = [
     chainId: 4663,
     name: "Robinhood Chain",
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
-    // V4 redeploy (2026-07-21) — adds StakingPoolFactory wiring, fixes the
-    // Deploy.ts constructor-arg mismatch that predated it. Old factory
-    // (0xF37C3fC6...) is abandoned; anything launched through it keeps
-    // trading, but the new factory/StakingPoolFactory don't track it.
-    factoryAddress: "0x1b28feDC889044fE937e3cbC02586D33bC6044Dd",
+    // StakingUpgrade redeploy (2026-07-22) — StakingPool.sol now routes rewards
+    // to treasury instead of queuing them when nobody is staked, which meant
+    // StakingPoolFactory + LaunchFactory (immutable stakingPoolFactory) needed
+    // fresh addresses. DisperseFee/PlatformFeeRouterV2/LiquidityFeeRouter were
+    // untouched — only LaunchFactory itself moved. Old factory
+    // (0x1b28feDC889044fE937e3cbC02586D33bC6044Dd) abandoned; anything
+    // launched through it keeps trading, but this factory doesn't track it.
+    factoryAddress: "0x540c33Ed3C0d24EE7E64c3f69562706aa99ABa95",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     confirmations: 1,
-    startBlock: 15704000n, // shortly before the redeploy block (15704409 in the ignition journal)
+    startBlock: 16486000n, // shortly before the redeploy block (16486655 read at deploy time)
   },
   {
     slug: "robinhood-testnet",
     chainId: 46630,
     name: "Robinhood Chain Testnet",
     rpcUrl: "https://rpc.testnet.chain.robinhood.com",
-    // Same V4 redeploy, testnet side. Old factory (0x0707bdA4...) abandoned.
-    factoryAddress: "0x368aD1716938b8738eF23e00a959FBB3832f996E",
+    // StakingUpgrade redeploy (2026-07-22) — StakingPool.sol now routes rewards
+    // to treasury instead of queuing them when nobody is staked, which meant
+    // StakingPoolFactory + LaunchFactory (immutable stakingPoolFactory) needed
+    // fresh addresses. DisperseFee/PlatformFeeRouterV2/LiquidityFeeRouter were
+    // untouched — only LaunchFactory itself moved. Old factory
+    // (0x368aD1716938b8738eF23e00a959FBB3832f996E) abandoned; anything
+    // launched through it keeps trading, but this factory doesn't track it.
+    factoryAddress: "0x8D2b7C51402ea42456a5bd3F8a0A78655aFb8698",
     wethAddress: "0x6Eb06592E88B1E11c6c4fdA0b595d00D79Ae06A9",
     confirmations: 1,
-    startBlock: 92067000n, // shortly before the redeploy block (92067655 in the ignition journal)
+    startBlock: 92309000n, // shortly before the redeploy block (92309398 read at deploy time)
   },
 ];

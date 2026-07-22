@@ -3,5 +3,7 @@
   "HoodXchangeDeploy#LiquidityFeeRouter": "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
   "HoodXchangeDeploy#PlatformFeeRouterV2": "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
   "HoodXchangeDeploy#StakingPoolFactory": "0x48EB71Cd23210F51fe049e3a2F59bF73488192D8",
-  "HoodXchangeDeploy#LaunchFactory": "0x1b28feDC889044fE937e3cbC02586D33bC6044Dd"
+  "HoodXchangeDeploy#LaunchFactory": "0x1b28feDC889044fE937e3cbC02586D33bC6044Dd",
+  "StakingUpgrade#StakingPoolFactory": "0x06D226d33549894E09c3b8D0124f0B7f444eC93f",
+  "StakingUpgrade#LaunchFactory": "0x540c33Ed3C0d24EE7E64c3f69562706aa99ABa95"
 }

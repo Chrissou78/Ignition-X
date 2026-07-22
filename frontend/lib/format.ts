@@ -1,5 +1,13 @@
 import { formatUnits } from "viem";
 
+// Creators often type a bare domain (e.g. "hoodxchange.com") or an on-chain
+// logo/banner URL can be missing its protocol — without this, the browser
+// resolves it as a path relative to the current page instead of an
+// external/CDN URL.
+export function withProtocol(url: string): string {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
 // Pin the locale so numbers render identically regardless of the visitor's
 // OS/browser locale settings (this was the main source of inconsistency).
 const LOCALE = "en-US";

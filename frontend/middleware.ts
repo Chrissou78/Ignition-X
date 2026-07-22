@@ -97,5 +97,12 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next|api|favicon.ico).*)"],
+  // The trailing `|.*\..*` exclusion is the important addition: any path
+  // segment containing a dot (icons/eth.svg, token-fallback.svg, manifest
+  // files, etc.) is a static asset request, not a page route — without it,
+  // hitting a feature subdomain (swap.hoodxchange.com/icons/eth.svg) got
+  // rewritten into a nonexistent page path (/robinhood/swap/icons/eth.svg)
+  // by the same subdomain logic that rewrites real page routes, 404-ing
+  // every local static asset referenced from any feature subdomain.
+  matcher: ["/((?!_next|api|favicon.ico|.*\\..*).*)"],
 };

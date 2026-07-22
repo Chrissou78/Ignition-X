@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
-import { formatUsd } from "@/lib/format";
+import { formatUsd, withProtocol } from "@/lib/format";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 
@@ -37,6 +37,7 @@ function Badge({ launch }: { launch: EnrichedLaunch }) {
 export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
   const subdomain = useSubdomain();
   const logoUrl = launch.launch_metadata?.logo_url;
+  const bannerUrl = launch.launch_metadata?.banner_url;
   const description = launch.launch_metadata?.description;
   const up = launch.change24h != null && launch.change24h >= 0;
 
@@ -44,6 +45,15 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
       className="group flex gap-3 p-3 bg-grad-panel border border-line rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-green hover:shadow-greenGlow"
+      style={
+        bannerUrl
+          ? {
+              backgroundImage: `linear-gradient(rgba(8,16,10,0.82), rgba(8,16,10,0.92)), url(${withProtocol(bannerUrl)})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : undefined
+      }
     >
       <Badge launch={launch} />
 

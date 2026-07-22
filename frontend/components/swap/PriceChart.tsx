@@ -104,7 +104,11 @@ export function PriceChart({
     };
   }, [data]);
 
-  if (!poolAddress) return <div className="h-56 flex items-center justify-center text-muted text-sm">No pool yet</div>;
+  // No pool for this pair, or a pool but no trade history at all (even after
+  // the GeckoTerminal fallback) — hide the whole chart rather than showing
+  // an empty placeholder box.
+  if (!poolAddress) return null;
+  if (!data || data.length === 0) return null;
 
   return (
     <div>
@@ -138,37 +142,33 @@ export function PriceChart({
         </div>
       </div>
 
-      {!data || data.length === 0 ? (
-        <div className="h-56 flex items-center justify-center text-muted text-sm">No trades yet</div>
-      ) : (
-        <ResponsiveContainer width="100%" height={224}>
-          <LineChart data={data} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
-            <CartesianGrid stroke="rgba(0,230,118,0.08)" vertical horizontal />
-            <XAxis
-              dataKey="timestamp"
-              tickFormatter={period.tickFormat}
-              tick={{ fill: "#9a9a9a", fontSize: 11 }}
-              axisLine={{ stroke: "rgba(230,184,63,0.18)" }}
-              tickLine={false}
-              minTickGap={40}
-            />
-            <YAxis
-              domain={["auto", "auto"]}
-              tickFormatter={(v: number) => formatCompactNumber(v, 4)}
-              tick={{ fill: "#9a9a9a", fontSize: 11 }}
-              axisLine={{ stroke: "rgba(230,184,63,0.18)" }}
-              tickLine={false}
-              width={64}
-            />
-            <Tooltip
-              contentStyle={{ background: "#0e2415", border: "1px solid rgba(230,184,63,0.18)" }}
-              labelFormatter={(v) => new Date(v).toLocaleString()}
-              formatter={((value: number) => [formatCompactNumber(value, 6), "Price"]) as any}
-            />
-            <Line type="monotone" dataKey="price" stroke="#00E676" dot={false} strokeWidth={2} />
-          </LineChart>
-        </ResponsiveContainer>
-      )}
+      <ResponsiveContainer width="100%" height={224}>
+        <LineChart data={data} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
+          <CartesianGrid stroke="rgba(0,230,118,0.08)" vertical horizontal />
+          <XAxis
+            dataKey="timestamp"
+            tickFormatter={period.tickFormat}
+            tick={{ fill: "#9a9a9a", fontSize: 11 }}
+            axisLine={{ stroke: "rgba(230,184,63,0.18)" }}
+            tickLine={false}
+            minTickGap={40}
+          />
+          <YAxis
+            domain={["auto", "auto"]}
+            tickFormatter={(v: number) => formatCompactNumber(v, 4)}
+            tick={{ fill: "#9a9a9a", fontSize: 11 }}
+            axisLine={{ stroke: "rgba(230,184,63,0.18)" }}
+            tickLine={false}
+            width={64}
+          />
+          <Tooltip
+            contentStyle={{ background: "#0e2415", border: "1px solid rgba(230,184,63,0.18)" }}
+            labelFormatter={(v) => new Date(v).toLocaleString()}
+            formatter={((value: number) => [formatCompactNumber(value, 6), "Price"]) as any}
+          />
+          <Line type="monotone" dataKey="price" stroke="#00E676" dot={false} strokeWidth={2} />
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }

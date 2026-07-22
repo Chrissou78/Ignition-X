@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChainBadge } from "@/components/ChainBadge";
-import { formatTokenAmount } from "@/lib/format";
+import { formatTokenAmount, withProtocol } from "@/lib/format";
 
 interface Metadata {
   description: string | null;
@@ -17,13 +17,6 @@ interface Metadata {
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
-
-// Creators often type a bare domain (e.g. "hoodxchange.com") with no
-// protocol. Without this, the browser resolves it as a path relative to the
-// current page instead of an external link.
-function withProtocol(url: string): string {
-  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
 }
 
 function timeAgo(iso: string): string {

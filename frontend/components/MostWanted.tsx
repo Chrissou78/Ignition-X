@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
-import { formatUsd } from "@/lib/format";
+import { formatUsd, withProtocol } from "@/lib/format";
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -22,6 +22,7 @@ function timeAgo(iso: string): string {
 /// description, and a footer row of mcap / change / trades / lock status.
 export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
   const logoUrl = launch.launch_metadata?.logo_url;
+  const bannerUrl = launch.launch_metadata?.banner_url;
   const description = launch.launch_metadata?.description;
   const up = launch.change24h != null && launch.change24h >= 0;
 
@@ -29,7 +30,11 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
     <a
       href={`/${chain.slug}/token/${launch.token_address}`}
       className="flex gap-4 items-center p-4 rounded-panel border border-gold/40 relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-goldGlow"
-      style={{ background: "linear-gradient(135deg, rgba(245,196,69,.12), rgba(0,230,118,.04)), linear-gradient(180deg, #0F1620, #0B1017)" }}
+      style={{
+        background: bannerUrl
+          ? `linear-gradient(135deg, rgba(245,196,69,.20), rgba(0,230,118,.08)), linear-gradient(180deg, rgba(15,22,32,.88), rgba(11,16,23,.94)), url(${withProtocol(bannerUrl)}) center/cover`
+          : "linear-gradient(135deg, rgba(245,196,69,.12), rgba(0,230,118,.04)), linear-gradient(180deg, #0F1620, #0B1017)",
+      }}
     >
       <span className="absolute top-3 right-4 text-[11px] font-bold uppercase tracking-wide text-gold">🏹 Most Wanted</span>
 

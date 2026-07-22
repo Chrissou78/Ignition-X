@@ -13,9 +13,9 @@ export declare namespace StakingPool {
     }
 
   export interface StakingPoolInterface extends Interface {
-    getFunction(nameOrSignature: "BONUS_BPS" | "BONUS_LOCK_DURATION" | "MAX_BONUS_RESERVE_BPS" | "TWAP_WINDOW" | "acceptOwnership" | "bonusReserve" | "bonusReserveBps" | "claim" | "convertToBonus" | "feeLocker" | "feeLockerPositionId" | "freeBalance" | "getLocks" | "initialize" | "isFeeder" | "lockHead" | "locks" | "notifyReward" | "owner" | "pendingOwner" | "pendingRewards" | "pendingTokenRewardBeforeFirstStake" | "pendingWethBeforeFirstStake" | "pool" | "quoteBonusTokens" | "renounceOwnership" | "rescueForeignToken" | "setFeeder" | "setTokenSplit" | "setTreasury" | "stake" | "stakerShareBps" | "stakingToken" | "tokenPerTokenStored" | "totalLocked" | "totalStaked" | "transferOwnership" | "treasury" | "unstake" | "userInfo" | "weth" | "wethPerTokenStored"): FunctionFragment;
+    getFunction(nameOrSignature: "BONUS_BPS" | "BONUS_LOCK_DURATION" | "MAX_BONUS_RESERVE_BPS" | "TWAP_WINDOW" | "acceptOwnership" | "bonusReserve" | "bonusReserveBps" | "claim" | "convertToBonus" | "feeLocker" | "feeLockerPositionId" | "freeBalance" | "getLocks" | "initialize" | "isFeeder" | "lockHead" | "locks" | "notifyReward" | "owner" | "pendingOwner" | "pendingRewards" | "pool" | "quoteBonusTokens" | "renounceOwnership" | "rescueForeignToken" | "setFeeder" | "setTokenSplit" | "setTreasury" | "stake" | "stakerShareBps" | "stakingToken" | "tokenPerTokenStored" | "totalLocked" | "totalStaked" | "transferOwnership" | "treasury" | "unstake" | "userInfo" | "weth" | "wethPerTokenStored"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "BonusConverted" | "Claimed" | "FeederUpdated" | "Initialized" | "OwnershipTransferStarted" | "OwnershipTransferred" | "RewardNotified" | "Staked" | "TokenSplitUpdated" | "TreasuryUpdated" | "Unstaked"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "BonusConverted" | "Claimed" | "FeederUpdated" | "Initialized" | "OwnershipTransferStarted" | "OwnershipTransferred" | "RewardNotified" | "RewardSentToTreasury" | "Staked" | "TokenSplitUpdated" | "TreasuryUpdated" | "Unstaked"): EventFragment;
 
     encodeFunctionData(functionFragment: 'BONUS_BPS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'BONUS_LOCK_DURATION', values?: undefined): string;
@@ -38,8 +38,6 @@ encodeFunctionData(functionFragment: 'notifyReward', values: [BigNumberish, BigN
 encodeFunctionData(functionFragment: 'owner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pendingOwner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pendingRewards', values: [AddressLike]): string;
-encodeFunctionData(functionFragment: 'pendingTokenRewardBeforeFirstStake', values?: undefined): string;
-encodeFunctionData(functionFragment: 'pendingWethBeforeFirstStake', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pool', values?: undefined): string;
 encodeFunctionData(functionFragment: 'quoteBonusTokens', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
@@ -81,8 +79,6 @@ decodeFunctionResult(functionFragment: 'notifyReward', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'owner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pendingOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pendingRewards', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'pendingTokenRewardBeforeFirstStake', data: BytesLike): Result;
-decodeFunctionResult(functionFragment: 'pendingWethBeforeFirstStake', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pool', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'quoteBonusTokens', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
@@ -181,6 +177,18 @@ decodeFunctionResult(functionFragment: 'wethPerTokenStored', data: BytesLike): R
       export type InputTuple = [wethAmount: BigNumberish, tokenToRewards: BigNumberish, tokenToBonusReserve: BigNumberish];
       export type OutputTuple = [wethAmount: bigint, tokenToRewards: bigint, tokenToBonusReserve: bigint];
       export interface OutputObject {wethAmount: bigint, tokenToRewards: bigint, tokenToBonusReserve: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace RewardSentToTreasuryEvent {
+      export type InputTuple = [wethAmount: BigNumberish, tokenAmount: BigNumberish];
+      export type OutputTuple = [wethAmount: bigint, tokenAmount: bigint];
+      export interface OutputObject {wethAmount: bigint, tokenAmount: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -434,22 +442,6 @@ decodeFunctionResult(functionFragment: 'wethPerTokenStored', data: BytesLike): R
     pendingRewards: TypedContractMethod<
       [account: AddressLike, ],
       [[bigint, bigint] & {wethAmt: bigint, tokenAmt: bigint }],
-      'view'
-    >
-    
-
-    
-    pendingTokenRewardBeforeFirstStake: TypedContractMethod<
-      [],
-      [bigint],
-      'view'
-    >
-    
-
-    
-    pendingWethBeforeFirstStake: TypedContractMethod<
-      [],
-      [bigint],
       'view'
     >
     
@@ -714,16 +706,6 @@ getFunction(nameOrSignature: 'pendingRewards'): TypedContractMethod<
       [[bigint, bigint] & {wethAmt: bigint, tokenAmt: bigint }],
       'view'
     >;
-getFunction(nameOrSignature: 'pendingTokenRewardBeforeFirstStake'): TypedContractMethod<
-      [],
-      [bigint],
-      'view'
-    >;
-getFunction(nameOrSignature: 'pendingWethBeforeFirstStake'): TypedContractMethod<
-      [],
-      [bigint],
-      'view'
-    >;
 getFunction(nameOrSignature: 'pool'): TypedContractMethod<
       [],
       [string],
@@ -827,6 +809,7 @@ getEvent(key: 'Initialized'): TypedContractEvent<InitializedEvent.InputTuple, In
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
 getEvent(key: 'RewardNotified'): TypedContractEvent<RewardNotifiedEvent.InputTuple, RewardNotifiedEvent.OutputTuple, RewardNotifiedEvent.OutputObject>;
+getEvent(key: 'RewardSentToTreasury'): TypedContractEvent<RewardSentToTreasuryEvent.InputTuple, RewardSentToTreasuryEvent.OutputTuple, RewardSentToTreasuryEvent.OutputObject>;
 getEvent(key: 'Staked'): TypedContractEvent<StakedEvent.InputTuple, StakedEvent.OutputTuple, StakedEvent.OutputObject>;
 getEvent(key: 'TokenSplitUpdated'): TypedContractEvent<TokenSplitUpdatedEvent.InputTuple, TokenSplitUpdatedEvent.OutputTuple, TokenSplitUpdatedEvent.OutputObject>;
 getEvent(key: 'TreasuryUpdated'): TypedContractEvent<TreasuryUpdatedEvent.InputTuple, TreasuryUpdatedEvent.OutputTuple, TreasuryUpdatedEvent.OutputObject>;
@@ -860,6 +843,10 @@ getEvent(key: 'Unstaked'): TypedContractEvent<UnstakedEvent.InputTuple, Unstaked
 
       'RewardNotified(uint256,uint256,uint256)': TypedContractEvent<RewardNotifiedEvent.InputTuple, RewardNotifiedEvent.OutputTuple, RewardNotifiedEvent.OutputObject>;
       RewardNotified: TypedContractEvent<RewardNotifiedEvent.InputTuple, RewardNotifiedEvent.OutputTuple, RewardNotifiedEvent.OutputObject>;
+    
+
+      'RewardSentToTreasury(uint256,uint256)': TypedContractEvent<RewardSentToTreasuryEvent.InputTuple, RewardSentToTreasuryEvent.OutputTuple, RewardSentToTreasuryEvent.OutputObject>;
+      RewardSentToTreasury: TypedContractEvent<RewardSentToTreasuryEvent.InputTuple, RewardSentToTreasuryEvent.OutputTuple, RewardSentToTreasuryEvent.OutputObject>;
     
 
       'Staked(address,uint256)': TypedContractEvent<StakedEvent.InputTuple, StakedEvent.OutputTuple, StakedEvent.OutputObject>;

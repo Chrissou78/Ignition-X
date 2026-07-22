@@ -39,16 +39,30 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   const activeChain = getChainConfig(activeChainSlug);
 
+  // Skip whichever link matches the subdomain we're already on — its own
+  // nav entry would either be a no-op or (for chain-scoped features) point
+  // at a path that doesn't exist, since the subdomain itself implies the
+  // feature instead of it being a path segment.
   const navLinks = (
     <>
-      <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
-      <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
-      <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Disperse</FeatureLink>
-      <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
-      {isConnected && (
+      {subdomain !== "swap" && (
+        <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
+      )}
+      {subdomain !== "stake" && (
+        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
+      )}
+      {subdomain !== "disperse" && (
+        <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Disperse</FeatureLink>
+      )}
+      {subdomain !== "leaderboard" && (
+        <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
+      )}
+      {isConnected && subdomain !== "profile" && (
         <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Profile</FeatureLink>
       )}
-      <a href={bridgeHref(subdomain)} className="transition-colors hover:text-green">Bridge</a>
+      {subdomain !== "bridge" && (
+        <a href={bridgeHref(subdomain)} className="transition-colors hover:text-green">Bridge</a>
+      )}
     </>
   );
 

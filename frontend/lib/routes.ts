@@ -6,8 +6,16 @@ const DEFAULT_CHAIN = "robinhood";
 export function featureHref(feature: string, chainSlug: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
 
-  if (currentSubdomain === feature || isOnRootDomain) {
+  if (isOnRootDomain) {
     return `/${chainSlug}/${feature}`;
+  }
+
+  // Already on that feature's subdomain — the subdomain itself implies the
+  // feature, so the path must NOT repeat it (middleware rewrites `/chainSlug`
+  // on this subdomain to `/chainSlug/feature` internally; the public URL
+  // never carries the `/feature` segment).
+  if (currentSubdomain === feature) {
+    return `/${chainSlug}`;
   }
 
   const chainSegment = chainSlug === DEFAULT_CHAIN ? "" : `/${chainSlug}`;

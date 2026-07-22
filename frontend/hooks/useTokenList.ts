@@ -162,6 +162,14 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
       address: chain.wethAddress, symbol: "WETH", name: "Wrapped ETH",
       decimals: 18, logoURI: "/icons/weth.svg",
     });
+    // $Stag (StagWifHood) — always offered as a standard token in the picker,
+    // regardless of whether the block explorer's "top tokens" list surfaces it.
+    if (chain.slug === "robinhood") {
+      pushUnique({
+        address: "0xCDdB2d9838b7eDab2F04aF4943a6EFE42C2f9F49", symbol: "$Stag", name: "StagWifHood",
+        decimals: 18, logoURI: "https://cdn.dexscreener.com/cms/images/Y7ZNRk3B_Sr-LyKI?width=800&height=800&quality=95&format=auto",
+      });
+    }
     (explorerTokens ?? []).forEach(pushUnique);
     customTokens.forEach(pushUnique);
     (launches ?? []).forEach((l: any) =>

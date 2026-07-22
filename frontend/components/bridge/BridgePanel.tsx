@@ -10,6 +10,8 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { useBridgeQuote, BridgeChain, BridgeToken } from "@/hooks/useBridgeQuote";
 import { useSolanaDeposit } from "@/hooks/useSolanaDeposit";
 import { Button } from "@/components/ui/Button";
+import { getChainConfigByChainId } from "@/config/chains";
+import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 
 const ROBINHOOD_CHAIN_ID = 4663;
 const SOLANA_CHAIN_ID = 34268394551451;
@@ -87,6 +89,17 @@ export function BridgePanel() {
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({
     hash: typeof txHash === "string" && txHash.startsWith("0x") ? (txHash as `0x${string}`) : undefined,
   });
+
+  // The bridge itself routes through Across's own contracts, not
+  // PlatformFeeRouterV2 — but bridge activity still nudges the same rolling
+  // counter as swaps, since Robinhood Chain (origin or destination, always
+  // involved either way) is the only chain that router is deployed on.
+  useEffect(() => {
+    if (isConfirmed || solanaTxSig) {
+      const robinhood = getChainConfigByChainId(ROBINHOOD_CHAIN_ID);
+      if (robinhood) maybeClaimSwapBridgeFees(robinhood);
+    }
+  }, [isConfirmed, txHash, solanaTxSig]);
 
   // Solana can only be an origin (direction "in"), landing on Robinhood Chain (EVM recipient).
   // Outbound Solana-as-destination isn't wired up yet — would need a Solana-format appFeeRecipient.
@@ -327,17 +340,44 @@ export function BridgePanel() {
     }
   }
 
+  // Across's quotes bake short-lived deadline parameters directly into the
+  // returned calldata — if too much time passes between fetching a quote and
+  // it actually landing on-chain (reviewing the screen, wallet-confirmation
+  // delay, an approval tx that needs to be mined first...), the deposit
+  // reverts with InvalidQuoteTimestamp(). Re-fetches a guaranteed-fresh quote
+  // using the same params rather than trusting however old the current one is.
+  async function getFreshQuote() {
+    const smallestAmount = toSmallestUnit(amount, inputToken!.decimals);
+    const depositorAddress = useSolanaOrigin ? solanaPublicKey?.toBase58() ?? "" : address ?? "";
+    return fetchQuote({
+      originChainId: originChainId!,
+      destinationChainId: destinationChainId!,
+      inputToken: inputToken!.address,
+      outputToken: outputToken!.address,
+      amount: smallestAmount,
+      depositor: depositorAddress,
+      recipient: recipientAddress,
+    });
+  }
+
+  // 30s safety margin so the quote doesn't expire while the wallet
+  // confirmation popup is still open.
+  const isQuoteStale = (q: { quoteExpiryTimestamp?: number }) =>
+    !q.quoteExpiryTimestamp || Math.floor(Date.now() / 1000) >= q.quoteExpiryTimestamp - 30;
+
   async function handleBridge() {
     if (!quote || !originChainId || !inputToken) return;
     setErrorMsg(null);
 
     try {
+      let activeQuote = isQuoteStale(quote) ? await getFreshQuote() : quote;
+
       if (useSolanaOrigin) {
         const sig = await depositFromSolana({
           inputToken: inputToken.address,
           outputToken: outputToken!.address,
           inputAmount: toSmallestUnit(amount, inputToken.decimals),
-          outputAmount: finalStepAmounts(quote).outputAmount ?? "0",
+          outputAmount: finalStepAmounts(activeQuote).outputAmount ?? "0",
           destinationChainId: ROBINHOOD_CHAIN_ID,
           recipientEvmAddress: recipientAddress,
         });
@@ -349,7 +389,7 @@ export function BridgePanel() {
         await switchChainAsync({ chainId: originChainId });
       }
 
-      for (const approvalTx of quote.approvalTxns ?? []) {
+      for (const approvalTx of activeQuote.approvalTxns ?? []) {
         await sendTransactionAsync({
           to: approvalTx.to as `0x${string}`,
           data: approvalTx.data as `0x${string}`,
@@ -357,10 +397,17 @@ export function BridgePanel() {
         await new Promise((resolve) => setTimeout(resolve, 3000));
       }
 
+      // Approvals (if any) can take a while to land — re-check freshness
+      // once more right before the actual swap/bridge submission, the
+      // highest-risk point for a now-stale quote.
+      if (isQuoteStale(activeQuote)) {
+        activeQuote = await getFreshQuote();
+      }
+
       const hash = await sendTransactionAsync({
-        to: quote.swapTx.to as `0x${string}`,
-        data: quote.swapTx.data as `0x${string}`,
-        value: quote.swapTx.value ? BigInt(quote.swapTx.value) : 0n,
+        to: activeQuote.swapTx.to as `0x${string}`,
+        data: activeQuote.swapTx.data as `0x${string}`,
+        value: activeQuote.swapTx.value ? BigInt(activeQuote.swapTx.value) : 0n,
       });
       setTxHash(hash);
     } catch (e: any) {

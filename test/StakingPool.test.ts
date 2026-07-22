@@ -86,16 +86,25 @@ describe("StakingPool", function () {
       expect(bobToken).to.equal(ethers.parseEther("50"));    // 25% of (400/2)
     });
 
-    it("queues rewards that arrive before anyone has staked, and the first staker captures the backlog", async function () {
-      const { feeder, alice, stakingPool } = await loadFixture(deployFixture);
+    it("sends rewards straight to treasury when nobody has staked yet, instead of queuing them", async function () {
+      const { feeder, alice, treasury, stakingToken, weth, stakingPool } = await loadFixture(deployFixture);
 
-      await stakingPool.connect(feeder).notifyReward(ethers.parseEther("5"), ethers.parseEther("100"));
-      expect(await stakingPool.pendingWethBeforeFirstStake()).to.equal(ethers.parseEther("5"));
+      const treasuryWethBefore = await weth.balanceOf(treasury.address);
+      const treasuryTokenBefore = await stakingToken.balanceOf(treasury.address);
 
+      await expect(stakingPool.connect(feeder).notifyReward(ethers.parseEther("5"), ethers.parseEther("100")))
+        .to.emit(stakingPool, "RewardSentToTreasury")
+        .withArgs(ethers.parseEther("5"), ethers.parseEther("100"));
+
+      expect(await weth.balanceOf(treasury.address)).to.equal(treasuryWethBefore + ethers.parseEther("5"));
+      expect(await stakingToken.balanceOf(treasury.address)).to.equal(treasuryTokenBefore + ethers.parseEther("100"));
+      expect(await stakingPool.bonusReserve()).to.equal(0);
+
+      // A later staker starts from zero — nothing was queued for them to capture.
       await stakingPool.connect(alice).stake(ethers.parseEther("1"));
-      const [pendingWeth] = await stakingPool.pendingRewards(alice.address);
-      expect(pendingWeth).to.equal(ethers.parseEther("5"));
-      expect(await stakingPool.pendingWethBeforeFirstStake()).to.equal(0);
+      const [pendingWeth, pendingToken] = await stakingPool.pendingRewards(alice.address);
+      expect(pendingWeth).to.equal(0);
+      expect(pendingToken).to.equal(0);
     });
 
     it("pays out claim() correctly and zeroes pending balances", async function () {
@@ -272,7 +281,7 @@ describe("StakingPool", function () {
 
   describe("auto-harvest reentrancy safety", function () {
     it("survives a stake() call that triggers a real reentrant callback via FeeLocker", async function () {
-      const { owner, alice, stakingToken, weth, stakingPool } = await loadFixture(deployFixture);
+      const { owner, alice, treasury, stakingToken, weth, stakingPool } = await loadFixture(deployFixture);
 
       const MockFeeLocker = await ethers.getContractFactory("MockFeeLocker");
       const feeLocker = await MockFeeLocker.deploy();
@@ -285,13 +294,20 @@ describe("StakingPool", function () {
       await weth.mint(await feeLocker.getAddress(), ethers.parseEther("5"));
       await feeLocker.queueReward(ethers.parseEther("5"), ethers.parseEther("500"));
 
+      const treasuryWethBefore = await weth.balanceOf(treasury.address);
+      const treasuryTokenBefore = await stakingToken.balanceOf(treasury.address);
+
+      // This is alice's first stake, so at the instant the reentrant harvest
+      // fires (before totalStaked is bumped), totalStaked is still 0 — the
+      // harvested reward is routed to treasury rather than credited to her,
+      // same as any other notifyReward that lands with nobody staked yet.
       await stakingPool.connect(alice).stake(ethers.parseEther("10"));
 
-      // The queued reward should have been harvested and distributed as part
-      // of the stake() call itself, with no revert or deadlock.
       const [pendingWeth, pendingToken] = await stakingPool.pendingRewards(alice.address);
-      expect(pendingWeth).to.equal(ethers.parseEther("5"));
-      expect(pendingToken).to.equal(ethers.parseEther("250")); // 50% staker share of 500
+      expect(pendingWeth).to.equal(0);
+      expect(pendingToken).to.equal(0);
+      expect(await weth.balanceOf(treasury.address)).to.equal(treasuryWethBefore + ethers.parseEther("5"));
+      expect(await stakingToken.balanceOf(treasury.address)).to.equal(treasuryTokenBefore + ethers.parseEther("500"));
     });
 
     it("does not block claim() even if the harvest callback has nothing to distribute", async function () {
