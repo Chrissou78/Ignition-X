@@ -2,6 +2,17 @@
 
 import { useMemo } from "react";
 import { WagmiProvider, createConfig, createStorage, http } from "wagmi";
+import {
+  mainnet as ethereumMainnet,
+  arbitrum,
+  base,
+  optimism,
+  polygon,
+  bsc,
+  avalanche,
+  linea,
+  monad,
+} from "viem/chains";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import "@rainbow-me/rainbowkit/styles.css";
@@ -45,16 +56,31 @@ const crossSubdomainCookieStorage = {
   },
 };
 
+// wagmi can only switchChain()/addEthereumChain() to a chain that's actually
+// in this config — the bridge lets a user pick any of these as the ORIGIN
+// chain (external -> Robinhood direction), so they all have to be registered
+// here too, not just the two chains this app itself runs on. Without this,
+// switching to e.g. Arbitrum as bridge origin fails with a generic "An error
+// occurred when attempting to switch chain" since wagmi has no chain
+// metadata/RPC to build the request from.
+const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad];
+
 export const wagmiConfig = getDefaultConfig({
   appName: "HoodXchange",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
-  chains: chains.map((c) => ({
-    id: c.chainId,
-    name: c.name,
-    nativeCurrency: { name: c.nativeCurrencyLabel, symbol: c.nativeCurrencyLabel, decimals: 18 },
-    rpcUrls: { default: { http: [c.rpcUrl] } },
-  })) as any,
-  transports: Object.fromEntries(chains.map((c) => [c.chainId, http(c.rpcUrl)])),
+  chains: [
+    ...chains.map((c) => ({
+      id: c.chainId,
+      name: c.name,
+      nativeCurrency: { name: c.nativeCurrencyLabel, symbol: c.nativeCurrencyLabel, decimals: 18 },
+      rpcUrls: { default: { http: [c.rpcUrl] } },
+    })),
+    ...BRIDGE_EXTERNAL_CHAINS,
+  ] as any,
+  transports: {
+    ...Object.fromEntries(chains.map((c) => [c.chainId, http(c.rpcUrl)])),
+    ...Object.fromEntries(BRIDGE_EXTERNAL_CHAINS.map((c) => [c.id, http()])),
+  },
   storage: createStorage({ storage: crossSubdomainCookieStorage, key: "hoodxchange.wallet" }),
 });
 
