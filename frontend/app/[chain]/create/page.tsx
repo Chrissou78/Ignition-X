@@ -25,18 +25,78 @@ function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | u
   return { active: true, label: `${Math.floor(remaining / 60)}m ${remaining % 60}s` };
 }
 
+// Center-crops the picked image to the required aspect ratio (width/height)
+// before it's ever previewed or uploaded — so a logo is always 1:1 and a
+// banner always 3:1 regardless of what the user actually selected.
+async function cropToAspect(file: File, aspectRatio: number): Promise<File> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = objectUrl;
+    });
+
+    const srcRatio = img.width / img.height;
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    if (srcRatio > aspectRatio) {
+      sw = img.height * aspectRatio;
+      sx = (img.width - sw) / 2;
+    } else if (srcRatio < aspectRatio) {
+      sh = img.width / aspectRatio;
+      sy = (img.height - sh) / 2;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(sw);
+    canvas.height = Math.round(sh);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, file.type || "image/png", 0.92)
+    );
+    if (!blob) return file;
+    return new File([blob], file.name, { type: blob.type });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function ImagePicker({
   label,
   file,
   onChange,
   aspect,
+  aspectRatio,
 }: {
   label: string;
   file: File | null;
   onChange: (f: File | null) => void;
   aspect: string;
+  aspectRatio: number;
 }) {
-  const preview = file ? URL.createObjectURL(file) : null;
+  const [preview, setPreview] = useState<string | null>(null);
+  // Create the blob URL once per file change (not on every re-render, which
+  // happens every second from the cooldown timer) — otherwise the <img> src
+  // keeps getting swapped out before the browser finishes loading it.
+  useEffect(() => {
+    if (!file) { setPreview(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const handleFile = async (f: File | null) => {
+    if (!f) { onChange(null); return; }
+    try {
+      onChange(await cropToAspect(f, aspectRatio));
+    } catch {
+      onChange(f); // cropping failed for some reason — fall back to the original rather than blocking upload
+    }
+  };
+
   return (
     <div>
       <label className="text-sm text-muted block mb-1">{label}</label>
@@ -52,7 +112,7 @@ function ImagePicker({
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+          onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
         />
       </label>
     </div>
@@ -260,8 +320,8 @@ export default function CreateTokenPage() {
 
         <Panel>
           <div className="space-y-4">
-            <ImagePicker label="Logo (square)" file={logoFile} onChange={setLogoFile} aspect="w-24 h-24 rounded-full" />
-            <ImagePicker label="Banner (wide)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-32 rounded-lg" />
+            <ImagePicker label="Logo (square)" file={logoFile} onChange={setLogoFile} aspect="w-24 h-24 rounded-full" aspectRatio={1} />
+            <ImagePicker label="Banner (wide)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-32 rounded-lg" aspectRatio={3} />
 
             <div>
               <label className="text-sm text-muted block mb-1">Token name</label>

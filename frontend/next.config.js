@@ -60,7 +60,7 @@ const nextConfig = {
             value: [
               "default-src 'self'",
               "frame-ancestors 'none'",
-              "img-src 'self' https: data:",
+              "img-src 'self' https: data: blob:",
               "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
               "style-src 'self' 'unsafe-inline'",
               "connect-src 'self' https: wss:",
