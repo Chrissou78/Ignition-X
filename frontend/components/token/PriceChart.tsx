@@ -1,7 +1,7 @@
 // frontend/components/token/PriceChart.tsx — full file
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createChart, ColorType, LineSeries } from "lightweight-charts";
+import { createChart, ColorType, CandlestickSeries, type CandlestickData, type Time } from "lightweight-charts";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { PROJECT_SUPPLY, initialMarketCapWeth } from "@/lib/launchConstants";
 
@@ -11,6 +11,52 @@ const TIMEFRAMES: Timeframe[] = ["1H", "6H", "24H", "7D", "ALL"];
 const TF_MS: Record<Timeframe, number | null> = {
   "1H": 3600_000, "6H": 6 * 3600_000, "24H": 24 * 3600_000, "7D": 7 * 24 * 3600_000, "ALL": null,
 };
+// Fixed candle width per timeframe, in seconds. "ALL" is computed dynamically
+// below instead, since its span varies wildly from one token to the next.
+const BUCKET_SECONDS: Record<Exclude<Timeframe, "ALL">, number> = {
+  "1H": 60, "6H": 5 * 60, "24H": 15 * 60, "7D": 2 * 3600,
+};
+const TARGET_ALL_BUCKETS = 80;
+const MIN_ALL_BUCKET_SECONDS = 5 * 60;
+// Safety cap on how many flat (no-trade) candles we'll synthesize to fill a
+// gap between two real trades — avoids generating thousands of empty
+// candles for a token that's had a long quiet stretch.
+const MAX_GAP_FILL_CANDLES = 500;
+
+// Groups chronological price points into OHLC candles of a fixed width,
+// carrying the last close forward (as flat candles) across any gap where no
+// trade happened — otherwise the chart would just show blank stretches.
+function toCandles(points: { time: number; value: number }[], bucketSeconds: number): CandlestickData[] {
+  if (points.length === 0) return [];
+  const candles: CandlestickData[] = [];
+  let bucketStart = Math.floor(points[0].time / bucketSeconds) * bucketSeconds;
+  let o = points[0].value, h = points[0].value, l = points[0].value, c = points[0].value;
+
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    const pBucket = Math.floor(p.time / bucketSeconds) * bucketSeconds;
+    if (pBucket === bucketStart) {
+      h = Math.max(h, p.value);
+      l = Math.min(l, p.value);
+      c = p.value;
+      continue;
+    }
+    candles.push({ time: bucketStart as Time, open: o, high: h, low: l, close: c });
+
+    let fill = bucketStart + bucketSeconds;
+    let fillCount = 0;
+    while (fill < pBucket && fillCount < MAX_GAP_FILL_CANDLES) {
+      candles.push({ time: fill as Time, open: c, high: c, low: c, close: c });
+      fill += bucketSeconds;
+      fillCount++;
+    }
+
+    bucketStart = pBucket;
+    o = p.value; h = p.value; l = p.value; c = p.value;
+  }
+  candles.push({ time: bucketStart as Time, open: o, high: h, low: l, close: c });
+  return candles;
+}
 
 export function PriceChart({
   swaps, projectTokenIsToken0, wethUsdPrice, launchTimestamp,
@@ -33,7 +79,11 @@ export function PriceChart({
       height: 320,
       timeScale: { timeVisible: true, secondsVisible: false },
     });
-    const series = chart.addSeries(LineSeries, { color: "#00E676", lineWidth: 2 });
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: "#00E676", downColor: "#FF5A6E",
+      borderUpColor: "#00E676", borderDownColor: "#FF5A6E",
+      wickUpColor: "#00E676", wickDownColor: "#FF5A6E",
+    });
 
     const cutoff = TF_MS[timeframe] ? Date.now() - TF_MS[timeframe]! : 0;
     const filtered = swaps.filter((s) => new Date(s.timestamp).getTime() >= cutoff);
@@ -42,20 +92,29 @@ export function PriceChart({
     // not the first trade's price — a first-buy or two can already move the
     // curve away from the true starting point.
     const anchorPoint = {
-      time: Math.floor(new Date(launchTimestamp).getTime() / 1000) as any,
+      time: Math.floor(new Date(launchTimestamp).getTime() / 1000),
       value: initialMarketCapWeth(projectTokenIsToken0) * wethUsdPrice,
     };
 
     const tradePoints = filtered.map((s) => ({
-      time: Math.floor(new Date(s.timestamp).getTime() / 1000) as any,
+      time: Math.floor(new Date(s.timestamp).getTime() / 1000),
       value: tickToPrice(s.tick, projectTokenIsToken0) * PROJECT_SUPPLY * wethUsdPrice,
     }));
 
-    const data = timeframe === "ALL" || cutoff <= new Date(launchTimestamp).getTime()
+    const points = timeframe === "ALL" || cutoff <= new Date(launchTimestamp).getTime()
       ? [anchorPoint, ...tradePoints]
       : tradePoints;
 
-    series.setData(data);
+    const bucketSeconds = timeframe === "ALL"
+      ? Math.max(
+          MIN_ALL_BUCKET_SECONDS,
+          points.length > 1
+            ? Math.floor((points[points.length - 1].time - points[0].time) / TARGET_ALL_BUCKETS)
+            : MIN_ALL_BUCKET_SECONDS
+        )
+      : BUCKET_SECONDS[timeframe];
+
+    series.setData(toCandles(points, bucketSeconds));
     chart.timeScale().fitContent();
 
     const handleResize = () => { if (containerRef.current) chart.applyOptions({ width: containerRef.current.clientWidth }); };

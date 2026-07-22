@@ -83,7 +83,7 @@ export function TokenHeader({
       style={
         metadata?.banner_url
           ? {
-              backgroundImage: `linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9)), url(${metadata.banner_url})`,
+              backgroundImage: `linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9)), url(${withProtocol(metadata.banner_url)})`,
               backgroundSize: "cover",
               backgroundPosition: "center",
             }
@@ -101,7 +101,7 @@ export function TokenHeader({
             {metadataLoading ? (
               <div className="w-full h-full animate-pulse bg-bg-2" />
             ) : metadata?.logo_url ? (
-              <img src={metadata.logo_url} alt={name} className="w-full h-full object-cover" />
+              <img src={withProtocol(metadata.logo_url)} alt={name} className="w-full h-full object-cover" />
             ) : (
               <span className="text-3xl font-display font-bold text-green">{symbol.charAt(0)}</span>
             )}
