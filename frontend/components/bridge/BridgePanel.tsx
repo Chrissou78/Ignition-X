@@ -176,6 +176,12 @@ export function BridgePanel() {
     if (inputToken.symbol === "WETH" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
     if (inputToken.symbol === "USDC" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
     if (inputToken.symbol === "USDG" && destinationChainId !== ROBINHOOD_CHAIN_ID) wantedSymbol = "USDC";
+    // Solana-origin assets with no native representation on Robinhood Chain
+    // (an EVM chain — there's no "SOL" or "USDT" token there) fall through
+    // to Robinhood's own gas token / stablecoin instead of silently failing
+    // to resolve an output token at all.
+    if (inputToken.symbol === "SOL" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
+    if (inputToken.symbol === "USDT" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
     return destinationTokens.find((t) => t.symbol === wantedSymbol);
   }, [inputToken, destinationTokens, destinationChainId]);
 
@@ -320,8 +326,16 @@ export function BridgePanel() {
       setErrorMsg("Enter a destination EVM address.");
       return;
     }
-    if (!originChainId || !destinationChainId || !inputToken || !outputToken || !amount || Number(amount) <= 0) {
+    if (!amount || Number(amount) <= 0) {
       setErrorMsg("Enter a valid amount.");
+      return;
+    }
+    if (!originChainId || !destinationChainId || !inputToken) {
+      setErrorMsg("Select an asset first.");
+      return;
+    }
+    if (!outputToken) {
+      setErrorMsg(`${inputToken.symbol} can't be routed to ${destinationLabel} right now — try a different asset.`);
       return;
     }
 
