@@ -118,8 +118,19 @@ export function BridgePanel() {
     }
   }, [isConfirmed, txHash, solanaTxSig]);
 
-  // Solana can only be an origin (direction "in"), landing on Robinhood Chain (EVM recipient).
-  // Outbound Solana-as-destination isn't wired up yet — would need a Solana-format appFeeRecipient.
+  // Solana can only be an origin (direction "in"). It lands on a regular EVM
+  // chain (the "externalChainId" picker, reused as a landing-chain picker in
+  // this mode) rather than straight into Robinhood Chain — Across's API
+  // currently refuses to execute a destination-side swap on any route that
+  // involves Solana ("Destination swaps are not supported yet for routes
+  // involving Solana"), and every inbound bridge needs exactly that kind of
+  // swap since it always lands as ETH on Robinhood Chain (the gas token
+  // there), never the stablecoin actually sent. Landing on an EVM chain with
+  // real USDC (no swap needed there) sidesteps that restriction; a second,
+  // ordinary bridge step (already fully supported for EVM<->EVM routes)
+  // then swaps + bridges that USDC on into Robinhood Chain as ETH. Outbound
+  // Solana-as-destination isn't wired up either way — would need a
+  // Solana-format appFeeRecipient.
   useEffect(() => {
     if (useSolanaOrigin) setDirection("in");
   }, [useSolanaOrigin]);
@@ -141,10 +152,10 @@ export function BridgePanel() {
   }, [getChains, externalChainId]);
 
   const originChainId = useSolanaOrigin ? SOLANA_CHAIN_ID : direction === "in" ? externalChainId : ROBINHOOD_CHAIN_ID;
-  const destinationChainId = useSolanaOrigin ? ROBINHOOD_CHAIN_ID : direction === "in" ? ROBINHOOD_CHAIN_ID : externalChainId;
+  const destinationChainId = useSolanaOrigin ? externalChainId : direction === "in" ? ROBINHOOD_CHAIN_ID : externalChainId;
 
   // Human-readable labels for status messaging — resolved dynamically so the
-  // confirmation copy is correct for Solana->Robinhood, external->Robinhood,
+  // confirmation copy is correct for Solana->EVM, external->Robinhood,
   // and Robinhood->external, instead of hardcoding "Robinhood Chain" everywhere.
   const externalChainName = chains.find((c) => c.chainId === externalChainId)?.name;
   const originLabel = useSolanaOrigin
@@ -152,10 +163,11 @@ export function BridgePanel() {
     : direction === "in"
     ? externalChainName ?? "the origin chain"
     : "Robinhood Chain";
-  const destinationLabel =
-    useSolanaOrigin || direction === "in"
-      ? "Robinhood Chain"
-      : externalChainName ?? "the destination chain";
+  const destinationLabel = useSolanaOrigin
+    ? externalChainName ?? "the landing chain"
+    : direction === "in"
+    ? "Robinhood Chain"
+    : externalChainName ?? "the destination chain";
 
   useEffect(() => {
     if (!originChainId || chainTokens[originChainId]) return;
@@ -198,10 +210,11 @@ export function BridgePanel() {
   const outputToken = useMemo(() => {
     if (!bridgeToken) return undefined;
     let wantedSymbol = bridgeToken.symbol;
-    if (bridgeToken.symbol === "WETH" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
-    if (bridgeToken.symbol === "USDC" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
+    // ETH is Robinhood Chain's gas token — every inbound bridge lands as ETH
+    // there regardless of what asset was sent, rather than a stablecoin the
+    // user would then have to swap for gas separately.
+    if (destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
     if (bridgeToken.symbol === "USDG" && destinationChainId !== ROBINHOOD_CHAIN_ID) wantedSymbol = "USDC";
-    if (bridgeToken.symbol === "USDT" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
     return destinationTokens.find((t) => t.symbol === wantedSymbol);
   }, [bridgeToken, destinationTokens, destinationChainId]);
 
@@ -325,6 +338,19 @@ export function BridgePanel() {
   function toggleSolanaOrigin() {
     setUseSolanaOrigin((v) => !v);
     setSymbol(useSolanaOrigin ? "ETH" : "USDC");
+    reset();
+    setTxHash(undefined);
+    setSolanaTxSig(undefined);
+  }
+
+  // Sets up the second hop after a Solana->EVM deposit lands: bridging the
+  // USDC that just arrived (on whatever chain externalChainId points at) on
+  // into Robinhood Chain as ETH, via the ordinary already-working EVM path.
+  function continueToRobinhood() {
+    setUseSolanaOrigin(false);
+    setDirection("in");
+    setSymbol("USDC");
+    setAmount("");
     reset();
     setTxHash(undefined);
     setSolanaTxSig(undefined);
@@ -530,7 +556,7 @@ export function BridgePanel() {
       <div className="flex items-center justify-between">
         <h2 className="font-display font-bold uppercase tracking-wide text-lg">
           {useSolanaOrigin
-            ? "Bridge from Solana"
+            ? `Bridge from Solana to ${externalChainName ?? "EVM"}`
             : direction === "in"
             ? "Bridge to Robinhood Chain"
             : "Bridge from Robinhood Chain"}
@@ -555,41 +581,48 @@ export function BridgePanel() {
         {useSolanaOrigin ? "◎ Bridging from Solana — switch to EVM chains" : "◎ Bridge from Solana instead"}
       </button>
 
-      {!useSolanaOrigin && (
-        <div className="space-y-2">
-          <label className="text-sm text-muted">{direction === "in" ? "From" : "To"}</label>
-          <select
-            className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream outline-none focus:border-green [&>option]:bg-panel [&>option]:text-cream"
-            value={externalChainId ?? ""}
-            onChange={(e) => {
-              setExternalChainId(Number(e.target.value));
-              reset();
-            }}
-          >
-            {chains.map((c) => (
-              <option key={c.chainId} value={c.chainId} className="bg-panel text-cream">
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      <div className="space-y-2">
+        <label className="text-sm text-muted">
+          {useSolanaOrigin ? "Land on" : direction === "in" ? "From" : "To"}
+        </label>
+        <select
+          className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream outline-none focus:border-green [&>option]:bg-panel [&>option]:text-cream"
+          value={externalChainId ?? ""}
+          onChange={(e) => {
+            setExternalChainId(Number(e.target.value));
+            reset();
+          }}
+        >
+          {chains.map((c) => (
+            <option key={c.chainId} value={c.chainId} className="bg-panel text-cream">
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
 
       {useSolanaOrigin && (
-        <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm flex items-center justify-between gap-3">
-          {solanaConnected ? (
-            <>
-              <span className="text-green-lite">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
-              <button onClick={() => disconnectSolana()} className="text-muted hover:text-red-400 transition-colors shrink-0">
-                Disconnect
+        <>
+          <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm flex items-center justify-between gap-3">
+            {solanaConnected ? (
+              <>
+                <span className="text-green-lite">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
+                <button onClick={() => disconnectSolana()} className="text-muted hover:text-red-400 transition-colors shrink-0">
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <button onClick={() => setSolanaModalVisible(true)} className="text-green hover:underline">
+                Connect Phantom / Solflare
               </button>
-            </>
-          ) : (
-            <button onClick={() => setSolanaModalVisible(true)} className="text-green hover:underline">
-              Connect Phantom / Solflare
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+          <p className="text-xs text-muted/70">
+            Across doesn't support bridging straight from Solana into Robinhood Chain yet — this lands as USDC
+            on {externalChainName ?? "the selected chain"} first. Bridge that USDC into Robinhood Chain as a
+            quick second step.
+          </p>
+        </>
       )}
 
       <div className="space-y-2">
@@ -645,7 +678,7 @@ export function BridgePanel() {
 
       {useSolanaOrigin && (
         <div className="space-y-2">
-          <label className="text-sm text-muted">Destination EVM address (Robinhood Chain)</label>
+          <label className="text-sm text-muted">Destination EVM address ({destinationLabel})</label>
           <input
             type="text"
             value={recipientOverride}
@@ -654,7 +687,7 @@ export function BridgePanel() {
             className="w-full rounded-lg bg-bg/60 border border-line p-2 font-mono text-sm text-cream outline-none focus:border-green"
           />
           <p className="text-xs text-muted/70">
-            Solana wallets don't hold an EVM address — tell us where on Robinhood Chain your funds should land.
+            Solana wallets don't hold an EVM address — tell us where on {destinationLabel} your funds should land.
           </p>
         </div>
       )}
@@ -702,12 +735,22 @@ export function BridgePanel() {
       )}
 
       {(txHash || solanaTxSig) && (
-        <div className="text-sm space-y-1">
+        <div className="text-sm space-y-2">
           {txHash && isConfirming && <p className="text-muted">Confirming on {originLabel}…</p>}
           {(isConfirmed || solanaTxSig) && (
             <p className="text-green-lite">
               Bridge submitted. Funds should arrive on {destinationLabel} shortly.
             </p>
+          )}
+          {solanaTxSig && (
+            <>
+              <p className="text-muted">
+                Once that USDC lands on {destinationLabel}, bridge it into Robinhood Chain as a second step.
+              </p>
+              <Button variant="green" onClick={continueToRobinhood}>
+                Continue to Robinhood Chain
+              </Button>
+            </>
           )}
         </div>
       )}
