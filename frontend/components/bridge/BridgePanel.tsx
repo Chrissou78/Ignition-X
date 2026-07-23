@@ -65,7 +65,7 @@ export function BridgePanel() {
   const { sendTransactionAsync } = useSendTransaction();
 
   const { connection } = useConnection();
-  const { publicKey: solanaPublicKey, connected: solanaConnected } = useWallet();
+  const { publicKey: solanaPublicKey, connected: solanaConnected, disconnect: disconnectSolana } = useWallet();
   const { setVisible: setSolanaModalVisible } = useWalletModal();
   const { deposit: depositFromSolana } = useSolanaDeposit();
 
@@ -505,9 +505,14 @@ export function BridgePanel() {
       )}
 
       {useSolanaOrigin && (
-        <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm">
+        <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm flex items-center justify-between gap-3">
           {solanaConnected ? (
-            <span className="text-green-lite">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
+            <>
+              <span className="text-green-lite">Solana wallet connected: {solanaPublicKey?.toBase58().slice(0, 6)}…</span>
+              <button onClick={() => disconnectSolana()} className="text-muted hover:text-red-400 transition-colors shrink-0">
+                Disconnect
+              </button>
+            </>
           ) : (
             <button onClick={() => setSolanaModalVisible(true)} className="text-green hover:underline">
               Connect Phantom / Solflare

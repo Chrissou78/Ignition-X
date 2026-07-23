@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback, useEffect } from "react";
 import { X } from "lucide-react";
 import type { WalletError } from "@solana/wallet-adapter-base";
 import { WagmiProvider, createConfig, createStorage, http } from "wagmi";
@@ -18,7 +18,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import "@rainbow-me/rainbowkit/styles.css";
-import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
+import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
@@ -93,6 +93,30 @@ const queryClient = new QueryClient();
 const SOLANA_RPC_ENDPOINT =
   process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 
+// Some wallet-standard registration noise (e.g. a duplicate/legacy adapter
+// entry racing the real one) can fire onError even on a connection that goes
+// on to succeed a moment later — this needs to be inside WalletModalProvider
+// to read `connected`, so it can't just live in Providers alongside the
+// error state itself.
+function SolanaWalletErrorToast({ error, onDismiss }: { error: string | null; onDismiss: () => void }) {
+  const { connected } = useWallet();
+
+  useEffect(() => {
+    if (connected) onDismiss();
+  }, [connected, onDismiss]);
+
+  if (!error) return null;
+
+  return (
+    <div className="fixed bottom-4 right-4 z-[9999] max-w-sm rounded-lg border border-red-500/40 bg-[#1a0a0a] px-4 py-3 text-sm text-red-200 shadow-lg flex items-start gap-2">
+      <span className="flex-1">{error}</span>
+      <button onClick={onDismiss} className="text-red-300 hover:text-white shrink-0" aria-label="Dismiss">
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const solanaWallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
   const [walletError, setWalletError] = useState<string | null>(null);
@@ -123,14 +147,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <WalletProvider wallets={solanaWallets} autoConnect onError={handleWalletError}>
               <WalletModalProvider>
                 {children}
-                {walletError && (
-                  <div className="fixed bottom-4 right-4 z-[9999] max-w-sm rounded-lg border border-red-500/40 bg-[#1a0a0a] px-4 py-3 text-sm text-red-200 shadow-lg flex items-start gap-2">
-                    <span className="flex-1">{walletError}</span>
-                    <button onClick={() => setWalletError(null)} className="text-red-300 hover:text-white shrink-0" aria-label="Dismiss">
-                      <X size={16} />
-                    </button>
-                  </div>
-                )}
+                <SolanaWalletErrorToast error={walletError} onDismiss={() => setWalletError(null)} />
               </WalletModalProvider>
             </WalletProvider>
           </ConnectionProvider>
