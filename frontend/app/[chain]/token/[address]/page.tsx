@@ -21,6 +21,42 @@ import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
+import { Skeleton } from "@/components/ui/Skeleton";
+
+// Mirrors the loaded page's shape (header, market cap bar, chart + side
+// panels) so the layout doesn't jump once the token finishes loading.
+function TokenDetailSkeleton() {
+  return (
+    <>
+      <div className="mb-6 rounded-panel border border-line overflow-hidden p-6">
+        <div className="flex items-center gap-4 flex-wrap mb-4">
+          <Skeleton className="w-[70px] h-[70px] rounded-2xl shrink-0" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-7 w-52" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+          <Skeleton className="h-8 w-32" />
+        </div>
+        <Skeleton className="h-4 w-2/3 max-w-2xl" />
+      </div>
+      <div className="mb-6 rounded-panel border border-line bg-grad-panel p-4 space-y-2">
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-2.5 w-full rounded-full" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
+        <div className="lg:col-span-2 space-y-4">
+          <Skeleton className="h-80 w-full rounded-panel" />
+          <Skeleton className="h-48 w-full rounded-panel" />
+        </div>
+        <div className="space-y-4">
+          <Skeleton className="h-56 w-full rounded-panel" />
+          <Skeleton className="h-32 w-full rounded-panel" />
+          <Skeleton className="h-40 w-full rounded-panel" />
+        </div>
+      </div>
+    </>
+  );
+}
 
 export default function TokenDetailPage() {
   const params = useParams<{ chain: string; address: string }>();
@@ -115,7 +151,7 @@ export default function TokenDetailPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
-        {isLoading && <p className="text-muted">Loading token…</p>}
+        {isLoading && <TokenDetailSkeleton />}
         {isError && <p role="alert" className="text-red-400">Couldn't load this token.</p>}
 
         {token && (

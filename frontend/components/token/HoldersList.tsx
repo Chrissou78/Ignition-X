@@ -2,6 +2,7 @@
 "use client";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
 import { ChainUiConfig } from "@/config/chains";
+import { SkeletonRows } from "@/components/ui/Skeleton";
 
 function shortenAddress(addr: string | null | undefined) {
   return addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "—";
@@ -18,7 +19,7 @@ export function HoldersList({
 }) {
   const { data: holders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, 20);
 
-  if (isLoading) return <p className="text-muted text-sm">Loading holders…</p>;
+  if (isLoading) return <SkeletonRows rows={5} />;
   if (!holders || holders.length === 0) return <p className="text-muted text-sm">No holders yet.</p>;
 
   return (

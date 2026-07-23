@@ -11,6 +11,7 @@ import {
   useWaitForTransactionReceipt,
 } from "wagmi";
 import { parseEther, formatEther } from "viem";
+import { Check, Pencil } from "lucide-react";
 import { erc20Abi, swapRouter02Abi, quoterAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
@@ -324,7 +325,7 @@ export function BuySellPanel({
           )
         )}
         <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-green px-1">
-          {editingPct ? "✓" : "✎"}
+          {editingPct ? <Check size={13} /> : <Pencil size={13} />}
         </button>
       </div>
 
@@ -352,7 +353,7 @@ export function BuySellPanel({
             ))
           )}
           <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-green px-1">
-            {editingSlippage ? "✓" : "✎"}
+            {editingSlippage ? <Check size={13} /> : <Pencil size={13} />}
           </button>
         </div>
       </div>
@@ -386,7 +387,11 @@ export function BuySellPanel({
       )}
 
       {errorMsg && <p role="alert" className="text-center text-red-400 text-xs mt-3">{errorMsg}</p>}
-      {swapSucceeded && <p className="text-center text-green-lite text-sm mt-3">Swap confirmed ✓</p>}
+      {swapSucceeded && (
+        <p className="text-center text-green-lite text-sm mt-3 inline-flex items-center gap-1 justify-center w-full">
+          <Check size={14} /> Swap confirmed
+        </p>
+      )}
     </div>
   );
 }

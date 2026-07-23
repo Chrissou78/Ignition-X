@@ -32,8 +32,13 @@ export function useTradesHistory(
       const [{ data: swaps, error: swapsError }, { data: burns, error: burnsError }] = await Promise.all([
         supabase
           .from("swaps")
-          .select("recipient, amount0, amount1, tx_hash, timestamp")
+          .select("wallet, amount0, amount1, tx_hash, timestamp")
           .eq("launch_id", launchId)
+          // Router-internal fee liquidations aren't trades — they're the
+          // platform selling its in-kind fee cut for WETH, same tx as a real
+          // swap. Excluded here rather than at display time so they can never
+          // leak into a count/limit.
+          .eq("is_fee_liquidation", false)
           .order("timestamp", { ascending: false })
           .limit(limit),
         supabase
@@ -46,20 +51,22 @@ export function useTradesHistory(
       if (swapsError) throw swapsError;
       if (burnsError) throw burnsError;
 
-      const swapRows: TradeRow[] = (swaps ?? []).map((s) => {
-        const tokenAmountRaw = projectTokenIsToken0 ? BigInt(s.amount0) : BigInt(s.amount1);
-        const wethAmountRaw = projectTokenIsToken0 ? BigInt(s.amount1) : BigInt(s.amount0);
-        // Negative project-token delta = pool sent tokens to the trader = buy.
-        const type: TradeType = tokenAmountRaw < 0n ? "buy" : "sell";
-        return {
-          type,
-          wallet: s.recipient, // the real trader — sender is always the router
-          tokenAmount: Number(formatEther(tokenAmountRaw < 0n ? -tokenAmountRaw : tokenAmountRaw)),
-          ethAmount: Number(formatEther(wethAmountRaw < 0n ? -wethAmountRaw : wethAmountRaw)),
-          txHash: s.tx_hash,
-          timestamp: s.timestamp,
-        };
-      });
+      const swapRows: TradeRow[] = (swaps ?? [])
+        .filter((s) => s.wallet)
+        .map((s) => {
+          const tokenAmountRaw = projectTokenIsToken0 ? BigInt(s.amount0) : BigInt(s.amount1);
+          const wethAmountRaw = projectTokenIsToken0 ? BigInt(s.amount1) : BigInt(s.amount0);
+          // Negative project-token delta = pool sent tokens to the trader = buy.
+          const type: TradeType = tokenAmountRaw < 0n ? "buy" : "sell";
+          return {
+            type,
+            wallet: s.wallet as string, // the real trader, from PlatformFeeRouterV2's own SwapExecuted event
+            tokenAmount: Number(formatEther(tokenAmountRaw < 0n ? -tokenAmountRaw : tokenAmountRaw)),
+            ethAmount: Number(formatEther(wethAmountRaw < 0n ? -wethAmountRaw : wethAmountRaw)),
+            txHash: s.tx_hash,
+            timestamp: s.timestamp,
+          };
+        });
 
       const burnRows: TradeRow[] = (burns ?? []).map((b) => ({
         type: "burn",

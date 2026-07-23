@@ -1,12 +1,14 @@
 "use client";
+import { Flame } from "lucide-react";
 import { useBurnHistory } from "@/hooks/useBurnHistory";
 import { ChainUiConfig } from "@/config/chains";
+import { SkeletonRows } from "@/components/ui/Skeleton";
 
 function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
 
 export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; launchId: number | undefined }) {
   const { data: burns, isLoading } = useBurnHistory(launchId);
-  if (isLoading) return <p className="text-muted text-sm">Loading burn history…</p>;
+  if (isLoading) return <SkeletonRows rows={3} />;
   if (!burns || burns.length === 0) return <p className="text-muted text-sm">No burns yet.</p>;
 
   return (
@@ -24,7 +26,11 @@ export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; lau
           {burns.map((b, i) => (
             <tr key={i} className="border-b border-line/50 last:border-0">
               <td className="px-4 py-3 font-mono text-xs text-muted">{shortenAddress(b.burner)}</td>
-              <td className="px-4 py-3 text-burn font-bold">🔥 {b.amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+              <td className="px-4 py-3 text-burn font-bold">
+                <span className="inline-flex items-center gap-1">
+                  <Flame size={14} /> {b.amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </span>
+              </td>
               <td className="px-4 py-3 text-muted">{new Date(b.timestamp).toLocaleString()}</td>
               <td className="px-4 py-3">
                 <a href={`${chain.explorerUrl}/tx/${b.txHash}`} target="_blank" rel="noopener noreferrer" className="text-green-lite hover:text-green font-mono text-xs">

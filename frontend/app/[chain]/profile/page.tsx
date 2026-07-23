@@ -10,6 +10,16 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
 import { StakingPanel } from "@/components/profile/StakingPanel";
+import { Skeleton } from "@/components/ui/Skeleton";
+
+function ProfileRowSkeleton() {
+  return (
+    <div className="border border-line rounded-panel bg-grad-panel p-4 flex items-center justify-between">
+      <Skeleton className="h-4 w-40" />
+      <Skeleton className="h-3 w-16" />
+    </div>
+  );
+}
 
 export default function ProfilePage() {
   const params = useParams<{ chain: string }>();
@@ -38,7 +48,12 @@ export default function ProfilePage() {
           <>
             <Reveal>
               <h2 className="font-display font-bold uppercase tracking-wide text-xl mb-4">Projects you've created</h2>
-              {isLoading && <p className="text-muted text-sm">Loading…</p>}
+              {isLoading && (
+                <div className="space-y-4">
+                  <ProfileRowSkeleton />
+                  <ProfileRowSkeleton />
+                </div>
+              )}
               {!isLoading && created.length === 0 && <p className="text-muted text-sm">You haven't launched anything yet.</p>}
               <div className="space-y-4">
                 {created.map((l) => (
@@ -61,6 +76,12 @@ export default function ProfilePage() {
 
             <Reveal delayMs={80}>
               <h2 className="font-display font-bold uppercase tracking-wide text-xl mb-4">Projects you're invested in</h2>
+              {isLoading && (
+                <div className="space-y-2">
+                  <ProfileRowSkeleton />
+                  <ProfileRowSkeleton />
+                </div>
+              )}
               {!isLoading && invested.length === 0 && <p className="text-muted text-sm">No holdings found yet.</p>}
               <div className="space-y-2">
                 {invested.map((h) => (

@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseUnits, formatUnits, zeroAddress } from "viem";
+import { Check } from "lucide-react";
 import { erc20Abi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
@@ -276,7 +277,11 @@ export function StakingPanel({
         <Button variant="ghost" onClick={handleClaim} disabled={(pendingWeth === 0n && pendingToken === 0n) || isClaiming || isClaimConfirming}>
           {isClaiming || isClaimConfirming ? "Claiming…" : "Claim rewards"}
         </Button>
-        {claimSucceeded && <p className="text-green-lite text-xs mt-2">Rewards claimed ✓</p>}
+        {claimSucceeded && (
+          <p className="text-green-lite text-xs mt-2 inline-flex items-center gap-1">
+            <Check size={12} /> Rewards claimed
+          </p>
+        )}
       </div>
 
       <div className="border-t border-line pt-3">

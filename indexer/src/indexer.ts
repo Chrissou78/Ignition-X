@@ -5,6 +5,7 @@ import {
   factoryEventsAbi,
   feeLockerEventsAbi,
   poolEventsAbi,
+  platformFeeRouterEventsAbi,
   erc20TransferEventAbi,
 } from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
@@ -189,6 +190,29 @@ async function indexChain(cfg: (typeof chains)[number]) {
       toBlock,
     });
 
+    // PlatformFeeRouterV2 always ends up as the pool's Swap.recipient — it
+    // receives the output itself before forwarding the net amount on, so that
+    // field can never identify the real trader. Its own SwapExecuted event
+    // (grossOut/feeAmount/netOut, keyed by the actual `user`) is the only
+    // reliable source. One user-facing swap can produce two pool Swap events
+    // in the same tx when the router also liquidates its in-kind fee cut for
+    // WETH — that second event isn't a trade at all and gets flagged via
+    // is_fee_liquidation rather than attributed to any wallet.
+    const swapExecutedLogs = await client.getLogs({
+      address: cfg.platformFeeRouterV2Address,
+      events: platformFeeRouterEventsAbi,
+      fromBlock,
+      toBlock,
+    });
+    const swapExecutedByTx = new Map<string, { user: string; grossOut: bigint; feeAmount: bigint }[]>();
+    for (const log of swapExecutedLogs) {
+      if (log.eventName !== "SwapExecuted") continue;
+      const { user, grossOut, feeAmount } = log.args as any;
+      const list = swapExecutedByTx.get(log.transactionHash!) ?? [];
+      list.push({ user: getAddress(user), grossOut: grossOut as bigint, feeAmount: feeAmount as bigint });
+      swapExecutedByTx.set(log.transactionHash!, list);
+    }
+
     for (const log of swapLogs) {
       if (log.eventName !== "Swap") continue;
       const { sender, recipient, amount0, amount1, sqrtPriceX96, tick } = log.args as any;
@@ -197,15 +221,42 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
       const block = await client.getBlock({ blockNumber: log.blockNumber! });
 
+      const a0 = amount0 as bigint;
+      const a1 = amount1 as bigint;
+      const abs0 = a0 < 0n ? -a0 : a0;
+      const abs1 = a1 < 0n ? -a1 : a1;
+
+      let wallet: string | null = null;
+      let isFeeLiquidation = false;
+
+      const executions = swapExecutedByTx.get(log.transactionHash!) ?? [];
+      const mainMatch = executions.find((e) => e.grossOut === abs0 || e.grossOut === abs1);
+      const feeMatch = !mainMatch && executions.find((e) => e.feeAmount === abs0 || e.feeAmount === abs1);
+
+      if (mainMatch) {
+        wallet = mainMatch.user;
+      } else if (feeMatch) {
+        isFeeLiquidation = true;
+      } else {
+        // No matching SwapExecuted event in this tx (shouldn't happen given
+        // every swap routes through the fee router, but fall back to the
+        // transaction's own signer rather than the pool event's recipient,
+        // which is never trustworthy here).
+        const tx = await client.getTransaction({ hash: log.transactionHash! });
+        wallet = getAddress(tx.from);
+      }
+
       const { error } = await supabase.from("swaps").upsert(
         {
           chain_id: chainRow.id,
           launch_id: launchId,
           pool_address: getAddress(log.address),
           sender: getAddress(sender),
-          recipient: getAddress(recipient), // the real trader — sender is always the router
-          amount0: (amount0 as bigint).toString(),
-          amount1: (amount1 as bigint).toString(),
+          recipient: getAddress(recipient),
+          wallet,
+          is_fee_liquidation: isFeeLiquidation,
+          amount0: a0.toString(),
+          amount1: a1.toString(),
           sqrt_price_x96: (sqrtPriceX96 as bigint).toString(),
           tick: Number(tick),
           tx_hash: log.transactionHash!,

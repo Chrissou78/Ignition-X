@@ -1,6 +1,7 @@
 "use client";
 
 import { useReadContracts } from "wagmi";
+import { Flame, Gift, Zap } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { feeLockerAbi } from "@/config/abis";
 import { Reveal } from "@/components/ui/Reveal";
@@ -57,7 +58,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
 
         <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto mb-10 items-stretch">
           <div className="border border-burn/40 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0F1620]/90 to-[#0B1017]/90 shadow-panel">
-            <div className="text-3xl mb-1">🔥</div>
+            <Flame className="mx-auto mb-1 text-burn" size={30} strokeWidth={2} />
             <div className="font-display font-black text-5xl md:text-6xl leading-none text-burn">{pct(tokenBurnBps)}</div>
             <div className="font-display font-bold uppercase text-lg mt-1">Burned</div>
             <div className="text-muted text-xs mt-2">Project token supply — gone forever</div>
@@ -67,7 +68,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
             className="border border-gold/55 rounded-2xl p-7 text-center sm:-translate-y-2 shadow-panel relative overflow-hidden"
             style={{ background: "linear-gradient(180deg, rgba(245,196,69,.14), rgba(245,196,69,.03)), rgba(11,16,23,.92)" }}
           >
-            <div className="text-3xl mb-1">🎁</div>
+            <Gift className="mx-auto mb-1 text-gold" size={30} strokeWidth={2} />
             <div
               className="font-display font-black text-4xl md:text-5xl leading-none"
               style={{ background: "linear-gradient(180deg, #FFEAA0, #F5C445 60%, #C9971A)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
@@ -79,7 +80,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
           </div>
 
           <div className="border border-green/30 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0F1620]/90 to-[#0B1017]/90 shadow-panel">
-            <div className="text-3xl mb-1">🏹</div>
+            <Zap className="mx-auto mb-1 text-green" size={30} strokeWidth={2} />
             <div className="font-display font-black text-5xl md:text-6xl leading-none text-green">{pct(wethPlatformBps)}</div>
             <div className="font-display font-bold uppercase text-lg mt-1">Platform</div>
             <div className="text-muted text-xs mt-2">Keeps the lights on</div>

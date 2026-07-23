@@ -2,15 +2,17 @@
 "use client";
 import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { Trophy, Medal, Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
+import { SkeletonRows } from "@/components/ui/Skeleton";
 
 function shortenAddress(a: string) { return `${a.slice(0, 6)}…${a.slice(-4)}`; }
 
-const MEDALS = ["🥇", "🥈", "🥉"];
+const MEDAL_COLORS = ["text-gold", "text-cream/70", "text-burn/80"];
 
 interface LeaderboardRow {
   creator: string;
@@ -42,11 +44,13 @@ export default function LeaderboardPage() {
       <main className="max-w-3xl mx-auto px-4 pt-32 pb-16">
         <div className="text-center mb-8">
           <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Ranked by launches</div>
-          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">🏹 Builder Leaderboard</h1>
+          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98] inline-flex items-center gap-2.5">
+            <Trophy size={30} className="text-gold" /> Builder Leaderboard
+          </h1>
           <p className="text-muted text-sm mt-2">Who's shipped the most fair launches on {chainConfig.name}.</p>
         </div>
 
-        {isLoading && <p className="text-muted">Loading…</p>}
+        {isLoading && <SkeletonRows rows={8} />}
 
         {!isLoading && filtered.length === 0 && (
           <div className="text-center py-16 border border-line rounded-panel bg-grad-panel">
@@ -68,10 +72,16 @@ export default function LeaderboardPage() {
               <tbody>
                 {filtered.map((r, i) => (
                   <tr key={r.creator} className="border-b border-line/50 last:border-0 transition-colors hover:bg-green/5">
-                    <td className="px-4 py-3 text-muted">{i < 3 ? MEDALS[i] : i + 1}</td>
+                    <td className="px-4 py-3 text-muted">
+                      {i < 3 ? <Medal size={16} className={MEDAL_COLORS[i]} /> : i + 1}
+                    </td>
                     <td className="px-4 py-3 font-mono text-xs text-cream">{shortenAddress(r.creator)}</td>
                     <td className="px-4 py-3 text-green-lite font-mono text-right">{r.launch_count}</td>
-                    <td className="px-4 py-3 text-burn font-mono text-right">🔥 {Number(r.total_burned).toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
+                    <td className="px-4 py-3 text-burn font-mono text-right">
+                      <span className="inline-flex items-center gap-1 justify-end w-full">
+                        <Flame size={14} /> {Number(r.total_burned).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Gift, Zap, Trophy, ArrowRight } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { Reveal } from "@/components/ui/Reveal";
@@ -41,17 +42,19 @@ export function RewardsGrid({ chain }: { chain: ChainUiConfig }) {
         className="rounded-panel border border-gold/30 p-6"
         style={{ background: "linear-gradient(135deg, rgba(245,196,69,.1), rgba(0,230,118,.05)), rgba(11,16,23,.92)" }}
       >
-        <div className="text-2xl mb-3">🎁</div>
+        <Gift className="mb-3 text-gold" size={26} strokeWidth={2} />
         <h4 className="font-display font-bold uppercase text-xl mb-2">The house pays you back</h4>
         <p className="text-sm text-muted mb-5">
           Every LP fee splits on-chain between burning supply and the staking pool — no discretionary cut sits in the middle.
           Hold coins launched here, stake them, and your share of the pool grows with every trade.
         </p>
-        <Button href={featureHref("stake", chain.slug, subdomain)} variant="gold">Stake and earn →</Button>
+        <Button href={featureHref("stake", chain.slug, subdomain)} variant="gold">
+          Stake and earn <ArrowRight size={15} />
+        </Button>
       </Reveal>
 
       <Reveal delayMs={100} className="rounded-panel border border-line bg-grad-panel p-6">
-        <div className="text-2xl mb-3">⚡</div>
+        <Zap className="mb-3 text-green" size={26} strokeWidth={2} />
         <h4 className="font-display font-bold uppercase text-xl mb-2">Every launch, its own pool</h4>
         <p className="text-sm text-muted">
           Rewards aren't platform-wide — each token spins up its own dedicated staking pool, funded only by that token's own
@@ -60,7 +63,7 @@ export function RewardsGrid({ chain }: { chain: ChainUiConfig }) {
       </Reveal>
 
       <Reveal delayMs={200} className="rounded-panel border border-line bg-grad-panel p-6">
-        <div className="text-2xl mb-3">🏆</div>
+        <Trophy className="mb-3 text-gold" size={26} strokeWidth={2} />
         <h4 className="font-display font-bold uppercase text-xl mb-3">Top builders</h4>
         <div className="grid gap-2">
           {!rows?.length && <p className="text-xs text-muted">No launches yet.</p>}
@@ -72,8 +75,8 @@ export function RewardsGrid({ chain }: { chain: ChainUiConfig }) {
             </div>
           ))}
         </div>
-        <a href={featureHref("leaderboard", chain.slug, subdomain)} className="inline-block mt-4 text-xs font-bold text-green hover:underline">
-          Full leaderboard →
+        <a href={featureHref("leaderboard", chain.slug, subdomain)} className="inline-flex items-center gap-1 mt-4 text-xs font-bold text-green hover:underline">
+          Full leaderboard <ArrowRight size={12} />
         </a>
       </Reveal>
     </div>

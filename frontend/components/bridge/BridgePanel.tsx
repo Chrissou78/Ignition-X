@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ArrowLeftRight } from "lucide-react";
 import { useAccount, useSendTransaction, useWaitForTransactionReceipt, useSwitchChain } from "wagmi";
 import { createPublicClient, formatUnits, http } from "viem";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
@@ -10,6 +11,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { useBridgeQuote, BridgeChain, BridgeToken } from "@/hooks/useBridgeQuote";
 import { useSolanaDeposit } from "@/hooks/useSolanaDeposit";
 import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { getChainConfigByChainId } from "@/config/chains";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 
@@ -468,7 +470,7 @@ export function BridgePanel() {
             className="text-sm px-2 py-1 rounded-lg border border-line text-muted hover:text-green hover:border-green transition-colors"
             title="Reverse direction"
           >
-            ⇄
+            <ArrowLeftRight size={15} />
           </button>
         )}
       </div>
@@ -539,7 +541,7 @@ export function BridgePanel() {
           <label className="text-sm text-muted">Amount</label>
           <span className="text-xs text-muted/70">
             {balanceLoading
-              ? "Loading balance…"
+              ? <Skeleton className="inline-block h-3 w-24 align-middle" />
               : balanceFormatted != null
               ? (
                 <>

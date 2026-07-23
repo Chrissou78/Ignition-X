@@ -1,11 +1,33 @@
 "use client";
 
 import Image from "next/image";
+import { Lock, Flame, MessageCircle } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
+import { Skeleton } from "@/components/ui/Skeleton";
+
+// Mirrors TokenCard's actual shape (70x70 logo, three text lines, footer
+// row, bonding bar) so the board doesn't jump/reflow once real data lands.
+export function TokenCardSkeleton() {
+  return (
+    <div className="flex gap-3 p-3 bg-grad-panel border border-line rounded-panel">
+      <Skeleton className="w-[70px] h-[70px] shrink-0 rounded-xl" />
+      <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+        <Skeleton className="h-2.5 w-2/5" />
+        <Skeleton className="h-3.5 w-3/5" />
+        <div className="mt-auto pt-1.5 flex items-center gap-2.5">
+          <Skeleton className="h-3 w-14" />
+          <Skeleton className="h-3 w-8" />
+          <Skeleton className="h-3 w-10 ml-auto" />
+        </div>
+        <Skeleton className="mt-1.5 h-1 w-full rounded-full" />
+      </div>
+    </div>
+  );
+}
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -23,10 +45,14 @@ function timeAgo(iso: string): string {
 
 function Badge({ launch }: { launch: EnrichedLaunch }) {
   if (launch.status === "graduated") {
-    return <span className="absolute top-2.5 right-3 text-[9px] font-mono uppercase tracking-wide text-green">🔒 live</span>;
+    return (
+      <span className="absolute top-2.5 right-3 inline-flex items-center gap-0.5 text-[9px] font-mono uppercase tracking-wide text-green">
+        <Lock size={10} /> live
+      </span>
+    );
   }
   if (launch.isHot) {
-    return <span className="absolute top-2.5 right-3 text-[10px] font-bold text-down animate-pulse">🔥</span>;
+    return <Flame size={14} className="absolute top-2.5 right-3 text-down animate-pulse" />;
   }
   if (launch.status === "new") {
     return <span className="absolute top-2.5 right-3 text-[9px] font-bold text-green border border-green rounded px-1 py-px">NEW</span>;
@@ -76,7 +102,9 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
 
         <div className="mt-auto pt-2 flex items-center gap-2.5 text-[11.5px]">
           <span className="text-green font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</span>
-          <span className="text-muted">💬 {launch.swapCount24h}</span>
+          <span className="text-muted inline-flex items-center gap-1">
+            <MessageCircle size={12} /> {launch.swapCount24h}
+          </span>
           <span
             className={`ml-auto font-bold text-[10.5px] px-1.5 py-0.5 rounded-md ${
               launch.change24h == null ? "text-muted" : up ? "bg-green/10 text-green" : "bg-down/10 text-down"

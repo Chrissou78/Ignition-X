@@ -3,6 +3,7 @@
 
 import { useEffect } from "react";
 import { useWriteContract, useWaitForTransactionReceipt, useReadContract } from "wagmi";
+import { Gift, Check } from "lucide-react";
 import { feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { usePendingFees } from "@/hooks/usePendingFees";
@@ -98,7 +99,9 @@ export function ClaimFeesPanel({
 
   return (
     <Panel className="mt-4">
-      <h3 className="text-sm font-bold text-gold mb-3">🎁 Fee Distribution</h3>
+      <h3 className="text-sm font-bold text-gold mb-3 inline-flex items-center gap-1.5">
+        <Gift size={15} /> Fee Distribution
+      </h3>
 
       {stats && tokenTotal > 0 && (
         <div className="mb-4">
@@ -143,8 +146,8 @@ export function ClaimFeesPanel({
         </Button>
       </div>
       {claimSucceeded && (
-        <p className="text-center text-green-lite text-xs mt-2">
-          Distributed — {symbol} sent to burn/staking, WETH sent to staking/platform ✓
+        <p className="text-center text-green-lite text-xs mt-2 inline-flex items-center gap-1 justify-center w-full">
+          <Check size={13} /> Distributed — {symbol} sent to burn/staking, WETH sent to staking/platform
         </p>
       )}
 

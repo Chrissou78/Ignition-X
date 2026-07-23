@@ -1,3 +1,4 @@
+import { GraduationCap } from "lucide-react";
 import { bondingPercent } from "@/lib/launchConstants";
 
 export function MarketCapBar({
@@ -25,7 +26,9 @@ export function MarketCapBar({
         </span>
       </div>
       <div className="flex justify-between items-center text-sm mb-2">
-        <span className="text-muted">🎓 Bonding curve → graduation</span>
+        <span className="text-muted inline-flex items-center gap-1.5">
+          <GraduationCap size={14} /> Bonding curve → graduation
+        </span>
         <b className="font-mono text-gold">{pct.toFixed(0)}%</b>
       </div>
       <div className="h-2.5 rounded-full bg-bg/70 border border-line overflow-hidden">

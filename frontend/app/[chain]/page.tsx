@@ -3,11 +3,13 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
-import { TokenCard } from "@/components/TokenCard";
+import { TokenCard, TokenCardSkeleton } from "@/components/TokenCard";
 import { Ticker } from "@/components/Ticker";
-import { MostWanted } from "@/components/MostWanted";
+import { MostWanted, MostWantedSkeleton } from "@/components/MostWanted";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
 import { RewardsGrid } from "@/components/RewardsGrid";
@@ -21,11 +23,11 @@ import { formatCompactUsd, formatNumber } from "@/lib/format";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 
-const DIFFERENTIATORS = [
-  { icon: "🔒", title: "LP locked forever", desc: "Every launch seeds a single-sided Uniswap V3 position that's permanently locked — no rug pulls, ever." },
-  { icon: "🟢", title: "Live DEX from block one", desc: "Real on-chain trading the instant your token launches, no presale, no migration wait." },
-  { icon: "💰", title: "Fees shared with creators", desc: "Swap fees route back to whoever launched the token via FeeLocker, split automatically with the platform." },
-  { icon: "🚀", title: "First-buy at launch", desc: "Seed your own token the moment it deploys, in the same transaction as the launch itself." },
+const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
+  { icon: Lock, title: "LP locked forever", desc: "Every launch seeds a single-sided Uniswap V3 position that's permanently locked — no rug pulls, ever." },
+  { icon: Radio, title: "Live DEX from block one", desc: "Real on-chain trading the instant your token launches, no presale, no migration wait." },
+  { icon: Coins, title: "Fees shared with creators", desc: "Swap fees route back to whoever launched the token via FeeLocker, split automatically with the platform." },
+  { icon: Rocket, title: "First-buy at launch", desc: "Seed your own token the moment it deploys, in the same transaction as the launch itself." },
 ];
 
 const HOW_STEPS = [
@@ -175,8 +177,12 @@ export default function ChainListingPage() {
               Fair launches on locked liquidity. Real charts, real coins, and a cut of every fee handed back to the people who hold. Steal from the rig — give it to the builders.
             </Reveal>
             <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8 flex-wrap">
-              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">Launch a token →</Button>
-              <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">🎁 Holder rewards</Button>
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
+                Launch a token <ArrowRight size={16} />
+              </Button>
+              <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">
+                <Gift size={16} /> Holder rewards
+              </Button>
             </Reveal>
             <Reveal mode="mount" delayMs={460} className="flex gap-8 flex-wrap">
               <div>
@@ -210,13 +216,24 @@ export default function ChainListingPage() {
               <FilterTabs filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} search={search} onSearch={setSearch} />
             </Reveal>
 
+            {isLoading && (
+              <div className="mb-4">
+                <MostWantedSkeleton />
+              </div>
+            )}
             {mostWanted && (
               <Reveal delayMs={120} className="mb-4">
                 <MostWanted chain={chainConfig} launch={mostWanted} />
               </Reveal>
             )}
 
-            {isLoading && <p className="text-muted">Loading launches…</p>}
+            {isLoading && (
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <TokenCardSkeleton key={i} />
+                ))}
+              </div>
+            )}
             {isError && <p role="alert" className="text-red-400">Couldn't reach Supabase. Check your env vars and RLS policies.</p>}
 
             {!isLoading && filtered.length === 0 && (
@@ -253,7 +270,7 @@ export default function ChainListingPage() {
             <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-10 pt-10 border-t border-line">
               {DIFFERENTIATORS.map((d) => (
                 <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow">
-                  <div className="text-2xl mb-2">{d.icon}</div>
+                  <d.icon className="mb-2 text-green" size={24} strokeWidth={2} />
                   <h3 className="font-display font-bold text-sm mb-1 uppercase tracking-wide">{d.title}</h3>
                   <p className="text-xs text-muted">{d.desc}</p>
                 </div>
@@ -319,7 +336,9 @@ export default function ChainListingPage() {
           />
           <div className="max-w-6xl mx-auto px-4 py-20 md:py-24">
             <Reveal className="mb-8">
-              <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-gold mb-2">🎁 The Robinhood vibe</div>
+              <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-gold mb-2 inline-flex items-center gap-1.5">
+                <Gift size={13} /> The Robinhood vibe
+              </div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
                 Hold coins.<br /><span className="text-gold">Get paid.</span>
               </h2>
@@ -343,7 +362,9 @@ export default function ChainListingPage() {
               </h2>
               <p className="text-muted mb-6">Gas-only launch. Locked liquidity. Fees that come home.</p>
               <div className="flex gap-3 justify-center flex-wrap">
-                <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">Launch a token →</Button>
+                <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
+                  Launch a token <ArrowRight size={16} />
+                </Button>
                 <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">Swap tokens</Button>
               </div>
             </Reveal>

@@ -1,8 +1,10 @@
 // components/token/TradesTable.tsx
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import { useTradesHistory } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
+import { SkeletonRows } from "@/components/ui/Skeleton";
 
 const TYPE_STYLE: Record<string, string> = {
   buy: "text-green-lite",
@@ -28,7 +30,7 @@ export function TradesTable({
 }) {
   const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
 
-  if (isLoading) return <p className="text-muted text-sm">Loading trades…</p>;
+  if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
 
   return (
@@ -61,9 +63,9 @@ export function TradesTable({
                 href={`${chain.explorerUrl}/tx/${t.txHash}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-green text-xs hover:underline"
+                className="text-green text-xs hover:underline inline-flex"
               >
-                ↗
+                <ExternalLink size={13} />
               </a>
             </td>
           </tr>

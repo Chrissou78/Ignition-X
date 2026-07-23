@@ -1,7 +1,26 @@
 import Image from "next/image";
+import { Target, MessageCircle, Lock } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
+import { Skeleton } from "@/components/ui/Skeleton";
+
+export function MostWantedSkeleton() {
+  return (
+    <div className="flex gap-4 items-center p-4 rounded-panel border border-line bg-grad-panel">
+      <Skeleton className="w-[100px] h-[100px] shrink-0 rounded-xl" />
+      <div className="min-w-0 flex-1 flex flex-col gap-2">
+        <Skeleton className="h-3 w-1/4" />
+        <Skeleton className="h-5 w-1/3" />
+        <div className="flex items-center gap-3.5 mt-1">
+          <Skeleton className="h-3.5 w-16" />
+          <Skeleton className="h-3.5 w-20" />
+          <Skeleton className="h-3.5 w-14" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
@@ -36,7 +55,9 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
           : "linear-gradient(135deg, rgba(245,196,69,.12), rgba(0,230,118,.04)), linear-gradient(180deg, #0F1620, #0B1017)",
       }}
     >
-      <span className="absolute top-3 right-4 text-[11px] font-bold uppercase tracking-wide text-gold">🏹 Most Wanted</span>
+      <span className="absolute top-3 right-4 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold">
+        <Target size={13} strokeWidth={2.5} /> Most Wanted
+      </span>
 
       <div className="w-[100px] h-[100px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
         {logoUrl ? (
@@ -61,9 +82,13 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
               {up ? "▲" : "▼"} {Math.abs(launch.change24h).toFixed(1)}%
             </span>
           )}
-          <span className="text-muted">💬 {launch.swapCount24h} trades/24h</span>
+          <span className="text-muted inline-flex items-center gap-1">
+            <MessageCircle size={13} /> {launch.swapCount24h} trades/24h
+          </span>
           {launch.status === "graduated" ? (
-            <span className="text-gold font-bold">🔒 LP locked</span>
+            <span className="text-gold font-bold inline-flex items-center gap-1">
+              <Lock size={13} /> LP locked
+            </span>
           ) : (
             <span className="text-gold font-bold">{launch.bondingPct.toFixed(1)}% bonded</span>
           )}

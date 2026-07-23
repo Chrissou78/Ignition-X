@@ -1,6 +1,7 @@
 // TopHoldersMini.tsx
 "use client";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
 
@@ -15,7 +16,16 @@ export function TopHoldersMini({
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-4 mt-4">
       <h3 className="text-sm font-bold text-muted mb-3">Top Holders</h3>
-      {isLoading && <p className="text-muted text-xs">Loading…</p>}
+      {isLoading && (
+        <div className="space-y-2.5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="flex justify-between">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-3 w-8" />
+            </div>
+          ))}
+        </div>
+      )}
       {!isLoading && (!holders || holders.length === 0) && <p className="text-muted text-xs">No holders yet.</p>}
       <div className="space-y-2">
         {holders?.map((h, i) => (

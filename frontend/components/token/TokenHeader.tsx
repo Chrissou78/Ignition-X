@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Lock, Copy, Check } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 
@@ -104,14 +105,22 @@ export function TokenHeader({
             <div className="font-display font-black text-2xl md:text-3xl flex items-center gap-2.5 flex-wrap">
               {name}
               <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2.5 py-1">
-                🔒 LP Locked
+                <Lock size={11} /> LP Locked
               </span>
             </div>
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
               <span className="text-green font-bold">${symbol}</span>
               <span>·</span>
-              <button onClick={handleCopy} className="hover:text-green transition-colors" title="Copy contract address">
-                {copied ? "copied ✓" : `${shortenAddress(tokenAddress)} ⧉`}
+              <button onClick={handleCopy} className="hover:text-green transition-colors inline-flex items-center gap-1" title="Copy contract address">
+                {copied ? (
+                  <>
+                    <Check size={12} /> copied
+                  </>
+                ) : (
+                  <>
+                    {shortenAddress(tokenAddress)} <Copy size={12} />
+                  </>
+                )}
               </button>
               <span>·</span>
               <span>age {timeAgo(timestamp)}</span>

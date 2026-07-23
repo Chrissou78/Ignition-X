@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { createChart, ColorType, CandlestickSeries, type CandlestickData, type Time } from "lightweight-charts";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { PROJECT_SUPPLY, initialMarketCapWeth } from "@/lib/launchConstants";
+import { Skeleton } from "@/components/ui/Skeleton";
+
+// Random-ish but stable bar heights (%) that read as "candlestick chart"
+// rather than a plain blank rectangle while price data is still loading.
+const SKELETON_BAR_HEIGHTS = [35, 55, 42, 68, 50, 74, 60, 45, 80, 58, 66, 40, 52, 70, 48, 62, 38, 56, 72, 44];
 
 interface SwapPoint { timestamp: string; tick: number; }
 type Timeframe = "1H" | "6H" | "24H" | "7D" | "ALL";
@@ -123,7 +128,13 @@ export function PriceChart({
   }, [swaps, projectTokenIsToken0, wethUsdPrice, timeframe, launchTimestamp]);
 
   if (!wethUsdPrice) {
-    return <div className="h-80 flex items-center justify-center text-muted border border-line rounded-panel bg-grad-panel">Loading price data…</div>;
+    return (
+      <div className="h-80 flex items-end gap-1 px-4 pb-6 border border-line rounded-panel bg-grad-panel">
+        {SKELETON_BAR_HEIGHTS.map((h, i) => (
+          <Skeleton key={i} className="flex-1 rounded-sm" style={{ height: `${h}%` }} />
+        ))}
+      </div>
+    );
   }
 
   return (

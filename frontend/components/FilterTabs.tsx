@@ -1,13 +1,15 @@
 "use client";
 
+import { Flame, Sprout, GraduationCap, Trophy, type LucideIcon } from "lucide-react";
+
 export type FilterKey = "trending" | "new" | "graduating" | "graduated" | "all";
 export type SortKey = "mc" | "age" | "bonding" | "change";
 
-const TABS: { key: FilterKey; label: string }[] = [
-  { key: "trending", label: "🔥 Trending" },
-  { key: "new", label: "🌱 New" },
-  { key: "graduating", label: "🎓 Graduating" },
-  { key: "graduated", label: "🏆 Graduated" },
+const TABS: { key: FilterKey; label: string; icon?: LucideIcon }[] = [
+  { key: "trending", label: "Trending", icon: Flame },
+  { key: "new", label: "New", icon: Sprout },
+  { key: "graduating", label: "Graduating", icon: GraduationCap },
+  { key: "graduated", label: "Graduated", icon: Trophy },
   { key: "all", label: "All" },
 ];
 
@@ -32,7 +34,10 @@ export function FilterTabs({
               filter === t.key ? "bg-grad-green text-[#04160C] border-transparent shadow-greenGlow" : "border-line text-muted hover:text-cream hover:border-green/50"
             }`}
           >
-            {t.label}
+            <span className="inline-flex items-center gap-1.5">
+              {t.icon && <t.icon size={14} strokeWidth={2.5} />}
+              {t.label}
+            </span>
           </button>
         ))}
       </div>

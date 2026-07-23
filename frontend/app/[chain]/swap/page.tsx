@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
+import { ArrowUpDown } from "lucide-react";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseUnits, formatUnits } from "viem";
 import { useQuery } from "@tanstack/react-query";
@@ -496,7 +497,7 @@ export default function SwapPage() {
               className="bg-bg border border-line rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
-              ↓↑
+              <ArrowUpDown size={16} />
             </button>
           </div>
 

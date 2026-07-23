@@ -64,6 +64,28 @@ export const poolEventsAbi = [
   },
 ] as const;
 
+// PlatformFeeRouterV2's own record of who actually initiated a swap. Every
+// swap routes through this contract, which receives the pool's output itself
+// (Uniswap's Swap.recipient is always the router, never the trader) before
+// forwarding the net amount on — so this event, not the pool's Swap event, is
+// the only reliable source for "whose trade was this."
+export const platformFeeRouterEventsAbi = [
+  {
+    type: "event",
+    name: "SwapExecuted",
+    inputs: [
+      { name: "user", type: "address", indexed: true },
+      { name: "tokenIn", type: "address", indexed: false },
+      { name: "tokenOut", type: "address", indexed: false },
+      { name: "amountIn", type: "uint256", indexed: false },
+      { name: "grossOut", type: "uint256", indexed: false },
+      { name: "feeAmount", type: "uint256", indexed: false },
+      { name: "netOut", type: "uint256", indexed: false },
+      { name: "multihop", type: "bool", indexed: false },
+    ],
+  },
+] as const;
+
 export const erc20TransferEventAbi = [
   {
     type: "event",

@@ -4,6 +4,7 @@ import { useAccount } from "wagmi";
 import { useChat } from "@/hooks/useChat";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 function shortenAddress(addr: string | null | undefined) {
   return addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "—";
@@ -23,7 +24,13 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
   return (
     <div className="border border-line rounded-panel bg-grad-panel flex flex-col h-[420px]">
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {loading && <p className="text-muted text-sm">Loading chat…</p>}
+        {loading && (
+          <div className="space-y-3">
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+        )}
         {!loading && messages.length === 0 && <p className="text-muted text-sm">No messages yet. Say hi.</p>}
         {messages.map((m) => (
           <div key={m.id} className="text-sm">
