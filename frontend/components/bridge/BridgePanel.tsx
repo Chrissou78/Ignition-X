@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { useAccount, useSendTransaction, useWaitForTransactionReceipt, useSwitchChain } from "wagmi";
 import { createPublicClient, formatUnits, http } from "viem";
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { getChainConfigByChainId } from "@/config/chains";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
+import { getJupiterQuote, getJupiterSwapInstructions, JupiterQuote, WSOL_MINT } from "@/lib/jupiter";
 
 const ROBINHOOD_CHAIN_ID = 4663;
 const SOLANA_CHAIN_ID = 34268394551451;
@@ -37,6 +38,12 @@ function finalStepAmounts(quote: any): { outputAmount?: string; minOutputAmount?
 // bridge tx itself doesn't fail from having nothing left to pay gas with.
 const EVM_NATIVE_GAS_BUFFER = 2_000_000_000_000_000n; // ~0.002 ETH
 const SOLANA_NATIVE_RENT_BUFFER = 10_000_000n; // ~0.01 SOL
+
+// Across's SVM SpokePool has no notion of swapping — it only accepts specific
+// bridgeable SPL tokens (USDC/USDT) as inputToken. Native SOL isn't one of
+// them, so a SOL-origin bridge first swaps SOL -> USDC via Jupiter, then
+// bridges that USDC, bundled into a single Solana transaction.
+const JUPITER_SLIPPAGE_BPS = 50; // 0.5%
 
 // EVM chains only in the standard picker — Solana is offered as a distinct toggle,
 // since it needs its own wallet connection and signing path entirely.
@@ -69,7 +76,7 @@ export function BridgePanel() {
   const { setVisible: setSolanaModalVisible } = useWalletModal();
   const { deposit: depositFromSolana } = useSolanaDeposit();
 
-  const { quote, loading, error, getChains, getTokens, fetchQuote, toSmallestUnit, reset } =
+  const { quote, loading, error, getChains, getTokens, fetchQuote, toSmallestUnit, reset: resetAcrossQuote } =
     useBridgeQuote();
 
   const [direction, setDirection] = useState<Direction>("in");
@@ -88,6 +95,13 @@ export function BridgePanel() {
   const [balanceRaw, setBalanceRaw] = useState<bigint | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number | null>(null);
+  const [jupiterQuote, setJupiterQuote] = useState<JupiterQuote | null>(null);
+  const [swapQuoteLoading, setSwapQuoteLoading] = useState(false);
+
+  const reset = useCallback(() => {
+    resetAcrossQuote();
+    setJupiterQuote(null);
+  }, [resetAcrossQuote]);
 
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({
     hash: typeof txHash === "string" && txHash.startsWith("0x") ? (txHash as `0x${string}`) : undefined,
@@ -170,20 +184,26 @@ export function BridgePanel() {
 
   const inputToken = useMemo(() => originTokens.find((t) => t.symbol === symbol), [originTokens, symbol]);
 
+  // Across's SVM SpokePool can't bridge native SOL directly — a SOL-origin
+  // deposit first swaps to USDC via Jupiter (see handleGetQuote/handleBridge),
+  // so every Across-facing computation (output token, quote, deposit) below
+  // is keyed off USDC rather than SOL whenever this is true.
+  const needsSolanaSwap = useSolanaOrigin && inputToken?.symbol === "SOL";
+  const solanaUsdcToken = useMemo(
+    () => (useSolanaOrigin ? originTokens.find((t) => t.symbol === "USDC") : undefined),
+    [useSolanaOrigin, originTokens]
+  );
+  const bridgeToken = needsSolanaSwap ? solanaUsdcToken : inputToken;
+
   const outputToken = useMemo(() => {
-    if (!inputToken) return undefined;
-    let wantedSymbol = inputToken.symbol;
-    if (inputToken.symbol === "WETH" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
-    if (inputToken.symbol === "USDC" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
-    if (inputToken.symbol === "USDG" && destinationChainId !== ROBINHOOD_CHAIN_ID) wantedSymbol = "USDC";
-    // Solana-origin assets with no native representation on Robinhood Chain
-    // (an EVM chain — there's no "SOL" or "USDT" token there) fall through
-    // to Robinhood's own gas token / stablecoin instead of silently failing
-    // to resolve an output token at all.
-    if (inputToken.symbol === "SOL" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
-    if (inputToken.symbol === "USDT" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
+    if (!bridgeToken) return undefined;
+    let wantedSymbol = bridgeToken.symbol;
+    if (bridgeToken.symbol === "WETH" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
+    if (bridgeToken.symbol === "USDC" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
+    if (bridgeToken.symbol === "USDG" && destinationChainId !== ROBINHOOD_CHAIN_ID) wantedSymbol = "USDC";
+    if (bridgeToken.symbol === "USDT" && destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "USDG";
     return destinationTokens.find((t) => t.symbol === wantedSymbol);
-  }, [inputToken, destinationTokens, destinationChainId]);
+  }, [bridgeToken, destinationTokens, destinationChainId]);
 
   // Where funds actually land — EVM address on the destination chain.
   // Defaults to the connected EVM wallet, but Solana users need to type one in explicitly
@@ -310,6 +330,30 @@ export function BridgePanel() {
     setSolanaTxSig(undefined);
   }
 
+  // Resolves what actually gets quoted/bridged with Across. Ordinarily that's
+  // just the selected origin token — but a SOL-origin bridge needs a SOL ->
+  // USDC swap quote from Jupiter first, and the *guaranteed minimum* USDC out
+  // (not the headline estimate) is what gets passed to Across, since that's
+  // the worst-case amount actually available once the swap lands on-chain.
+  async function resolveBridgeLeg(): Promise<{ bridgeToken: BridgeToken; amount: string; jupiterQuote: JupiterQuote | null }> {
+    const rawAmount = toSmallestUnit(amount, inputToken!.decimals);
+    if (!needsSolanaSwap) {
+      return { bridgeToken: inputToken!, amount: rawAmount, jupiterQuote: null };
+    }
+    setSwapQuoteLoading(true);
+    try {
+      const jq = await getJupiterQuote({
+        inputMint: WSOL_MINT,
+        outputMint: solanaUsdcToken!.address,
+        amount: rawAmount,
+        slippageBps: JUPITER_SLIPPAGE_BPS,
+      });
+      return { bridgeToken: solanaUsdcToken!, amount: jq.otherAmountThreshold, jupiterQuote: jq };
+    } finally {
+      setSwapQuoteLoading(false);
+    }
+  }
+
   async function handleGetQuote() {
     setErrorMsg(null);
     reset();
@@ -334,25 +378,17 @@ export function BridgePanel() {
       setErrorMsg("Select an asset first.");
       return;
     }
+    if (needsSolanaSwap && !solanaUsdcToken) {
+      setErrorMsg("USDC isn't available on Solana right now — can't route SOL.");
+      return;
+    }
     if (!outputToken) {
-      setErrorMsg(`${inputToken.symbol} can't be routed to ${destinationLabel} right now — try a different asset.`);
+      setErrorMsg(`${(bridgeToken ?? inputToken).symbol} can't be routed to ${destinationLabel} right now — try a different asset.`);
       return;
     }
 
     try {
-      const smallestAmount = toSmallestUnit(amount, inputToken.decimals);
-      const depositorAddress = useSolanaOrigin ? solanaPublicKey?.toBase58() ?? "" : address ?? "";
-
-      await fetchQuote({
-        originChainId,
-        destinationChainId,
-        inputToken: inputToken.address,
-        outputToken: outputToken.address,
-        amount: smallestAmount,
-        depositor: depositorAddress,
-        recipient: recipientAddress,
-      });
-      setQuoteFetchedAt(Date.now());
+      await getFreshQuote();
     } catch (e: any) {
       setErrorMsg(e.message ?? "Failed to fetch quote");
     }
@@ -364,20 +400,23 @@ export function BridgePanel() {
   // delay, an approval tx that needs to be mined first...), the deposit
   // reverts with InvalidQuoteTimestamp(). Re-fetches a guaranteed-fresh quote
   // using the same params rather than trusting however old the current one is.
+  // Also refreshes the Jupiter leg (when applicable) so the two stay in sync —
+  // Jupiter's own quoted price drifts on the same kind of timescale.
   async function getFreshQuote() {
-    const smallestAmount = toSmallestUnit(amount, inputToken!.decimals);
+    const { bridgeToken: leg, amount: legAmount, jupiterQuote: jq } = await resolveBridgeLeg();
+    setJupiterQuote(jq);
     const depositorAddress = useSolanaOrigin ? solanaPublicKey?.toBase58() ?? "" : address ?? "";
-    const fresh = await fetchQuote({
+    const across = await fetchQuote({
       originChainId: originChainId!,
       destinationChainId: destinationChainId!,
-      inputToken: inputToken!.address,
+      inputToken: leg.address,
       outputToken: outputToken!.address,
-      amount: smallestAmount,
+      amount: legAmount,
       depositor: depositorAddress,
       recipient: recipientAddress,
     });
     setQuoteFetchedAt(Date.now());
-    return fresh;
+    return { across, jupiter: jq };
   }
 
   // quoteExpiryTimestamp governs the DEPOSIT's own on-chain validity window,
@@ -403,20 +442,38 @@ export function BridgePanel() {
 
     try {
       let activeQuote = quote;
+      let activeJupiterQuote = jupiterQuote;
       let activeFetchedAt = quoteFetchedAt;
       if (isQuoteStale(activeQuote, activeFetchedAt)) {
-        activeQuote = await getFreshQuote();
+        const fresh = await getFreshQuote();
+        activeQuote = fresh.across;
+        activeJupiterQuote = fresh.jupiter;
         activeFetchedAt = Date.now();
       }
 
       if (useSolanaOrigin) {
+        let bridgeInputAddress = inputToken.address;
+        let bridgeInputAmount = toSmallestUnit(amount, inputToken.decimals);
+        let swapLeg;
+
+        if (needsSolanaSwap) {
+          if (!activeJupiterQuote) throw new Error("Missing swap quote — get a new quote and try again.");
+          swapLeg = await getJupiterSwapInstructions({
+            quoteResponse: activeJupiterQuote,
+            userPublicKey: solanaPublicKey!.toBase58(),
+          });
+          bridgeInputAddress = solanaUsdcToken!.address;
+          bridgeInputAmount = activeJupiterQuote.otherAmountThreshold;
+        }
+
         const sig = await depositFromSolana({
-          inputToken: inputToken.address,
+          inputToken: bridgeInputAddress,
           outputToken: outputToken!.address,
-          inputAmount: toSmallestUnit(amount, inputToken.decimals),
+          inputAmount: bridgeInputAmount,
           outputAmount: finalStepAmounts(activeQuote).outputAmount ?? "0",
           destinationChainId: ROBINHOOD_CHAIN_ID,
           recipientEvmAddress: recipientAddress,
+          swapLeg,
         });
         setSolanaTxSig(sig);
         return;
@@ -438,7 +495,7 @@ export function BridgePanel() {
       // once more right before the actual swap/bridge submission, the
       // highest-risk point for a now-stale quote.
       if (isQuoteStale(activeQuote, activeFetchedAt)) {
-        activeQuote = await getFreshQuote();
+        activeQuote = (await getFreshQuote()).across;
         activeFetchedAt = Date.now();
       }
 
@@ -603,8 +660,8 @@ export function BridgePanel() {
       )}
 
       {!quote && (
-        <Button variant="green" onClick={handleGetQuote} disabled={loading || !amount}>
-          {loading ? "Fetching quote…" : "Get quote"}
+        <Button variant="green" onClick={handleGetQuote} disabled={loading || swapQuoteLoading || !amount}>
+          {loading || swapQuoteLoading ? "Fetching quote…" : "Get quote"}
         </Button>
       )}
 
@@ -614,6 +671,12 @@ export function BridgePanel() {
             <span className="text-muted">You send</span>
             <span className="font-mono text-cream">{amount} {symbol}</span>
           </div>
+          {needsSolanaSwap && (
+            <div className="flex justify-between">
+              <span className="text-muted">Route</span>
+              <span className="text-cream">SOL → USDC → {destinationLabel}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-muted">Platform fee (0.3%)</span>
             <span className="text-cream">included in output</span>

@@ -1,6 +1,13 @@
 import { useCallback } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { PublicKey, Transaction, TransactionInstruction, SystemProgram } from "@solana/web3.js";
+import {
+  PublicKey,
+  Transaction,
+  TransactionInstruction,
+  TransactionMessage,
+  VersionedTransaction,
+  SystemProgram,
+} from "@solana/web3.js";
 import { BN } from "@coral-xyz/anchor";
 import {
   getAssociatedTokenAddressSync,
@@ -18,18 +25,25 @@ import {
   evmAddressToPublicKey,
   intToU8Array32,
 } from "@across-protocol/contracts/dist/src/svm/web3-v1";
+import { JupiterSwapLeg, resolveAddressLookupTables } from "@/lib/jupiter";
 
 const SVM_SPOKE_POOL = "DLv3NggMiSaef97YCkew5xKUHDh13tVGZ7tydt3ZeAru";
 const MEMO_PROGRAM_ID = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
 interface SolanaDepositParams {
-  inputToken: string;   // Solana mint address (e.g. USDC)
+  inputToken: string;   // Solana mint address of the token actually deposited into the vault (e.g. USDC)
   outputToken: string;  // EVM token address on destination chain (e.g. USDG on Robinhood Chain)
-  inputAmount: string;  // smallest unit
+  inputAmount: string;  // smallest unit of inputToken, post-swap if swapLeg is set
   outputAmount: string; // smallest unit, from Across quote
   destinationChainId: number; // 4663 for Robinhood Chain
   recipientEvmAddress: string; // 0x... — where funds land on the destination chain
   integratorId?: string; // e.g. "0xdead", assigned by Across
+  // Across's SVM SpokePool only accepts specific bridgeable SPL tokens (e.g.
+  // USDC) as inputToken — it has no notion of swapping first. When the user
+  // wants to bridge an asset that isn't directly bridgeable (native SOL),
+  // the caller fetches a Jupiter swap-to-USDC leg and passes it here so the
+  // swap + approve + deposit all land in one atomic Solana transaction.
+  swapLeg?: JupiterSwapLeg;
 }
 
 export function useSolanaDeposit() {
@@ -107,21 +121,48 @@ export function useSolanaDeposit() {
         })
         .instruction();
 
-      const tx = new Transaction().add(approveIx, depositIx);
+      const instructions: TransactionInstruction[] = [];
+      if (params.swapLeg) {
+        instructions.push(...params.swapLeg.computeBudgetInstructions, ...params.swapLeg.instructions);
+      }
+      instructions.push(approveIx, depositIx);
 
       if (params.integratorId) {
-        tx.add(new TransactionInstruction({
+        instructions.push(new TransactionInstruction({
           keys: [{ pubkey: publicKey, isSigner: true, isWritable: true }],
           data: Buffer.from(params.integratorId, "utf-8"),
           programId: MEMO_PROGRAM_ID,
         }));
       }
 
-      tx.feePayer = publicKey;
-      tx.recentBlockhash = (await connection.getLatestBlockhash()).blockhash;
+      const { blockhash } = await connection.getLatestBlockhash();
 
-      const signed = await signTransaction(tx);
-      const signature = await connection.sendRawTransaction(signed.serialize());
+      // A Jupiter swap leg routes through many accounts and typically relies
+      // on address lookup tables to fit — a legacy Transaction has no notion
+      // of those, so it needs the v0 message format. Without a swap leg the
+      // instruction set is small enough that plain legacy Transaction (as
+      // before) is simpler and works fine.
+      let signature: string;
+      if (params.swapLeg) {
+        const lookupTables = await resolveAddressLookupTables(
+          connection,
+          params.swapLeg.addressLookupTableAddresses
+        );
+        const messageV0 = new TransactionMessage({
+          payerKey: publicKey,
+          recentBlockhash: blockhash,
+          instructions,
+        }).compileToV0Message(lookupTables);
+        const signed = await signTransaction(new VersionedTransaction(messageV0));
+        signature = await connection.sendRawTransaction(signed.serialize());
+      } else {
+        const tx = new Transaction().add(...instructions);
+        tx.feePayer = publicKey;
+        tx.recentBlockhash = blockhash;
+        const signed = await signTransaction(tx);
+        signature = await connection.sendRawTransaction(signed.serialize());
+      }
+
       await connection.confirmTransaction(signature, "confirmed");
       return signature;
     },
