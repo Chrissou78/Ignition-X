@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState, useCallback } from "react";
+import { X } from "lucide-react";
+import type { WalletError } from "@solana/wallet-adapter-base";
 import { WagmiProvider, createConfig, createStorage, http } from "wagmi";
 import {
   mainnet as ethereumMainnet,
@@ -93,14 +95,43 @@ const SOLANA_RPC_ENDPOINT =
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const solanaWallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
+  const [walletError, setWalletError] = useState<string | null>(null);
+
+  // Without this, wallet-adapter-react swallows every connection failure with
+  // nothing but a console.error — no UI feedback at all. The most common
+  // trigger (WalletNotReadyError, when the extension isn't installed/enabled)
+  // then looks exactly like "nothing happens" when clicking Phantom/Solflare.
+  const handleWalletError = useCallback((error: WalletError) => {
+    console.error("[solana wallet]", error);
+    setWalletError(
+      error.name === "WalletNotReadyError"
+        ? "Wallet not detected — make sure the extension is installed and enabled, then reload the page."
+        : error.message || "Wallet connection failed."
+    );
+  }, []);
 
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
         <RainbowKitProvider theme={rhWalletTheme}>
           <ConnectionProvider endpoint={SOLANA_RPC_ENDPOINT}>
-            <WalletProvider wallets={solanaWallets} autoConnect={false}>
-              <WalletModalProvider>{children}</WalletModalProvider>
+            {/* autoConnect isn't just "reconnect on page load" — wallet-adapter-react
+                only calls adapter.connect() after WalletModal's select() if autoConnect
+                is truthy. With it false, picking Phantom/Solflare in the modal just
+                records the selection and never actually opens the extension — exactly
+                the "nothing happens" symptom this fixes. */}
+            <WalletProvider wallets={solanaWallets} autoConnect onError={handleWalletError}>
+              <WalletModalProvider>
+                {children}
+                {walletError && (
+                  <div className="fixed bottom-4 right-4 z-[9999] max-w-sm rounded-lg border border-red-500/40 bg-[#1a0a0a] px-4 py-3 text-sm text-red-200 shadow-lg flex items-start gap-2">
+                    <span className="flex-1">{walletError}</span>
+                    <button onClick={() => setWalletError(null)} className="text-red-300 hover:text-white shrink-0" aria-label="Dismiss">
+                      <X size={16} />
+                    </button>
+                  </div>
+                )}
+              </WalletModalProvider>
             </WalletProvider>
           </ConnectionProvider>
         </RainbowKitProvider>
