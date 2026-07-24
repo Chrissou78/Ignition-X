@@ -286,7 +286,7 @@ export default function ChainListingPage() {
               <div className="rounded-panel overflow-hidden border border-line shadow-panel">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/hx-art/hood.jpg"
+                  src="/hx-art/Hood.jpg"
                   alt="HoodXchange platform — the home of $STAGWIFHOOD"
                   className="w-full h-auto object-cover"
                   loading="lazy"
