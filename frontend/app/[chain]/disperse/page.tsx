@@ -32,6 +32,11 @@ function parseRows(raw: string): ParsedRow[] {
     });
 }
 
+function stripCsvHeader(lines: string[]): string[] {
+  if (lines.length && /^address\b/i.test(lines[0])) return lines.slice(1);
+  return lines;
+}
+
 export default function DisperseTokensPage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
@@ -40,6 +45,31 @@ export default function DisperseTokensPage() {
   const [mode, setMode] = useState<"eth" | "token">("eth");
   const [tokenAddress, setTokenAddress] = useState("");
   const [raw, setRaw] = useState("");
+  const [csvError, setCsvError] = useState("");
+
+  async function handleCsvUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-uploading the same file
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      setCsvError("Please upload a .csv file.");
+      return;
+    }
+
+    const text = await file.text();
+    const lines = stripCsvHeader(
+      text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    );
+
+    if (lines.length === 0) {
+      setCsvError("That CSV file has no rows.");
+      return;
+    }
+
+    setCsvError("");
+    setRaw(lines.join("\n"));
+  }
 
   const rows = useMemo(() => parseRows(raw), [raw]);
   const invalidCount = rows.filter((r) => !r.valid).length;
@@ -165,6 +195,17 @@ export default function DisperseTokensPage() {
               onChange={(e) => setTokenAddress(e.target.value)}
             />
           )}
+
+          <div className="flex items-center justify-between gap-3 mb-2 text-sm text-muted">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line cursor-pointer hover:border-green">
+              Upload CSV
+              <input type="file" accept=".csv" className="hidden" onChange={handleCsvUpload} />
+            </label>
+            <a href="/examples/disperse-example.csv" download className="underline hover:text-green">
+              Download example CSV
+            </a>
+          </div>
+          {csvError && <p className="text-red-400 text-sm mb-2">{csvError}</p>}
 
           <textarea
             className="w-full h-48 bg-transparent border border-line rounded-lg px-3 py-2 text-sm font-mono"
