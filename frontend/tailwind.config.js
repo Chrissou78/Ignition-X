@@ -29,6 +29,8 @@ module.exports = {
         "grad-gold": "linear-gradient(180deg, #FFEAA0, #F5C445 55%, #C9971A)",
         "grad-green": "linear-gradient(180deg, #00E676, #00A650)",
         "grad-panel": "linear-gradient(180deg, #0F1620, #0B1017)",
+        "grad-metal":
+          "linear-gradient(135deg, #0B1F16 0%, #163F28 22%, #3F8A56 45%, #7FD18A 52%, #3F8A56 60%, #163F28 78%, #0B1F16 100%)",
       },
       fontFamily: {
         display: ['"Arial Narrow"', '"Helvetica Neue"', "Impact", "ui-sans-serif", "system-ui", "sans-serif"],
@@ -42,6 +44,8 @@ module.exports = {
         panel: "0 24px 50px -30px rgba(0,0,0,.95)",
         goldGlow: "0 0 30px -8px rgba(245,196,69,.45)",
         greenGlow: "0 0 30px -8px rgba(0,230,118,.55)",
+        metalGloss:
+          "inset 0 1px 0 rgba(255,255,255,.25), inset 0 -8px 14px rgba(0,0,0,.35), 0 0 24px -6px rgba(0,230,118,.5)",
       },
       keyframes: {
         ticker: {

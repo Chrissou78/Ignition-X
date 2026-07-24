@@ -4,9 +4,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount, useChainId } from "wagmi";
 import { chains, getChainConfig } from "@/config/chains";
+import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { bridgeHref, homeHref } from "@/lib/routes";
@@ -93,7 +93,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <ConnectButton showBalance={false} chainStatus="icon" accountStatus={{ smallScreen: "avatar", largeScreen: "full" }} />
+          <ConnectWalletButton size="sm" />
           <button
             className="md:hidden p-2 -mr-2"
             aria-label="Toggle menu"

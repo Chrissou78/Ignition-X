@@ -16,6 +16,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { TokenSelector } from "@/components/swap/TokenSelector";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 
@@ -360,32 +361,41 @@ export default function StakePage() {
           </p>
         </div>
         <Panel>
-          <label className="text-sm text-muted block mb-1">Project token</label>
-          <div className="mb-4">
-            <TokenSelector chain={chainConfig} value={projectToken} onSelect={setProjectToken} />
+          {!address && (
+            <div className="text-center mb-5">
+              <ConnectWalletButton size="lg" full />
+              <p className="text-sm text-muted mt-3">Connect a wallet to unlock options.</p>
+            </div>
+          )}
+
+          <div className={!address ? "opacity-40 pointer-events-none select-none" : ""}>
+            <label className="text-sm text-muted block mb-1">Project token</label>
+            <div className="mb-4">
+              <TokenSelector chain={chainConfig} value={projectToken} onSelect={setProjectToken} />
+            </div>
+
+            <label className="text-sm text-muted block mb-1">Fee tier</label>
+            <div className="flex gap-2 mb-4">
+              {FEE_TIERS.map((f, i) => {
+                const liq = liquidityByTier[i];
+                const exists = !!poolAddresses[i];
+                return (
+                  <button
+                    key={f.fee}
+                    onClick={() => setFeeIndex(i)}
+                    className={`px-3 py-1.5 rounded-full border text-xs flex flex-col items-center ${
+                      i === feeIndex ? "border-green text-green-lite" : "border-line text-muted"
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span className="text-[10px]">{!exists ? "no pool" : liq && liq > 0n ? "active" : "empty"}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <label className="text-sm text-muted block mb-1">Fee tier</label>
-          <div className="flex gap-2 mb-4">
-            {FEE_TIERS.map((f, i) => {
-              const liq = liquidityByTier[i];
-              const exists = !!poolAddresses[i];
-              return (
-                <button
-                  key={f.fee}
-                  onClick={() => setFeeIndex(i)}
-                  className={`px-3 py-1.5 rounded-full border text-xs flex flex-col items-center ${
-                    i === feeIndex ? "border-green text-green-lite" : "border-line text-muted"
-                  }`}
-                >
-                  <span>{f.label}</span>
-                  <span className="text-[10px]">{!exists ? "no pool" : liq && liq > 0n ? "active" : "empty"}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {validProjectToken && !poolExists && (
+          {address && validProjectToken && !poolExists && (
             <div className="border border-line rounded-xl p-4 mb-4 space-y-3">
               <p className="text-sm text-green-lite">No pool exists at this fee tier. Initialize it:</p>
               <label className="text-sm text-muted block mb-1">
@@ -402,7 +412,7 @@ export default function StakePage() {
             </div>
           )}
 
-          {validProjectToken && poolExists && (
+          {address && validProjectToken && poolExists && (
             <>
               {currentPrice !== undefined && (
                 <p className="text-xs text-muted mb-3">
