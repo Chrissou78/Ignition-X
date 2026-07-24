@@ -279,6 +279,23 @@ export default function ChainListingPage() {
           </div>
         </section>
 
+        {/* Brand banner */}
+        <section className="border-t border-line">
+          <div className="max-w-6xl mx-auto px-4 py-6">
+            <Reveal>
+              <div className="rounded-panel overflow-hidden border border-line shadow-panel">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/hx-art/hood.jpg"
+                  alt="HoodXchange platform — the home of $STAGWIFHOOD"
+                  className="w-full h-auto object-cover"
+                  loading="lazy"
+                />
+              </div>
+            </Reveal>
+          </div>
+        </section>
+
         {/* How it works */}
         <section className="border-t border-line py-16 md:py-20">
           <div className="max-w-6xl mx-auto px-4">
