@@ -12,11 +12,6 @@ const ACROSS_API_KEY = process.env.NEXT_PUBLIC_ACROSS_API_KEY ?? ""; // producti
 const APP_FEE = "0.003"; // 0.3%
 const APP_FEE_RECIPIENT = process.env.NEXT_PUBLIC_BRIDGE_FEE_RECIPIENT ?? ""; // your treasury address on the destination chain
 
-// Across's own numeric stand-in for Solana mainnet (matches BridgePanel.tsx's
-// SOLANA_CHAIN_ID — kept local here rather than shared since it's the only
-// other place that needs it).
-const SOLANA_CHAIN_ID = 34268394551451;
-
 export interface BridgeToken {
   chainId: number;
   address: string;
@@ -38,7 +33,7 @@ export interface BridgeQuote {
     allowance: { token: string; spender: string; actual: string; expected: string };
     balance: { token: string; actual: string; expected: string };
   };
-  approvalTxns: { chainId: number; to: string; data: string }[];
+  approvalTxns: { chainId: number; to: string; data: string }[] | null;
   swapTx: {
     simulationSuccess: boolean;
     chainId: number;
@@ -95,9 +90,7 @@ export function useBridgeQuote() {
       setLoading(true);
       setError(null);
       try {
-        const involvesSolana = p.originChainId === SOLANA_CHAIN_ID || p.destinationChainId === SOLANA_CHAIN_ID;
-
-        if (!involvesSolana && !APP_FEE_RECIPIENT) {
+        if (!APP_FEE_RECIPIENT) {
           throw new Error("Bridge fee recipient is not configured (NEXT_PUBLIC_BRIDGE_FEE_RECIPIENT)");
         }
 
@@ -110,14 +103,9 @@ export function useBridgeQuote() {
           amount: p.amount,
           depositor: p.depositor,
           recipient: p.recipient ?? p.depositor,
+          appFee: APP_FEE,
+          appFeeRecipient: APP_FEE_RECIPIENT,
         });
-        // Across rejects appFee/appFeeRecipient outright on any route touching
-        // Solana ("App fee is not supported for routes involving Solana") —
-        // our 0.3% cut just doesn't apply to those routes.
-        if (!involvesSolana) {
-          params.set("appFee", APP_FEE);
-          params.set("appFeeRecipient", APP_FEE_RECIPIENT);
-        }
         if (ACROSS_INTEGRATOR_ID) params.set("integratorId", ACROSS_INTEGRATOR_ID);
 
         const result: BridgeQuote = await acrossFetch("/swap/approval", params);
