@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Shield, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -18,7 +18,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
 import { ChainBadge } from "@/components/ChainBadge";
 import { Button } from "@/components/ui/Button";
-import { formatCompactUsd, formatNumber } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 
@@ -27,6 +27,13 @@ const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
   { icon: Radio, title: "Live DEX from block one", desc: "Real on-chain trading the instant your token launches, no presale, no migration wait." },
   { icon: Coins, title: "Fees shared with creators", desc: "Swap fees route back to whoever launched the token via FeeLocker, split automatically with the platform." },
   { icon: Rocket, title: "First-buy at launch", desc: "Seed your own token the moment it deploys, in the same transaction as the launch itself." },
+];
+
+const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [
+  { icon: Shield, label: "Rug pulls", sub: "Our track record" },
+  { icon: Lock, label: "Liquidity locked", sub: "Always secured" },
+  { icon: Users, label: "Tokens launched", sub: "Quality over quantity" },
+  { icon: Coins, label: "Chain supported", sub: "" },
 ];
 
 const HOW_STEPS = [
@@ -164,24 +171,41 @@ export default function ChainListingPage() {
               <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
                 Launch a token <ArrowRight size={16} />
               </Button>
-              <Button href={featureHref("swap", chainConfig.slug, subdomain)} variant="ghost">
+              <Button href={featureHref("profile", chainConfig.slug, subdomain)} variant="ghost">
                 <Gift size={16} /> Holder rewards
               </Button>
             </Reveal>
-            <Reveal mode="mount" delayMs={460} className="flex gap-8 flex-wrap">
-              <div>
-                <div className="font-display font-black text-3xl text-green leading-none">{platformStats.totalTvlEth.toFixed(2)} {chainConfig.nativeCurrencyLabel}</div>
-                <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Value locked</div>
-              </div>
-              <div>
-                <div className="font-display font-black text-3xl text-green leading-none">{formatNumber(platformStats.totalLaunches)}</div>
-                <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Live coins</div>
-              </div>
-              <div>
-                <div className="font-display font-black text-3xl text-gold leading-none">{formatCompactUsd(platformStats.totalMcUsd)}</div>
-                <div className="text-[11px] uppercase tracking-wide text-muted font-bold mt-1">Market cap generated</div>
-              </div>
+            <Reveal
+              mode="mount"
+              delayMs={460}
+              className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 p-5 sm:p-6 rounded-panel border border-line bg-grad-panel max-w-2xl"
+            >
+              {TRUST_STATS.map((s, i) => {
+                const value = i === 0 ? "0" : i === 1 ? "100%" : i === 2 ? formatNumber(platformStats.totalLaunches) : "1";
+                const sub = i === 3 ? chainConfig.name : s.sub;
+                return (
+                  <div key={s.label} className="text-center">
+                    <s.icon className="mx-auto mb-1.5 text-green" size={22} strokeWidth={2} />
+                    <div className="font-display font-black text-2xl sm:text-3xl text-green leading-none">{value}</div>
+                    <div className="text-[11px] uppercase tracking-wide font-bold mt-1.5">{s.label}</div>
+                    <div className="text-[11px] text-muted mt-0.5">{sub}</div>
+                  </div>
+                );
+              })}
             </Reveal>
+          </div>
+        </section>
+
+        {/* Manifesto strip */}
+        <section className="border-t border-line py-10 text-center">
+          <div className="max-w-3xl mx-auto px-4">
+            <p className="font-display font-black uppercase text-2xl md:text-3xl leading-tight">
+              Built for builders.<br />
+              <span className="text-green">Backed by the people.</span>
+            </p>
+            <p className="text-muted text-sm mt-2 uppercase tracking-wide">
+              Transparent. Secure. Community-First.
+            </p>
           </div>
         </section>
 

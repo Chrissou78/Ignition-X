@@ -2,6 +2,8 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
+import { Shield, Droplet, BarChart3, Target, Lock } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseUnits, zeroAddress } from "viem";
 import { getChainConfig } from "@/config/chains";
@@ -28,6 +30,13 @@ const FEE_TIERS = [
   { fee: 3000, tickSpacing: 60, label: "0.3%" },
   { fee: 10000, tickSpacing: 200, label: "1%" },
 ] as const;
+
+const TRUST_FEATURES: { icon: LucideIcon; label: string; sub: string }[] = [
+  { icon: Shield, label: "Secure", sub: "Non-custodial by design" },
+  { icon: Droplet, label: "Flexible", sub: "Choose your fee tier" },
+  { icon: BarChart3, label: "Efficient", sub: "Concentrated liquidity power" },
+  { icon: Target, label: "Powered by", sub: "Uniswap V3" },
+];
 
 const ZOOM_LEVELS = [2, 5, 10, 25, 50] as const;
 
@@ -364,7 +373,9 @@ export default function StakePage() {
           {!address && (
             <div className="text-center mb-5">
               <ConnectWalletButton size="lg" full />
-              <p className="text-sm text-muted mt-3">Connect a wallet to unlock options.</p>
+              <p className="text-sm text-muted mt-3 inline-flex items-center gap-1.5">
+                <Shield size={14} className="text-green" /> Secure connection. Your funds stay in your wallet.
+              </p>
             </div>
           )}
 
@@ -581,7 +592,23 @@ export default function StakePage() {
               {mintSuccess && <p className="text-green-lite text-sm mt-3">Liquidity added. Position NFT minted.</p>}
             </>
           )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-5 border-t border-line text-center">
+            {TRUST_FEATURES.map((f, i) => (
+              <div key={f.label}>
+                <f.icon className="mx-auto mb-1.5 text-green" size={20} strokeWidth={2} />
+                <div className="text-[11px] uppercase tracking-wide font-bold text-green-lite">{f.label}</div>
+                <div className="text-[11px] text-muted mt-0.5">{i === 3 ? `${f.sub} on ${chainConfig.name}` : f.sub}</div>
+              </div>
+            ))}
+          </div>
         </Panel>
+
+        {!address && (
+          <p className="text-center text-xs text-muted inline-flex items-center gap-1.5 justify-center w-full">
+            <Lock size={12} className="text-green" /> Connect your wallet to get started. Your funds never leave your wallet.
+          </p>
+        )}
       </main>
     </PageChrome>
   );
