@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { formatUnits } from "viem";
 import { ChainUiConfig } from "@/config/chains";
 import { useTokenList, TokenListEntry } from "@/hooks/useTokenList";
@@ -20,13 +21,18 @@ export function TokenSelector({
   chain,
   value,
   onSelect,
+  variant = "compact",
 }: {
   chain: ChainUiConfig | undefined;
   value: TokenListEntry | null;
   onSelect: (t: TokenListEntry) => void;
+  variant?: "compact" | "block";
 }) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuRect, setMenuRect] = useState({ top: 0, left: 0, width: 320 });
   const {
     tokens, search, setSearch, isResolving,
     textSearchResults, isSearching,
@@ -38,11 +44,37 @@ export function TokenSelector({
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      const inWrapper = wrapperRef.current?.contains(target);
+      const inMenu = menuRef.current?.contains(target);
+      if (!inWrapper && !inMenu) setOpen(false);
     }
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
+
+  // Positioned via a portal + fixed coords (not CSS `absolute right-0`) so the
+  // menu is placed relative to the viewport and clamped to stay on-screen —
+  // the trigger isn't reliably near the container's right edge (e.g. the
+  // stake page's single left-aligned selector), so a static anchor runs
+  // the fixed-width menu off the left edge on narrow screens.
+  useEffect(() => {
+    if (!open || !triggerRef.current) return;
+    const margin = 16;
+    const update = () => {
+      const rect = triggerRef.current!.getBoundingClientRect();
+      const width = Math.min(320, window.innerWidth - margin * 2);
+      const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+      setMenuRect({ top: rect.bottom + 4, left, width });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open]);
 
   // Enrich every row with its balance and (best-effort) USD value, then sort:
   // held tokens first — ranked by USD value when known, otherwise by raw amount —
@@ -86,26 +118,37 @@ export function TokenSelector({
     setSearch("");
 };
 
+  const isBlock = variant === "block";
+
   return (
-    <div className="relative inline-flex flex-col items-end" ref={wrapperRef}>
+    <div className={isBlock ? "relative flex flex-col w-full" : "relative inline-flex flex-col items-end"} ref={wrapperRef}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-green font-mono text-sm"
+        className={
+          isBlock
+            ? "flex items-center gap-3 w-full bg-bg-2 border border-green/40 rounded-full px-4 py-3 hover:border-green font-mono text-base"
+            : "flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-green font-mono text-sm"
+        }
       >
-        <TokenIcon token={value} size={20} />
-        <span>{value?.symbol ?? "Select"}</span>
+        <TokenIcon token={value} size={isBlock ? 26 : 20} />
+        <span className={isBlock ? "flex-1 text-left" : ""}>{value?.symbol ?? "Select"}</span>
         <span className="text-muted text-xs">▾</span>
       </button>
 
       {value && (
-        <p className="text-xs text-muted mt-1 text-right">
+        <p className={`text-xs text-muted mt-1 ${isBlock ? "text-left" : "text-right"}`}>
             Balance: {formatAmount(Number(formatUnits(balance, value.decimals)))} {value.symbol}
         </p>
       )}
 
-      {open && (
-        <div className="absolute z-20 top-10 right-0 w-80 max-h-96 overflow-y-auto rounded-xl border border-line bg-panel shadow-panel p-3 text-left">
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          className="fixed z-50 max-h-96 overflow-y-auto rounded-xl border border-line bg-panel shadow-panel p-3 text-left"
+          style={{ top: menuRect.top, left: menuRect.left, width: menuRect.width }}
+        >
           <input
             autoFocus
             value={search}
@@ -173,7 +216,8 @@ export function TokenSelector({
               ))}
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

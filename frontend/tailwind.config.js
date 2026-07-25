@@ -7,45 +7,49 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        bg: "#04060A",
-        "bg-2": "#070B10",
-        panel: "#0B1017",
-        "panel-2": "#10171F",
-        raise: "#16202B",
-        green: "#00E676",
-        "green-lite": "#8CFF4A",
-        "green-deep": "#00A650",
-        gold: "#F5C445",
-        "gold-lite": "#FFE79A",
-        "gold-deep": "#B98518",
-        cream: "#F1F8F4",
-        ink: "#F1F8F4",
-        muted: "#7C9088",
+        bg: "#030C07",
+        "bg-2": "#071510",
+        panel: "#05130C",
+        "panel-2": "#0D1F16",
+        raise: "#14332A",
+        green: "#66A983",
+        "green-lite": "#8FD4A8",
+        "green-deep": "#357153",
+        // Monochrome jade identity — no second brand hue. These keep the
+        // "gold" token names (touched by ~15 components for a distinct
+        // accent shade) but resolve to darker/lighter steps of the same
+        // green family instead of an actual second color.
+        gold: "#478A66",
+        "gold-lite": "#6BB88D",
+        "gold-deep": "#28523C",
+        cream: "#F1F7F3",
+        ink: "#F1F7F3",
+        muted: "#8D9D92",
         down: "#FF5A6E",
         burn: "#FF8A3D",
-        line: "#1D2A36",
+        line: "#28523C",
       },
       backgroundImage: {
-        "grad-gold": "linear-gradient(180deg, #FFEAA0, #F5C445 55%, #C9971A)",
-        "grad-green": "linear-gradient(180deg, #00E676, #00A650)",
-        "grad-panel": "linear-gradient(180deg, #0F1620, #0B1017)",
+        "grad-gold": "linear-gradient(180deg, #8FD4A8, #478A66)",
+        "grad-green": "linear-gradient(180deg, #6BB88D, #357153)",
+        "grad-panel": "linear-gradient(160deg, #0D1F16, #05130C)",
         "grad-metal":
-          "linear-gradient(135deg, #0B1F16 0%, #163F28 22%, #3F8A56 45%, #7FD18A 52%, #3F8A56 60%, #163F28 78%, #0B1F16 100%)",
+          "linear-gradient(135deg, #103B31 0%, #2B795C 22%, #6BB88D 45%, #8FD4A8 52%, #6BB88D 60%, #2B795C 78%, #103B31 100%)",
       },
       fontFamily: {
-        display: ['"Arial Narrow"', '"Helvetica Neue"', "Impact", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", '"Space Grotesk"', "Inter", "-apple-system", "system-ui", "sans-serif"],
         body: ["Inter", "-apple-system", "system-ui", "sans-serif"],
         mono: ["ui-monospace", '"SF Mono"', "Menlo", "Consolas", "monospace"],
       },
       borderRadius: {
-        panel: "18px",
+        panel: "22px",
       },
       boxShadow: {
         panel: "0 24px 50px -30px rgba(0,0,0,.95)",
-        goldGlow: "0 0 30px -8px rgba(245,196,69,.45)",
-        greenGlow: "0 0 30px -8px rgba(0,230,118,.55)",
+        goldGlow: "0 0 30px -8px rgba(71,138,102,.45)",
+        greenGlow: "0 0 30px -8px rgba(102,169,131,.55)",
         metalGloss:
-          "inset 0 1px 0 rgba(255,255,255,.25), inset 0 -8px 14px rgba(0,0,0,.35), 0 0 24px -6px rgba(0,230,118,.5)",
+          "inset 0 1px 0 rgba(255,255,255,.25), inset 0 -8px 14px rgba(0,0,0,.35), 0 0 24px -6px rgba(102,169,131,.5)",
       },
       keyframes: {
         ticker: {

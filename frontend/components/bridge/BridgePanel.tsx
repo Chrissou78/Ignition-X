@@ -31,7 +31,7 @@ function finalStepAmounts(quote: any): { outputAmount?: string; minOutputAmount?
 // bridge tx itself doesn't fail from having nothing left to pay gas with.
 const EVM_NATIVE_GAS_BUFFER = 2_000_000_000_000_000n; // ~0.002 ETH
 
-const SUPPORTED_EVM_CHAIN_IDS = new Set([
+export const SUPPORTED_EVM_CHAIN_IDS = new Set([
   1, 42161, 8453, 10, 137, 56, 43114, 59144, 143,
 ]);
 
@@ -49,17 +49,23 @@ const ERC20_BALANCE_ABI = [
 
 type Direction = "in" | "out"; // "in" = external -> Robinhood, "out" = Robinhood -> external
 
-export function BridgePanel() {
+export function BridgePanel({
+  initialExternalChainId,
+  initialDirection = "in",
+}: {
+  initialExternalChainId?: number;
+  initialDirection?: Direction;
+} = {}) {
   const { address, chainId: connectedChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { sendTransactionAsync } = useSendTransaction();
 
   const { quote, loading, error, getChains, getTokens, fetchQuote, toSmallestUnit, reset } = useBridgeQuote();
 
-  const [direction, setDirection] = useState<Direction>("in");
+  const [direction, setDirection] = useState<Direction>(initialDirection);
   const [chains, setChains] = useState<BridgeChain[]>([]);
   const [allChains, setAllChains] = useState<BridgeChain[]>([]); // unfiltered — needed to look up RPC URLs for any chain, including Robinhood
-  const [externalChainId, setExternalChainId] = useState<number | null>(null);
+  const [externalChainId, setExternalChainId] = useState<number | null>(initialExternalChainId ?? null);
   const [chainTokens, setChainTokens] = useState<Record<number, BridgeToken[]>>({});
   const [symbol, setSymbol] = useState("ETH");
   const [amount, setAmount] = useState("");
@@ -93,7 +99,7 @@ export function BridgePanel() {
         );
         setChains(evmOptions);
         if (!externalChainId && evmOptions.length) {
-          const preferred = evmOptions.find((c) => c.chainId === 42161) ?? evmOptions[0];
+          const preferred = evmOptions.find((c) => c.chainId === (initialExternalChainId ?? 42161)) ?? evmOptions[0];
           setExternalChainId(preferred.chainId);
         }
       })

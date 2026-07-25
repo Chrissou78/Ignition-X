@@ -40,7 +40,7 @@ export function RewardsGrid({ chain }: { chain: ChainUiConfig }) {
     <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr_1fr] gap-4">
       <Reveal
         className="rounded-panel border border-gold/30 p-6"
-        style={{ background: "linear-gradient(135deg, rgba(245,196,69,.1), rgba(0,230,118,.05)), rgba(11,16,23,.92)" }}
+        style={{ background: "linear-gradient(135deg, rgba(111,184,141,.1), rgba(102,169,131,.05)), rgba(5,19,12,.92)" }}
       >
         <Gift className="mb-3 text-gold" size={26} strokeWidth={2} />
         <h4 className="font-display font-bold uppercase text-xl mb-2">The house pays you back</h4>

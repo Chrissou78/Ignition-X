@@ -68,7 +68,7 @@ export function HeroFX() {
     const frame = () => {
       ctx.clearRect(0, 0, width, height);
 
-      ctx.fillStyle = "#00E676";
+      ctx.fillStyle = "#66A983";
       for (const p of embers) {
         p.y -= p.d / height;
         p.tw += 0.05;
@@ -106,7 +106,7 @@ export function HeroFX() {
           continue;
         }
         ctx.globalAlpha = t.l * 0.8;
-        ctx.fillStyle = t.l > 0.6 ? "#8CFF4A" : "#00E676";
+        ctx.fillStyle = t.l > 0.6 ? "#8FD4A8" : "#66A983";
         ctx.beginPath();
         ctx.arc(t.x, t.y, t.l * 2.4, 0, 7);
         ctx.fill();
@@ -118,9 +118,9 @@ export function HeroFX() {
         ctx.save();
         ctx.translate(arrow.x, arrow.y);
         ctx.rotate(angle);
-        ctx.strokeStyle = "#CFFFAE";
+        ctx.strokeStyle = "#D8F0E0";
         ctx.lineWidth = 3;
-        ctx.shadowColor = "#00E676";
+        ctx.shadowColor = "#66A983";
         ctx.shadowBlur = 14;
         ctx.beginPath();
         ctx.moveTo(-20, 0);

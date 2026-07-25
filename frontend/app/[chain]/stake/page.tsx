@@ -371,7 +371,7 @@ export default function StakePage() {
           <div className={!address ? "opacity-40 pointer-events-none select-none" : ""}>
             <label className="text-sm text-muted block mb-1">Project token</label>
             <div className="mb-4">
-              <TokenSelector chain={chainConfig} value={projectToken} onSelect={setProjectToken} />
+              <TokenSelector chain={chainConfig} value={projectToken} onSelect={setProjectToken} variant="block" />
             </div>
 
             <label className="text-sm text-muted block mb-1">Fee tier</label>
@@ -383,8 +383,8 @@ export default function StakePage() {
                   <button
                     key={f.fee}
                     onClick={() => setFeeIndex(i)}
-                    className={`px-3 py-1.5 rounded-full border text-xs flex flex-col items-center ${
-                      i === feeIndex ? "border-green text-green-lite" : "border-line text-muted"
+                    className={`flex-1 px-3 py-2 rounded-full border text-xs flex flex-col items-center ${
+                      i === feeIndex ? "border-green bg-green/10 text-green-lite" : "border-green/40 text-muted hover:border-green"
                     }`}
                   >
                     <span>{f.label}</span>

@@ -51,8 +51,8 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
       className="flex gap-4 items-center p-4 rounded-panel border border-gold/40 relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-goldGlow"
       style={{
         background: bannerUrl
-          ? `linear-gradient(135deg, rgba(245,196,69,.20), rgba(0,230,118,.08)), linear-gradient(180deg, rgba(15,22,32,.88), rgba(11,16,23,.94)), url(${withProtocol(bannerUrl)}) center/cover`
-          : "linear-gradient(135deg, rgba(245,196,69,.12), rgba(0,230,118,.04)), linear-gradient(180deg, #0F1620, #0B1017)",
+          ? `linear-gradient(135deg, rgba(111,184,141,.20), rgba(102,169,131,.08)), linear-gradient(180deg, rgba(13,31,22,.88), rgba(5,19,12,.94)), url(${withProtocol(bannerUrl)}) center/cover`
+          : "linear-gradient(135deg, rgba(111,184,141,.12), rgba(102,169,131,.04)), linear-gradient(180deg, #0D1F16, #05130C)",
       }}
     >
       <span className="absolute top-3 right-4 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold">

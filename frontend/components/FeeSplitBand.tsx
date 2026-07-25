@@ -33,7 +33,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
   return (
     <section
       className="relative isolate border-t border-b border-line overflow-hidden py-16 md:py-24"
-      style={{ background: "radial-gradient(1000px 500px at 50% -10%, rgba(245,196,69,.10), transparent 60%), linear-gradient(180deg, #05070B, #070B10)" }}
+      style={{ background: "radial-gradient(1000px 500px at 50% -10%, rgba(71,138,102,.10), transparent 60%), linear-gradient(180deg, #030C07, #071510)" }}
     >
       <div className="max-w-5xl mx-auto px-4">
         <Reveal className="text-center max-w-2xl mx-auto mb-10">
@@ -43,7 +43,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
           <h2
             className="font-display font-black uppercase text-4xl md:text-6xl leading-[0.95]"
             style={{
-              background: "linear-gradient(180deg, #FFEAA0, #F5C445 52%, #B8860B)",
+              background: "linear-gradient(180deg, #8FD4A8, #66A983 52%, #357153)",
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
               color: "transparent",
@@ -57,7 +57,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
         </Reveal>
 
         <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto mb-10 items-stretch">
-          <div className="border border-burn/40 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0F1620]/90 to-[#0B1017]/90 shadow-panel">
+          <div className="border border-burn/40 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0D1F16]/90 to-[#05130C]/90 shadow-panel">
             <Flame className="mx-auto mb-1 text-burn" size={30} strokeWidth={2} />
             <div className="font-display font-black text-5xl md:text-6xl leading-none text-burn">{pct(tokenBurnBps)}</div>
             <div className="font-display font-bold uppercase text-lg mt-1">Burned</div>
@@ -66,12 +66,12 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
 
           <div
             className="border border-gold/55 rounded-2xl p-7 text-center sm:-translate-y-2 shadow-panel relative overflow-hidden"
-            style={{ background: "linear-gradient(180deg, rgba(245,196,69,.14), rgba(245,196,69,.03)), rgba(11,16,23,.92)" }}
+            style={{ background: "linear-gradient(180deg, rgba(102,169,131,.14), rgba(102,169,131,.03)), rgba(5,19,12,.92)" }}
           >
             <Gift className="mx-auto mb-1 text-gold" size={30} strokeWidth={2} />
             <div
               className="font-display font-black text-4xl md:text-5xl leading-none"
-              style={{ background: "linear-gradient(180deg, #FFEAA0, #F5C445 60%, #C9971A)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
+              style={{ background: "linear-gradient(180deg, #8FD4A8, #66A983 60%, #357153)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
             >
               {pct(tokenStakingBps)} · {pct(wethStakingBps)}
             </div>
@@ -79,7 +79,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
             <div className="text-muted text-xs mt-2">Token side · {chain.nativeCurrencyLabel} side — both fund stakers</div>
           </div>
 
-          <div className="border border-green/30 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0F1620]/90 to-[#0B1017]/90 shadow-panel">
+          <div className="border border-green/30 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0D1F16]/90 to-[#05130C]/90 shadow-panel">
             <Zap className="mx-auto mb-1 text-green" size={30} strokeWidth={2} />
             <div className="font-display font-black text-5xl md:text-6xl leading-none text-green">{pct(wethPlatformBps)}</div>
             <div className="font-display font-bold uppercase text-lg mt-1">Platform</div>

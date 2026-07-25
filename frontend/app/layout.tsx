@@ -1,8 +1,16 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { SubdomainProvider } from "@/lib/subdomain-context";
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://hoodxchange.com"),
@@ -59,7 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const subdomain = resolveSubdomain(host);
 
   return (
-    <html lang="en">
+    <html lang="en" className={spaceGrotesk.variable}>
       <body>
         <SubdomainProvider subdomain={subdomain}>
           <Providers>{children}</Providers>

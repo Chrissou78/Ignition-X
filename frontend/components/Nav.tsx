@@ -76,7 +76,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
             width={36}
             height={36}
             priority
-            className="rounded-full shadow-[0_0_16px_-2px_rgba(0,230,118,0.55)]"
+            className="rounded-full shadow-[0_0_16px_-2px_rgba(102,169,131,0.55)]"
           />
           <span className="font-display text-xl uppercase tracking-wide">
             HOOD<span className="text-green">X</span>CHANGE

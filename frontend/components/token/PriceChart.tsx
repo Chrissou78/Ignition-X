@@ -78,16 +78,16 @@ export function PriceChart({
     if (!containerRef.current || !wethUsdPrice) return;
 
     const chart = createChart(containerRef.current, {
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#7C9088", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
-      grid: { vertLines: { color: "rgba(0,230,118,0.08)" }, horzLines: { color: "rgba(0,230,118,0.08)" } },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#8D9D92", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
+      grid: { vertLines: { color: "rgba(102,169,131,0.08)" }, horzLines: { color: "rgba(102,169,131,0.08)" } },
       width: containerRef.current.clientWidth,
       height: 320,
       timeScale: { timeVisible: true, secondsVisible: false },
     });
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#00E676", downColor: "#FF5A6E",
-      borderUpColor: "#00E676", borderDownColor: "#FF5A6E",
-      wickUpColor: "#00E676", wickDownColor: "#FF5A6E",
+      upColor: "#66A983", downColor: "#FF5A6E",
+      borderUpColor: "#66A983", borderDownColor: "#FF5A6E",
+      wickUpColor: "#66A983", wickDownColor: "#FF5A6E",
     });
 
     const cutoff = TF_MS[timeframe] ? Date.now() - TF_MS[timeframe]! : 0;

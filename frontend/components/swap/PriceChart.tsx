@@ -144,12 +144,12 @@ export function PriceChart({
 
       <ResponsiveContainer width="100%" height={224}>
         <LineChart data={data} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
-          <CartesianGrid stroke="rgba(0,230,118,0.08)" vertical horizontal />
+          <CartesianGrid stroke="rgba(102,169,131,0.08)" vertical horizontal />
           <XAxis
             dataKey="timestamp"
             tickFormatter={period.tickFormat}
             tick={{ fill: "#9a9a9a", fontSize: 11 }}
-            axisLine={{ stroke: "rgba(230,184,63,0.18)" }}
+            axisLine={{ stroke: "rgba(71,138,102,0.18)" }}
             tickLine={false}
             minTickGap={40}
           />
@@ -157,16 +157,16 @@ export function PriceChart({
             domain={["auto", "auto"]}
             tickFormatter={(v: number) => formatCompactNumber(v, 4)}
             tick={{ fill: "#9a9a9a", fontSize: 11 }}
-            axisLine={{ stroke: "rgba(230,184,63,0.18)" }}
+            axisLine={{ stroke: "rgba(71,138,102,0.18)" }}
             tickLine={false}
             width={64}
           />
           <Tooltip
-            contentStyle={{ background: "#0e2415", border: "1px solid rgba(230,184,63,0.18)" }}
+            contentStyle={{ background: "#0D1F16", border: "1px solid rgba(71,138,102,0.18)" }}
             labelFormatter={(v) => new Date(v).toLocaleString()}
             formatter={((value: number) => [formatCompactNumber(value, 6), "Price"]) as any}
           />
-          <Line type="monotone" dataKey="price" stroke="#00E676" dot={false} strokeWidth={2} />
+          <Line type="monotone" dataKey="price" stroke="#66A983" dot={false} strokeWidth={2} />
         </LineChart>
       </ResponsiveContainer>
     </div>

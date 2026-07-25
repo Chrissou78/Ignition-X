@@ -6,8 +6,8 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background-color: #04060A;
-  color: #F1F8F4;
+  background-color: #030C07;
+  color: #F1F7F3;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -17,7 +17,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid #00E676;
+  outline: 2px solid #66A983;
   outline-offset: 2px;
 }
 
@@ -26,7 +26,7 @@ a {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(#1d2a36, #10171f);
+  background: linear-gradient(#28523c, #0d1f16);
   border-radius: 9px;
 }
 
@@ -46,9 +46,9 @@ a {
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(1100px 620px at 88% -6%, rgba(0, 230, 118, 0.12), transparent 58%),
-    radial-gradient(900px 600px at 6% 108%, rgba(245, 196, 69, 0.07), transparent 60%),
-    #04060A;
+    radial-gradient(1100px 620px at 88% -6%, rgba(102, 169, 131, 0.12), transparent 58%),
+    radial-gradient(900px 600px at 6% 108%, rgba(53, 113, 83, 0.08), transparent 60%),
+    #030C07;
 }
 
 .bg-glow {
@@ -65,8 +65,8 @@ a {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #00E676;
-  box-shadow: 0 0 8px #00E676;
+  background: #66A983;
+  box-shadow: 0 0 8px #66A983;
   animation: pulse-dot-blink 1.8s infinite;
 }
 

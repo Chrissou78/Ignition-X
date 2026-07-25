@@ -150,7 +150,7 @@ export default function ChainListingPage() {
             className="absolute inset-0 -z-10"
             style={{
               background:
-                "linear-gradient(90deg, #04060A 4%, rgba(4,6,10,.62) 38%, rgba(4,6,10,.18) 70%, rgba(4,6,10,.05) 100%), linear-gradient(0deg, #04060A 2%, transparent 40%)",
+                "linear-gradient(90deg, #030C07 4%, rgba(3,12,7,.62) 38%, rgba(3,12,7,.18) 70%, rgba(3,12,7,.05) 100%), linear-gradient(0deg, #030C07 2%, transparent 40%)",
             }}
             aria-hidden="true"
           />
@@ -348,7 +348,7 @@ export default function ChainListingPage() {
           />
           <div
             className="absolute inset-0 -z-10"
-            style={{ background: "linear-gradient(180deg, #04060A, rgba(4,6,10,.82) 40%, #04060A)" }}
+            style={{ background: "linear-gradient(180deg, #030C07, rgba(3,12,7,.82) 40%, #030C07)" }}
             aria-hidden="true"
           />
           <div className="max-w-6xl mx-auto px-4 py-20 md:py-24">
