@@ -156,7 +156,9 @@ export default function ChainListingPage() {
               </h1>
             </Reveal>
             <Reveal mode="mount" delayMs={260} className="text-white max-w-xl mb-6 text-base">
-              Fair launches on locked liquidity. Real charts, real coins, and a cut of every fee handed back to the people who hold. Steal from the rig — give it to the builders.
+              Fair Launch: Experience equitable token launches backed by locked liquidity. 
+              Access verified market analytics, authentic assets, and automated revenue-sharing 
+              designed to reward long-term holders while directly funding ecosystem developers.
             </Reveal>
             <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8 flex-wrap">
               <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
