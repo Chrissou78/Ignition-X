@@ -12,7 +12,12 @@ export async function POST(req: NextRequest) {
   }
 
   const formData = await req.formData();
-  const file = formData.get("file");
+  // Cast through a minimal local type instead of relying on the ambient
+  // global `FormData` — some npm/dependency resolutions produce a merged
+  // global type that's missing `.get()` even though the real runtime
+  // object always has it (a `.formData()` call always returns a real
+  // FormData instance regardless of what TS thinks its type is).
+  const file = (formData as unknown as { get(key: string): File | string | null }).get("file");
 
   if (!file || !(file instanceof File)) {
     return NextResponse.json({ error: "No file provided" }, { status: 400 });
