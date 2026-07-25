@@ -36,7 +36,7 @@ export function ConnectWalletButton({
               className={`inline-flex items-center justify-center rounded-full font-extrabold text-cream bg-grad-metal border border-green/30 shadow-metalGloss transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 ${pad} ${full ? "w-full" : ""}`}
             >
               <Wallet size={icon} strokeWidth={2.4} />
-              Connect Wallet
+              Connect<span className="hidden sm:inline"> Wallet</span>
             </button>
           );
         }

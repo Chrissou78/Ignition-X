@@ -68,17 +68,17 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-bg/95 to-bg/70 backdrop-blur-md border-b border-line">
-      <div className="max-w-6xl mx-auto flex items-center gap-6 px-6 py-3">
-        <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2.5 font-black">
+      <div className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
+        <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 sm:gap-2.5 font-black min-w-0">
           <Image
             src="/logo.png"
             alt="HoodXchange"
-            width={36}
-            height={36}
+            width={30}
+            height={30}
             priority
-            className="rounded-full shadow-[0_0_16px_-2px_rgba(102,169,131,0.55)]"
+            className="rounded-full shadow-[0_0_16px_-2px_rgba(102,169,131,0.55)] w-[30px] h-[30px] sm:w-9 sm:h-9"
           />
-          <span className="font-display text-xl uppercase tracking-wide">
+          <span className="font-display text-base sm:text-xl uppercase tracking-wide whitespace-nowrap">
             HOOD<span className="text-green">X</span>CHANGE
           </span>
           {activeChain?.isTestnet && (
