@@ -13,7 +13,6 @@ import { MostWanted, MostWantedSkeleton } from "@/components/MostWanted";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
 import { RewardsGrid } from "@/components/RewardsGrid";
-import { HeroFX } from "@/components/HeroFX";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
@@ -93,25 +92,6 @@ export default function ChainListingPage() {
     [launches]
   );
 
-  // Subtle parallax on the hero art — mirrors the mockup's pointermove hook,
-  // done via direct style writes so it doesn't trigger a re-render per pixel.
-  const heroRef = useRef<HTMLElement>(null);
-  const artRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const hero = heroRef.current;
-    const art = artRef.current;
-    if (!hero || !art) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const onMove = (e: PointerEvent) => {
-      const r = hero.getBoundingClientRect();
-      const x = e.clientX / r.width - 0.5;
-      const y = e.clientY / r.height - 0.5;
-      art.style.transform = `translate(${-x * 16}px, ${-y * 12}px) scale(1.06)`;
-    };
-    hero.addEventListener("pointermove", onMove);
-    return () => hero.removeEventListener("pointermove", onMove);
-  }, []);
-
   const parentRef = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(1);
 
@@ -139,11 +119,14 @@ export default function ChainListingPage() {
         {/* `isolate` is load-bearing on every section with -z-* children:
             without it they join the root stacking context and paint BEHIND
             PageChrome's opaque fixed .bg-forest layer (z-index -2). */}
-        <section ref={heroRef} className="relative isolate overflow-hidden pt-14 pb-10 md:pt-16 md:pb-14">
-          <div
-            ref={artRef}
-            className="absolute -inset-[6%] -z-20 bg-cover bg-[center_top] will-change-transform"
-            style={{ backgroundImage: "url('/hx-art/hero-forest.jpg')" }}
+        <section className="relative isolate overflow-hidden pt-14 pb-10 md:pt-16 md:pb-14">
+          <video
+            className="absolute inset-0 -z-20 w-full h-full object-cover object-center"
+            src="/hx-art/hero-video.mp4"
+            autoPlay
+            loop
+            muted
+            playsInline
             aria-hidden="true"
           />
           <div
@@ -154,7 +137,6 @@ export default function ChainListingPage() {
             }}
             aria-hidden="true"
           />
-          <HeroFX />
 
           <div className="max-w-6xl mx-auto px-4 w-full">
             <Reveal mode="mount" delayMs={0} className="mb-4">
