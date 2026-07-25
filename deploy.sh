@@ -17,7 +17,10 @@ git reset --hard origin/main
 echo "==> Building frontend"
 cd "$REPO_DIR/frontend"
 npm ci
-npm run build
+# The VPS's default V8 heap limit isn't enough for a full Next.js build
+# (type-checking in particular) — bump it rather than let the build worker
+# OOM-crash partway through.
+NODE_OPTIONS="--max-old-space-size=4096" npm run build
 
 echo "==> Restarting frontend (PM2)"
 pm2 restart hoodxchange-frontend --update-env
