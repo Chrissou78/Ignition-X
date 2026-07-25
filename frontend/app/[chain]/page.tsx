@@ -155,7 +155,7 @@ export default function ChainListingPage() {
                 Launch. Trade. <span className="text-green">Hold.</span>
               </h1>
             </Reveal>
-            <Reveal mode="mount" delayMs={260} className="text-muted max-w-xl mb-6 text-base">
+            <Reveal mode="mount" delayMs={260} className="text-white max-w-xl mb-6 text-base">
               Fair launches on locked liquidity. Real charts, real coins, and a cut of every fee handed back to the people who hold. Steal from the rig — give it to the builders.
             </Reveal>
             <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8 flex-wrap">
