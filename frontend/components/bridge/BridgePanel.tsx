@@ -60,7 +60,7 @@ export function BridgePanel({
   const { switchChainAsync } = useSwitchChain();
   const { sendTransactionAsync } = useSendTransaction();
 
-  const { quote, loading, error, getChains, getTokens, fetchQuote, toSmallestUnit, reset } = useBridgeQuote();
+  const { quote, loading, error, getChains, getTokens, fetchQuote, getDepositStatus, toSmallestUnit, reset } = useBridgeQuote();
 
   const [direction, setDirection] = useState<Direction>(initialDirection);
   const [chains, setChains] = useState<BridgeChain[]>([]);
@@ -76,6 +76,7 @@ export function BridgePanel({
   const [balanceRaw, setBalanceRaw] = useState<bigint | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number | null>(null);
+  const [fillStatus, setFillStatus] = useState<"pending" | "filled" | null>(null);
 
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -112,6 +113,33 @@ export function BridgePanel({
   const externalChainName = chains.find((c) => c.chainId === externalChainId)?.name;
   const originLabel = direction === "in" ? externalChainName ?? "the origin chain" : "Robinhood Chain";
   const destinationLabel = direction === "in" ? "Robinhood Chain" : externalChainName ?? "the destination chain";
+
+  // Origin-tx confirmation only proves the deposit was submitted — funds
+  // actually land once a relayer fills on the destination chain. Poll
+  // Across's own indexer until it reports "filled" so the UI can close this
+  // out as done instead of leaving "should arrive shortly" up forever.
+  useEffect(() => {
+    if (!isConfirmed || !txHash || !originChainId) return;
+    setFillStatus("pending");
+    let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout>;
+
+    const poll = async () => {
+      const result = await getDepositStatus(originChainId, txHash);
+      if (cancelled) return;
+      if (result?.status === "filled") {
+        setFillStatus("filled");
+      } else {
+        timeoutId = setTimeout(poll, 5000);
+      }
+    };
+    poll();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, [isConfirmed, txHash, originChainId, getDepositStatus]);
 
   useEffect(() => {
     if (!originChainId || chainTokens[originChainId]) return;
@@ -216,6 +244,7 @@ export function BridgePanel({
     setSymbol("ETH");
     reset();
     setTxHash(undefined);
+    setFillStatus(null);
   }
 
   async function handleGetQuote() {
@@ -326,6 +355,7 @@ export function BridgePanel({
         data: activeQuote.swapTx.data as `0x${string}`,
         value: activeQuote.swapTx.value ? BigInt(activeQuote.swapTx.value) : 0n,
       });
+      setFillStatus(null);
       setTxHash(hash);
     } catch (e: any) {
       const rawMsg: string = e?.shortMessage ?? e?.message ?? "";
@@ -470,8 +500,11 @@ export function BridgePanel({
       {txHash && (
         <div className="text-sm space-y-1">
           {isConfirming && <p className="text-muted">Confirming on {originLabel}…</p>}
-          {isConfirmed && (
-            <p className="text-green-lite">Bridge submitted. Funds should arrive on {destinationLabel} shortly.</p>
+          {isConfirmed && fillStatus !== "filled" && (
+            <p className="text-muted">Bridge submitted — waiting for it to land on {destinationLabel} (usually a few seconds)…</p>
+          )}
+          {isConfirmed && fillStatus === "filled" && (
+            <p className="text-green-lite">✓ Done — funds have arrived on {destinationLabel}.</p>
           )}
         </div>
       )}

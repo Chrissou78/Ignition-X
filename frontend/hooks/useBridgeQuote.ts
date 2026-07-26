@@ -85,6 +85,27 @@ export function useBridgeQuote() {
     return acrossFetch("/swap/tokens", params);
   }, []);
 
+  // Origin-chain tx confirmation only proves the deposit was submitted —
+  // the funds themselves land via a relayer filling on the destination
+  // chain, tracked separately by Across's own indexer (~1-15s average
+  // latency per their docs). "filled" is the only status that means the
+  // recipient actually has the funds; anything else (e.g. "pending") means
+  // keep waiting.
+  const getDepositStatus = useCallback(
+    async (originChainId: number, depositTxHash: string): Promise<{ status: string; fillTx?: string } | null> => {
+      const params = new URLSearchParams({ originChainId: String(originChainId), depositTxHash });
+      try {
+        return await acrossFetch("/deposit/status", params);
+      } catch {
+        // Not indexed yet (or never will be, e.g. a non-bridge tx) — treat
+        // as "still pending" rather than surfacing a scary error for what's
+        // usually just a several-second indexing lag.
+        return null;
+      }
+    },
+    []
+  );
+
   const fetchQuote = useCallback(
     async (p: FetchQuoteParams) => {
       setLoading(true);
@@ -156,5 +177,5 @@ export function useBridgeQuote() {
     setError(null);
   }, []);
 
-  return { quote, loading, error, getChains, getTokens, fetchQuote, toSmallestUnit, reset };
+  return { quote, loading, error, getChains, getTokens, fetchQuote, getDepositStatus, toSmallestUnit, reset };
 }
