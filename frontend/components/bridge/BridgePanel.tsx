@@ -246,7 +246,8 @@ export function BridgePanel({
     try {
       await getFreshQuote();
     } catch (e: any) {
-      setErrorMsg(e.message ?? "Failed to fetch quote");
+      const msg: string = e.message ?? "Failed to fetch quote";
+      setErrorMsg(/insufficient balance/i.test(msg) ? `Not enough ${symbol} in this wallet for that amount.` : msg);
     }
   }
 

@@ -114,7 +114,23 @@ export function useBridgeQuote() {
           throw new Error("Quote failed: no swap transaction returned");
         }
         if (result.swapTx.simulationSuccess === false) {
-          throw new Error("Quote simulation failed — route may be unavailable for this amount");
+          const balance = result.checks?.balance;
+          const insufficientBalance = balance && BigInt(balance.actual) < BigInt(balance.expected);
+          if (insufficientBalance) {
+            throw new Error("Insufficient balance for this amount.");
+          }
+
+          // Across's simulation calls the real swap tx, which reverts if this
+          // wallet hasn't already approved the input token — true for every
+          // first-time bridge of a given token, since our own flow doesn't
+          // submit approvalTxns until *after* accepting a quote. That's not
+          // a routing problem, so only reject the quote when the failure
+          // *isn't* explained by a plain missing allowance.
+          const allowance = result.checks?.allowance;
+          const onlyAllowanceIssue = allowance && BigInt(allowance.actual) < BigInt(allowance.expected);
+          if (!onlyAllowanceIssue) {
+            throw new Error("Quote simulation failed — route may be unavailable for this amount");
+          }
         }
 
         setQuote(result);
