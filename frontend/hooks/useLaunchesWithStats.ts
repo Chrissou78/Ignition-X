@@ -8,7 +8,7 @@ import { useLaunches } from "@/hooks/useLaunches";
 import { useTokenMarketCaps, MarketCapInfo } from "@/hooks/useTokenMarketCap";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useEthCollected } from "@/hooks/useEthCollected";
-import { bondingPercent } from "@/lib/launchConstants";
+import { bondingPercent, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
 
 export type LaunchStatus = "new" | "graduating" | "graduated" | null;
@@ -30,7 +30,7 @@ export interface EnrichedLaunch extends LaunchListRow {
 // contribution, graduated = passed 4.2 ETH net contribution.
 const NEW_THRESHOLD_HOURS = 24;
 const GRADUATING_ETH_THRESHOLD = 2;
-const GRADUATED_ETH_THRESHOLD = 4.2;
+const GRADUATED_ETH_THRESHOLD = GRADUATION_ETH_THRESHOLD;
 const HOT_SWAP_THRESHOLD = 5;
 
 export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {

@@ -1,5 +1,5 @@
 import { GraduationCap } from "lucide-react";
-import { bondingPercent } from "@/lib/launchConstants";
+import { bondingPercent, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
 
 export function MarketCapBar({
   marketCapUsd,
@@ -15,10 +15,17 @@ export function MarketCapBar({
   symbol: string;
 }) {
   const pct = tick !== null ? bondingPercent(tick, projectTokenIsToken0) : 0;
-  const graduated = pct >= 100;
+  // ETH actually collected into the pool is the authoritative graduation
+  // gate (not bonding-curve tick position) — see launchConstants.ts.
+  const graduated = ethCollected !== null && ethCollected >= GRADUATION_ETH_THRESHOLD;
 
   return (
     <div className="mb-6 rounded-panel border border-gold/28 bg-grad-panel p-4">
+      {graduated && (
+        <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-green bg-green/10 border border-green/30 rounded-full px-3 py-1">
+          <GraduationCap size={13} /> Graduated
+        </div>
+      )}
       <div className="flex justify-between items-center text-sm mb-1">
         <span className="text-muted">Market Cap</span>
         <span className="font-mono text-lg font-bold text-gold-lite">

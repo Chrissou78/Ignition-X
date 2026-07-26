@@ -1,9 +1,9 @@
 // frontend/components/token/PriceChart.tsx — full file
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createChart, ColorType, CandlestickSeries, type CandlestickData, type Time } from "lightweight-charts";
+import { createChart, ColorType, CandlestickSeries, LineStyle, type CandlestickData, type Time } from "lightweight-charts";
 import { tickToPrice } from "@/lib/uniswapMath";
-import { PROJECT_SUPPLY, initialMarketCapWeth } from "@/lib/launchConstants";
+import { PROJECT_SUPPLY, initialMarketCapWeth, GRADUATION_MARKET_CAP_ETH } from "@/lib/launchConstants";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 // Random-ish but stable bar heights (%) that read as "candlestick chart"
@@ -120,6 +120,19 @@ export function PriceChart({
       : BUCKET_SECONDS[timeframe];
 
     series.setData(toCandles(points, bucketSeconds));
+
+    // Graduation line — market cap (in $, live off the current ETH price)
+    // at which the bonding curve completes and liquidity migrates to a
+    // full Uniswap V3 pool. See launchConstants.ts for the threshold.
+    series.createPriceLine({
+      price: GRADUATION_MARKET_CAP_ETH * wethUsdPrice,
+      color: "#FF5A6E",
+      lineWidth: 2,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "Graduation",
+    });
+
     chart.timeScale().fitContent();
 
     const handleResize = () => { if (containerRef.current) chart.applyOptions({ width: containerRef.current.clientWidth }); };
