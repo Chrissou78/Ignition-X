@@ -80,6 +80,16 @@ export function BridgePanel({
 
   const { isLoading: isConfirming, isSuccess: isConfirmed } = useWaitForTransactionReceipt({ hash: txHash });
 
+  // A completed bridge (txHash/fillStatus) belongs to whichever wallet sent
+  // it — switching to a different account should land back on the quote
+  // form, not leave the previous wallet's "done" state on screen.
+  useEffect(() => {
+    reset();
+    setTxHash(undefined);
+    setFillStatus(null);
+    setErrorMsg(null);
+  }, [address]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The bridge itself routes through Across's own contracts, not
   // PlatformFeeRouterV2 — but bridge activity still nudges the same rolling
   // counter as swaps, since Robinhood Chain (origin or destination, always
@@ -141,6 +151,20 @@ export function BridgePanel({
     };
   }, [isConfirmed, txHash, originChainId, getDepositStatus]);
 
+  // Show the "done" confirmation briefly, then land back on a fresh quote
+  // form instead of leaving the completed bridge on screen indefinitely.
+  useEffect(() => {
+    if (fillStatus !== "filled") return;
+    const t = setTimeout(() => {
+      reset();
+      setTxHash(undefined);
+      setFillStatus(null);
+      setErrorMsg(null);
+      setAmount("");
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [fillStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!originChainId || chainTokens[originChainId]) return;
     getTokens(originChainId)
@@ -182,6 +206,9 @@ export function BridgePanel({
 
   // Query the origin chain's own public RPC directly via viem, rather than
   // depending on wagmi's global config having every external chain registered.
+  // Also reruns once a bridge tx confirms (isConfirmed) — otherwise the
+  // balance shown stays stale (pre-bridge) since none of the other deps
+  // change just because a transaction went through.
   useEffect(() => {
     if (!address || !originChainId || !inputToken) {
       setBalanceRaw(null);
@@ -223,7 +250,7 @@ export function BridgePanel({
     return () => {
       cancelled = true;
     };
-  }, [address, originChainId, inputToken, allChains]);
+  }, [address, originChainId, inputToken, allChains, isConfirmed]);
 
   const balanceFormatted = useMemo(() => {
     if (balanceRaw == null || !inputToken) return null;
