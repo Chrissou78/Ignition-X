@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Lock, Copy, Check } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
+import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
 
 interface Metadata {
   description: string | null;
@@ -14,6 +15,7 @@ interface Metadata {
   telegram_url: string | null;
   discord_url: string | null;
   farcaster_url?: string | null; // optional: absent for pre-v4 tokens with no on-chain socials
+  extra_socials?: unknown; // raw JSONB from launch_metadata — off-chain only
 }
 
 function shortenAddress(addr: string) {
@@ -68,6 +70,11 @@ export function TokenHeader({
     { url: metadata?.discord_url, label: "Discord" },
     { url: metadata?.farcaster_url, label: "Farcaster" },
   ]; // no longer filtered — every slot always renders, disabled if empty
+
+  // Unlike the fixed slots above, these are opt-in per token — only render
+  // the ones actually filled in rather than showing empty placeholders for
+  // every platform the picker offers.
+  const extraSocials = parseExtraSocials(metadata?.extra_socials);
 
   const up = change24h != null && change24h >= 0;
 
@@ -178,6 +185,19 @@ export function TokenHeader({
                   </span>
                 )
               )}
+
+          {!metadataLoading &&
+            extraSocials.map((s) => (
+              <a
+                key={`${s.platform}-${s.url}`}
+                href={withProtocol(s.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+              >
+                {platformLabel(s.platform)}
+              </a>
+            ))}
         </div>
       </div>
     </div>

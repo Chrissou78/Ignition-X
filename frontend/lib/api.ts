@@ -1,6 +1,7 @@
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
+import { ExtraSocial } from "@/lib/socialPlatforms";
 
 export interface LaunchRow {
   id: number;
@@ -38,6 +39,7 @@ export interface LaunchMetadataRow {
   twitter_url: string | null;
   telegram_url: string | null;
   discord_url: string | null;
+  extra_socials: unknown; // raw JSONB — run through parseExtraSocials() before use
 }
 
 export interface TokenDetailRow extends LaunchRow {
@@ -77,7 +79,7 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
       *,
       fee_locker_positions ( *, fee_collections ( amount_to_creator, amount_to_platform, timestamp ) ),
       swaps ( * ),
-      launch_metadata ( description, logo_url, banner_url, website_url, twitter_url, telegram_url, discord_url )
+      launch_metadata ( description, logo_url, banner_url, website_url, twitter_url, telegram_url, discord_url, extra_socials )
       `
     )
     .eq("chain_id", chainRow.id)
@@ -100,6 +102,7 @@ export interface CreateMetadataInput {
   twitterUrl?: string;
   telegramUrl?: string;
   discordUrl?: string;
+  extraSocials?: ExtraSocial[];
 }
 
 export async function saveLaunchMetadata(input: CreateMetadataInput): Promise<void> {
@@ -117,6 +120,7 @@ export async function saveLaunchMetadata(input: CreateMetadataInput): Promise<vo
     twitter_url: input.twitterUrl || null,
     telegram_url: input.telegramUrl || null,
     discord_url: input.discordUrl || null,
+    extra_socials: input.extraSocials ?? [],
   });
   if (error) throw error;
 }

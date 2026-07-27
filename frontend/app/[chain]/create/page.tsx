@@ -7,6 +7,7 @@ import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, 
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
 import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
+import { SOCIAL_PLATFORMS, ExtraSocial, SocialPlatformId } from "@/lib/socialPlatforms";
 import { supabase } from "@/lib/supabase";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
@@ -136,6 +137,14 @@ export default function CreateTokenPage() {
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [discord, setDiscord] = useState("");
+  const [extraSocials, setExtraSocials] = useState<ExtraSocial[]>([]);
+
+  const addExtraSocial = () =>
+    setExtraSocials((rows) => [...rows, { platform: SOCIAL_PLATFORMS[0].id, url: "" }]);
+  const removeExtraSocial = (index: number) =>
+    setExtraSocials((rows) => rows.filter((_, i) => i !== index));
+  const updateExtraSocial = (index: number, patch: Partial<ExtraSocial>) =>
+    setExtraSocials((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const [firstBuyEth, setFirstBuyEth] = useState("");
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
@@ -245,6 +254,9 @@ export default function CreateTokenPage() {
           twitterUrl: twitter,
           telegramUrl: telegram,
           discordUrl: discord,
+          extraSocials: extraSocials
+            .map((r) => ({ ...r, url: r.url.trim() }))
+            .filter((r) => r.url.length > 0),
         });
         setMetaStatus("done");
       } catch (err) {
@@ -370,6 +382,50 @@ export default function CreateTokenPage() {
               <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
               <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
               <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
+            </div>
+
+            <div>
+              <label className="text-sm text-muted block mb-2">More socials (optional)</label>
+              {extraSocials.length > 0 && (
+                <div className="space-y-2 mb-2">
+                  {extraSocials.map((row, i) => (
+                    <div key={i} className="flex gap-2">
+                      <select
+                        className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
+                        value={row.platform}
+                        onChange={(e) => updateExtraSocial(i, { platform: e.target.value as SocialPlatformId })}
+                      >
+                        {SOCIAL_PLATFORMS.map((p) => (
+                          <option key={p.id} value={p.id} className="bg-panel text-cream">
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                        placeholder="https://…"
+                        value={row.url}
+                        onChange={(e) => updateExtraSocial(i, { url: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeExtraSocial(i)}
+                        className="shrink-0 px-3 rounded-lg border border-line text-muted hover:text-down hover:border-down/50 transition-colors"
+                        aria-label="Remove link"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={addExtraSocial}
+                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+              >
+                ＋ Add a link
+              </button>
             </div>
 
             <div>

@@ -5,11 +5,14 @@ import { createPublicClient, http, verifyMessage, isAddress, getAddress } from "
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
+import { SOCIAL_PLATFORMS } from "@/lib/socialPlatforms";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
 const MAX_TEXT_LEN = 2000;
 const MAX_URL_LEN = 500;
+const MAX_EXTRA_SOCIALS = 20;
+const VALID_PLATFORM_IDS = new Set<string>(SOCIAL_PLATFORMS.map((p) => p.id));
 
 // Route-specific wrapper: these URL fields are optional, so undefined/null
 // is valid (field simply not set). Anything else must pass the strict
@@ -99,6 +102,27 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // extra_socials lands in a free-form JSONB column, so it gets the same
+  // isSafeUrl treatment as the fixed slots plus a platform-id whitelist —
+  // otherwise it'd be an unvalidated sink for arbitrary javascript: URLs
+  // that the token page then renders as real links.
+  const rawExtraSocials = Array.isArray(body.extraSocials) ? body.extraSocials : [];
+  if (rawExtraSocials.length > MAX_EXTRA_SOCIALS) {
+    return NextResponse.json({ error: "Too many extra social links" }, { status: 400 });
+  }
+  const extraSocials: { platform: string; url: string }[] = [];
+  for (const entry of rawExtraSocials) {
+    const platform = entry?.platform;
+    const url = entry?.url;
+    if (typeof platform !== "string" || !VALID_PLATFORM_IDS.has(platform)) {
+      return NextResponse.json({ error: `Unknown social platform: ${platform}` }, { status: 400 });
+    }
+    if (typeof url !== "string" || url.length > MAX_URL_LEN || !isSafeUrl(url)) {
+      return NextResponse.json({ error: `Invalid or unsafe URL for ${platform}` }, { status: 400 });
+    }
+    extraSocials.push({ platform, url });
+  }
+
   const { error } = await supabaseAdmin
     .from("launch_metadata")
     .upsert(
@@ -117,6 +141,7 @@ export async function POST(req: NextRequest) {
         twitter_url: urls.twitterUrl || null,
         telegram_url: urls.telegramUrl || null,
         discord_url: urls.discordUrl || null,
+        extra_socials: extraSocials,
       },
       { onConflict: "chain_id,token_address" }
     );

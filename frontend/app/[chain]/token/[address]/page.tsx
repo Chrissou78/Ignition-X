@@ -144,6 +144,9 @@ export default function TokenDetailPage() {
         discord_url: onChainInfo.socials.discord,
         farcaster_url: onChainInfo.socials.farcaster,
         banner_url: token?.launch_metadata?.banner_url ?? null,
+        // Off-chain only (no on-chain equivalent), so it always comes from
+        // Supabase even when the on-chain read wins for everything else.
+        extra_socials: token?.launch_metadata?.extra_socials ?? [],
       }
     : (token?.launch_metadata ?? null);
 
