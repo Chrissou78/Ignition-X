@@ -3,9 +3,9 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
-import { useRouter, usePathname } from "next/navigation";
-import { useAccount, useChainId } from "wagmi";
-import { chains, getChainConfig } from "@/config/chains";
+import { usePathname } from "next/navigation";
+import { useAccount, useChainId, useSwitchChain } from "wagmi";
+import { getChainConfig } from "@/config/chains";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
@@ -14,26 +14,35 @@ import { bridgeHref, homeHref } from "@/lib/routes";
 export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
-  const router = useRouter();
+  const { switchChain } = useSwitchChain();
   const pathname = usePathname();
-  const lastSynced = useRef<number | null>(null);
+  const lastSynced = useRef<string | null>(null);
   const subdomain = useSubdomain();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // Every launchpad page is bound to one chain, so the wallet is pulled back
+  // to that chain rather than the page following the wallet — otherwise a
+  // wallet left on Arbitrum (e.g. after bridging out) silently makes every
+  // contract read/write on the page target the wrong network.
+  //
+  // The bridge is the deliberate exception: it switches networks as part of
+  // its own flow, so forcing it back mid-bridge would fight the user.
   useEffect(() => {
     if (!isConnected) return;
-    if (lastSynced.current === chainId) return;
-    if (pathname === "/bridge") return;
+    if (subdomain === "bridge" || pathname === "/bridge") return;
 
-    const target = chains.find((c) => c.chainId === chainId);
-    if (!target) return;
+    const target = getChainConfig(activeChainSlug);
+    if (!target || chainId === target.chainId) return;
 
-    lastSynced.current = chainId;
-    if (target.slug === activeChainSlug) return;
+    // Only prompt once per wrong-chain state: if the user dismisses the
+    // wallet's switch dialog, chainId stays put and this effect would
+    // otherwise re-fire and re-prompt on every render.
+    const attemptKey = `${chainId}->${target.chainId}`;
+    if (lastSynced.current === attemptKey) return;
+    lastSynced.current = attemptKey;
 
-    const subPath = pathname?.replace(`/${activeChainSlug}`, "") ?? "";
-    router.replace(`/${target.slug}${subPath}`);
-  }, [chainId, isConnected, activeChainSlug, pathname, router]);
+    switchChain?.({ chainId: target.chainId });
+  }, [chainId, isConnected, activeChainSlug, pathname, subdomain, switchChain]);
 
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
