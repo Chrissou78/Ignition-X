@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Shield, Users, BarChart3 } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Shield, Users, BarChart3, Send, ArrowLeftRight, Droplet, Landmark, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -19,7 +19,7 @@ import { Nav } from "@/components/Nav";
 import { ChainBadge } from "@/components/ChainBadge";
 import { Button } from "@/components/ui/Button";
 import { formatNumber } from "@/lib/format";
-import { featureHref } from "@/lib/routes";
+import { featureHref, bridgeHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { AnalyticsModal } from "@/components/AnalyticsModal";
@@ -29,6 +29,19 @@ const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
   { icon: Radio, title: "Live DEX from block one", desc: "Real on-chain trading the instant your token launches, no presale, no migration wait." },
   { icon: Coins, title: "Fees shared with creators", desc: "Swap fees route back to whoever launched the token via FeeLocker, split automatically with the platform." },
   { icon: Rocket, title: "First-buy at launch", desc: "Seed your own token the moment it deploys, in the same transaction as the launch itself." },
+];
+
+// "board" isn't a real feature route — it just scrolls to the board section
+// further down this same page, since Trending is a lens on that list rather
+// than its own destination.
+const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature: string }[] = [
+  { icon: Rocket, title: "Launch Pad", desc: "Launch fair, community-first tokens.", feature: "create" },
+  { icon: Send, title: "Multi-Sender", desc: "Send tokens to multiple wallets in one click.", feature: "disperse" },
+  { icon: ArrowLeftRight, title: "Swap", desc: "Swap tokens instantly with low fees.", feature: "swap" },
+  { icon: Droplet, title: "LP Pool", desc: "Add or remove liquidity and earn rewards.", feature: "stake" },
+  { icon: Landmark, title: "Bridge", desc: "Bridge assets across chains securely.", feature: "bridge" },
+  { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
+  { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
 ];
 
 const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [
@@ -185,6 +198,28 @@ export default function ChainListingPage() {
                 <Gift size={16} /> Holder rewards
               </Button>
             </Reveal>
+
+            <Reveal
+              mode="mount"
+              delayMs={400}
+              className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-8 max-w-6xl"
+            >
+              {VALUE_PROPS.map((v) => {
+                const href = v.feature === "board" ? "#board" : v.feature === "bridge" ? bridgeHref(subdomain) : featureHref(v.feature, chainConfig.slug, subdomain);
+                return (
+                  <a
+                    key={v.title}
+                    href={href}
+                    className="group flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow"
+                  >
+                    <v.icon className="text-green mb-1" size={26} strokeWidth={2} />
+                    <div className="font-display font-bold uppercase text-xs tracking-wide">{v.title}</div>
+                    <div className="text-[11px] text-muted leading-snug">{v.desc}</div>
+                  </a>
+                );
+              })}
+            </Reveal>
+
             <Reveal
               mode="mount"
               delayMs={460}
@@ -220,7 +255,7 @@ export default function ChainListingPage() {
         </section>
 
         {/* BOARD */}
-        <section className="border-t border-line bg-bg-2">
+        <section id="board" className="border-t border-line bg-bg-2">
           <div className="max-w-6xl mx-auto px-4 py-10 md:py-14">
             <Reveal className="flex items-end justify-between gap-4 flex-wrap mb-6">
               <div>
