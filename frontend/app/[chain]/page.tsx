@@ -185,10 +185,9 @@ export default function ChainListingPage() {
                 Launch. Trade. <span className="text-green">Hold.</span>
               </h1>
             </Reveal>
-            <Reveal mode="mount" delayMs={260} className="text-white max-w-xl mb-6 text-base">
-              Fair Launch: Experience equitable token launches backed by locked liquidity. 
-              Access verified market analytics, authentic assets, and automated revenue-sharing 
-              designed to reward long-term holders while directly funding ecosystem developers.
+            <Reveal mode="mount" delayMs={260} className="text-white max-w-[50vw] mb-6 text-base">
+              Fair Launch: Experience fair, liquidity-backed token launches with verified analytics,
+              authentic assets, and automated revenue-sharing to reward holders and fund developers.
             </Reveal>
             <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8 flex-wrap">
               <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
