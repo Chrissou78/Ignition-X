@@ -48,6 +48,15 @@ export function Button({
           if (disabled) e.preventDefault();
         }}
         className={classes}
+        // Button doesn't know whether `href` targets a feature route that
+        // middleware.ts will 308-redirect to a different subdomain (e.g. any
+        // feature link on the root domain, or across two feature
+        // subdomains) — Next's automatic prefetch can't survive that
+        // redirect (the RSC-payload fetch hits CORS on the destination) and
+        // logs a scary-looking but harmless error before falling back to a
+        // real navigation anyway. Disabling prefetch here skips straight to
+        // that fallback, silently.
+        prefetch={false}
       >
         {children}
       </Link>
