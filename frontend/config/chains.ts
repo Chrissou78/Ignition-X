@@ -24,6 +24,11 @@ export interface ChainUiConfig {
   platformFeeRouterV2Address: `0x${string}`;
   platformFeeRecipient: `0x${string}`;
   isTestnet: boolean;
+  // Dexscreener's own chain slug (e.g. "ethereum", "base"), used to look up
+  // paid Enhanced Token Info orders. Leave unset on chains Dexscreener
+  // doesn't index — the lookup is skipped entirely rather than always
+  // resolving to "not paid".
+  dexscreenerSlug?: string;
   // no viemChain field here — removed
 }
 

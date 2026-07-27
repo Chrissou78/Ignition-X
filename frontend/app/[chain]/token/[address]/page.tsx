@@ -10,6 +10,7 @@ import { useToken } from "@/hooks/useToken";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { useDexPaid } from "@/hooks/useDexPaid";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { PROJECT_SUPPLY, TICK_LOWER_BELOW, TICK_UPPER_ABOVE } from "@/lib/launchConstants";
 import { TokenHeader } from "@/components/token/TokenHeader";
@@ -73,6 +74,8 @@ export default function TokenDetailPage() {
     projectTokenIsToken0,
     chainConfig.chainId
   );
+
+  const { dexPaid } = useDexPaid(chainConfig, tokenAddress, token?.launch_metadata?.dex_paid);
 
   const { data: prices } = useTokenPrices([
     { address: chainConfig.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
@@ -170,6 +173,7 @@ export default function TokenDetailPage() {
               circulatingSupply={circulatingSupply as bigint | undefined}
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
+              dexPaid={dexPaid}
             />
             <MarketCapBar
               marketCapUsd={marketCapUsd}

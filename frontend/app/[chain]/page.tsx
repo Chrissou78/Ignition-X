@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Shield, Users } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Shield, Users, BarChart3 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -21,6 +21,8 @@ import { Button } from "@/components/ui/Button";
 import { formatNumber } from "@/lib/format";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { AnalyticsModal } from "@/components/AnalyticsModal";
 
 const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
   { icon: Lock, title: "LP locked forever", desc: "Every launch seeds a single-sided Uniswap V3 position that's permanently locked — no rug pulls, ever." },
@@ -50,9 +52,17 @@ export default function ChainListingPage() {
   const subdomain = useSubdomain();
   const { launches, mostWanted, isLoading, isError } = useLaunchesWithStats(chainConfig);
 
+  // Same WETH price feed the enriched launch list uses — needed to price
+  // swap volume in USD inside the analytics modal.
+  const { data: wethPrices } = useTokenPrices([
+    { address: chainConfig.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
+  ]);
+  const wethUsdPrice = wethPrices?.[chainConfig.wethAddress.toLowerCase()];
+
   const [filter, setFilter] = useState<FilterKey>("trending");
   const [sort, setSort] = useState<SortKey>("mc");
   const [search, setSearch] = useState("");
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
 
   // Platform-wide stats, derived from the same enriched launch list —
   // no extra queries needed.
@@ -217,7 +227,15 @@ export default function ChainListingPage() {
                 <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-1">Live on the chain</div>
                 <h2 className="font-display font-black uppercase text-2xl md:text-3xl leading-[0.95]">The board never sleeps.</h2>
               </div>
-              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">＋ Start a new coin</Button>
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  onClick={() => setAnalyticsOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-extrabold border border-line text-muted hover:text-green hover:border-green transition-colors"
+                >
+                  <BarChart3 size={16} strokeWidth={2.5} /> Analytics
+                </button>
+                <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">＋ Start a new coin</Button>
+              </div>
             </Reveal>
 
             <Reveal delayMs={80}>
@@ -396,6 +414,14 @@ export default function ChainListingPage() {
           </div>
         </section>
       </main>
+
+      <AnalyticsModal
+        open={analyticsOpen}
+        onClose={() => setAnalyticsOpen(false)}
+        chain={chainConfig}
+        wethUsdPrice={wethUsdPrice}
+        tvlEth={platformStats.totalTvlEth}
+      />
     </PageChrome>
   );
 }

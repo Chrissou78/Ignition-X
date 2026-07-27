@@ -40,6 +40,7 @@ export interface LaunchMetadataRow {
   telegram_url: string | null;
   discord_url: string | null;
   extra_socials: unknown; // raw JSONB — run through parseExtraSocials() before use
+  dex_paid: boolean | null;
 }
 
 export interface TokenDetailRow extends LaunchRow {
@@ -79,7 +80,7 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
       *,
       fee_locker_positions ( *, fee_collections ( amount_to_creator, amount_to_platform, timestamp ) ),
       swaps ( * ),
-      launch_metadata ( description, logo_url, banner_url, website_url, twitter_url, telegram_url, discord_url, extra_socials )
+      launch_metadata ( description, logo_url, banner_url, website_url, twitter_url, telegram_url, discord_url, extra_socials, dex_paid )
       `
     )
     .eq("chain_id", chainRow.id)

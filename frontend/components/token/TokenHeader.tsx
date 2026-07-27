@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, Copy, Check } from "lucide-react";
+import { Lock, Copy, Check, BadgeCheck } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
@@ -43,6 +43,7 @@ export function TokenHeader({
   circulatingSupply,
   metadata,
   metadataLoading = false,
+  dexPaid = false,
 }: {
   name: string;
   symbol: string;
@@ -54,6 +55,7 @@ export function TokenHeader({
   circulatingSupply?: bigint;
   metadata: Metadata | null;
   metadataLoading?: boolean;
+  dexPaid?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -135,6 +137,16 @@ export function TokenHeader({
           </div>
 
           <div className="ml-auto text-right">
+            {dexPaid && (
+              <div className="mb-1 flex justify-end">
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
+                  title="Enhanced Token Info has been paid for on Dexscreener"
+                >
+                  <BadgeCheck size={12} /> Dex Paid
+                </span>
+              </div>
+            )}
             {price !== null && <div className="text-3xl font-bold font-mono">{price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH</div>}
             {change24h != null && (
               <div className={`font-mono font-bold text-base ${up ? "text-green" : "text-down"}`}>
