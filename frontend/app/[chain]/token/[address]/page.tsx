@@ -110,7 +110,7 @@ export default function TokenDetailPage() {
     functionName: "balanceOf",
     args: token?.pool_address ? [token.pool_address as `0x${string}`] : undefined,
     chainId: chainConfig.chainId,
-    query: { enabled: !!token?.pool_address },
+    query: { enabled: !!token?.pool_address, refetchInterval: 6000 },
   });
   const ethCollected = wethInPool ? Number(formatEther(wethInPool as bigint)) : null;
 

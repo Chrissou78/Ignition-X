@@ -6,6 +6,11 @@ export interface ChainConfig {
   factoryAddress: `0x${string}`;
   wethAddress: `0x${string}`;
   platformFeeRouterV2Address: `0x${string}`;
+  // Standalone contracts, never redeployed alongside any LaunchFactory
+  // generation (unlike factoryAddress/feeLocker, which the fee-claimer
+  // instead reads live off the factory itself — see feeClaimer.ts).
+  liquidityFeeRouterAddress: `0x${string}`;
+  disperseAddress: `0x${string}`;
   confirmations: number;
   startBlock: bigint; // block the factory was deployed at — avoids scanning from genesis
 }
@@ -31,6 +36,8 @@ export const chains: ChainConfig[] = [
     // Never redeployed alongside any factory generation — confirmed against
     // live swap data, still the router every trade routes through.
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
+    liquidityFeeRouterAddress: "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
+    disperseAddress: "0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361",
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
   },
@@ -44,6 +51,8 @@ export const chains: ChainConfig[] = [
     factoryAddress: "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd",
     wethAddress: "0x6Eb06592E88B1E11c6c4fdA0b595d00D79Ae06A9",
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
+    liquidityFeeRouterAddress: "0x8D5b95E3C9cA9D20A0b78992c039E625bB0A17Ae",
+    disperseAddress: "0x2f97b69b60c279C0BbaE5682352Dc2610882FB1c",
     confirmations: 1,
     startBlock: 92309000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
   },

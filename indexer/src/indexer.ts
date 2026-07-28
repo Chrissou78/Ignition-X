@@ -9,9 +9,11 @@ import {
   erc20TransferEventAbi,
 } from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
+import { runFeeClaimer } from "./feeClaimer.js";
 
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
+const FEE_CLAIM_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
   const { data: existing, error: selectError } = await supabase
@@ -344,8 +346,15 @@ async function indexChain(cfg: (typeof chains)[number]) {
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
 }
 
+function scheduleFeeClaimer() {
+  const tick = () => runFeeClaimer().catch((err) => console.error("[feeClaimer] run failed:", err));
+  tick(); // catch up immediately on boot rather than waiting up to 4h after a deploy
+  setInterval(tick, FEE_CLAIM_INTERVAL_MS);
+}
+
 async function main() {
   console.log(`Starting indexer for ${chains.length} chain(s)...`);
+  scheduleFeeClaimer();
   while (true) {
     await Promise.all(
       chains.map((cfg) =>
