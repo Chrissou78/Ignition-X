@@ -3,20 +3,14 @@ import { bondingPercent, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants"
 
 export function MarketCapBar({
   marketCapUsd,
-  tick,
-  projectTokenIsToken0,
   ethCollected,
   symbol,
 }: {
   marketCapUsd: number | null;
-  tick: number | null;
-  projectTokenIsToken0: boolean;
   ethCollected: number | null;
   symbol: string;
 }) {
-  const pct = tick !== null ? bondingPercent(tick, projectTokenIsToken0) : 0;
-  // ETH actually collected into the pool is the authoritative graduation
-  // gate (not bonding-curve tick position) — see launchConstants.ts.
+  const pct = ethCollected !== null ? bondingPercent(ethCollected) : 0;
   const graduated = ethCollected !== null && ethCollected >= GRADUATION_ETH_THRESHOLD;
 
   return (

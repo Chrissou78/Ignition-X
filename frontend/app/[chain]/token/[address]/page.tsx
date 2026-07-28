@@ -69,7 +69,7 @@ export default function TokenDetailPage() {
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chainConfig.wethAddress);
 
-  const { price, tick } = usePoolPrice(
+  const { price } = usePoolPrice(
     token?.pool_address as `0x${string}` | undefined,
     projectTokenIsToken0,
     chainConfig.chainId
@@ -177,8 +177,6 @@ export default function TokenDetailPage() {
             />
             <MarketCapBar
               marketCapUsd={marketCapUsd}
-              tick={tick}
-              projectTokenIsToken0={projectTokenIsToken0}
               ethCollected={ethCollected}
               symbol={token.symbol}
             />

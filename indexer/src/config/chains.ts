@@ -16,19 +16,23 @@ export const chains: ChainConfig[] = [
     chainId: 4663,
     name: "Robinhood Chain",
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
-    // This MUST match whatever factory address production's own `chains`
-    // table row already has — section 1 below scans `cfg.factoryAddress`
-    // directly rather than the DB-stored value, so a mismatch here silently
-    // stops new-launch detection instead of erroring. Confirmed directly
-    // against the live production database (2026-07-22), not derived from
-    // this repo's own (unrelated, never-deployed) redeploy history.
-    factoryAddress: "0xF37C3fC6424E7E1E85De458a075cF01A515B313b",
+    // BondingCurveUpgrade redeploy (2026-07-28) — recalibrated bonding-curve
+    // tick bounds (owner-adjustable now via setBondingCurveTicks) so 80% of
+    // PROJECT_SUPPLY sold lines up with the 4.2 ETH graduation threshold.
+    // Reused the existing StakingPoolFactory (untouched). Previous factory
+    // (0xF37C3fC6424E7E1E85De458a075cF01A515B313b) abandoned for NEW
+    // launches; anything already launched through it keeps trading — this
+    // config only controls what the indexer watches for new TokenLaunched
+    // events (section 1 in indexer.ts scans `cfg.factoryAddress` directly,
+    // not the DB-stored value) and what the frontend's create-token flow
+    // calls, per frontend/config/chains.ts.
+    factoryAddress: "0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     // Never redeployed alongside any factory generation — confirmed against
     // live swap data, still the router every trade routes through.
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     confirmations: 1,
-    startBlock: 16486000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
+    startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
   },
   {
     slug: "robinhood-testnet",

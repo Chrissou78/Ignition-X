@@ -18,9 +18,9 @@ export declare namespace LauncherTypes {
     }
 
   export interface LaunchFactoryInterface extends Interface {
-    getFunction(nameOrSignature: "MAX_SALT_ATTEMPTS" | "POOL_FEE" | "PRICE_TOLERANCE_BPS" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "releaseTicker" | "renounceOwnership" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "setStakingPoolTokenSplit" | "setStakingPoolTreasury" | "stakingPoolFactory" | "stakingPoolOf" | "swapRouter" | "tickerOwner" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "transferStakingPoolOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
+    getFunction(nameOrSignature: "MAX_SALT_ATTEMPTS" | "POOL_FEE" | "PRICE_TOLERANCE_BPS" | "PROJECT_SUPPLY" | "TICK_LOWER_ABOVE" | "TICK_LOWER_BELOW" | "TICK_SPACING" | "TICK_UPPER_ABOVE" | "TICK_UPPER_BELOW" | "acceptOwnership" | "createToken" | "feeLocker" | "lastLaunchAt" | "launchCooldown" | "launchFee" | "minWalletBalance" | "nextPositionId" | "owner" | "pendingOwner" | "positionManager" | "releaseTicker" | "renounceOwnership" | "setBondingCurveTicks" | "setFeeLockerPlatformRecipient" | "setLaunchCooldown" | "setLaunchFee" | "setMinWalletBalance" | "setStakingPoolTokenSplit" | "setStakingPoolTreasury" | "stakingPoolFactory" | "stakingPoolOf" | "swapRouter" | "tickerOwner" | "tickerTaken" | "transferFeeLockerOwnership" | "transferOwnership" | "transferStakingPoolOwnership" | "uniswapFactory" | "weth" | "withdrawLaunchFees"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "ExcessRefunded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "TickerReleased" | "TokenLaunched"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "BondingCurveTicksUpdated" | "ExcessRefunded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "TickerReleased" | "TokenLaunched"): EventFragment;
 
     encodeFunctionData(functionFragment: 'MAX_SALT_ATTEMPTS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'POOL_FEE', values?: undefined): string;
@@ -28,6 +28,7 @@ encodeFunctionData(functionFragment: 'PRICE_TOLERANCE_BPS', values?: undefined):
 encodeFunctionData(functionFragment: 'PROJECT_SUPPLY', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_LOWER_ABOVE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_LOWER_BELOW', values?: undefined): string;
+encodeFunctionData(functionFragment: 'TICK_SPACING', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_UPPER_ABOVE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'TICK_UPPER_BELOW', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
@@ -43,6 +44,7 @@ encodeFunctionData(functionFragment: 'pendingOwner', values?: undefined): string
 encodeFunctionData(functionFragment: 'positionManager', values?: undefined): string;
 encodeFunctionData(functionFragment: 'releaseTicker', values: [string]): string;
 encodeFunctionData(functionFragment: 'renounceOwnership', values?: undefined): string;
+encodeFunctionData(functionFragment: 'setBondingCurveTicks', values: [BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setFeeLockerPlatformRecipient', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'setLaunchCooldown', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setLaunchFee', values: [BigNumberish]): string;
@@ -67,6 +69,7 @@ decodeFunctionResult(functionFragment: 'PRICE_TOLERANCE_BPS', data: BytesLike): 
 decodeFunctionResult(functionFragment: 'PROJECT_SUPPLY', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'TICK_LOWER_ABOVE', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'TICK_LOWER_BELOW', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'TICK_SPACING', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'TICK_UPPER_ABOVE', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'TICK_UPPER_BELOW', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'acceptOwnership', data: BytesLike): Result;
@@ -82,6 +85,7 @@ decodeFunctionResult(functionFragment: 'pendingOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'positionManager', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'releaseTicker', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'renounceOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'setBondingCurveTicks', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setFeeLockerPlatformRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLaunchCooldown', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setLaunchFee', data: BytesLike): Result;
@@ -102,6 +106,18 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
   }
 
   
+    export namespace BondingCurveTicksUpdatedEvent {
+      export type InputTuple = [tickLowerBelow: BigNumberish, tickUpperBelow: BigNumberish, tickLowerAbove: BigNumberish, tickUpperAbove: BigNumberish];
+      export type OutputTuple = [tickLowerBelow: bigint, tickUpperBelow: bigint, tickLowerAbove: bigint, tickUpperAbove: bigint];
+      export interface OutputObject {tickLowerBelow: bigint, tickUpperBelow: bigint, tickLowerAbove: bigint, tickUpperAbove: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
     export namespace ExcessRefundedEvent {
       export type InputTuple = [to: AddressLike, amount: BigNumberish];
       export type OutputTuple = [to: string, amount: bigint];
@@ -244,6 +260,14 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
 
     
+    TICK_SPACING: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     TICK_UPPER_ABOVE: TypedContractMethod<
       [],
       [bigint],
@@ -358,6 +382,14 @@ decodeFunctionResult(functionFragment: 'withdrawLaunchFees', data: BytesLike): R
     
     renounceOwnership: TypedContractMethod<
       [],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
+    setBondingCurveTicks: TypedContractMethod<
+      [newTickLowerBelow: BigNumberish, newTickUpperBelow: BigNumberish, ],
       [void],
       'nonpayable'
     >
@@ -532,6 +564,11 @@ getFunction(nameOrSignature: 'TICK_LOWER_BELOW'): TypedContractMethod<
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'TICK_SPACING'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
 getFunction(nameOrSignature: 'TICK_UPPER_ABOVE'): TypedContractMethod<
       [],
       [bigint],
@@ -604,6 +641,11 @@ getFunction(nameOrSignature: 'releaseTicker'): TypedContractMethod<
     >;
 getFunction(nameOrSignature: 'renounceOwnership'): TypedContractMethod<
       [],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'setBondingCurveTicks'): TypedContractMethod<
+      [newTickLowerBelow: BigNumberish, newTickUpperBelow: BigNumberish, ],
       [void],
       'nonpayable'
     >;
@@ -693,7 +735,8 @@ getFunction(nameOrSignature: 'withdrawLaunchFees'): TypedContractMethod<
       'nonpayable'
     >;
 
-    getEvent(key: 'ExcessRefunded'): TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
+    getEvent(key: 'BondingCurveTicksUpdated'): TypedContractEvent<BondingCurveTicksUpdatedEvent.InputTuple, BondingCurveTicksUpdatedEvent.OutputTuple, BondingCurveTicksUpdatedEvent.OutputObject>;
+getEvent(key: 'ExcessRefunded'): TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
 getEvent(key: 'TickerReleased'): TypedContractEvent<TickerReleasedEvent.InputTuple, TickerReleasedEvent.OutputTuple, TickerReleasedEvent.OutputObject>;
@@ -701,6 +744,10 @@ getEvent(key: 'TokenLaunched'): TypedContractEvent<TokenLaunchedEvent.InputTuple
 
     filters: {
       
+      'BondingCurveTicksUpdated(int24,int24,int24,int24)': TypedContractEvent<BondingCurveTicksUpdatedEvent.InputTuple, BondingCurveTicksUpdatedEvent.OutputTuple, BondingCurveTicksUpdatedEvent.OutputObject>;
+      BondingCurveTicksUpdated: TypedContractEvent<BondingCurveTicksUpdatedEvent.InputTuple, BondingCurveTicksUpdatedEvent.OutputTuple, BondingCurveTicksUpdatedEvent.OutputObject>;
+    
+
       'ExcessRefunded(address,uint256)': TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
       ExcessRefunded: TypedContractEvent<ExcessRefundedEvent.InputTuple, ExcessRefundedEvent.OutputTuple, ExcessRefundedEvent.OutputObject>;
     

@@ -26,12 +26,23 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     StakingPoolFactory public immutable stakingPoolFactory;
 
     uint24 public constant POOL_FEE = 10000; // 1%
+    int24 public constant TICK_SPACING = 200; // fixed by POOL_FEE's tier — every tick below must be a multiple of this
     uint256 public constant PROJECT_SUPPLY = 1_000_000_000 ether;
 
-    int24 public constant TICK_LOWER_BELOW = -204200;
-    int24 public constant TICK_UPPER_BELOW = -46000;
-    int24 public constant TICK_LOWER_ABOVE = 46000;
-    int24 public constant TICK_UPPER_ABOVE = 204200;
+    // Bonding-curve tick bounds — no longer `constant`. Adjustable via
+    // setBondingCurveTicks so recalibrating the curve's shape never needs a
+    // contract redeploy again. Only affects tokens launched AFTER a change:
+    // createToken() reads these fresh every call, but an already-minted
+    // Uniswap position keeps whatever bounds were active at ITS OWN launch
+    // forever — positions are immutable once minted, so this can never
+    // retroactively affect an existing token.
+    // Calibrated so 4.2 ETH raised (GRADUATION_ETH_THRESHOLD in the frontend)
+    // coincides with ~80% of PROJECT_SUPPLY sold, leaving ~20% in the LP —
+    // see setBondingCurveTicks for how to recalibrate this later.
+    int24 public TICK_LOWER_BELOW = -206800;
+    int24 public TICK_UPPER_BELOW = -46000;
+    int24 public TICK_LOWER_ABOVE = 46000;
+    int24 public TICK_UPPER_ABOVE = 206800;
 
     uint256 public constant PRICE_TOLERANCE_BPS = 500; // 5%
     uint256 public constant MAX_SALT_ATTEMPTS = 8;
@@ -59,6 +70,12 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     );
     event TickerReleased(string symbol, address previousOwner);
     event ExcessRefunded(address indexed to, uint256 amount);
+    event BondingCurveTicksUpdated(
+        int24 tickLowerBelow,
+        int24 tickUpperBelow,
+        int24 tickLowerAbove,
+        int24 tickUpperAbove
+    );
 
     error CooldownActive(uint256 availableAt);
     error InsufficientWalletBalance();
@@ -71,6 +88,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     error NoCleanAddressFound();
     error AddressMismatch();
     error ZeroAddress();
+    error InvalidTickBounds();
 
     constructor(
         address _uniswapFactory,
@@ -282,7 +300,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         return string(b);
     }
 
-    function _initialSqrtPrice(address token0, address projectToken) internal pure returns (uint160) {
+    function _initialSqrtPrice(address token0, address projectToken) internal view returns (uint160) {
         return token0 == projectToken
             ? TickMath.getSqrtRatioAtTick(TICK_LOWER_BELOW)
             : TickMath.getSqrtRatioAtTick(TICK_UPPER_ABOVE);
@@ -290,7 +308,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
 
     function _singleSidedRange(address token0, address projectToken)
         internal
-        pure
+        view
         returns (int24 tickLower, int24 tickUpper)
     {
         if (token0 == projectToken) {
@@ -343,5 +361,28 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
 
     function transferStakingPoolOwnership(address token, address newOwner) external onlyOwner {
         StakingPool(stakingPoolOf[token]).transferOwnership(newOwner);
+    }
+
+    /// @notice Recalibrate the bonding curve's shape for tokens launched from now on.
+    /// Pass the "below" pair (used when the project token lands as token0 in the
+    /// pool); the "above" pair (used when it lands as token1) is mirrored
+    /// automatically as its negation so the two sides can never drift out of
+    /// symmetry. Has no effect on tokens already launched — their Uniswap
+    /// positions were minted with the bounds active at the time and are immutable.
+    function setBondingCurveTicks(int24 newTickLowerBelow, int24 newTickUpperBelow) external onlyOwner {
+        if (newTickLowerBelow >= newTickUpperBelow) revert InvalidTickBounds();
+        if (newTickLowerBelow % TICK_SPACING != 0 || newTickUpperBelow % TICK_SPACING != 0) {
+            revert InvalidTickBounds();
+        }
+        if (newTickLowerBelow <= TickMath.MIN_TICK || newTickUpperBelow >= TickMath.MAX_TICK) {
+            revert InvalidTickBounds();
+        }
+
+        TICK_LOWER_BELOW = newTickLowerBelow;
+        TICK_UPPER_BELOW = newTickUpperBelow;
+        TICK_LOWER_ABOVE = -newTickUpperBelow;
+        TICK_UPPER_ABOVE = -newTickLowerBelow;
+
+        emit BondingCurveTicksUpdated(TICK_LOWER_BELOW, TICK_UPPER_BELOW, TICK_LOWER_ABOVE, TICK_UPPER_ABOVE);
     }
 }

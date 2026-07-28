@@ -94,9 +94,8 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
 
     return launches.map((launch) => {
       const mc: MarketCapInfo | undefined = marketCaps.get(launch.token_address.toLowerCase());
-      const bondingPct = mc?.tick !== null && mc?.tick !== undefined && mc?.projectTokenIsToken0 !== null
-        ? bondingPercent(mc.tick, mc!.projectTokenIsToken0 as boolean)
-        : 0;
+      const ethCollected = ethCollectedMap.get(launch.id) ?? null;
+      const bondingPct = ethCollected !== null ? bondingPercent(ethCollected) : 0;
 
       const baselineTick = baselineQuery.data?.get(launch.id);
       let change24h: number | null = null;
@@ -106,7 +105,6 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       }
 
       const swapCount24h = swapCountQuery.data?.get(launch.id) ?? 0;
-      const ethCollected = ethCollectedMap.get(launch.id) ?? null;
       const lastActivityAt = lastActivityQuery.data?.get(launch.id) ?? launch.timestamp;
 
       const ageHours = (Date.now() - new Date(launch.timestamp).getTime()) / 3_600_000;
