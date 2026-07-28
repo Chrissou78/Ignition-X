@@ -67,11 +67,16 @@ const crossSubdomainCookieStorage = {
 // metadata/RPC to build the request from.
 const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad];
 
+// Excludes testnet from the wallet's network switcher/dropdown — it stays in
+// config/chains.ts (and reachable via its own route) for internal testing,
+// it just isn't offered as a network choice to regular users' wallets.
+const walletChains = chains.filter((c) => !c.isTestnet);
+
 export const wagmiConfig = getDefaultConfig({
   appName: "HoodXchange",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
   chains: [
-    ...chains.map((c) => ({
+    ...walletChains.map((c) => ({
       id: c.chainId,
       name: c.name,
       nativeCurrency: { name: c.nativeCurrencyLabel, symbol: c.nativeCurrencyLabel, decimals: 18 },
@@ -80,7 +85,7 @@ export const wagmiConfig = getDefaultConfig({
     ...BRIDGE_EXTERNAL_CHAINS,
   ] as any,
   transports: {
-    ...Object.fromEntries(chains.map((c) => [c.chainId, http(c.rpcUrl)])),
+    ...Object.fromEntries(walletChains.map((c) => [c.chainId, http(c.rpcUrl)])),
     ...Object.fromEntries(BRIDGE_EXTERNAL_CHAINS.map((c) => [c.id, http()])),
   },
   storage: createStorage({ storage: crossSubdomainCookieStorage, key: "hoodxchange.wallet" }),
