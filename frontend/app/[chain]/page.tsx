@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Shield, Users, BarChart3, Send, ArrowLeftRight, Droplet, Landmark, TrendingUp } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, ArrowLeftRight, Droplet, Landmark, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -45,7 +45,6 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature: str
 ];
 
 const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [
-  { icon: Shield, label: "Rug pulls", sub: "Our track record" },
   { icon: Lock, label: "Liquidity locked", sub: "Always secured" },
   { icon: Users, label: "Tokens launched", sub: "Quality over quantity" },
   { icon: Coins, label: "Chain supported", sub: "" },
@@ -222,11 +221,11 @@ export default function ChainListingPage() {
             <Reveal
               mode="mount"
               delayMs={460}
-              className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 p-5 sm:p-6 rounded-panel border border-line bg-grad-panel max-w-2xl"
+              className="grid grid-cols-3 gap-4 sm:gap-6 p-5 sm:p-6 rounded-panel border border-line bg-grad-panel max-w-2xl"
             >
               {TRUST_STATS.map((s, i) => {
-                const value = i === 0 ? "0" : i === 1 ? "100%" : i === 2 ? formatNumber(platformStats.totalLaunches) : "1";
-                const sub = i === 3 ? chainConfig.name : s.sub;
+                const value = i === 0 ? "100%" : i === 1 ? formatNumber(platformStats.totalLaunches) : "1";
+                const sub = i === 2 ? chainConfig.name : s.sub;
                 return (
                   <div key={s.label} className="text-center">
                     <s.icon className="mx-auto mb-1.5 text-green" size={22} strokeWidth={2} />
