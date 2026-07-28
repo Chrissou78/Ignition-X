@@ -108,7 +108,10 @@ export default function DisperseTokensPage() {
     query: { enabled: mode === "token" && isAddress(tokenAddress) && Boolean(sender) && Boolean(chainConfig) },
   });
   const allowance = (allowanceQuery.data as bigint | undefined) ?? 0n;
-  const needsApproval = mode === "token" && allowance < totalAmount + fee;
+  // fee is a flat ETH amount (see DisperseFee.disperseToken's `payable` +
+  // msg.value check) — it's never pulled via transferFrom, so it has no
+  // business being added to the token allowance requirement.
+  const needsApproval = mode === "token" && allowance < totalAmount;
 
   const { writeContract, data: txHash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
@@ -120,6 +123,15 @@ export default function DisperseTokensPage() {
     if (isSuccess && chainConfig) claimDisperseFee(chainConfig);
   }, [isSuccess, txHash]);
 
+  // allowanceQuery has no watch/refetchInterval, so without this the button
+  // stays stuck on "Approve" forever after a successful approve — the cached
+  // allowance never updates to reflect the new on-chain value even though
+  // the transaction confirmed. Refetch on every confirmed tx (approve OR
+  // disperse) rather than trying to distinguish which one just happened.
+  useEffect(() => {
+    if (isSuccess) allowanceQuery.refetch();
+  }, [isSuccess, txHash]);
+
   if (!chainConfig) return notFound();
 
   function handleApprove() {
@@ -128,7 +140,7 @@ export default function DisperseTokensPage() {
       address: tokenAddress as `0x${string}`,
       abi: erc20Abi,
       functionName: "approve",
-      args: [chainConfig!.disperseAddress, totalAmount + fee],
+      args: [chainConfig!.disperseAddress, totalAmount],
       chainId: chainConfig!.chainId,
     });
   }
@@ -153,6 +165,7 @@ export default function DisperseTokensPage() {
         abi: disperseAbi,
         functionName: "disperseToken",
         args: [tokenAddress as `0x${string}`, recipients, amounts],
+        value: fee,
         chainId: chainConfig!.chainId,
       });
     }
