@@ -102,7 +102,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <ConnectWalletButton size="sm" />
+          <ConnectWalletButton size="sm" showNetworkSelector={subdomain === "bridge" || pathname === "/bridge"} />
           <button
             className="md:hidden p-2 -mr-2"
             aria-label="Toggle menu"

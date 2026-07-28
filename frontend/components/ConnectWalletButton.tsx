@@ -12,9 +12,14 @@ const SIZES = {
 export function ConnectWalletButton({
   size = "md",
   full = false,
+  showNetworkSelector = false,
 }: {
   size?: keyof typeof SIZES;
   full?: boolean;
+  // Every page but the bridge runs on a single chain (Nav.tsx force-switches
+  // the wallet back to it), so the network button is only useful — and only
+  // shown — on the bridge, where picking the origin chain is the point.
+  showNetworkSelector?: boolean;
 }) {
   const { pad, icon } = SIZES[size];
 
@@ -55,17 +60,19 @@ export function ConnectWalletButton({
 
         return (
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={openChainModal}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-line text-xs text-muted hover:border-green transition-colors"
-            >
-              {chain.hasIcon && chain.iconUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={chain.iconUrl} alt={chain.name ?? "chain"} className="w-4 h-4 rounded-full" />
-              )}
-              {chain.name}
-            </button>
+            {showNetworkSelector && (
+              <button
+                type="button"
+                onClick={openChainModal}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-line text-xs text-muted hover:border-green transition-colors"
+              >
+                {chain.hasIcon && chain.iconUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={chain.iconUrl} alt={chain.name ?? "chain"} className="w-4 h-4 rounded-full" />
+                )}
+                {chain.name}
+              </button>
+            )}
             <button
               type="button"
               onClick={openAccountModal}
