@@ -20,6 +20,15 @@ export interface TokenListEntry {
 
 export const NATIVE_ETH_ADDRESS = "0xEeeeeEeeeEeEeeeEeeeeEEEeeeeEeeeeeeeEEeE" as const;
 
+// Real, on-chain, but obsolete — never our own `launches` table (this
+// deployment predates/bypassed it), just picked up by the explorer's
+// live top-tokens list since Blockscout doesn't flag it as scam. Excluded
+// regardless of which source (explorer, launches, custom) would otherwise
+// surface it.
+const OBSOLETE_TOKEN_ADDRESSES = new Set<string>([
+  "0xcddb2d9838b7edab2f04af4943a6efe42c2f9f49", // $Stag (StagWifHood) — abandoned first attempt, superseded by STAG at 0xcC142366735c882F7885d3c747db99e45E13E453
+]);
+
 async function fetchExplorerTokens(chain: ChainUiConfig): Promise<TokenListEntry[]> {
   try {
     const res = await fetch(
@@ -149,7 +158,7 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
     const merged: TokenListEntry[] = [];
     const pushUnique = (t: TokenListEntry) => {
       const key = t.address.toLowerCase();
-      if (seen.has(key)) return;
+      if (seen.has(key) || OBSOLETE_TOKEN_ADDRESSES.has(key)) return;
       seen.add(key);
       merged.push(t);
     };
@@ -235,7 +244,7 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
       const combined: TokenListEntry[] = [];
       [...fromExplorer, ...fromDex].forEach((t) => {
         const key = t.address.toLowerCase();
-        if (seen.has(key)) return;
+        if (seen.has(key) || OBSOLETE_TOKEN_ADDRESSES.has(key)) return;
         if (knownTokens.some((k) => k.address.toLowerCase() === key)) return; // already shown above
         seen.add(key);
         combined.push(t);

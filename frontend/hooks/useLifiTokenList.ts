@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTokens } from "@lifi/sdk";
+import { getTokens, getTokenBalances } from "@lifi/sdk";
 import { TokenTag, type Token } from "@lifi/types";
 import { lifi } from "@/lib/lifi";
 
@@ -24,11 +24,12 @@ function dedupeBySymbol(tokens: Token[]): Token[] {
 
 const SEARCH_DEBOUNCE_MS = 350;
 
-export function useLifiTokenList(chainId: number | undefined) {
+export function useLifiTokenList(chainId: number | undefined, walletAddress?: string) {
   const [defaultTokens, setDefaultTokens] = useState<Token[]>([]);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Token[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [balances, setBalances] = useState<Record<string, bigint>>({});
 
   useEffect(() => {
     if (!chainId) {
@@ -100,5 +101,34 @@ export function useLifiTokenList(chainId: number | undefined) {
 
   const tokens = search.trim().length >= 2 ? searchResults : defaultTokens;
 
-  return { tokens, search, setSearch, isSearching };
+  // A direct on-chain balance check, not a LI.FI-side lookup — getTokenBalances
+  // just dispatches to whichever SDKProvider matches each token's chain (the
+  // same Ethereum/Solana/Sui providers wired in lib/lifi.ts), which reads
+  // balanceOf/native balance straight from that chain's own RPC (confirmed
+  // against @lifi/sdk-provider-ethereum's source: viem's readContract/
+  // multicall against a real public client, no LI.FI backend involved).
+  useEffect(() => {
+    if (!walletAddress || tokens.length === 0) {
+      setBalances({});
+      return;
+    }
+    let cancelled = false;
+    getTokenBalances(lifi, walletAddress, tokens)
+      .then((results) => {
+        if (cancelled) return;
+        const next: Record<string, bigint> = {};
+        for (const t of results) {
+          if (t.amount !== undefined) next[t.address.toLowerCase()] = t.amount;
+        }
+        setBalances(next);
+      })
+      .catch(() => {
+        if (!cancelled) setBalances({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [walletAddress, tokens]);
+
+  return { tokens, search, setSearch, isSearching, balances };
 }

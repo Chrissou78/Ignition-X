@@ -396,6 +396,24 @@ export default function SwapPage() {
   const isMultihop = (route?.hops.length ?? 0) > 2;
   const grossOut = route?.amountOut ?? 0n;
 
+  // Cross-chain quotes landing on this chain always resolve to native ETH
+  // (see handleGetCrossChainQuote) — when the user's actual destination
+  // token is something else (e.g. a project token), the "You receive"
+  // number needs to reflect what that ETH is actually worth in the TARGET
+  // token, not the raw ETH amount. Previously this showed the ETH figure
+  // unconverted right next to the target token's own selector, reading as
+  // if that were the target-token amount (e.g. "0.038 STAG" when 0.038 was
+  // actually ETH) — this is what a mismatched-looking quote traced back to.
+  const crossChainEthAmount = useLifi && toIsHere && lifiQuote.quote ? BigInt(lifiQuote.quote.estimate.toAmount) : 0n;
+
+  const { data: secondHopRoute, isFetching: isRoutingSecondHop } = useQuery({
+    queryKey: ["crossChainSecondHop", chainConfig?.slug, tokenOut?.address, crossChainEthAmount.toString()],
+    queryFn: () =>
+      findRoute(chainConfig!, chainConfig!.wethAddress, tokenOut!.address, crossChainEthAmount, HUB_TOKENS[chainConfig!.slug] ?? []),
+    enabled: !!chainConfig && useLifi && toIsHere && !!tokenOut && !tokenOut.isNative && crossChainEthAmount > 0n,
+    staleTime: 10_000,
+  });
+
   const { data: feeBps } = useReadContract({
     address: chainConfig?.platformFeeRouterV2Address,
     abi: platformFeeRouterV2Abi,
@@ -778,6 +796,7 @@ export default function SwapPage() {
                 <LifiTokenSelect
                   chainId={fromChainId}
                   value={ccTokenIn}
+                  walletAddress={crossChainFromAddress}
                   onSelect={(t) => {
                     setCcTokenIn(t);
                     lifiQuote.reset();
@@ -899,6 +918,7 @@ export default function SwapPage() {
                 <LifiTokenSelect
                   chainId={toChainId}
                   value={ccTokenOut}
+                  walletAddress={crossChainToAddress}
                   onSelect={(t) => {
                     setCcTokenOut(t);
                     lifiQuote.reset();
@@ -913,15 +933,27 @@ export default function SwapPage() {
                   : "0.0"
                 : useLifi
                 ? lifiQuote.quote
-                  ? formatTokenAmount(BigInt(lifiQuote.quote.estimate.toAmount), 18, 6)
+                  ? tokenOut?.isNative
+                    ? formatTokenAmount(crossChainEthAmount, 18, 6)
+                    : secondHopRoute
+                    ? formatTokenAmount(secondHopRoute.amountOut, tokenOut?.decimals ?? 18, 6)
+                    : isRoutingSecondHop
+                    ? "…"
+                    : "0.0"
                   : "0.0"
                 : isWrapPair
                 ? (amountIn || "0.0")
                 : (netOut > 0n ? formatTokenAmount(netOut, tokenOut?.decimals ?? 18, 6) : "0.0")}
             </div>
-            {toIsHere && useLifi && (
+            {toIsHere && useLifi && lifiQuote.quote && (
               <div className="text-xs text-muted mt-1">
-                {tokenOut?.isNative ? "ETH" : `ETH — then swap into ${tokenOut?.symbol ?? "your token"} below`}
+                {tokenOut?.isNative
+                  ? "ETH"
+                  : secondHopRoute
+                  ? `via ≈${formatTokenAmount(crossChainEthAmount, 18, 5)} ETH — continue below to complete the swap into ${tokenOut?.symbol ?? "your token"}`
+                  : isRoutingSecondHop
+                  ? "Finding a route from ETH to your token…"
+                  : `No on-chain route from ETH to ${tokenOut?.symbol ?? "this token"} yet — the bridge will still land as ETH.`}
               </div>
             )}
             {!useLifi && (usdOut || wrapUsd) && (
