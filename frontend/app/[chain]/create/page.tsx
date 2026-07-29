@@ -6,6 +6,8 @@ import { formatEther, parseEther, decodeEventLog } from "viem";
 import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
+import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
+import { formatNumber } from "@/lib/format";
 import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
 import { SOCIAL_PLATFORMS, ExtraSocial, SocialPlatformId } from "@/lib/socialPlatforms";
 import { supabase } from "@/lib/supabase";
@@ -193,6 +195,16 @@ export default function CreateTokenPage() {
   }, [firstBuyEth]);
 
   const totalRequired = launchFee + firstBuyWei;
+
+  // The two tick ranges (TICK_*_BELOW vs TICK_*_ABOVE) are exact mirrors of
+  // each other by design, so the token amount out is identical regardless of
+  // which one ends up token0 vs token1 on-chain — which isn't knowable yet
+  // anyway, since the token doesn't exist until this same transaction
+  // deploys it. Passing either value here is safe.
+  const predictedTokensOut = useMemo(
+    () => previewTokensOut(Number(firstBuyEth) || 0, true),
+    [firstBuyEth]
+  );
 
   const nameValid = name.trim().length > 0;
   const symbolValid = symbol.trim().length > 0 && symbol.length <= 12;
@@ -439,11 +451,19 @@ export default function CreateTokenPage() {
                 onChange={(e) => setFirstBuyEth(e.target.value)}
                 disabled={Boolean(submittedHash)}
               />
+              {predictedTokensOut > 0 && (
+                <p className="text-xs text-green mt-1">
+                  ≈ {formatNumber(predictedTokensOut, 0)} tokens ({formatNumber((predictedTokensOut / PROJECT_SUPPLY) * 100, 2)}% of supply)
+                </p>
+              )}
             </div>
 
             <div className="border-t border-line pt-3 space-y-1 text-sm">
               <div className="flex justify-between"><span className="text-muted">Launch fee</span><span className="font-mono text-cream">{formatEther(launchFee)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">First buy</span><span className="font-mono text-cream">{formatEther(firstBuyWei)} {chainConfig.nativeCurrencyLabel}</span></div>
+              {predictedTokensOut > 0 && (
+                <div className="flex justify-between"><span className="text-muted">Tokens received</span><span className="font-mono text-green-lite">≈ {formatNumber(predictedTokensOut, 0)}</span></div>
+              )}
               <div className="flex justify-between"><span className="text-muted">Total required</span><span className="font-mono text-gold-lite">{formatEther(totalRequired)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">Min wallet balance</span><span className="font-mono text-cream">{formatEther(minWalletBalance)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">Your balance</span><span className="font-mono text-cream">{ethBalance.data ? formatEther(ethBalance.data.value) : "—"} {chainConfig.nativeCurrencyLabel}</span></div>

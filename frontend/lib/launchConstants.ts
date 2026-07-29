@@ -26,3 +26,37 @@ export function initialMarketCapWeth(projectTokenIsToken0: boolean): number {
   const initialTick = projectTokenIsToken0 ? TICK_LOWER_BELOW : TICK_UPPER_ABOVE;
   return tickToPrice(initialTick, projectTokenIsToken0) * PROJECT_SUPPLY;
 }
+
+// Exact single-sided Uniswap V3 concentrated-liquidity swap math for the
+// bonding curve's own tick range — NOT a QuoterV2 call, since the pool this
+// quotes doesn't exist yet (it's seeded by the same launch tx). The two
+// branches are mirror images of the same curve (see the TICK_*_BELOW /
+// TICK_*_ABOVE pairs above), verified to agree exactly and to land at ~80%
+// of PROJECT_SUPPLY sold at GRADUATION_ETH_THRESHOLD (4.2 ETH), matching the
+// documented graduation design.
+export function previewTokensOut(ethIn: number, projectTokenIsToken0: boolean): number {
+  if (!Number.isFinite(ethIn) || ethIn <= 0) return 0;
+
+  const sqrtPrice = (tick: number) => Math.pow(1.0001, tick / 2);
+
+  if (projectTokenIsToken0) {
+    // Position starts 100% project token (token0) at the lower bound.
+    // Buying adds ETH (token1) to the pool, which pushes price up linearly
+    // in sqrtP: sqrtP_new = sqrtP_old + ethIn / L.
+    const sqrtPa = sqrtPrice(TICK_LOWER_BELOW);
+    const sqrtPb = sqrtPrice(TICK_UPPER_BELOW);
+    const L = (PROJECT_SUPPLY * sqrtPa * sqrtPb) / (sqrtPb - sqrtPa);
+    const sqrtPNew = Math.min(sqrtPa + ethIn / L, sqrtPb);
+    return L * (1 / sqrtPa - 1 / sqrtPNew);
+  }
+
+  // Position starts 100% project token (token1) at the upper bound. Buying
+  // adds ETH (token0) to the pool, which is linear in 1/sqrtP instead:
+  // 1/sqrtP_new = 1/sqrtP_old + ethIn / L.
+  const sqrtPa = sqrtPrice(TICK_LOWER_ABOVE);
+  const sqrtPb = sqrtPrice(TICK_UPPER_ABOVE);
+  const L = PROJECT_SUPPLY / (sqrtPb - sqrtPa);
+  const invSqrtPNew = 1 / sqrtPb + ethIn / L;
+  const sqrtPNew = Math.max(1 / invSqrtPNew, sqrtPa);
+  return L * (sqrtPb - sqrtPNew);
+}
