@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { getQuote, convertQuoteToRoute, executeRoute } from "@lifi/sdk";
+import { getQuote, convertQuoteToRoute, executeRoute, resumeRoute } from "@lifi/sdk";
 import type { LiFiStep, ExtendedChain } from "@lifi/types";
 import type { RouteExtended } from "@lifi/sdk";
 import { lifi } from "@/lib/lifi";
+import { savePendingRoute, clearPendingRoute, isRouteDone } from "@/lib/lifiRoutePersistence";
 
 export interface LifiQuoteParams {
   fromChainId: number;
@@ -54,6 +55,20 @@ export function useLifiQuote() {
     }
   }, []);
 
+  // Shared between a fresh execution and a resumed one — on every update,
+  // both track the live route AND persist it, so the swap survives a reload;
+  // once every step reports DONE, the persisted copy is cleared since
+  // there's nothing left to resume.
+  const handleRouteUpdate = useCallback((r: RouteExtended, onUpdate?: (r: RouteExtended) => void) => {
+    setRoute(r);
+    if (isRouteDone(r)) {
+      clearPendingRoute();
+    } else {
+      savePendingRoute(r);
+    }
+    onUpdate?.(r);
+  }, []);
+
   // executeRoute drives the ENTIRE cross-chain flow itself — approvals,
   // source-chain tx, chain switching, and (for EVM<->EVM) waiting for the
   // destination-chain leg to land — via whichever SDKProvider (EthereumProvider
@@ -66,12 +81,10 @@ export function useLifiQuote() {
     try {
       const initialRoute = convertQuoteToRoute(step);
       const result = await executeRoute(lifi, initialRoute, {
-        updateRouteHook: (r) => {
-          setRoute(r);
-          onUpdate?.(r);
-        },
+        updateRouteHook: (r) => handleRouteUpdate(r, onUpdate),
       });
       setRoute(result);
+      clearPendingRoute();
       return result;
     } catch (e: any) {
       const msg = e?.message ?? "Cross-chain swap failed";
@@ -80,7 +93,30 @@ export function useLifiQuote() {
     } finally {
       setExecuting(false);
     }
-  }, []);
+  }, [handleRouteUpdate]);
+
+  // Picks a route back up after an interrupted execution (tab closed/reloaded
+  // mid-swap) — given the persisted route object itself (see
+  // lib/lifiRoutePersistence.ts), not just an id, since LI.FI's own in-memory
+  // active-route tracking doesn't survive a reload either.
+  const resumeQuote = useCallback(async (persistedRoute: RouteExtended, onUpdate?: (r: RouteExtended) => void) => {
+    setExecuting(true);
+    setError(null);
+    try {
+      const result = await resumeRoute(lifi, persistedRoute, {
+        updateRouteHook: (r) => handleRouteUpdate(r, onUpdate),
+      });
+      setRoute(result);
+      clearPendingRoute();
+      return result;
+    } catch (e: any) {
+      const msg = e?.message ?? "Failed to resume cross-chain swap";
+      setError(msg);
+      throw e;
+    } finally {
+      setExecuting(false);
+    }
+  }, [handleRouteUpdate]);
 
   const reset = useCallback(() => {
     setQuote(null);
@@ -97,6 +133,7 @@ export function useLifiQuote() {
     getSupportedChains,
     fetchQuote,
     executeQuote,
+    resumeQuote,
     reset,
   };
 }

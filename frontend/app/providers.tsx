@@ -26,6 +26,7 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import { chains } from "@/config/chains";
 import { rhWalletTheme } from "@/config/walletTheme";
 import { setConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
+import { SuiWalletProvider } from "@/lib/suiWallet";
 
 // Every feature (swap, stake, create, ...) lives on its own subdomain
 // (swap.hoodxchange.com, stake.hoodxchange.com, ...) via middleware.ts's
@@ -173,7 +174,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <WalletProvider wallets={solanaWallets} autoConnect onError={handleWalletError}>
               <WalletModalProvider>
                 <LifiSolanaWalletSync />
-                {children}
+                <SuiWalletProvider>
+                  {children}
+                </SuiWalletProvider>
                 <SolanaWalletErrorToast error={walletError} onDismiss={() => setWalletError(null)} />
               </WalletModalProvider>
             </WalletProvider>

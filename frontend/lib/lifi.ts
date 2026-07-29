@@ -1,14 +1,18 @@
 // LI.FI cross-chain swap aggregator — headless SDK wiring.
 //
-// Two provider packages bridge LI.FI's execution engine to the wallets this
-// app already manages: EthereumProvider drives EVM steps through wagmi
+// Three provider packages bridge LI.FI's execution engine to the wallets
+// this app already manages: EthereumProvider drives EVM steps through wagmi
 // (getWalletClient/switchChain, same actions used elsewhere in the app),
 // SolanaProvider drives SVM steps through whichever Wallet Standard wallet
 // is currently connected via @solana/wallet-adapter-react (see
 // setConnectedSolanaWalletName below — adapter-react's Adapter isn't the
 // Wallet Standard `Wallet` LI.FI expects, so we resolve the standard wallet
 // by name via @wallet-standard/app's registry instead of handing over the
-// adapter object directly).
+// adapter object directly). SuiProvider drives Sui (Move VM) steps through
+// lib/suiSigner.ts's WalletStandardSuiSigner, which bridges a connected Sui
+// Wallet Standard wallet (tracked via lib/suiWallet.tsx + lib/lifiSuiWallet.ts,
+// the same name+registry-lookup pattern as Solana) into the `Signer` shape
+// LI.FI's Sui provider expects.
 //
 // routeOptions.fee applies an integrator fee to every route LI.FI returns —
 // forwarded automatically on execution, no manual claiming. Capped at 0.25%
@@ -19,11 +23,17 @@
 import { createClient } from "@lifi/sdk";
 import { EthereumProvider } from "@lifi/sdk-provider-ethereum";
 import { SolanaProvider } from "@lifi/sdk-provider-solana";
+import { SuiProvider } from "@lifi/sdk-provider-sui";
+import { SuiJsonRpcClient, getJsonRpcFullnodeUrl } from "@mysten/sui/jsonRpc";
+import { SUI_MAINNET_CHAIN } from "@mysten/wallet-standard";
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet } from "@wallet-standard/base";
 import { getWalletClient, switchChain } from "wagmi/actions";
 import { wagmiConfig } from "@/app/providers";
 import { getConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
+import { getConnectedSuiWallet } from "@/lib/lifiSuiWallet";
+import { WalletStandardSuiSigner } from "@/lib/suiSigner";
+import type { WalletWithSuiFeatures } from "@mysten/wallet-standard";
 
 export const LIFI_PLATFORM_FEE = 0.0025;
 
@@ -33,6 +43,14 @@ function resolveStandardSolanaWallet(): Wallet | undefined {
   return getWallets()
     .get()
     .find((w) => w.name === name);
+}
+
+let suiClient: SuiJsonRpcClient | null = null;
+function getSuiClient(): SuiJsonRpcClient {
+  if (!suiClient) {
+    suiClient = new SuiJsonRpcClient({ url: getJsonRpcFullnodeUrl("mainnet"), network: "mainnet" });
+  }
+  return suiClient;
 }
 
 export const lifi = createClient({
@@ -55,6 +73,18 @@ export const lifi = createClient({
         const wallet = resolveStandardSolanaWallet();
         if (!wallet) throw new Error("No Solana wallet connected");
         return wallet;
+      },
+    }),
+    SuiProvider({
+      getClient: async () => getSuiClient(),
+      getSigner: async () => {
+        const connected = getConnectedSuiWallet();
+        if (!connected) throw new Error("No Sui wallet connected");
+        const wallet = getWallets()
+          .get()
+          .find((w) => w.name === connected.walletName) as WalletWithSuiFeatures | undefined;
+        if (!wallet) throw new Error("No Sui wallet connected");
+        return new WalletStandardSuiSigner(wallet, connected.account, SUI_MAINNET_CHAIN);
       },
     }),
   ],

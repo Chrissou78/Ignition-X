@@ -5,15 +5,19 @@ import { useParams } from "next/navigation";
 import { ArrowUpDown } from "lucide-react";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useSuiWallet } from "@/lib/suiWallet";
 import { parseUnits, formatUnits } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import type { ExtendedChain, Token as LifiToken } from "@lifi/types";
+import type { RouteExtended } from "@lifi/sdk";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, factoryAbi, poolAbi, platformFeeRouterV2Abi, wethAbi } from "@/config/abis";
 import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useLifiQuote } from "@/hooks/useLifiQuote";
+import { loadPendingRoute, clearPendingRoute } from "@/lib/lifiRoutePersistence";
 import { findRoute } from "@/lib/findRoute";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -25,15 +29,18 @@ import { TokenSelector } from "@/components/swap/TokenSelector";
 import { ChainSelect } from "@/components/swap/ChainSelect";
 import { LifiTokenSelect } from "@/components/swap/LifiTokenSelect";
 import { MoonPayBuyPanel } from "@/components/swap/MoonPayBuyPanel";
+import { CrossChainProgress } from "@/components/swap/CrossChainProgress";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 import { formatTokenAmount, formatNumber, formatInputAmount, formatUsd } from "@/lib/format";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
 const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
 
-// LI.FI's own chain id for Solana (not a real EVM chain id) and the address
-// it uses to mean "this chain's native gas token" on any chain, EVM or SVM.
+// LI.FI's own chain ids for Solana and Sui (neither is a real EVM chain id)
+// and the address it uses to mean "this chain's native gas token" on any
+// chain, EVM, SVM, or Move VM.
 const LIFI_SOLANA_CHAIN_ID = 1151111081099710;
+const LIFI_SUI_CHAIN_ID = 9270000000000000;
 const LIFI_NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 // Extra intermediate tokens findRoute() will try as a second hop when no
@@ -74,6 +81,8 @@ export default function SwapPage() {
   // through LI.FI instead of the local pool router, which only knows this
   // chain's own pools. ---
   const { publicKey: solanaPublicKey } = useWallet();
+  const { setVisible: setSolanaModalVisible } = useWalletModal();
+  const suiWallet = useSuiWallet();
   const lifiQuote = useLifiQuote();
   const [fromChainId, setFromChainId] = useState(0);
   const [toChainId, setToChainId] = useState(0);
@@ -82,6 +91,11 @@ export default function SwapPage() {
   const [ccTokenOut, setCcTokenOut] = useState<LifiToken | null>(null);
   const [ccAmountIn, setCcAmountIn] = useState("");
   const [ccStatusText, setCcStatusText] = useState<string | null>(null);
+  const [pendingResumeRoute, setPendingResumeRoute] = useState<RouteExtended | null>(null);
+
+  useEffect(() => {
+    setPendingResumeRoute(loadPendingRoute());
+  }, []);
   const [bridgeNotice, setBridgeNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"swap" | "buy">("swap");
 
@@ -112,8 +126,29 @@ export default function SwapPage() {
   const fromIsHere = !!chainConfig && fromChainId === chainConfig.chainId;
   const toIsHere = !!chainConfig && toChainId === chainConfig.chainId;
 
+  // Resolves whichever wallet actually controls funds on a given LI.FI
+  // chain id — EVM chains all share the one wagmi `address`, but Solana and
+  // Sui are entirely separate wallets/address formats.
+  function resolveWalletAddress(chainId: number): string | undefined {
+    if (chainId === LIFI_SOLANA_CHAIN_ID) return solanaPublicKey?.toBase58();
+    if (chainId === LIFI_SUI_CHAIN_ID) return suiWallet.account?.address;
+    return address;
+  }
+
   const isSolanaSource = fromChainId === LIFI_SOLANA_CHAIN_ID;
-  const crossChainFromAddress = isSolanaSource ? solanaPublicKey?.toBase58() : address;
+  const isSuiSource = fromChainId === LIFI_SUI_CHAIN_ID;
+  const crossChainFromAddress = resolveWalletAddress(fromChainId);
+
+  // LI.FI defaults `toAddress` to `fromAddress` when omitted — fine within
+  // one VM (EVM->EVM), but wrong the moment source and destination are
+  // different address formats (an EVM address isn't valid on Solana/Sui and
+  // vice versa), which is exactly what produced "Invalid toAddress" errors
+  // on EVM<->Solana swaps. Always resolving this explicitly, from whichever
+  // wallet actually controls funds on the DESTINATION chain, is what a
+  // cross-VM swap requires — both wallets need to be connected for those.
+  const isSolanaDest = toChainId === LIFI_SOLANA_CHAIN_ID;
+  const isSuiDest = toChainId === LIFI_SUI_CHAIN_ID;
+  const crossChainToAddress = resolveWalletAddress(toChainId);
 
   const ccParsedAmountIn = useMemo(() => {
     try {
@@ -124,7 +159,7 @@ export default function SwapPage() {
   }, [ccAmountIn, ccTokenIn]);
 
   const handleGetCrossChainQuote = async () => {
-    if (!chainConfig || !crossChainFromAddress) return;
+    if (!chainConfig || !crossChainFromAddress || !crossChainToAddress) return;
 
     // Source can be this chain's own token list (e.g. swapping a Robinhood
     // project token out to another chain) or a foreign chain's LI.FI token
@@ -161,6 +196,7 @@ export default function SwapPage() {
         fromAmount: fromAmountWei.toString(),
         toChainId,
         toTokenAddress: destTokenAddress,
+        toAddress: crossChainToAddress,
         slippage: slippage / 100,
       });
     } catch {
@@ -207,6 +243,50 @@ export default function SwapPage() {
     } catch {
       // surfaced via lifiQuote.error
     }
+  };
+
+  // Picks up a swap that was still in flight when the tab was last closed
+  // or reloaded — see lib/lifiRoutePersistence.ts. Deliberately doesn't
+  // reuse the page's current fromChainId/toChainId/tokenOut state for the
+  // completion messaging below: after a reload those are back to their
+  // defaults and no longer describe what this persisted route actually is,
+  // so everything is read off the resumed route object itself instead.
+  const handleResumeSwap = async () => {
+    if (!chainConfig || !pendingResumeRoute || !nativeEntry) return;
+    setBridgeNotice(null);
+    try {
+      const result = await lifiQuote.resumeQuote(pendingResumeRoute, (r) => {
+        const last = r.steps[r.steps.length - 1];
+        const action = last?.execution?.actions?.[last.execution.actions.length - 1];
+        setCcStatusText(action?.message ?? last?.execution?.status ?? null);
+      });
+
+      const destIsHere = result.toChainId === chainConfig.chainId;
+      if (destIsHere) {
+        const last = result.steps[result.steps.length - 1];
+        const landed = last?.execution?.toAmount ?? result.toAmountMin ?? result.toAmount;
+        if (landed) {
+          setTokenIn(nativeEntry);
+          setAmountIn(formatInputAmount(BigInt(landed), 18, 8));
+        }
+        setFromChainId(chainConfig.chainId);
+        setToChainId(chainConfig.chainId);
+        setBridgeNotice("Bridge complete — ETH has landed in your wallet. Continue below if you meant to swap into a specific token.");
+      } else {
+        const destChainName = lifiChains.find((c) => c.id === result.toChainId)?.name ?? "the destination chain";
+        setBridgeNotice(`Swap complete — ${result.toToken.symbol} landed on ${destChainName}.`);
+      }
+
+      setPendingResumeRoute(null);
+      setCcStatusText(null);
+    } catch {
+      // surfaced via lifiQuote.error
+    }
+  };
+
+  const handleDismissPendingRoute = () => {
+    clearPendingRoute();
+    setPendingResumeRoute(null);
   };
 
   // Only for pool discovery / quoting — Uniswap pools only ever exist against
@@ -538,18 +618,48 @@ export default function SwapPage() {
   };
 
   const flipTokens = () => {
-    const nextIn = tokenOut;
-    const nextOut = tokenIn;
-    setTokenIn(nextIn);
-    setTokenOut(nextOut);
-    if (isWrapPair) {
-      setAmountIn(amountIn);
-    } else if (netOut > 0n && tokenOut) {
-      setAmountIn(formatInputAmount(netOut, tokenOut.decimals, 8));
-    } else {
-      setAmountIn("");
+    if (fromIsHere && toIsHere) {
+      // Pure same-chain flip — unchanged from before the cross-chain rework.
+      const nextIn = tokenOut;
+      const nextOut = tokenIn;
+      setTokenIn(nextIn);
+      setTokenOut(nextOut);
+      if (isWrapPair) {
+        setAmountIn(amountIn);
+      } else if (netOut > 0n && tokenOut) {
+        setAmountIn(formatInputAmount(netOut, tokenOut.decimals, 8));
+      } else {
+        setAmountIn("");
+      }
+      return;
     }
+
+    // At least one side is on LI.FI — swap the two chains, and carry each
+    // side's selected token over to its new position (a Robinhood-local
+    // token stays in tokenIn/tokenOut, a foreign one stays in
+    // ccTokenIn/ccTokenOut). Amounts don't carry over 1:1 across different
+    // chains/tokens/decimals, so they're cleared rather than guessed.
+    const oldFromChainId = fromChainId;
+    const oldToChainId = toChainId;
+    const nextTokenIn = toIsHere ? tokenOut : null;
+    const nextTokenOut = fromIsHere ? tokenIn : null;
+    const nextCcTokenIn = !toIsHere ? ccTokenOut : null;
+    const nextCcTokenOut = !fromIsHere ? ccTokenIn : null;
+
+    setFromChainId(oldToChainId);
+    setToChainId(oldFromChainId);
+    setTokenIn(nextTokenIn);
+    setTokenOut(nextTokenOut);
+    setCcTokenIn(nextCcTokenIn);
+    setCcTokenOut(nextCcTokenOut);
+    setAmountIn("");
+    setCcAmountIn("");
+    lifiQuote.reset();
+    setBridgeNotice(null);
   };
+
+  const fromSideReady = fromIsHere ? !!tokenIn : !!ccTokenIn;
+  const toSideReady = toIsHere ? !!tokenOut : !!ccTokenOut;
 
   const setPercentAmount = (pct: number) => {
     if (!tokenIn || tokenInBalance === 0n) return;
@@ -604,6 +714,25 @@ export default function SwapPage() {
             Buy with card
           </button>
         </div>
+
+        {pendingResumeRoute && (
+          <div className="rounded-panel border border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
+            <p className="text-sm text-amber-300">
+              You have an unfinished cross-chain swap from a previous session
+              ({pendingResumeRoute.fromToken.symbol} → {pendingResumeRoute.toToken.symbol}).
+            </p>
+            <CrossChainProgress route={pendingResumeRoute} />
+            {lifiQuote.error && <p className="text-sm text-red-400">{lifiQuote.error}</p>}
+            <div className="flex gap-2">
+              <Button onClick={handleResumeSwap} disabled={lifiQuote.executing}>
+                {lifiQuote.executing ? ccStatusText || "Resuming..." : "Resume swap"}
+              </Button>
+              <Button variant="ghost" onClick={handleDismissPendingRoute} disabled={lifiQuote.executing}>
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        )}
 
         {tab === "buy" ? (
           <MoonPayBuyPanel onContinueToSwap={handleContinueToSwapFromBuy} />
@@ -665,9 +794,35 @@ export default function SwapPage() {
                 }}
               />
               {!crossChainFromAddress && (
-                <p className="text-xs text-amber-400 mt-2">
-                  {isSolanaSource ? "Connect a Solana wallet to continue." : "Connect your wallet to continue."}
-                </p>
+                isSolanaSource ? (
+                  // RainbowKit's Connect button (in Nav) only ever manages the
+                  // EVM wallet — it has no idea Solana exists, so it can't be
+                  // reused here. The Solana wallet-adapter's own modal (Phantom/
+                  // Solflare, already mounted app-wide via WalletModalProvider in
+                  // providers.tsx) is what actually needs opening instead.
+                  <button
+                    type="button"
+                    onClick={() => setSolanaModalVisible(true)}
+                    className="text-xs text-amber-400 hover:text-amber-300 underline mt-2"
+                  >
+                    Connect a Solana wallet to continue.
+                  </button>
+                ) : isSuiSource ? (
+                  <button
+                    type="button"
+                    onClick={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
+                    disabled={suiWallet.connecting || suiWallet.wallets.length === 0}
+                    className="text-xs text-amber-400 hover:text-amber-300 underline mt-2 disabled:opacity-60"
+                  >
+                    {suiWallet.wallets.length === 0
+                      ? "No Sui-compatible wallet detected (try Phantom)."
+                      : suiWallet.connecting
+                      ? "Connecting..."
+                      : "Connect a Sui wallet to continue."}
+                  </button>
+                ) : (
+                  <p className="text-xs text-amber-400 mt-2">Connect your wallet to continue.</p>
+                )
               )}
             </div>
           ) : (
@@ -713,7 +868,7 @@ export default function SwapPage() {
             <button
               type="button"
               onClick={flipTokens}
-              disabled={useLifi || !tokenIn || !tokenOut}
+              disabled={!fromSideReady || !toSideReady}
               className="bg-bg border border-line rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
@@ -788,9 +943,7 @@ export default function SwapPage() {
             <p className="text-sm text-red-400 mb-4">{lifiQuote.error}</p>
           )}
 
-          {useLifi && ccStatusText && (
-            <p className="text-sm text-muted mb-4">{ccStatusText}</p>
-          )}
+          {useLifi && lifiQuote.route && <CrossChainProgress route={lifiQuote.route} />}
 
           {bridgeNotice && <p className="text-sm text-green-lite mb-4">{bridgeNotice}</p>}
 
@@ -828,6 +981,31 @@ export default function SwapPage() {
             <p className="text-sm text-red-400 mb-4">No route found for this pair — no direct pool and no multi-hop path via WETH/USDG.</p>
           )}
 
+          {useLifi && isSolanaDest && !crossChainToAddress && (
+            <button
+              type="button"
+              onClick={() => setSolanaModalVisible(true)}
+              className="text-xs text-amber-400 hover:text-amber-300 underline mb-2 block"
+            >
+              This destination needs a connected Solana wallet too — connect one to continue.
+            </button>
+          )}
+
+          {useLifi && isSuiDest && !crossChainToAddress && (
+            <button
+              type="button"
+              onClick={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
+              disabled={suiWallet.connecting || suiWallet.wallets.length === 0}
+              className="text-xs text-amber-400 hover:text-amber-300 underline mb-2 block disabled:opacity-60"
+            >
+              {suiWallet.wallets.length === 0
+                ? "This destination needs a Sui-compatible wallet (try Phantom) — none detected."
+                : suiWallet.connecting
+                ? "Connecting..."
+                : "This destination needs a connected Sui wallet too — connect one to continue."}
+            </button>
+          )}
+
           {useLifi ? (
             !lifiQuote.quote ? (
               <Button
@@ -835,6 +1013,7 @@ export default function SwapPage() {
                 disabled={
                   lifiQuote.loading ||
                   !crossChainFromAddress ||
+                  !crossChainToAddress ||
                   (fromIsHere ? parsedAmountIn === 0n : ccParsedAmountIn === 0n) ||
                   (toIsHere ? false : !ccTokenOut)
                 }
