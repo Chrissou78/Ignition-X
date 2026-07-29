@@ -123,7 +123,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     const block = await client.getBlock({ blockNumber: log.blockNumber! });
 
     if (log.eventName === "PositionLocked") {
-      const { positionId } = log.args as any;
+      const { positionId, stakingPool } = log.args as any;
       const { data: launch } = await supabase
         .from("launches")
         .select("id, creator")
@@ -136,11 +136,16 @@ async function indexChain(cfg: (typeof chains)[number]) {
       // route entirely to burn/staking now) — these columns are unused by
       // the frontend today, so we just mirror the launch's own creator
       // instead of the previously-mislabeled stakingPool address.
+      // staking_pool_address IS captured now (from this same event) — it's
+      // used to exclude the pool from get_token_holders(), since it
+      // custodies every staker's tokens collectively and would otherwise
+      // show up as one giant "holder".
       const { error } = await supabase.from("fee_locker_positions").upsert(
         {
           launch_id: launch.id,
           creator_owner: launch.creator,
           creator_recipient: launch.creator,
+          staking_pool_address: getAddress(stakingPool),
         },
         { onConflict: "launch_id" }
       );
@@ -271,10 +276,14 @@ async function indexChain(cfg: (typeof chains)[number]) {
       if (error) console.error(`[${cfg.slug}] swap upsert error:`, error);
     }
 
-    // --- 4. Burn events (ERC20 Transfer to the zero address) ---
-    // ERC20Burnable.burn()/burnFrom() both just call _burn(), which emits a
-    // plain Transfer(from, address(0), amount) — no dedicated Burn event —
-    // so we watch every known project token for transfers into 0x0.
+    // --- 4. Transfers: accurate balance ledger + burn events ---
+    // Watches every ERC20 Transfer on every known project token — not just
+    // burns. Every transfer updates token_balances (see apply_token_transfer
+    // below) so holder balances are exact regardless of whether tokens moved
+    // via a swap, a stake/unstake, a disperse send, or a plain wallet
+    // transfer. Burns are additionally logged to token_burns since
+    // ERC20Burnable.burn()/burnFrom() emit only a plain Transfer(from,
+    // address(0), amount) — no dedicated Burn event.
     //
     // Classification: if `from` is the FeeLocker contract itself, this burn
     // originated inside collectAndDistribute() as the creator's configured
@@ -306,11 +315,29 @@ async function indexChain(cfg: (typeof chains)[number]) {
     for (const log of transferLogs) {
       if (log.eventName !== "Transfer") continue;
       const { from, to, value } = log.args as any;
-      if (getAddress(to) !== zeroAddress) continue;
       if ((value as bigint) === 0n) continue;
 
       const launchId = tokenToLaunchId.get(getAddress(log.address));
       if (!launchId) continue;
+
+      // Every transfer updates the accurate balance ledger — swaps, staking
+      // deposits/withdrawals, disperse sends, plain wallet-to-wallet
+      // transfers, and burns all move real tokens this way, not just DEX
+      // swaps. apply_token_transfer is idempotent (keyed on tx_hash+log_index)
+      // so reprocessing a block range on restart can never double-count.
+      const { error: balanceError } = await supabase.rpc("apply_token_transfer", {
+        p_chain_id: chainRow.id,
+        p_launch_id: launchId,
+        p_token_address: getAddress(log.address),
+        p_from: getAddress(from),
+        p_to: getAddress(to),
+        p_value: (value as bigint).toString(),
+        p_tx_hash: log.transactionHash!,
+        p_log_index: log.logIndex!,
+      });
+      if (balanceError) console.error(`[${cfg.slug}] apply_token_transfer error:`, balanceError);
+
+      if (getAddress(to) !== zeroAddress) continue;
 
       const block = await client.getBlock({ blockNumber: log.blockNumber! });
 

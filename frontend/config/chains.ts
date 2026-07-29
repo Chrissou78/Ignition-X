@@ -58,6 +58,11 @@ export const chains: ChainUiConfig[] = [
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     platformFeeRecipient: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
     isTestnet: false,
+    // Dexscreener indexes this chain under its own slug "robinhood" —
+    // confirmed directly against api.dexscreener.com. Without this set,
+    // useDexPaid's `enabled` check never fires and every token on this
+    // chain reports as unpaid regardless of actual Dexscreener status.
+    dexscreenerSlug: "robinhood",
   },
 
   {

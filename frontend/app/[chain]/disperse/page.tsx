@@ -37,6 +37,18 @@ function stripCsvHeader(lines: string[]): string[] {
   return lines;
 }
 
+// MAX_RECIPIENTS on-chain is 60, but a full 59-recipient disperseToken/
+// disperseEther call comfortably blows past what wallets are willing to
+// estimate gas for — chunking well under the on-chain cap keeps every
+// individual transaction easy to estimate and confirm.
+const CHUNK_SIZE = 30;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
 export default function DisperseTokensPage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
@@ -73,6 +85,8 @@ export default function DisperseTokensPage() {
 
   const rows = useMemo(() => parseRows(raw), [raw]);
   const invalidCount = rows.filter((r) => !r.valid).length;
+  const validRows = useMemo(() => rows.filter((r) => r.valid), [rows]);
+  const batches = useMemo(() => chunk(validRows, CHUNK_SIZE), [validRows]);
 
   const decimals = mode === "token" ? 18 : 18; // TODO: fetch real decimals for the pasted token below
   const tokenDecimalsQuery = useReadContract({
@@ -85,10 +99,8 @@ export default function DisperseTokensPage() {
   const effectiveDecimals = mode === "token" ? (tokenDecimalsQuery.data as number | undefined) ?? 18 : 18;
 
   const totalAmount = useMemo(() => {
-    return rows
-      .filter((r) => r.valid)
-      .reduce((sum, r) => sum + parseUnits(r.amount, effectiveDecimals), 0n);
-  }, [rows, effectiveDecimals]);
+    return validRows.reduce((sum, r) => sum + parseUnits(r.amount, effectiveDecimals), 0n);
+  }, [validRows, effectiveDecimals]);
 
   const feeQuery = useReadContract({
     address: chainConfig?.disperseAddress,
@@ -116,26 +128,74 @@ export default function DisperseTokensPage() {
   const { writeContract, data: txHash, isPending } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
 
-  // DisperseFee accrues its flat fee in-contract instead of forwarding it
-  // inline — claim on every disperse rather than batching, since disperse
-  // is already an infrequent, deliberate action (unlike swap/bridge).
-  useEffect(() => {
-    if (isSuccess && chainConfig) claimDisperseFee(chainConfig);
-  }, [isSuccess, txHash]);
+  // Which action the current txHash belongs to — needed because a single
+  // writeContract/useWaitForTransactionReceipt pair is shared across the
+  // approve step and every disperse batch, so "isSuccess" alone can't tell
+  // them apart.
+  const [action, setAction] = useState<"approve" | "disperse" | null>(null);
+  // Index of the next batch to send. Equal to batches.length once every
+  // batch has confirmed.
+  const [batchIndex, setBatchIndex] = useState(0);
+  const allBatchesSent = batches.length > 0 && batchIndex >= batches.length;
 
-  // allowanceQuery has no watch/refetchInterval, so without this the button
-  // stays stuck on "Approve" forever after a successful approve — the cached
-  // allowance never updates to reflect the new on-chain value even though
-  // the transaction confirmed. Refetch on every confirmed tx (approve OR
-  // disperse) rather than trying to distinguish which one just happened.
+  function sendBatch(index: number) {
+    const batch = batches[index];
+    if (!batch || !chainConfig) return;
+    const recipients = batch.map((r) => r.address);
+    const amounts = batch.map((r) => parseUnits(r.amount, effectiveDecimals));
+    const batchTotal = amounts.reduce((sum, a) => sum + a, 0n);
+
+    setAction("disperse");
+    if (mode === "eth") {
+      writeContract({
+        address: chainConfig.disperseAddress,
+        abi: disperseAbi,
+        functionName: "disperseEther",
+        args: [recipients, amounts],
+        value: batchTotal + fee,
+        chainId: chainConfig.chainId,
+      });
+    } else {
+      writeContract({
+        address: chainConfig.disperseAddress,
+        abi: disperseAbi,
+        functionName: "disperseToken",
+        args: [tokenAddress as `0x${string}`, recipients, amounts],
+        value: fee,
+        chainId: chainConfig.chainId,
+      });
+    }
+  }
+
+  // Fires once per confirmed transaction (isSuccess flips true exactly once
+  // per txHash). Approve just needs the allowance re-read; a disperse batch
+  // needs its fee claimed and, if more batches remain, the next one fired
+  // automatically — this is what turns "60-max-recipients, so split into
+  // several manual transactions" into one click that walks through all of
+  // them on its own.
   useEffect(() => {
-    if (isSuccess) allowanceQuery.refetch();
+    if (!isSuccess) return;
+    if (action === "approve") {
+      allowanceQuery.refetch();
+      setAction(null);
+    } else if (action === "disperse" && chainConfig) {
+      claimDisperseFee(chainConfig);
+      const next = batchIndex + 1;
+      setBatchIndex(next);
+      if (next < batches.length) {
+        sendBatch(next);
+      } else {
+        setAction(null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSuccess, txHash]);
 
   if (!chainConfig) return notFound();
 
   function handleApprove() {
     if (!isAddress(tokenAddress)) return;
+    setAction("approve");
     writeContract({
       address: tokenAddress as `0x${string}`,
       abi: erc20Abi,
@@ -146,29 +206,8 @@ export default function DisperseTokensPage() {
   }
 
   function handleDisperse() {
-    const validRows = rows.filter((r) => r.valid);
-    const recipients = validRows.map((r) => r.address);
-    const amounts = validRows.map((r) => parseUnits(r.amount, effectiveDecimals));
-
-    if (mode === "eth") {
-      writeContract({
-        address: chainConfig!.disperseAddress,
-        abi: disperseAbi,
-        functionName: "disperseEther",
-        args: [recipients, amounts],
-        value: totalAmount + fee,
-        chainId: chainConfig!.chainId,
-      });
-    } else {
-      writeContract({
-        address: chainConfig!.disperseAddress,
-        abi: disperseAbi,
-        functionName: "disperseToken",
-        args: [tokenAddress as `0x${string}`, recipients, amounts],
-        value: fee,
-        chainId: chainConfig!.chainId,
-      });
-    }
+    setBatchIndex(0);
+    sendBatch(0);
   }
 
   return (
@@ -176,11 +215,12 @@ export default function DisperseTokensPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Batch send · one transaction</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Batch send</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Disperse tokens</h1>
           <p className="text-muted text-sm mt-2">
-            Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses in one transaction.
-            A {feeQuery.data !== undefined ? (Number(fee) / 1e18).toFixed(6) : "—"} fee is added on top.
+            Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses.
+            Lists over {CHUNK_SIZE} addresses are sent as multiple transactions automatically, {CHUNK_SIZE} at a time.
+            A {feeQuery.data !== undefined ? (Number(fee) / 1e18).toFixed(6) : "—"} fee is added per transaction.
           </p>
         </div>
 
@@ -230,7 +270,8 @@ export default function DisperseTokensPage() {
           <div className="flex justify-between text-sm mt-3 text-muted">
             <span>{rows.length} lines parsed{invalidCount > 0 ? ` (${invalidCount} invalid)` : ""}</span>
             <span>
-              Total: {formatUnits(totalAmount, effectiveDecimals)} + fee {formatUnits(fee, effectiveDecimals)}
+              Total: {formatUnits(totalAmount, effectiveDecimals)} + fee {formatUnits(fee * BigInt(Math.max(batches.length, 1)), effectiveDecimals)}
+              {batches.length > 1 ? ` (${batches.length} transactions)` : ""}
             </span>
           </div>
 
@@ -244,12 +285,20 @@ export default function DisperseTokensPage() {
                 onClick={handleDisperse}
                 disabled={invalidCount > 0 || rows.length === 0 || isPending || isConfirming}
               >
-                {isPending || isConfirming ? "Sending…" : "Disperse"}
+                {isPending || isConfirming
+                  ? batches.length > 1
+                    ? `Sending batch ${Math.min(batchIndex + 1, batches.length)} of ${batches.length}…`
+                    : "Sending…"
+                  : "Disperse"}
               </Button>
             )}
           </div>
 
-          {isSuccess && <p className="text-green-400 text-sm mt-2">Disperse transaction confirmed.</p>}
+          {isSuccess && allBatchesSent && (
+            <p className="text-green-400 text-sm mt-2">
+              {batches.length > 1 ? `All ${batches.length} batches confirmed.` : "Disperse transaction confirmed."}
+            </p>
+          )}
         </Panel>
       </main>
     </PageChrome>

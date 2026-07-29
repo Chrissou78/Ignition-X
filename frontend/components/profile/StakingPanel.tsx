@@ -3,7 +3,7 @@
 
 import { useMemo, useState } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
-import { parseUnits, formatUnits, zeroAddress } from "viem";
+import { parseUnits, formatUnits, zeroAddress, maxUint256 } from "viem";
 import { Check } from "lucide-react";
 import { erc20Abi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -110,20 +110,34 @@ export function StakingPanel({
   const free = (freeBal as bigint) ?? 0n;
   const wallet = (walletBalance as bigint) ?? 0n;
 
-  // --- Stake / unstake amount input ---
-  const [amountStr, setAmountStr] = useState("");
-  const amount = useMemo(() => {
+  // --- Stake / unstake amounts — separate inputs so a stake attempt never
+  // shows the unstake side's "exceeds unstakeable balance" warning (and
+  // vice versa). They used to share one field, which meant typing an amount
+  // to stake for the first time (free balance still 0) surfaced a scary,
+  // irrelevant "Exceeds unstakeable balance (0 X)" message even though the
+  // Stake button itself was perfectly usable.
+  const [stakeAmountStr, setStakeAmountStr] = useState("");
+  const stakeAmount = useMemo(() => {
     try {
-      return amountStr ? parseUnits(amountStr, decimals) : 0n;
+      return stakeAmountStr ? parseUnits(stakeAmountStr, decimals) : 0n;
     } catch {
       return 0n;
     }
-  }, [amountStr, decimals]);
+  }, [stakeAmountStr, decimals]);
 
-  const exceedsWalletForStake = amount > wallet;
-  const exceedsFreeForUnstake = amount > free;
+  const [unstakeAmountStr, setUnstakeAmountStr] = useState("");
+  const unstakeAmount = useMemo(() => {
+    try {
+      return unstakeAmountStr ? parseUnits(unstakeAmountStr, decimals) : 0n;
+    } catch {
+      return 0n;
+    }
+  }, [unstakeAmountStr, decimals]);
 
-  const needsApproval = hasPool && amount > 0n && !exceedsWalletForStake && (allowance as bigint | undefined ?? 0n) < amount;
+  const exceedsWalletForStake = stakeAmount > wallet;
+  const exceedsFreeForUnstake = unstakeAmount > free;
+
+  const needsApproval = hasPool && stakeAmount > 0n && !exceedsWalletForStake && (allowance as bigint | undefined ?? 0n) < stakeAmount;
 
   const { writeContract: approveStake, data: approveHash, isPending: isApproving } = useWriteContract();
   const { isLoading: isApproveConfirming, isSuccess: approveSucceeded } = useWaitForTransactionReceipt({
@@ -164,15 +178,18 @@ export function StakingPanel({
 
   const handleApprove = () => {
     if (!poolAddress) return;
-    approveStake({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [poolAddress as `0x${string}`, amount], chainId: chain.chainId });
+    // Approve the max uint256 rather than just the currently-typed amount —
+    // one approval covers every future stake, instead of needing a fresh
+    // approve tx (and its own confirmation wait) each time the amount changes.
+    approveStake({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [poolAddress as `0x${string}`, maxUint256], chainId: chain.chainId });
   };
   const handleStake = () => {
-    if (!poolAddress || amount === 0n || exceedsWalletForStake) return;
-    stakeWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "stake", args: [amount], chainId: chain.chainId });
+    if (!poolAddress || stakeAmount === 0n || exceedsWalletForStake) return;
+    stakeWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "stake", args: [stakeAmount], chainId: chain.chainId });
   };
   const handleUnstake = () => {
-    if (!poolAddress || amount === 0n || exceedsFreeForUnstake) return;
-    unstakeWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "unstake", args: [amount], chainId: chain.chainId });
+    if (!poolAddress || unstakeAmount === 0n || exceedsFreeForUnstake) return;
+    unstakeWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "unstake", args: [unstakeAmount], chainId: chain.chainId });
   };
   const handleClaim = () => {
     if (!poolAddress) return;
@@ -233,44 +250,54 @@ export function StakingPanel({
 
       <div className="border-t border-line pt-3">
         <div className="flex justify-between items-baseline mb-1">
-          <label className="text-xs text-muted">Amount to stake / unstake</label>
-          <div className="flex gap-2 text-xs">
-            <button type="button" className="text-gold-lite hover:text-gold" onClick={() => setAmountStr(formatUnits(wallet, decimals))}>
-              Max wallet
-            </button>
-            <button type="button" className="text-gold-lite hover:text-gold" onClick={() => setAmountStr(formatUnits(free, decimals))}>
-              Max unstake
-            </button>
-          </div>
+          <label className="text-xs text-muted">Amount to stake</label>
+          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setStakeAmountStr(formatUnits(wallet, decimals))}>
+            Max wallet
+          </button>
         </div>
         <input
           type="text"
           inputMode="decimal"
-          value={amountStr}
-          onChange={(e) => setAmountStr(e.target.value)}
+          value={stakeAmountStr}
+          onChange={(e) => setStakeAmountStr(e.target.value)}
           placeholder="0.0"
           className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
         />
-        {exceedsWalletForStake && amount > 0n && (
+        {exceedsWalletForStake && stakeAmount > 0n && (
           <p className="text-red-400 text-xs mb-2">Exceeds wallet balance ({formatTokenAmount(wallet, decimals)} {symbol}) — staking will fail.</p>
         )}
-        {exceedsFreeForUnstake && amount > 0n && (
+        {needsApproval ? (
+          <Button variant="ghost" onClick={handleApprove} disabled={isApproving || isApproveConfirming}>
+            {isApproving || isApproveConfirming ? "Approving…" : "Approve"}
+          </Button>
+        ) : (
+          <Button variant="gold" onClick={handleStake} disabled={stakeAmount === 0n || exceedsWalletForStake || isStaking || isStakeConfirming}>
+            {isStaking || isStakeConfirming ? "Staking…" : "Stake"}
+          </Button>
+        )}
+      </div>
+
+      <div className="border-t border-line pt-3">
+        <div className="flex justify-between items-baseline mb-1">
+          <label className="text-xs text-muted">Amount to unstake</label>
+          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setUnstakeAmountStr(formatUnits(free, decimals))}>
+            Max unstake
+          </button>
+        </div>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={unstakeAmountStr}
+          onChange={(e) => setUnstakeAmountStr(e.target.value)}
+          placeholder="0.0"
+          className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
+        />
+        {exceedsFreeForUnstake && unstakeAmount > 0n && (
           <p className="text-red-400 text-xs mb-2">Exceeds unstakeable balance ({formatTokenAmount(free, decimals)} {symbol}).</p>
         )}
-        <div className="flex gap-2">
-          {needsApproval ? (
-            <Button variant="ghost" onClick={handleApprove} disabled={isApproving || isApproveConfirming}>
-              {isApproving || isApproveConfirming ? "Approving…" : "Approve"}
-            </Button>
-          ) : (
-            <Button variant="gold" onClick={handleStake} disabled={amount === 0n || exceedsWalletForStake || isStaking || isStakeConfirming}>
-              {isStaking || isStakeConfirming ? "Staking…" : "Stake"}
-            </Button>
-          )}
-          <Button variant="ghost" onClick={handleUnstake} disabled={amount === 0n || exceedsFreeForUnstake || isUnstaking || isUnstakeConfirming}>
-            {isUnstaking || isUnstakeConfirming ? "Unstaking…" : "Unstake"}
-          </Button>
-        </div>
+        <Button variant="ghost" onClick={handleUnstake} disabled={unstakeAmount === 0n || exceedsFreeForUnstake || isUnstaking || isUnstakeConfirming}>
+          {isUnstaking || isUnstakeConfirming ? "Unstaking…" : "Unstake"}
+        </Button>
       </div>
 
       <div className="border-t border-line pt-3">

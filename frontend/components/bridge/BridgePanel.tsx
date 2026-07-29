@@ -13,6 +13,15 @@ import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 const ROBINHOOD_CHAIN_ID = 4663;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
+// Chains whose native gas token isn't ETH — Across only ever bridges an ETH
+// input into these as the wrapped ERC-20 (symbol "WETH"), never as the
+// chain's own native gas token (confirmed against Across's own
+// available-routes: every route into these chains from an ETH/WETH origin
+// terminates at the same WETH contract, there's no ETH-in/native-gas-out
+// route at all). Matching on the literal symbol "ETH" here always came up
+// empty and surfaced as "can't be routed".
+const NON_ETH_GAS_CHAIN_IDS = new Set([137, 56, 43114]); // Polygon, BSC, Avalanche
+
 // Across's /swap/approval response has no top-level outputAmount — the real
 // final amount (in the destination token's own decimals) lives on whichever
 // step actually terminates the route: steps.destinationSwap when the quote
@@ -198,6 +207,9 @@ export function BridgePanel({
     // user would then have to swap for gas separately.
     if (destinationChainId === ROBINHOOD_CHAIN_ID) wantedSymbol = "ETH";
     if (inputToken.symbol === "USDG" && destinationChainId !== ROBINHOOD_CHAIN_ID) wantedSymbol = "USDC";
+    if (wantedSymbol === "ETH" && destinationChainId !== null && NON_ETH_GAS_CHAIN_IDS.has(destinationChainId)) {
+      wantedSymbol = "WETH";
+    }
     return destinationTokens.find((t) => t.symbol === wantedSymbol);
   }, [inputToken, destinationTokens, destinationChainId]);
 

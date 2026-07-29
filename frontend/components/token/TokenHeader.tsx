@@ -1,10 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, Copy, Check, BadgeCheck } from "lucide-react";
+import { Lock, Copy, Check, BadgeCheck, Wallet } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
+
+// EIP-747 (wallet_watchAsset) — supported by MetaMask and most other
+// injected wallets, not just MetaMask specifically, but that's the request
+// this button is built to satisfy.
+async function addTokenToWallet(params: { address: string; symbol: string; decimals: number; image?: string }) {
+  const ethereum = (window as any).ethereum;
+  if (!ethereum?.request) {
+    throw new Error("No wallet extension detected.");
+  }
+  await ethereum.request({
+    method: "wallet_watchAsset",
+    params: {
+      type: "ERC20",
+      options: {
+        address: params.address,
+        symbol: params.symbol.slice(0, 11), // wallet_watchAsset commonly caps symbol length
+        decimals: params.decimals,
+        image: params.image,
+      },
+    },
+  });
+}
 
 interface Metadata {
   description: string | null;
@@ -44,6 +66,7 @@ export function TokenHeader({
   metadata,
   metadataLoading = false,
   dexPaid = false,
+  decimals = 18,
 }: {
   name: string;
   symbol: string;
@@ -56,13 +79,32 @@ export function TokenHeader({
   metadata: Metadata | null;
   metadataLoading?: boolean;
   dexPaid?: boolean;
+  decimals?: number;
 }) {
   const [copied, setCopied] = useState(false);
+  const [addedToWallet, setAddedToWallet] = useState(false);
+  const [addToWalletError, setAddToWalletError] = useState<string | null>(null);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(tokenAddress);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const handleAddToWallet = async () => {
+    setAddToWalletError(null);
+    try {
+      await addTokenToWallet({
+        address: tokenAddress,
+        symbol,
+        decimals,
+        image: metadata?.logo_url ? withProtocol(metadata.logo_url) : undefined,
+      });
+      setAddedToWallet(true);
+      setTimeout(() => setAddedToWallet(false), 2000);
+    } catch (e: any) {
+      setAddToWalletError(e?.message ?? "Couldn't add token to wallet.");
+    }
   };
 
   const socials = [
@@ -133,7 +175,24 @@ export function TokenHeader({
               </button>
               <span>·</span>
               <span>age {timeAgo(timestamp)}</span>
+              <span>·</span>
+              <button
+                onClick={handleAddToWallet}
+                className="hover:text-green transition-colors inline-flex items-center gap-1"
+                title="Add token to wallet"
+              >
+                {addedToWallet ? (
+                  <>
+                    <Check size={12} /> added
+                  </>
+                ) : (
+                  <>
+                    <Wallet size={12} /> add to wallet
+                  </>
+                )}
+              </button>
             </div>
+            {addToWalletError && <p className="text-red-400 text-xs mt-1">{addToWalletError}</p>}
           </div>
 
           <div className="ml-auto text-right">

@@ -43,11 +43,22 @@ export function useTokenHolders(
     // Channel name now includes instanceId so two components watching the
     // same launchId (e.g. TopHoldersMini + the full Holders tab) each get
     // their own channel instead of colliding on a shared, already-subscribed one.
+    // token_balances is the accurate ledger now (see the 2026-07-29 migration
+    // — built from every ERC20 Transfer, not just swaps), so that's what to
+    // watch for live updates. INSERT covers a wallet's first-ever transfer
+    // for this token, UPDATE covers every balance change after that.
     const channel = supabase
-      .channel(`holders-swaps-${launchId}-${instanceId}`)
+      .channel(`holders-balances-${launchId}-${instanceId}`)
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "swaps", filter: `launch_id=eq.${launchId}` },
+        { event: "INSERT", schema: "public", table: "token_balances", filter: `launch_id=eq.${launchId}` },
+        () => {
+          queryClient.invalidateQueries({ queryKey });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "token_balances", filter: `launch_id=eq.${launchId}` },
         () => {
           queryClient.invalidateQueries({ queryKey });
         }
