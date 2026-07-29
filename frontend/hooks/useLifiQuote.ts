@@ -1,14 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import {
-  getQuote,
-  getTokens,
-  convertQuoteToRoute,
-  executeRoute,
-  getStatus,
-} from "@lifi/sdk";
-import type { LiFiStep, ExtendedChain, Token, StatusResponse } from "@lifi/types";
+import { getQuote, convertQuoteToRoute, executeRoute } from "@lifi/sdk";
+import type { LiFiStep, ExtendedChain } from "@lifi/types";
 import type { RouteExtended } from "@lifi/sdk";
 import { lifi } from "@/lib/lifi";
 
@@ -32,11 +26,6 @@ export function useLifiQuote() {
 
   const getSupportedChains = useCallback(async (): Promise<ExtendedChain[]> => {
     return lifi.getChains();
-  }, []);
-
-  const getChainTokens = useCallback(async (chainId: number): Promise<Token[]> => {
-    const res = await getTokens(lifi, { chains: [chainId] });
-    return res.tokens[chainId] ?? [];
   }, []);
 
   const fetchQuote = useCallback(async (p: LifiQuoteParams) => {
@@ -93,20 +82,6 @@ export function useLifiQuote() {
     }
   }, []);
 
-  // Best-effort direct status check (e.g. after a page reload mid-bridge,
-  // where executeRoute's own in-memory tracking is gone) — bridging/substatus
-  // fields only apply to the cross-chain leg, so bridge is required.
-  const checkStatus = useCallback(
-    async (params: { txHash: string; bridge: string; fromChain: number; toChain?: number }): Promise<StatusResponse | null> => {
-      try {
-        return await getStatus(lifi, params);
-      } catch {
-        return null;
-      }
-    },
-    []
-  );
-
   const reset = useCallback(() => {
     setQuote(null);
     setRoute(null);
@@ -120,10 +95,8 @@ export function useLifiQuote() {
     executing,
     error,
     getSupportedChains,
-    getChainTokens,
     fetchQuote,
     executeQuote,
-    checkStatus,
     reset,
   };
 }

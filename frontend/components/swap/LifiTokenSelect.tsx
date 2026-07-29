@@ -1,0 +1,140 @@
+"use client";
+
+import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
+import type { Token } from "@lifi/types";
+import { useLifiTokenList } from "@/hooks/useLifiTokenList";
+
+function LifiTokenIcon({ token, size = 20 }: { token: Token | null | undefined; size?: number }) {
+  const [errored, setErrored] = useState(false);
+  useEffect(() => setErrored(false), [token?.address]);
+
+  if (!token || errored || !token.logoURI) {
+    return (
+      <div
+        className="rounded-full bg-bg-2 flex items-center justify-center text-[10px] font-bold text-muted shrink-0"
+        style={{ width: size, height: size }}
+      >
+        {token?.symbol?.[0]?.toUpperCase() ?? "?"}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={token.logoURI}
+      onError={() => setErrored(true)}
+      className="rounded-full bg-bg-2 object-cover shrink-0"
+      style={{ width: size, height: size }}
+      alt={token.symbol}
+    />
+  );
+}
+
+export function LifiTokenSelect({
+  chainId,
+  value,
+  onSelect,
+}: {
+  chainId: number | undefined;
+  value: Token | null;
+  onSelect: (t: Token) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuRect, setMenuRect] = useState({ top: 0, left: 0, width: 300 });
+  const { tokens, search, setSearch, isSearching } = useLifiTokenList(chainId);
+
+  useEffect(() => {
+    function onClick(e: MouseEvent) {
+      const target = e.target as Node;
+      const inWrapper = wrapperRef.current?.contains(target);
+      const inMenu = menuRef.current?.contains(target);
+      if (!inWrapper && !inMenu) setOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, []);
+
+  useEffect(() => {
+    if (!open || !triggerRef.current) return;
+    const margin = 16;
+    const update = () => {
+      const rect = triggerRef.current!.getBoundingClientRect();
+      const width = Math.min(300, window.innerWidth - margin * 2);
+      const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+      setMenuRect({ top: rect.bottom + 4, left, width });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open]);
+
+  const handleSelect = (t: Token) => {
+    onSelect(t);
+    setOpen(false);
+    setSearch("");
+  };
+
+  return (
+    <div className="relative inline-flex flex-col items-end" ref={wrapperRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-green font-mono text-sm"
+        disabled={!chainId}
+      >
+        <LifiTokenIcon token={value} size={20} />
+        <span>{value?.symbol ?? "Select"}</span>
+        <span className="text-muted text-xs">▾</span>
+      </button>
+
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          className="fixed z-50 max-h-96 overflow-y-auto rounded-xl border border-line bg-panel shadow-panel p-3 text-left"
+          style={{ top: menuRect.top, left: menuRect.left, width: menuRect.width }}
+        >
+          <input
+            autoFocus
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name or symbol"
+            className="w-full bg-bg-2 border border-line rounded-lg px-3 py-2 text-sm mb-2 outline-none"
+          />
+
+          {isSearching && <p className="text-xs text-muted px-2 py-1">Searching…</p>}
+
+          <div className="space-y-1">
+            {tokens.map((t) => (
+              <button
+                key={t.address}
+                onClick={() => handleSelect(t)}
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-left"
+              >
+                <LifiTokenIcon token={t} size={20} />
+                <div>
+                  <div className="text-sm font-mono">{t.symbol}</div>
+                  <div className="text-xs text-muted">{t.name}</div>
+                </div>
+              </button>
+            ))}
+            {tokens.length === 0 && !isSearching && (
+              <p className="text-xs text-muted p-2">
+                {search.trim().length >= 2 ? "No tokens found." : "Loading tokens…"}
+              </p>
+            )}
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
