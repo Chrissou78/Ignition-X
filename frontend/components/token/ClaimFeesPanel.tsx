@@ -35,17 +35,21 @@ export function ClaimFeesPanel({
     query: { enabled: positionIdBigInt !== undefined },
   });
 
-  // Field order confirmed against FeeLocker.sol tests (22/22 passing):
-  // claimCount, burnCount, totalTokenBurned, totalTokenClaimedToStaking,
-  // totalWethClaimedToStaking, totalWethClaimedToPlatform.
+  // Field order matches FeeLocker.sol's getPositionStats return signature
+  // exactly: totalTokenBurned, burnCount, totalTokenClaimedToStaking,
+  // totalWethClaimedToStaking, totalWethClaimedToPlatform, claimCount.
+  // (The previous mapping here was rotated by one position — every field
+  // except burnCount read from the wrong index. It looked fine for "Total
+  // burned" only because burn and staking amounts are nearly identical
+  // under the default 50/50 split, which masked the shift.)
   const stats = statsRaw
     ? {
-        claimCount: Number((statsRaw as any)[0]),
+        totalTokenBurned: (statsRaw as any)[0] as bigint,
         burnCount: Number((statsRaw as any)[1]),
-        totalTokenBurned: (statsRaw as any)[2] as bigint,
-        totalTokenClaimedToStaking: (statsRaw as any)[3] as bigint,
-        totalWethClaimedToStaking: (statsRaw as any)[4] as bigint,
-        totalWethClaimedToPlatform: (statsRaw as any)[5] as bigint,
+        totalTokenClaimedToStaking: (statsRaw as any)[2] as bigint,
+        totalWethClaimedToStaking: (statsRaw as any)[3] as bigint,
+        totalWethClaimedToPlatform: (statsRaw as any)[4] as bigint,
+        claimCount: Number((statsRaw as any)[5]),
       }
     : null;
 

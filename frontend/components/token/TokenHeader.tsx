@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useAccount, useSwitchChain } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Wallet } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
@@ -58,6 +59,7 @@ export function TokenHeader({
   name,
   symbol,
   tokenAddress,
+  chainId,
   chainName,
   timestamp,
   price,
@@ -71,6 +73,7 @@ export function TokenHeader({
   name: string;
   symbol: string;
   tokenAddress: string;
+  chainId: number;
   chainName: string;
   timestamp: string;
   price: number | null;
@@ -84,6 +87,8 @@ export function TokenHeader({
   const [copied, setCopied] = useState(false);
   const [addedToWallet, setAddedToWallet] = useState(false);
   const [addToWalletError, setAddToWalletError] = useState<string | null>(null);
+  const { chainId: connectedChainId } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(tokenAddress);
@@ -94,6 +99,14 @@ export function TokenHeader({
   const handleAddToWallet = async () => {
     setAddToWalletError(null);
     try {
+      // wallet_watchAsset acts on whichever network the wallet is currently
+      // connected to — it has no chainId param of its own. If the wallet's
+      // sitting on a different network (e.g. Ethereum mainnet, MetaMask's
+      // default), it correctly reports "contract does not exist" since the
+      // token genuinely isn't there. Force the switch first.
+      if (connectedChainId !== chainId) {
+        await switchChainAsync({ chainId });
+      }
       await addTokenToWallet({
         address: tokenAddress,
         symbol,

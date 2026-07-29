@@ -166,6 +166,7 @@ export default function TokenDetailPage() {
               name={token.name}
               symbol={token.symbol}
               tokenAddress={token.token_address}
+              chainId={chainConfig.chainId}
               chainName={chainConfig.name}
               timestamp={token.timestamp}
               price={price}
