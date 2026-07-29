@@ -11,6 +11,7 @@ export interface ChainConfig {
   // instead reads live off the factory itself — see feeClaimer.ts).
   liquidityFeeRouterAddress: `0x${string}`;
   disperseAddress: `0x${string}`;
+  explorerUrl: string;
   confirmations: number;
   startBlock: bigint; // block the factory was deployed at — avoids scanning from genesis
 }
@@ -38,6 +39,7 @@ export const chains: ChainConfig[] = [
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     liquidityFeeRouterAddress: "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
     disperseAddress: "0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361",
+    explorerUrl: "https://robinhoodchain.blockscout.com",
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
   },
@@ -53,6 +55,7 @@ export const chains: ChainConfig[] = [
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     liquidityFeeRouterAddress: "0x8D5b95E3C9cA9D20A0b78992c039E625bB0A17Ae",
     disperseAddress: "0x2f97b69b60c279C0BbaE5682352Dc2610882FB1c",
+    explorerUrl: "https://explorer.testnet.chain.robinhood.com",
     confirmations: 1,
     startBlock: 92309000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
   },

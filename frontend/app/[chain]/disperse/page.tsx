@@ -168,11 +168,15 @@ export default function DisperseTokensPage() {
   }
 
   // Fires once per confirmed transaction (isSuccess flips true exactly once
-  // per txHash). Approve just needs the allowance re-read; a disperse batch
-  // needs its fee claimed and, if more batches remain, the next one fired
-  // automatically — this is what turns "60-max-recipients, so split into
-  // several manual transactions" into one click that walks through all of
-  // them on its own.
+  // per txHash). Approve just needs the allowance re-read. A disperse batch
+  // needs its fee claimed and the index advanced — but the NEXT batch is
+  // deliberately NOT auto-fired from here. Wallet extensions (MetaMask
+  // included) are inconsistent about surfacing a transaction popup for a
+  // wallet_sendTransaction request that isn't tied to a direct, synchronous
+  // user click — auto-chaining from inside this effect meant the first
+  // batch worked (a real click) but later batches could silently never
+  // prompt. Advancing the index here and requiring an explicit "Send next
+  // batch" click keeps every batch tied to its own user gesture.
   useEffect(() => {
     if (!isSuccess) return;
     if (action === "approve") {
@@ -180,13 +184,8 @@ export default function DisperseTokensPage() {
       setAction(null);
     } else if (action === "disperse" && chainConfig) {
       claimDisperseFee(chainConfig);
-      const next = batchIndex + 1;
-      setBatchIndex(next);
-      if (next < batches.length) {
-        sendBatch(next);
-      } else {
-        setAction(null);
-      }
+      setBatchIndex((i) => i + 1);
+      setAction(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSuccess, txHash]);
@@ -206,8 +205,10 @@ export default function DisperseTokensPage() {
   }
 
   function handleDisperse() {
-    setBatchIndex(0);
-    sendBatch(0);
+    // Re-clicking after some batches already completed (batchIndex > 0)
+    // sends the NEXT pending batch, not batch 0 again — the button's own
+    // label/disabled state (below) keys off batchIndex for exactly this.
+    sendBatch(batchIndex);
   }
 
   return (

@@ -4,13 +4,16 @@ import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { ArrowUpDown } from "lucide-react";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { parseUnits, formatUnits } from "viem";
 import { useQuery } from "@tanstack/react-query";
+import type { ExtendedChain, Token as LifiToken } from "@lifi/types";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, factoryAbi, poolAbi, platformFeeRouterV2Abi, wethAbi } from "@/config/abis";
 import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { useLifiQuote } from "@/hooks/useLifiQuote";
 import { findRoute } from "@/lib/findRoute";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -19,11 +22,17 @@ import { Button } from "@/components/ui/Button";
 import { PriceChart } from "@/components/swap/PriceChart";
 import { AdBanner } from "@/components/AdBanner";
 import { TokenSelector } from "@/components/swap/TokenSelector";
+import { MoonPayBuyPanel } from "@/components/swap/MoonPayBuyPanel";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 import { formatTokenAmount, formatNumber, formatInputAmount, formatUsd } from "@/lib/format";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
 const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
+
+// LI.FI's own chain id for Solana (not a real EVM chain id) and the address
+// it uses to mean "this chain's native gas token" on any chain, EVM or SVM.
+const LIFI_SOLANA_CHAIN_ID = 1151111081099710;
+const LIFI_NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 // Extra intermediate tokens findRoute() will try as a second hop when no
 // direct pair exists. WETH is always tried first inside findRoute itself —
@@ -56,6 +65,124 @@ export default function SwapPage() {
   }, [tokenList, nativeEntry, wethEntry]);
 
   const tokenInBalance = useTokenBalance(tokenIn, chainConfig?.chainId);
+
+  // --- Cross-chain (LI.FI) swap-in: "From" defaults to this chain itself
+  // (same-chain mode, everything above/below unchanged); picking any other
+  // LI.FI-supported chain (EVM or Solana) switches the "You pay" panel over
+  // to a LI.FI-sourced token list and quote instead of the local one. ---
+  const { publicKey: solanaPublicKey } = useWallet();
+  const lifiQuote = useLifiQuote();
+  const [fromChainId, setFromChainId] = useState(0);
+  const [lifiChains, setLifiChains] = useState<ExtendedChain[]>([]);
+  const [lifiFromTokens, setLifiFromTokens] = useState<LifiToken[]>([]);
+  const [ccTokenInAddr, setCcTokenInAddr] = useState("");
+  const [ccAmountIn, setCcAmountIn] = useState("");
+  const [ccStatusText, setCcStatusText] = useState<string | null>(null);
+  const [bridgeNotice, setBridgeNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<"swap" | "buy">("swap");
+
+  function handleContinueToSwapFromBuy(purchasedChainId: number) {
+    setTab("swap");
+    setFromChainId(purchasedChainId);
+    lifiQuote.reset();
+    setBridgeNotice(null);
+  }
+
+  useEffect(() => {
+    if (chainConfig && fromChainId === 0) setFromChainId(chainConfig.chainId);
+  }, [chainConfig, fromChainId]);
+
+  useEffect(() => {
+    lifiQuote.getSupportedChains().then(setLifiChains).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const isCrossChain = !!chainConfig && fromChainId !== 0 && fromChainId !== chainConfig.chainId;
+
+  useEffect(() => {
+    if (!isCrossChain) {
+      setLifiFromTokens([]);
+      setCcTokenInAddr("");
+      return;
+    }
+    let cancelled = false;
+    lifiQuote.getChainTokens(fromChainId).then((toks) => {
+      if (cancelled) return;
+      setLifiFromTokens(toks);
+      setCcTokenInAddr((prev) => (prev && toks.some((t) => t.address === prev) ? prev : toks[0]?.address ?? ""));
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCrossChain, fromChainId]);
+
+  const ccTokenIn = lifiFromTokens.find((t) => t.address === ccTokenInAddr) ?? null;
+  const isSolanaSource = fromChainId === LIFI_SOLANA_CHAIN_ID;
+  const crossChainFromAddress = isSolanaSource ? solanaPublicKey?.toBase58() : address;
+
+  const ccParsedAmountIn = useMemo(() => {
+    try {
+      return ccAmountIn && ccTokenIn ? parseUnits(ccAmountIn, ccTokenIn.decimals) : 0n;
+    } catch {
+      return 0n;
+    }
+  }, [ccAmountIn, ccTokenIn]);
+
+  const handleGetCrossChainQuote = async () => {
+    if (!chainConfig || !ccTokenIn || !crossChainFromAddress || ccParsedAmountIn === 0n) return;
+    setBridgeNotice(null);
+    try {
+      await lifiQuote.fetchQuote({
+        fromChainId,
+        fromTokenAddress: ccTokenIn.address,
+        fromAddress: crossChainFromAddress,
+        fromAmount: ccParsedAmountIn.toString(),
+        toChainId: chainConfig.chainId,
+        // LI.FI always lands cross-chain funds as native ETH here — the
+        // deepest-liquidity asset on this chain and the one findRoute()
+        // below already knows how to swap into any project token. Freshly
+        // launched project tokens are too new/illiquid for LI.FI's own
+        // route discovery to find directly, so this two-step handoff
+        // (LI.FI -> ETH -> same-chain router -> project token) is
+        // deliberate, not a fallback.
+        toTokenAddress: LIFI_NATIVE_ADDRESS,
+        slippage: slippage / 100,
+      });
+    } catch {
+      // surfaced via lifiQuote.error
+    }
+  };
+
+  const handleCrossChainSwap = async () => {
+    if (!lifiQuote.quote || !chainConfig || !nativeEntry) return;
+    setBridgeNotice(null);
+    try {
+      const result = await lifiQuote.executeQuote(lifiQuote.quote, (r) => {
+        const last = r.steps[r.steps.length - 1];
+        const action = last?.execution?.actions?.[last.execution.actions.length - 1];
+        setCcStatusText(action?.message ?? last?.execution?.status ?? null);
+      });
+      const last = result.steps[result.steps.length - 1];
+      const landed = last?.execution?.toAmount ?? result.toAmountMin ?? result.toAmount;
+      if (landed) {
+        setTokenIn(nativeEntry);
+        setAmountIn(formatInputAmount(BigInt(landed), 18, 8));
+      }
+      const stillNeedsSecondHop = tokenOut && !tokenOut.isNative;
+      setBridgeNotice(
+        stillNeedsSecondHop
+          ? `Bridge complete — continue below to swap into ${tokenOut!.symbol}.`
+          : "Bridge complete — ETH has landed in your wallet."
+      );
+      setFromChainId(chainConfig.chainId);
+      lifiQuote.reset();
+      setCcAmountIn("");
+      setCcStatusText(null);
+    } catch {
+      // surfaced via lifiQuote.error
+    }
+  };
 
   // Only for pool discovery / quoting — Uniswap pools only ever exist against
   // the real WETH contract, never against our UI's native-ETH placeholder address.
@@ -434,6 +561,29 @@ export default function SwapPage() {
 
         <AdBanner chainId={chainConfig.chainId} />
 
+        <div className="flex justify-center gap-2">
+          <button
+            onClick={() => setTab("swap")}
+            className={`px-4 py-1.5 rounded-full text-sm font-bold border transition-colors ${
+              tab === "swap" ? "border-green text-green-lite bg-green/10" : "border-line text-muted hover:border-green/50"
+            }`}
+          >
+            Swap
+          </button>
+          <button
+            onClick={() => setTab("buy")}
+            className={`px-4 py-1.5 rounded-full text-sm font-bold border transition-colors ${
+              tab === "buy" ? "border-green text-green-lite bg-green/10" : "border-line text-muted hover:border-green/50"
+            }`}
+          >
+            Buy with card
+          </button>
+        </div>
+
+        {tab === "buy" ? (
+          <MoonPayBuyPanel onContinueToSwap={handleContinueToSwapFromBuy} />
+        ) : (
+        <>
         {(!isWrapPair && chartPoolAddress) || slot0 ? (
           <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
             <PriceChart
@@ -452,48 +602,107 @@ export default function SwapPage() {
         ) : null}
 
         <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
-          <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-xs text-muted">You pay</span>
-              <TokenSelector chain={chainConfig} value={tokenIn} onSelect={setTokenIn} />
+          <div className="flex justify-between items-center">
+            <span className="text-xs text-muted">From</span>
+            <select
+              className="text-sm rounded-lg bg-bg/60 border border-line px-2 py-1 text-cream outline-none focus:border-green [&>option]:bg-panel [&>option]:text-cream"
+              value={fromChainId || ""}
+              onChange={(e) => {
+                setFromChainId(Number(e.target.value));
+                lifiQuote.reset();
+                setBridgeNotice(null);
+                setCcAmountIn("");
+              }}
+            >
+              <option value={chainConfig.chainId}>{chainConfig.name} (same-chain)</option>
+              {lifiChains
+                .filter((c) => c.id !== chainConfig.chainId)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {isCrossChain ? (
+            <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs text-muted">You pay</span>
+                <select
+                  className="text-sm rounded-lg bg-bg/60 border border-line px-2 py-1 text-cream outline-none focus:border-green [&>option]:bg-panel [&>option]:text-cream"
+                  value={ccTokenInAddr}
+                  onChange={(e) => {
+                    setCcTokenInAddr(e.target.value);
+                    lifiQuote.reset();
+                  }}
+                >
+                  {lifiFromTokens.map((t) => (
+                    <option key={t.address} value={t.address}>
+                      {t.symbol}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <input
+                className="w-full bg-transparent text-2xl outline-none font-mono"
+                placeholder="0.0"
+                value={ccAmountIn}
+                onChange={(e) => {
+                  setCcAmountIn(e.target.value);
+                  lifiQuote.reset();
+                }}
+              />
+              {!crossChainFromAddress && (
+                <p className="text-xs text-amber-400 mt-2">
+                  {isSolanaSource ? "Connect a Solana wallet to continue." : "Connect your wallet to continue."}
+                </p>
+              )}
             </div>
-            <input
-              className="w-full bg-transparent text-2xl outline-none font-mono"
-              placeholder="0.0"
-              value={amountIn}
-              onChange={(e) => setAmountIn(e.target.value)}
-            />
-            {(usdIn || wrapUsd) && (
-              <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdIn}</div>
-            )}
-            <div className="flex gap-2 mt-2">
-              {[10, 25, 50].map((pct) => (
+          ) : (
+            <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs text-muted">You pay</span>
+                <TokenSelector chain={chainConfig} value={tokenIn} onSelect={setTokenIn} />
+              </div>
+              <input
+                className="w-full bg-transparent text-2xl outline-none font-mono"
+                placeholder="0.0"
+                value={amountIn}
+                onChange={(e) => setAmountIn(e.target.value)}
+              />
+              {(usdIn || wrapUsd) && (
+                <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdIn}</div>
+              )}
+              <div className="flex gap-2 mt-2">
+                {[10, 25, 50].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setPercentAmount(pct)}
+                    disabled={!tokenIn || tokenInBalance === 0n}
+                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                  >
+                    {pct}%
+                  </button>
+                ))}
                 <button
-                  key={pct}
                   type="button"
-                  onClick={() => setPercentAmount(pct)}
+                  onClick={() => setPercentAmount(100)}
                   disabled={!tokenIn || tokenInBalance === 0n}
                   className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
                 >
-                  {pct}%
+                  MAX
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setPercentAmount(100)}
-                disabled={!tokenIn || tokenInBalance === 0n}
-                className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
-              >
-                MAX
-              </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="flex justify-center -my-2 relative z-10">
             <button
               type="button"
               onClick={flipTokens}
-              disabled={!tokenIn || !tokenOut}
+              disabled={isCrossChain || !tokenIn || !tokenOut}
               className="bg-bg border border-line rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
@@ -507,22 +716,49 @@ export default function SwapPage() {
               <TokenSelector chain={chainConfig} value={tokenOut} onSelect={setTokenOut} />
             </div>
             <div className="text-2xl text-muted font-mono">
-              {isWrapPair
+              {isCrossChain
+                ? lifiQuote.quote
+                  ? formatTokenAmount(BigInt(lifiQuote.quote.estimate.toAmount), 18, 6)
+                  : "0.0"
+                : isWrapPair
                 ? (amountIn || "0.0")
                 : (netOut > 0n ? formatTokenAmount(netOut, tokenOut?.decimals ?? 18, 6) : "0.0")}
             </div>
-            {(usdOut || wrapUsd) && (
+            {isCrossChain && (
+              <div className="text-xs text-muted mt-1">
+                {tokenOut?.isNative ? "ETH" : `ETH — then swap into ${tokenOut?.symbol ?? "your token"} below`}
+              </div>
+            )}
+            {!isCrossChain && (usdOut || wrapUsd) && (
               <div className="text-xs text-muted mt-1">{isWrapPair ? wrapUsd : usdOut}</div>
             )}
           </div>
 
           {!isWrapPair && <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>}
 
-          {!isWrapPair && routeLabel && (
+          {isCrossChain && lifiQuote.quote && (
+            <div className="text-xs text-muted mb-4 space-y-0.5">
+              <div>Route: {lifiQuote.quote.toolDetails?.name ?? lifiQuote.quote.tool}</div>
+              <div>Estimated time: ~{lifiQuote.quote.estimate.executionDuration}s</div>
+              <div>Includes the platform's 0.25% fee.</div>
+            </div>
+          )}
+
+          {isCrossChain && lifiQuote.error && (
+            <p className="text-sm text-red-400 mb-4">{lifiQuote.error}</p>
+          )}
+
+          {isCrossChain && ccStatusText && (
+            <p className="text-sm text-muted mb-4">{ccStatusText}</p>
+          )}
+
+          {bridgeNotice && <p className="text-sm text-green-lite mb-4">{bridgeNotice}</p>}
+
+          {!isCrossChain && routeLabel && (
             <p className="text-xs text-green mb-2">Route: {routeLabel}</p>
           )}
 
-          {!isWrapPair && rate !== null && tokenIn && tokenOut && (
+          {!isCrossChain && rate !== null && tokenIn && tokenOut && (
             <p className="text-xs text-muted mb-2">
               1 {tokenIn.symbol} ≈ {formatNumber(rate, 6)} {tokenOut.symbol}
               {usdTokenIn && ` (≈ ${usdTokenIn})`}
@@ -535,7 +771,7 @@ export default function SwapPage() {
             </p>
           )}
 
-          {!isWrapPair && feeBps !== undefined && grossOut > 0n && (
+          {!isCrossChain && !isWrapPair && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>
                 Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
@@ -548,11 +784,24 @@ export default function SwapPage() {
             </div>
           )}
 
-          {!isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && (
+          {!isCrossChain && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && (
             <p className="text-sm text-red-400 mb-4">No route found for this pair — no direct pool and no multi-hop path via WETH/USDG.</p>
           )}
 
-          {isWrapPair ? (
+          {isCrossChain ? (
+            !lifiQuote.quote ? (
+              <Button
+                onClick={handleGetCrossChainQuote}
+                disabled={lifiQuote.loading || ccParsedAmountIn === 0n || !crossChainFromAddress}
+              >
+                {lifiQuote.loading ? "Fetching quote..." : "Get cross-chain quote"}
+              </Button>
+            ) : (
+              <Button onClick={handleCrossChainSwap} disabled={lifiQuote.executing}>
+                {lifiQuote.executing ? ccStatusText || "Bridging..." : "Swap cross-chain"}
+              </Button>
+            )
+          ) : isWrapPair ? (
             <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
               {isPending || isConfirming ? "Processing..." : isWrapping ? "Wrap ETH" : "Unwrap WETH"}
             </Button>
@@ -566,8 +815,10 @@ export default function SwapPage() {
             </Button>
           )}
 
-          {isSuccess && <p className="text-green-lite text-sm mt-3">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"} confirmed.</p>}
+          {!isCrossChain && isSuccess && <p className="text-green-lite text-sm mt-3">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"} confirmed.</p>}
         </div>
+        </>
+        )}
       </main>
     </PageChrome>
   );

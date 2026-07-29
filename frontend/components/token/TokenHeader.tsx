@@ -1,33 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useAccount, useSwitchChain } from "wagmi";
+import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Wallet } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
+import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
-
-// EIP-747 (wallet_watchAsset) — supported by MetaMask and most other
-// injected wallets, not just MetaMask specifically, but that's the request
-// this button is built to satisfy.
-async function addTokenToWallet(params: { address: string; symbol: string; decimals: number; image?: string }) {
-  const ethereum = (window as any).ethereum;
-  if (!ethereum?.request) {
-    throw new Error("No wallet extension detected.");
-  }
-  await ethereum.request({
-    method: "wallet_watchAsset",
-    params: {
-      type: "ERC20",
-      options: {
-        address: params.address,
-        symbol: params.symbol.slice(0, 11), // wallet_watchAsset commonly caps symbol length
-        decimals: params.decimals,
-        image: params.image,
-      },
-    },
-  });
-}
 
 interface Metadata {
   description: string | null;
@@ -43,16 +22,6 @@ interface Metadata {
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
-
-function timeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 }
 
 export function TokenHeader({
@@ -89,6 +58,7 @@ export function TokenHeader({
   const [addToWalletError, setAddToWalletError] = useState<string | null>(null);
   const { chainId: connectedChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
+  const { watchAssetAsync } = useWatchAsset();
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(tokenAddress);
@@ -107,11 +77,22 @@ export function TokenHeader({
       if (connectedChainId !== chainId) {
         await switchChainAsync({ chainId });
       }
-      await addTokenToWallet({
-        address: tokenAddress,
-        symbol,
-        decimals,
-        image: metadata?.logo_url ? withProtocol(metadata.logo_url) : undefined,
+      // wagmi's watchAsset (not a raw window.ethereum.request call) — it
+      // resolves the request through the SAME connector client RainbowKit
+      // actually connected, so it can never target a different wallet than
+      // the one that just switched chains. window.ethereum alone can point
+      // to a different injected extension entirely when more than one is
+      // installed, which was the real bug: the switch would succeed on the
+      // right wallet while the watchAsset call silently hit a different,
+      // still-on-mainnet provider.
+      await watchAssetAsync({
+        type: "ERC20",
+        options: {
+          address: tokenAddress,
+          symbol: symbol.slice(0, 11), // wallet_watchAsset commonly caps symbol length
+          decimals,
+          image: metadata?.logo_url ? withProtocol(metadata.logo_url) : undefined,
+        },
       });
       setAddedToWallet(true);
       setTimeout(() => setAddedToWallet(false), 2000);
@@ -187,7 +168,7 @@ export function TokenHeader({
                 )}
               </button>
               <span>·</span>
-              <span>age {timeAgo(timestamp)}</span>
+              <span>age <TimeAgo iso={timestamp} /></span>
               <span>·</span>
               <button
                 onClick={handleAddToWallet}

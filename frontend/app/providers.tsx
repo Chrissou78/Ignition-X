@@ -25,6 +25,7 @@ import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { chains } from "@/config/chains";
 import { rhWalletTheme } from "@/config/walletTheme";
+import { setConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
 
 // Every feature (swap, stake, create, ...) lives on its own subdomain
 // (swap.hoodxchange.com, stake.hoodxchange.com, ...) via middleware.ts's
@@ -87,6 +88,13 @@ export const wagmiConfig = getDefaultConfig({
   transports: {
     ...Object.fromEntries(walletChains.map((c) => [c.chainId, http(c.rpcUrl)])),
     ...Object.fromEntries(BRIDGE_EXTERNAL_CHAINS.map((c) => [c.id, http()])),
+    // Override mainnet specifically: RainbowKit/wagmi resolve ENS name/avatar
+    // lookups via mainnet regardless of the dApp's active chain, on every
+    // page load. With no explicit URL, http() falls back to viem's built-in
+    // default for chain id 1 (https://eth.merkle.io), which doesn't return
+    // CORS headers for browser-origin requests — every single page hit that
+    // console error. publicnode's endpoint allows browser CORS.
+    [ethereumMainnet.id]: http("https://ethereum-rpc.publicnode.com"),
   },
   storage: createStorage({ storage: crossSubdomainCookieStorage, key: "hoodxchange.wallet" }),
 });
@@ -103,6 +111,19 @@ const SOLANA_RPC_ENDPOINT =
 // on to succeed a moment later — this needs to be inside WalletModalProvider
 // to read `connected`, so it can't just live in Providers alongside the
 // error state itself.
+// lib/lifi.ts's SolanaProvider resolves the Wallet Standard wallet by name
+// at execution time (adapter-react's Adapter object isn't the same shape
+// LI.FI expects) — this keeps that name in sync with whatever's connected.
+function LifiSolanaWalletSync() {
+  const { wallet, connected } = useWallet();
+
+  useEffect(() => {
+    setConnectedSolanaWalletName(connected && wallet ? wallet.adapter.name : null);
+  }, [connected, wallet]);
+
+  return null;
+}
+
 function SolanaWalletErrorToast({ error, onDismiss }: { error: string | null; onDismiss: () => void }) {
   const { connected } = useWallet();
 
@@ -151,6 +172,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
                 the "nothing happens" symptom this fixes. */}
             <WalletProvider wallets={solanaWallets} autoConnect onError={handleWalletError}>
               <WalletModalProvider>
+                <LifiSolanaWalletSync />
                 {children}
                 <SolanaWalletErrorToast error={walletError} onDismiss={() => setWalletError(null)} />
               </WalletModalProvider>

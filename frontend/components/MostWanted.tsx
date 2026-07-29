@@ -4,6 +4,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { TimeAgo } from "@/components/TimeAgo";
 
 export function MostWantedSkeleton() {
   return (
@@ -24,16 +25,6 @@ export function MostWantedSkeleton() {
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
-
-function timeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 }
 
 /// Full-width "king of the hill" bar — the board's top slot, sitting above
@@ -69,7 +60,7 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
 
       <div className="min-w-0 flex-1">
         <div className="text-xs text-muted">
-          created by <b className="text-cream">{shortenAddress(launch.creator)}</b> · {timeAgo(launch.timestamp)} ago
+          created by <b className="text-cream">{shortenAddress(launch.creator)}</b> · <TimeAgo iso={launch.timestamp} /> ago
         </div>
         <div className="font-display font-bold text-xl uppercase tracking-wide truncate mt-0.5">
           {launch.name} <span className="text-green text-base normal-case font-mono">${launch.symbol}</span>

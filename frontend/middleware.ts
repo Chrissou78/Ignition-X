@@ -29,16 +29,6 @@ export function middleware(req: NextRequest) {
   if (ROOT_DOMAINS.includes(hostname)) {
     const segments = pathname.split("/").filter(Boolean);
 
-    // /bridge is chain-agnostic -> bridge.hoodxchange.com, no chain segment ever
-    if (segments[0] === "bridge") {
-      const rest = segments.slice(1);
-      const redirectUrl = new URL(
-        `https://bridge.hoodxchange.com${rest.length ? "/" + rest.join("/") : ""}`,
-        req.url
-      );
-      return NextResponse.redirect(redirectUrl, 308);
-    }
-
     // chain-scoped features -> feature.hoodxchange.com[/chain]/[...rest]
     // segments[0] being a known feature is unambiguous (chain implied as
     // default). Otherwise, segments[0] is only treated as a chain if it's
@@ -73,14 +63,7 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  // Case 2: bridge.hoodxchange.com -> rewrite internally to /bridge, no chain segment
-  if (subdomain === "bridge") {
-    const segments = pathname.split("/").filter(Boolean);
-    const rewritten = `/bridge${segments.length ? "/" + segments.join("/") : ""}`;
-    return NextResponse.rewrite(new URL(rewritten, req.url));
-  }
-
-  // Case 3: chain-scoped feature subdomain -> rewrite internally to /[chain]/[feature]/[...rest]
+  // Case 2: chain-scoped feature subdomain -> rewrite internally to /[chain]/[feature]/[...rest]
   // Only consume the first path segment as a chain slug if it's actually
   // a known one — otherwise it's part of the resource path (e.g. a wallet
   // address on the default chain) and must not be swallowed as a chain.

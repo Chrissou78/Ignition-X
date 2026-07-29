@@ -19,7 +19,7 @@ import { Nav } from "@/components/Nav";
 import { ChainBadge } from "@/components/ChainBadge";
 import { Button } from "@/components/ui/Button";
 import { formatNumber } from "@/lib/format";
-import { featureHref, bridgeHref } from "@/lib/routes";
+import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { AnalyticsModal } from "@/components/AnalyticsModal";
@@ -39,7 +39,7 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature: str
   { icon: Send, title: "Multi-Sender", desc: "Send tokens to multiple wallets in one click.", feature: "disperse" },
   { icon: ArrowLeftRight, title: "Swap", desc: "Swap tokens instantly with low fees.", feature: "swap" },
   { icon: Droplet, title: "LP Pool", desc: "Add or remove liquidity and earn rewards.", feature: "stake" },
-  { icon: Landmark, title: "Bridge", desc: "Bridge assets across chains securely.", feature: "bridge" },
+  { icon: Landmark, title: "Cross-Chain Swap", desc: "Bridge and swap from any chain, straight into any token.", feature: "swap" },
   { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
   { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
 ];
@@ -203,7 +203,7 @@ export default function ChainListingPage() {
               className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-8 max-w-6xl"
             >
               {VALUE_PROPS.map((v) => {
-                const href = v.feature === "board" ? "#board" : v.feature === "bridge" ? bridgeHref(subdomain) : featureHref(v.feature, chainConfig.slug, subdomain);
+                const href = v.feature === "board" ? "#board" : featureHref(v.feature, chainConfig.slug, subdomain);
                 return (
                   <a
                     key={v.title}

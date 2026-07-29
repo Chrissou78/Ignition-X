@@ -10,6 +10,9 @@
   "dependencies": {
     "@across-protocol/contracts": "^5.0.24",
     "@coral-xyz/anchor": "^0.32.1",
+    "@lifi/sdk": "^4.3.0",
+    "@lifi/sdk-provider-ethereum": "^4.0.8",
+    "@lifi/sdk-provider-solana": "^4.0.5",
     "@moonpay/moonpay-react": "^1.10.6",
     "@rainbow-me/rainbowkit": "^2.2.11",
     "@solana/spl-token": "^0.4.15",

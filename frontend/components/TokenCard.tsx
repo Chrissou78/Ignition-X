@@ -8,6 +8,7 @@ import { formatUsd, withProtocol } from "@/lib/format";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { TimeAgo } from "@/components/TimeAgo";
 
 // Mirrors TokenCard's actual shape (70x70 logo, three text lines, footer
 // row, bonding bar) so the board doesn't jump/reflow once real data lands.
@@ -31,16 +32,6 @@ export function TokenCardSkeleton() {
 
 function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
-
-function timeAgo(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 }
 
 function Badge({ launch }: { launch: EnrichedLaunch }) {
@@ -93,7 +84,7 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
 
       <div className="min-w-0 flex-1 flex flex-col">
         <div className="text-[10.5px] text-muted truncate">
-          by <b className="text-cream">{shortenAddress(launch.creator)}</b> · {timeAgo(launch.timestamp)} ago
+          by <b className="text-cream">{shortenAddress(launch.creator)}</b> · <TimeAgo iso={launch.timestamp} /> ago
         </div>
         <div className="font-bold text-[14.5px] truncate">
           {launch.name} <span className="text-muted font-mono text-[11.5px] font-bold">${launch.symbol}</span>

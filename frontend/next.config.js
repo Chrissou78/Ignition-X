@@ -62,9 +62,13 @@ const nextConfig = {
               "frame-ancestors 'none'",
               "img-src 'self' https: data: blob:",
               "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-              "style-src 'self' 'unsafe-inline'",
+              // @solana/wallet-adapter-react-ui's own stylesheet @imports a
+              // Google Fonts CSS file (fonts.googleapis.com), which in turn
+              // references the actual .woff2 files from fonts.gstatic.com —
+              // both need an explicit allowance or the browser blocks them.
+              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "connect-src 'self' https: wss:",
-              "font-src 'self' data:",
+              "font-src 'self' data: https://fonts.gstatic.com",
             ].join("; "),
           },
         ],

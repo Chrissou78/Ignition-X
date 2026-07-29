@@ -10,6 +10,7 @@ import {
 } from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
+import { verifyNewLaunch } from "./verifyContracts.js";
 
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
@@ -64,16 +65,29 @@ async function indexChain(cfg: (typeof chains)[number]) {
     toBlock,
   });
 
+  // Tracks launches genuinely new in this pass (not just re-upserted) so
+  // their LaunchToken/StakingPool can be auto-verified on Blockscout below —
+  // once, the moment they're first seen, not on every reprocess.
+  const freshlyLaunched: { tokenAddress: string; positionId: string; poolAddress: string; name: string; symbol: string }[] = [];
+
   for (const log of launchLogs) {
     if (log.eventName !== "TokenLaunched") continue;
     const { positionId, token, creator, name, symbol, nftTokenId, pool } = log.args as any;
+    const tokenAddress = getAddress(token);
     const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+    const { data: existing } = await supabase
+      .from("launches")
+      .select("id")
+      .eq("chain_id", chainRow.id)
+      .eq("token_address", tokenAddress)
+      .maybeSingle();
 
     const { error } = await supabase.from("launches").upsert(
       {
         chain_id: chainRow.id,
         position_id: (positionId as bigint).toString(),
-        token_address: getAddress(token),
+        token_address: tokenAddress,
         pool_address: getAddress(pool),
         creator: getAddress(creator),
         name,
@@ -84,7 +98,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
         // Matches LaunchFactory's own `token < address(weth)` check exactly —
         // computed here once instead of every client re-deriving it via an RPC call.
-        project_token_is_token0: BigInt(getAddress(token)) < BigInt(getAddress(cfg.wethAddress)),
+        project_token_is_token0: BigInt(tokenAddress) < BigInt(getAddress(cfg.wethAddress)),
       },
       // token_address, not position_id: positionId resets to 0 on every fresh
       // LaunchFactory deploy, so keying on (chain_id, position_id) collides
@@ -95,6 +109,15 @@ async function indexChain(cfg: (typeof chains)[number]) {
       { onConflict: "chain_id,token_address" }
     );
     if (error) console.error(`[${cfg.slug}] launch upsert error:`, error);
+    else if (!existing) {
+      freshlyLaunched.push({
+        tokenAddress,
+        positionId: (positionId as bigint).toString(),
+        poolAddress: getAddress(pool),
+        name,
+        symbol,
+      });
+    }
   }
 
   // --- 2. FeeLocker events ---
@@ -178,6 +201,17 @@ async function indexChain(cfg: (typeof chains)[number]) {
       );
       if (error) console.error(`[${cfg.slug}] fee_collections upsert error:`, error);
     }
+  }
+
+  // Auto-verify each freshly-launched token's LaunchToken + StakingPool on
+  // Blockscout. Fired here (after FeeLocker events are processed, same pass
+  // as the TokenLaunched event that produced it) rather than awaited inline
+  // — verification can take well over a minute between hardhat + Blockscout
+  // round-trips, long enough to stall this chain's polling loop if awaited
+  // directly. Best-effort: verifyNewLaunch already catches its own errors
+  // and just logs them.
+  for (const launch of freshlyLaunched) {
+    verifyNewLaunch(cfg, launch).catch((err) => console.error(`[${cfg.slug}] verifyNewLaunch failed:`, err));
   }
 
   // --- 3. Swap events across every pool discovered so far ---

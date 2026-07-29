@@ -9,7 +9,7 @@ import { getChainConfig } from "@/config/chains";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
-import { bridgeHref, homeHref } from "@/lib/routes";
+import { homeHref } from "@/lib/routes";
 
 export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const { isConnected } = useAccount();
@@ -22,14 +22,15 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   // Every launchpad page is bound to one chain, so the wallet is pulled back
   // to that chain rather than the page following the wallet — otherwise a
-  // wallet left on Arbitrum (e.g. after bridging out) silently makes every
-  // contract read/write on the page target the wrong network.
+  // wallet left on Arbitrum (e.g. after a cross-chain swap) silently makes
+  // every contract read/write on the page target the wrong network.
   //
-  // The bridge is the deliberate exception: it switches networks as part of
-  // its own flow, so forcing it back mid-bridge would fight the user.
+  // Swap is the deliberate exception: its cross-chain mode (via LI.FI)
+  // switches networks as part of its own flow, so forcing it back mid-swap
+  // would fight the user (and the in-flight LI.FI execution itself).
   useEffect(() => {
     if (!isConnected) return;
-    if (subdomain === "bridge" || pathname === "/bridge") return;
+    if (subdomain === "swap" || pathname.includes("/swap")) return;
 
     const target = getChainConfig(activeChainSlug);
     if (!target || chainId === target.chainId) return;
@@ -69,9 +70,6 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {isConnected && subdomain !== "profile" && (
         <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Profile</FeatureLink>
       )}
-      {subdomain !== "bridge" && (
-        <a href={bridgeHref(subdomain)} className="transition-colors hover:text-green">Bridge</a>
-      )}
     </>
   );
 
@@ -102,7 +100,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <ConnectWalletButton size="sm" showNetworkSelector={subdomain === "bridge" || pathname === "/bridge"} />
+          <ConnectWalletButton size="sm" showNetworkSelector={subdomain === "swap" || pathname.includes("/swap")} />
           <button
             className="md:hidden p-2 -mr-2"
             aria-label="Toggle menu"

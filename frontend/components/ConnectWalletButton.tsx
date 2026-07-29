@@ -16,9 +16,10 @@ export function ConnectWalletButton({
 }: {
   size?: keyof typeof SIZES;
   full?: boolean;
-  // Every page but the bridge runs on a single chain (Nav.tsx force-switches
-  // the wallet back to it), so the network button is only useful — and only
-  // shown — on the bridge, where picking the origin chain is the point.
+  // Every page but Swap runs on a single chain (Nav.tsx force-switches the
+  // wallet back to it), so the network button is only useful — and only
+  // shown — on Swap, where its cross-chain mode makes picking the origin
+  // chain the point.
   showNetworkSelector?: boolean;
 }) {
   const { pad, icon } = SIZES[size];

@@ -5,12 +5,14 @@ import { useAccount } from "wagmi";
 import { MoonPayProvider, MoonPayBuyWidget } from "@moonpay/moonpay-react";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
-import { SUPPORTED_EVM_CHAIN_IDS } from "@/components/bridge/BridgePanel";
 
-// Display names for the chains we're willing to offer here — kept in sync
-// with BridgePanel's SUPPORTED_EVM_CHAIN_IDS, since "buy with card" only
-// makes sense for a chain the existing crypto bridge can then move funds
-// on from.
+// Chains worth offering a card purchase on — kept in sync with the LI.FI
+// chains the Swap page's cross-chain mode actually supports, since "buy with
+// card" only makes sense for a chain you can then swap in from.
+export const SUPPORTED_EVM_CHAIN_IDS = new Set([
+  1, 42161, 8453, 10, 137, 56, 43114, 59144, 143,
+]);
+
 const CHAIN_NAMES: Record<number, string> = {
   1: "Ethereum",
   42161: "Arbitrum",
@@ -36,7 +38,7 @@ type MoonPayCurrency = {
 
 type ChainAsset = { code: string; label: string };
 
-export function MoonPayBuyPanel({ onContinueToBridge }: { onContinueToBridge: (chainId: number) => void }) {
+export function MoonPayBuyPanel({ onContinueToSwap }: { onContinueToSwap: (chainId: number) => void }) {
   const { address } = useAccount();
   const apiKey = process.env.NEXT_PUBLIC_MOONPAY_API_KEY;
 
@@ -108,7 +110,7 @@ export function MoonPayBuyPanel({ onContinueToBridge }: { onContinueToBridge: (c
 
   if (!apiKey) {
     return (
-      <div className="max-w-md mx-auto rounded-panel border border-line bg-grad-panel p-6 text-sm text-muted">
+      <div className="rounded-panel border border-line bg-grad-panel p-6 text-sm text-muted">
         Buy-with-card isn't configured yet — set <code className="text-cream">NEXT_PUBLIC_MOONPAY_API_KEY</code> and{" "}
         <code className="text-cream">MOONPAY_SECRET_KEY</code> to enable it.
       </div>
@@ -117,7 +119,7 @@ export function MoonPayBuyPanel({ onContinueToBridge }: { onContinueToBridge: (c
 
   if (!address) {
     return (
-      <div className="max-w-md mx-auto rounded-panel border border-line bg-grad-panel p-6 text-center space-y-3">
+      <div className="rounded-panel border border-line bg-grad-panel p-6 text-center space-y-3">
         <ConnectWalletButton size="lg" full />
         <p className="text-sm text-muted">Connect a wallet to buy crypto with a card.</p>
       </div>
@@ -126,14 +128,14 @@ export function MoonPayBuyPanel({ onContinueToBridge }: { onContinueToBridge: (c
 
   return (
     <MoonPayProvider apiKey={apiKey} debug={process.env.NODE_ENV !== "production"}>
-      <div className="max-w-md mx-auto rounded-panel border border-line bg-grad-panel p-6 space-y-4">
+      <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
         <h2 className="font-display font-bold uppercase tracking-wide text-lg">Buy crypto with a card</h2>
 
         {loadingCurrencies && <p className="text-sm text-muted">Loading available assets…</p>}
         {fetchError && <p className="text-sm text-red-400">Couldn't reach MoonPay: {fetchError}</p>}
 
         {!loadingCurrencies && !fetchError && availableChainIds.length === 0 && (
-          <p className="text-sm text-muted">No MoonPay-supported assets match this bridge's chains right now.</p>
+          <p className="text-sm text-muted">No MoonPay-supported assets available right now.</p>
         )}
 
         {chainId && (
@@ -234,15 +236,15 @@ export function MoonPayBuyPanel({ onContinueToBridge }: { onContinueToBridge: (c
               <div className="rounded-lg bg-bg/60 border border-line p-3 text-sm space-y-2">
                 <p className="text-muted">
                   Finish your purchase in the MoonPay tab — funds land directly in your wallet on{" "}
-                  {CHAIN_NAMES[chainId] ?? "the chosen chain"}. Once they arrive, bridge them to Robinhood Chain:
+                  {CHAIN_NAMES[chainId] ?? "the chosen chain"}. Once they arrive, swap them in from there:
                 </p>
                 {completedFeeUsd !== null && (
                   <p className="text-green-lite">
                     Purchase completed — platform fee charged: ${completedFeeUsd.toFixed(2)}.
                   </p>
                 )}
-                <Button variant="ghost" size="sm" onClick={() => onContinueToBridge(chainId)}>
-                  Continue to bridge
+                <Button variant="ghost" size="sm" onClick={() => onContinueToSwap(chainId)}>
+                  Continue to swap
                 </Button>
               </div>
             )}
