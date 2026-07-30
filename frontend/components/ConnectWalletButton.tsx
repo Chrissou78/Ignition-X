@@ -2,6 +2,7 @@
 
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Wallet } from "lucide-react";
+import { useConnect } from "wagmi";
 
 const SIZES = {
   sm: { pad: "px-3 py-1.5 text-xs gap-1.5", icon: 14 },
@@ -23,6 +24,26 @@ export function ConnectWalletButton({
   showNetworkSelector?: boolean;
 }) {
   const { pad, icon } = SIZES[size];
+  const { connectors, connect } = useConnect();
+
+  // RainbowKit registers two wagmi connectors for a WalletConnect wallet
+  // entry: one with showQrModal:false (its own picker + inline QR screen)
+  // and one with showQrModal:true, flagged via rkDetails.isWalletConnectModalConnector
+  // (the official WalletConnect/Web3Modal popup). Connecting straight
+  // through the latter skips RainbowKit's picker and inline QR entirely —
+  // both are redundant now that WalletConnect is the only wallet option,
+  // and its own modal already covers every WC-compatible wallet via deep
+  // link/QR.
+  const handleConnect = (openConnectModal: () => void) => {
+    const modalConnector = connectors.find(
+      (c) => (c as { rkDetails?: { isWalletConnectModalConnector?: boolean } }).rkDetails?.isWalletConnectModalConnector
+    );
+    if (modalConnector) {
+      connect({ connector: modalConnector });
+    } else {
+      openConnectModal();
+    }
+  };
 
   return (
     <ConnectButton.Custom>
@@ -38,7 +59,7 @@ export function ConnectWalletButton({
           return (
             <button
               type="button"
-              onClick={openConnectModal}
+              onClick={() => handleConnect(openConnectModal)}
               className={`inline-flex items-center justify-center rounded-full font-extrabold text-cream bg-grad-metal border border-green/30 shadow-metalGloss transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 ${pad} ${full ? "w-full" : ""}`}
             >
               <Wallet size={icon} strokeWidth={2.4} />

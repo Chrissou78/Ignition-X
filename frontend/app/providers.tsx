@@ -17,6 +17,7 @@ import {
 } from "viem/chains";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
+import { walletConnectWallet } from "@rainbow-me/rainbowkit/wallets";
 import "@rainbow-me/rainbowkit/styles.css";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
@@ -77,6 +78,13 @@ const walletChains = chains.filter((c) => !c.isTestnet);
 export const wagmiConfig = getDefaultConfig({
   appName: "HoodXchange",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
+  // Only WalletConnect: it opens WalletConnect's own modal (real deep
+  // links + a working pairing QR scannable by any WC-compatible wallet),
+  // covering MetaMask/Rainbow/etc. without going through them individually.
+  // The per-wallet entries (MetaMask, Rainbow, Base) each fell back to
+  // RainbowKit's own inline QR (cuer) when their extension/app wasn't
+  // detected — a QR with no live session behind it once scanned.
+  wallets: [{ groupName: "Wallet", wallets: [walletConnectWallet] }],
   chains: [
     ...walletChains.map((c) => ({
       id: c.chainId,
