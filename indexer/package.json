@@ -4,11 +4,14 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/indexer.ts",
-    "dev": "tsx watch src/indexer.ts"
+    "dev": "tsx watch src/indexer.ts",
+    "bot": "tsx src/telegramBot.ts",
+    "bot:dev": "tsx watch src/telegramBot.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.3",
     "dotenv": "^16.6.1",
+    "grammy": "^1.45.1",
     "viem": "^2.55.1"
   },
   "devDependencies": {

@@ -15,18 +15,23 @@ const nextConfig = {
     return config;
   },
   async headers() {
+    // X-Frame-Options and Content-Security-Policy are NOT set here — they're
+    // set in middleware.ts instead, conditionally per-request (strict DENY/
+    // 'none' everywhere except the swap route, which needs a narrower
+    // Telegram-Mini-App exception). This config's `source` matching only
+    // supports path-to-regexp's `:param(regex)` syntax, not a bare
+    // negative-lookahead "everything except swap" pattern — two header
+    // blocks here that both matched the swap route each contributed their
+    // own Content-Security-Policy header, and browsers INTERSECT multiple
+    // CSP headers for the same directive (strictest wins), so the
+    // swap-specific exception silently never took effect. Setting it once,
+    // per-request, with plain JS conditionals in middleware has no
+    // equivalent ambiguity.
     return [
       {
         // Applies to every route in the app.
         source: "/:path*",
         headers: [
-          {
-            // Blocks the app from being iframed by any other origin —
-            // primary clickjacking defense for a page that triggers wallet
-            // signatures and on-chain transactions.
-            key: "X-Frame-Options",
-            value: "DENY",
-          },
           {
             // Prevents browsers from MIME-sniffing responses into an
             // executable type (e.g. treating an uploaded "image" as HTML/JS).
@@ -50,26 +55,6 @@ const nextConfig = {
             // use for. Trim/extend this list to match what you actually use.
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=(), payment=()",
-          },
-          {
-            // Belt-and-suspenders alongside X-Frame-Options for browsers
-            // that prioritize CSP's frame-ancestors over the older header.
-            // Adjust connect-src/img-src to match your actual RPC
-            // endpoints, Supabase URL, and IPFS/CDN hosts.
-            key: "Content-Security-Policy",
-            value: [
-              "default-src 'self'",
-              "frame-ancestors 'none'",
-              "img-src 'self' https: data: blob:",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-              // @solana/wallet-adapter-react-ui's own stylesheet @imports a
-              // Google Fonts CSS file (fonts.googleapis.com), which in turn
-              // references the actual .woff2 files from fonts.gstatic.com —
-              // both need an explicit allowance or the browser blocks them.
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-              "connect-src 'self' https: wss:",
-              "font-src 'self' data: https://fonts.gstatic.com",
-            ].join("; "),
           },
         ],
       },

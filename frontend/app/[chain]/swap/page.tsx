@@ -2,6 +2,8 @@
 
 import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
+import Script from "next/script";
+import { useTelegramWebApp } from "@/lib/telegram";
 import { ArrowUpDown } from "lucide-react";
 import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -27,6 +29,7 @@ import { PriceChart } from "@/components/swap/PriceChart";
 import { AdBanner } from "@/components/AdBanner";
 import { TokenSelector } from "@/components/swap/TokenSelector";
 import { ChainSelect } from "@/components/swap/ChainSelect";
+import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { LifiTokenSelect } from "@/components/swap/LifiTokenSelect";
 import { MoonPayBuyPanel } from "@/components/swap/MoonPayBuyPanel";
 import { CrossChainProgress } from "@/components/swap/CrossChainProgress";
@@ -55,6 +58,7 @@ const HUB_TOKENS: Record<string, `0x${string}`[]> = {
 export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(chain);
+  const { isTelegram } = useTelegramWebApp();
   const { address } = useAccount();
   const { slippage, setSlippage } = useSlippage();
   const { tokens: tokenList } = useTokenList(chainConfig);
@@ -700,19 +704,40 @@ export default function SwapPage() {
 
   return (
     <PageChrome>
-      <Nav activeChainSlug={chainConfig.slug} />
-      <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-4">
-        <div className="text-center mb-2">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Trade instantly</div>
-          <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
-            {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}
-          </h1>
-          <p className="text-muted text-sm mt-2">
-            Best route across every pool, wrap/unwrap and multi-hop handled automatically.
-          </p>
-        </div>
+      {/* Always present but inert outside a real Telegram launch — the
+          script just defines window.Telegram.WebApp with an empty initData,
+          which useTelegramWebApp() checks for. Safe/no-op on every other
+          page this component's swap route isn't used from. */}
+      {/* afterInteractive, not beforeInteractive — the SDK mutates
+          document.documentElement's inline style (--tg-viewport-height CSS
+          vars) as soon as it runs, and beforeInteractive ran it early enough
+          to land before hydration finished, so the server-rendered <html>
+          (no such attribute) mismatched the client's mid-hydration DOM.
+          afterInteractive defers it until after hydration completes. */}
+      <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" />
+      {!isTelegram && <Nav activeChainSlug={chainConfig.slug} />}
+      <main className={`max-w-3xl mx-auto px-4 pb-16 space-y-4 ${isTelegram ? "pt-4" : "pt-28"}`}>
+        {/* Nav is hidden entirely inside a Telegram Mini App (see below),
+            which is otherwise the ONLY place Connect lives on this page. */}
+        {isTelegram && (
+          <div className="flex justify-end">
+            <ConnectWalletButton size="sm" showNetworkSelector />
+          </div>
+        )}
 
-        <AdBanner chainId={chainConfig.chainId} />
+        {!isTelegram && (
+          <div className="text-center mb-2">
+            <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Trade instantly</div>
+            <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
+              {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}
+            </h1>
+            <p className="text-muted text-sm mt-2">
+              Best route across every pool, wrap/unwrap and multi-hop handled automatically.
+            </p>
+          </div>
+        )}
+
+        {!isTelegram && <AdBanner chainId={chainConfig.chainId} />}
 
         <div className="flex justify-center gap-2">
           <button

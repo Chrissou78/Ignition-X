@@ -19,6 +19,51 @@ const ROOT_DOMAINS = ["hoodxchange.com", "www.hoodxchange.com"];
 // robinhood-testnet intentionally, since it's a real routable chain).
 const KNOWN_CHAIN_SLUGS = new Set(chains.map((c) => c.slug));
 
+// X-Frame-Options/CSP frame-ancestors live here rather than next.config.js's
+// headers() — that config only supports path-to-regexp's `:param(regex)`
+// syntax, not a bare negative-lookahead "everything except swap" pattern
+// the way this file's own matcher (below) can. Two next.config.js header
+// blocks whose `source` both matched the swap route were each contributing
+// a separate Content-Security-Policy header; browsers INTERSECT multiple
+// CSP headers for the same directive (strictest wins), so the swap-specific
+// exception was silently never taking effect — confirmed by inspecting the
+// actual response headers. Setting it here, once, per-request, with plain
+// JS conditionals, has no equivalent ambiguity.
+const CSP_DIRECTIVES = (frameAncestors: string) =>
+  [
+    "default-src 'self'",
+    `frame-ancestors ${frameAncestors}`,
+    "img-src 'self' https: data: blob:",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org",
+    // @solana/wallet-adapter-react-ui's own stylesheet @imports a Google
+    // Fonts CSS file, which in turn references the actual .woff2 files
+    // from fonts.gstatic.com — both need an explicit allowance.
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "connect-src 'self' https: wss:",
+    "font-src 'self' data: https://fonts.gstatic.com",
+  ].join("; ");
+
+function applyFrameHeaders(response: NextResponse, subdomain: string): NextResponse {
+  // Only the swap route is embeddable — as a Telegram Mini App, Telegram's
+  // own webview loads it in an iframe, so the site-wide DENY would
+  // otherwise block the bot entirely. Every other route keeps the strict
+  // default (primary clickjacking defense for pages that trigger wallet
+  // signatures/on-chain transactions).
+  if (subdomain === "swap") {
+    response.headers.set(
+      "Content-Security-Policy",
+      CSP_DIRECTIVES("'self' https://web.telegram.org https://*.telegram.org")
+    );
+    // Deliberately no X-Frame-Options here — it has no multi-origin form
+    // (only DENY/SAMEORIGIN), and modern browsers prioritize CSP's
+    // frame-ancestors over it anyway.
+  } else {
+    response.headers.set("X-Frame-Options", "DENY");
+    response.headers.set("Content-Security-Policy", CSP_DIRECTIVES("'none'"));
+  }
+  return response;
+}
+
 export function middleware(req: NextRequest) {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
@@ -73,10 +118,10 @@ export function middleware(req: NextRequest) {
     const chain = firstIsChain ? segments[0] : DEFAULT_CHAIN;
     const rest = firstIsChain ? segments.slice(1) : segments;
     const rewritten = `/${chain}/${CHAIN_FEATURES[subdomain]}${rest.length ? "/" + rest.join("/") : ""}`;
-    return NextResponse.rewrite(new URL(rewritten, req.url));
+    return applyFrameHeaders(NextResponse.rewrite(new URL(rewritten, req.url)), subdomain);
   }
 
-  return NextResponse.next();
+  return applyFrameHeaders(NextResponse.next(), subdomain);
 }
 
 export const config = {
