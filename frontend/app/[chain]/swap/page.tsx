@@ -135,6 +135,28 @@ export default function SwapPage() {
   const fromIsHere = !!chainConfig && fromChainId === chainConfig.chainId;
   const toIsHere = !!chainConfig && toChainId === chainConfig.chainId;
 
+  // Sui <-> this chain has zero route candidates in either direction on
+  // LI.FI (confirmed live: plain /quote AND the broader /advanced/routes
+  // search both return nothing, not just filtered-out candidates) — Solana
+  // works fine both ways, and Solana<->Sui works both ways too, so Sui is
+  // only ever a dead end specifically against this chain. Hiding it here
+  // stops that specific pairing from being selectable at all instead of
+  // surfacing a "no available quotes" error after the user's already typed
+  // an amount and waited for a quote.
+  const fromChainOptions = useMemo(() => {
+    if (!chainConfig) return lifiChains;
+    if (toChainId === chainConfig.chainId) return lifiChains.filter((c) => c.id !== LIFI_SUI_CHAIN_ID);
+    if (toChainId === LIFI_SUI_CHAIN_ID) return lifiChains.filter((c) => c.id !== chainConfig.chainId);
+    return lifiChains;
+  }, [lifiChains, toChainId, chainConfig]);
+
+  const toChainOptions = useMemo(() => {
+    if (!chainConfig) return lifiChains;
+    if (fromChainId === chainConfig.chainId) return lifiChains.filter((c) => c.id !== LIFI_SUI_CHAIN_ID);
+    if (fromChainId === LIFI_SUI_CHAIN_ID) return lifiChains.filter((c) => c.id !== chainConfig.chainId);
+    return lifiChains;
+  }, [lifiChains, fromChainId, chainConfig]);
+
   // Resolves whichever wallet actually controls funds on a given LI.FI
   // chain id — EVM chains all share the one wagmi `address`, but Solana and
   // Sui are entirely separate wallets/address formats.
@@ -903,7 +925,7 @@ export default function SwapPage() {
           <div className="flex justify-between items-center">
             <span className="text-xs text-muted">From</span>
             <ChainSelect
-              chains={lifiChains}
+              chains={fromChainOptions}
               value={lifiChains.find((c) => c.id === fromChainId)}
               onSelect={(c) => {
                 setFromChainId(c.id);
@@ -1049,7 +1071,7 @@ export default function SwapPage() {
           <div className="flex justify-between items-center">
             <span className="text-xs text-muted">To</span>
             <ChainSelect
-              chains={lifiChains}
+              chains={toChainOptions}
               value={lifiChains.find((c) => c.id === toChainId)}
               onSelect={(c) => {
                 setToChainId(c.id);
