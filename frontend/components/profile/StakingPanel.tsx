@@ -168,18 +168,28 @@ export function StakingPanel({
     query: { enabled: !!claimHash },
   });
 
+  // The parent's own summary (wallet balance / staked amount, e.g. the
+  // profile page's one-line row before this panel is expanded) is driven by
+  // an off-chain indexer, not these direct contract reads — it polls every
+  // ~8s, so a single onChange() called the instant a tx confirms usually
+  // fires before the indexer has even seen that block yet and just re-reads
+  // the same stale row. Retrying over the next ~30s gives it a real chance
+  // to catch up without requiring a manual page reload.
+  const RETRY_DELAYS_MS = [3000, 8000, 15000, 25000];
+  const scheduleParentRefresh = () => {
+    onChange?.();
+    for (const delay of RETRY_DELAYS_MS) {
+      setTimeout(() => onChange?.(), delay);
+    }
+  };
+
   const refetchAll = () => {
     refetchInfo();
     refetchPending();
     refetchFree();
     refetchWalletBalance();
     refetchAllowance();
-    // The parent's own summary (wallet balance / staked amount, e.g. the
-    // profile page's one-line row before this panel is expanded) is driven
-    // by an off-chain indexer, not these direct contract reads — it can lag
-    // a few seconds behind this tx confirming, same as it would on a manual
-    // page reload right after staking.
-    onChange?.();
+    scheduleParentRefresh();
   };
 
   // Clearing the typed amount alongside the refetch matters: leaving e.g.
