@@ -1,11 +1,40 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { getQuote, convertQuoteToRoute, executeRoute, resumeRoute } from "@lifi/sdk";
-import type { LiFiStep, ExtendedChain } from "@lifi/types";
+import { getQuote, getRoutes, convertQuoteToRoute, executeRoute, resumeRoute } from "@lifi/sdk";
+import type { LiFiStep, ExtendedChain, Route } from "@lifi/types";
 import type { RouteExtended } from "@lifi/sdk";
 import { lifi } from "@/lib/lifi";
 import { savePendingRoute, clearPendingRoute, isRouteDone } from "@/lib/lifiRoutePersistence";
+
+// getQuote (the single-quote endpoint) has no way to pass allowSwitchChain,
+// so any route requiring a signature on the destination chain — e.g.
+// Mayan's Sui bridges (mayanMCTP/mayanFastMCTP) — gets silently excluded
+// server-side and getQuote comes back "No available quotes" even though a
+// real route exists. Confirmed live against LI.FI's API: the exact same
+// Sui->Ethereum/Solana transfer that 404s via /quote returns real routes
+// via /advanced/routes with allowSwitchChain:true. Only the broader routes
+// search supports that option, so this is a genuine fallback, not a retry.
+function routeToDisplayStep(route: Route): LiFiStep {
+  const first = route.steps[0];
+  const totalDuration = route.steps.reduce((sum, s) => sum + (s.estimate?.executionDuration ?? 0), 0);
+  const multiStep = route.steps.length > 1;
+  return {
+    ...first,
+    tool: multiStep ? "multi-step" : first.tool,
+    toolDetails: multiStep
+      ? { key: "multi-step", name: route.steps.map((s) => s.toolDetails?.name ?? s.tool).join(" → "), logoURI: first.toolDetails.logoURI }
+      : first.toolDetails,
+    estimate: {
+      ...first.estimate,
+      fromAmountUSD: route.fromAmountUSD,
+      toAmount: route.toAmount,
+      toAmountMin: route.toAmountMin,
+      toAmountUSD: route.toAmountUSD,
+      executionDuration: totalDuration || first.estimate.executionDuration,
+    },
+  };
+}
 
 export interface LifiQuoteParams {
   fromChainId: number;
@@ -20,6 +49,11 @@ export interface LifiQuoteParams {
 
 export function useLifiQuote() {
   const [quote, setQuote] = useState<LiFiStep | null>(null);
+  // Only set when `quote` came from the getRoutes fallback below — the real
+  // (possibly multi-step) Route it was derived from, already Route-shaped
+  // and directly executable, unlike a single quote step which still needs
+  // convertQuoteToRoute's single-step wrapping.
+  const [quoteRoute, setQuoteRoute] = useState<Route | null>(null);
   const [route, setRoute] = useState<RouteExtended | null>(null);
   const [loading, setLoading] = useState(false);
   const [executing, setExecuting] = useState(false);
@@ -32,6 +66,7 @@ export function useLifiQuote() {
   const fetchQuote = useCallback(async (p: LifiQuoteParams) => {
     setLoading(true);
     setError(null);
+    setQuoteRoute(null);
     try {
       const step = await getQuote(lifi, {
         fromChain: p.fromChainId,
@@ -46,10 +81,29 @@ export function useLifiQuote() {
       setQuote(step);
       return step;
     } catch (e: any) {
-      const msg = e?.message ?? "Failed to fetch cross-chain quote";
-      setError(msg);
-      setQuote(null);
-      throw e;
+      try {
+        const { routes } = await getRoutes(lifi, {
+          fromChainId: p.fromChainId,
+          fromAmount: p.fromAmount,
+          fromTokenAddress: p.fromTokenAddress,
+          fromAddress: p.fromAddress,
+          toChainId: p.toChainId,
+          toTokenAddress: p.toTokenAddress,
+          toAddress: p.toAddress,
+          options: { slippage: p.slippage, allowSwitchChain: true },
+        });
+        const best = routes[0];
+        if (!best) throw e;
+        const displayStep = routeToDisplayStep(best);
+        setQuote(displayStep);
+        setQuoteRoute(best);
+        return displayStep;
+      } catch {
+        const msg = e?.message ?? "Failed to fetch cross-chain quote";
+        setError(msg);
+        setQuote(null);
+        throw e;
+      }
     } finally {
       setLoading(false);
     }
@@ -79,7 +133,11 @@ export function useLifiQuote() {
     setExecuting(true);
     setError(null);
     try {
-      const initialRoute = convertQuoteToRoute(step);
+      // quoteRoute (already Route-shaped, possibly multiple real steps) is
+      // only set alongside `quote` by the getRoutes fallback in fetchQuote —
+      // convertQuoteToRoute would collapse it back down to a single step
+      // (the display-only pseudo-step), silently dropping any second leg.
+      const initialRoute = quoteRoute ?? convertQuoteToRoute(step);
       const result = await executeRoute(lifi, initialRoute, {
         updateRouteHook: (r) => handleRouteUpdate(r, onUpdate),
       });
@@ -93,7 +151,7 @@ export function useLifiQuote() {
     } finally {
       setExecuting(false);
     }
-  }, [handleRouteUpdate]);
+  }, [handleRouteUpdate, quoteRoute]);
 
   // Picks a route back up after an interrupted execution (tab closed/reloaded
   // mid-swap) — given the persisted route object itself (see
@@ -120,6 +178,7 @@ export function useLifiQuote() {
 
   const reset = useCallback(() => {
     setQuote(null);
+    setQuoteRoute(null);
     setRoute(null);
     setError(null);
   }, []);
