@@ -16,40 +16,55 @@ export interface TradeRow {
   timestamp: string;
 }
 
-export function useTradesHistory(
-  launchId: number | undefined,
-  projectTokenIsToken0: boolean,
-  limit = 50
-) {
+// PostgREST's own per-request row cap (Supabase's default db-max-rows) —
+// pages of this size are fetched in a loop until exhausted, so the trade
+// list isn't capped at any fixed count.
+const PAGE_SIZE = 1000;
+
+async function fetchAll<T>(
+  table: string,
+  select: string,
+  launchId: number,
+  extra?: (q: any) => any
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    let q = supabase.from(table).select(select).eq("launch_id", launchId).order("timestamp", { ascending: false });
+    if (extra) q = extra(q);
+    const { data, error } = await q.range(offset, offset + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
+export function useTradesHistory(launchId: number | undefined, projectTokenIsToken0: boolean) {
   const queryClient = useQueryClient();
   const instanceId = useId();
-  const queryKey = ["trades", launchId, projectTokenIsToken0, limit];
+  const queryKey = ["trades", launchId, projectTokenIsToken0];
 
   const query = useQuery<TradeRow[]>({
     queryKey,
     enabled: launchId !== undefined,
     queryFn: async () => {
-      const [{ data: swaps, error: swapsError }, { data: burns, error: burnsError }] = await Promise.all([
-        supabase
-          .from("swaps")
-          .select("wallet, amount0, amount1, tx_hash, timestamp")
-          .eq("launch_id", launchId)
+      const [swaps, burns] = await Promise.all([
+        fetchAll<{ wallet: string | null; amount0: string; amount1: string; tx_hash: string; timestamp: string }>(
+          "swaps",
+          "wallet, amount0, amount1, tx_hash, timestamp",
+          launchId as number,
           // Router-internal fee liquidations aren't trades — they're the
           // platform selling its in-kind fee cut for WETH, same tx as a real
           // swap. Excluded here rather than at display time so they can never
-          // leak into a count/limit.
-          .eq("is_fee_liquidation", false)
-          .order("timestamp", { ascending: false })
-          .limit(limit),
-        supabase
-          .from("token_burns")
-          .select("burner, amount, source, tx_hash, timestamp")
-          .eq("launch_id", launchId)
-          .order("timestamp", { ascending: false })
-          .limit(limit),
+          // leak into a count.
+          (q) => q.eq("is_fee_liquidation", false)
+        ),
+        fetchAll<{ burner: string; amount: string; source: "spontaneous" | "auto_claim"; tx_hash: string; timestamp: string }>(
+          "token_burns",
+          "burner, amount, source, tx_hash, timestamp",
+          launchId as number
+        ),
       ]);
-      if (swapsError) throw swapsError;
-      if (burnsError) throw burnsError;
 
       const swapRows: TradeRow[] = (swaps ?? [])
         .filter((s) => s.wallet)
@@ -78,9 +93,9 @@ export function useTradesHistory(
         timestamp: b.timestamp,
       }));
 
-      return [...swapRows, ...burnRows]
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-        .slice(0, limit);
+      return [...swapRows, ...burnRows].sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      );
     },
   });
 
@@ -98,7 +113,7 @@ export function useTradesHistory(
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [launchId, projectTokenIsToken0, limit, instanceId]);
+  }, [launchId, projectTokenIsToken0, instanceId]);
 
   return query;
 }

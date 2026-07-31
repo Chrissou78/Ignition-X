@@ -1,8 +1,8 @@
 // components/token/TradesTable.tsx
 "use client";
 
-import { useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ExternalLink, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTradesHistory } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
@@ -19,6 +19,8 @@ function shortAddr(addr: string | null | undefined) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
+const PAGE_SIZE = 50;
+
 export function TradesTable({
   chain,
   launchId,
@@ -32,28 +34,45 @@ export function TradesTable({
 }) {
   const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
   const [hideMicro, setHideMicro] = useState(true);
+  const [page, setPage] = useState(0);
+
+  // Toggling the filter (or the underlying trade list itself refreshing)
+  // can easily leave `page` pointing past the new, shorter result set —
+  // reset back to the first page rather than render an empty page.
+  useEffect(() => {
+    setPage(0);
+  }, [hideMicro, launchId]);
 
   if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
 
   // Burns have no ETH leg (ethAmount === null) — always kept regardless of
   // the toggle, only actual swaps get judged against the dust threshold.
-  const visibleTrades = hideMicro
+  const filteredTrades = hideMicro
     ? trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD)
     : trades;
-  const hiddenCount = trades.length - visibleTrades.length;
+  const hiddenCount = trades.length - filteredTrades.length;
+
+  const pageCount = Math.max(1, Math.ceil(filteredTrades.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const visibleTrades = filteredTrades.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
 
   return (
     <div>
-      <label className="flex items-center justify-end gap-1.5 mb-2 text-xs text-muted cursor-pointer select-none">
-        <input
-          type="checkbox"
-          checked={hideMicro}
-          onChange={(e) => setHideMicro(e.target.checked)}
-          className="accent-green"
-        />
-        Hide micro trades{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
-      </label>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs text-muted">
+          {filteredTrades.length.toLocaleString()} trade{filteredTrades.length === 1 ? "" : "s"}
+        </span>
+        <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={hideMicro}
+            onChange={(e) => setHideMicro(e.target.checked)}
+            className="accent-green"
+          />
+          Hide micro trades{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
+        </label>
+      </div>
       <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-muted text-xs border-b border-line">
@@ -92,6 +111,30 @@ export function TradesTable({
         ))}
       </tbody>
       </table>
+
+      {pageCount > 1 && (
+        <div className="flex items-center justify-between mt-3 text-xs text-muted">
+          <button
+            type="button"
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={currentPage === 0}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
+          >
+            <ChevronLeft size={13} /> Prev
+          </button>
+          <span>
+            Page {currentPage + 1} of {pageCount}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            disabled={currentPage === pageCount - 1}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
+          >
+            Next <ChevronRight size={13} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
