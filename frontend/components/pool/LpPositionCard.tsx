@@ -6,6 +6,7 @@ import { factoryAbi, poolAbi, positionManagerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { tickToPrice, ratioToHumanPrice } from "@/lib/uniswapV4";
 import { formatTokenAmount, formatNumber } from "@/lib/format";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { Button } from "@/components/ui/Button";
 import type { LpPosition } from "@/hooks/useLpPositions";
 
@@ -20,6 +21,7 @@ export function LpPositionCard({
   decimals1,
   wethIsToken0,
   projectSymbol,
+  wethUsdPrice,
   onCollected,
 }: {
   chain: ChainUiConfig;
@@ -30,6 +32,9 @@ export function LpPositionCard({
   decimals1: number;
   wethIsToken0: boolean;
   projectSymbol: string;
+  // Undefined while the USD price is still loading — falls back to an
+  // ETH-denominated MC so the range is never left with no MC at all.
+  wethUsdPrice?: number;
   onCollected?: () => void;
 }) {
   const { address } = useAccount();
@@ -58,6 +63,19 @@ export function LpPositionCard({
   const priceLower = ratioToHumanPrice(tickToPrice(position.tickLower), decimals0, decimals1, wethIsToken0);
   const priceUpper = ratioToHumanPrice(tickToPrice(position.tickUpper), decimals0, decimals1, wethIsToken0);
   const [priceLo, priceHi] = priceLower <= priceUpper ? [priceLower, priceUpper] : [priceUpper, priceLower];
+
+  // price here is "project tokens per 1 ETH" — inversely related to market
+  // cap (more tokens per ETH means each token is cheaper), so the LOW price
+  // bound is the HIGH end of the MC range and vice versa.
+  const mcAt = (price: number): number | undefined => {
+    if (!Number.isFinite(price) || price <= 0) return undefined;
+    const ethMc = PROJECT_SUPPLY / price;
+    return wethUsdPrice ? ethMc * wethUsdPrice : ethMc;
+  };
+  const mcLow = mcAt(priceHi);
+  const mcHigh = mcAt(priceLo);
+  const formatMcValue = (mc: number | undefined) =>
+    mc === undefined ? "—" : wethUsdPrice ? `$${formatNumber(mc, 0)}` : `${formatNumber(mc, 2)} ${chain.nativeCurrencyLabel}`;
 
   // Live preview of what `collect` would actually pay out right now —
   // positions().tokensOwed0/1 only updates on the last mint/burn/collect
@@ -122,6 +140,9 @@ export function LpPositionCard({
 
       <p className="text-xs text-muted">
         Range: {formatNumber(priceLo, 6)} – {formatNumber(priceHi, 6)} {projectSymbol} per {chain.nativeCurrencyLabel}
+      </p>
+      <p className="text-xs text-muted">
+        MC range: <span className="text-green-lite">{formatMcValue(mcLow)}</span> – <span className="text-green-lite">{formatMcValue(mcHigh)}</span>
       </p>
 
       <div className="flex items-center justify-between text-xs">

@@ -808,6 +808,7 @@ export default function PoolPage() {
                   decimals1={decimals1}
                   wethIsToken0={wethIsToken0}
                   projectSymbol={validProjectToken.symbol}
+                  wethUsdPrice={wethUsdPrice}
                   onCollected={refetchLpPositions}
                 />
               ))}
