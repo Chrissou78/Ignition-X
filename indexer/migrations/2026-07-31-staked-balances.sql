@@ -59,6 +59,10 @@ begin
 end;
 $function$;
 
+-- create or replace can't change a function's return columns (this adds
+-- `staked`) — drop first so this migration can be re-run cleanly.
+drop function if exists public.get_wallet_holdings(bigint, text);
+
 create or replace function public.get_wallet_holdings(
   p_chain_id bigint,
   p_wallet text
@@ -66,6 +70,8 @@ create or replace function public.get_wallet_holdings(
 returns table(launch_id bigint, token_address text, symbol text, name text, balance numeric, staked numeric)
 language sql
 stable
+security definer
+set search_path = public
 as $function$
   select
     l.id as launch_id,
