@@ -12,10 +12,14 @@ import {
 import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
 import { verifyNewLaunch } from "./verifyContracts.js";
+import { refreshDailyStats } from "./dailyStats.js";
 
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
 const FEE_CLAIM_INTERVAL_MS = 4 * 60 * 60 * 1000;
+// Frequent enough that "today" in the analytics modal never looks stale
+// for long, cheap enough (one small query pass per chain) not to matter.
+const DAILY_STATS_INTERVAL_MS = 15 * 60 * 1000;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
   const { data: existing, error: selectError } = await supabase
@@ -470,9 +474,16 @@ function scheduleFeeClaimer() {
   setInterval(tick, FEE_CLAIM_INTERVAL_MS);
 }
 
+function scheduleDailyStats() {
+  const tick = () => refreshDailyStats().catch((err) => console.error("[dailyStats] run failed:", err));
+  tick();
+  setInterval(tick, DAILY_STATS_INTERVAL_MS);
+}
+
 async function main() {
   console.log(`Starting indexer for ${chains.length} chain(s)...`);
   scheduleFeeClaimer();
+  scheduleDailyStats();
   while (true) {
     await Promise.all(
       chains.map((cfg) =>

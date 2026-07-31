@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Rocket, Coins, Activity, Droplet, Lock } from "lucide-react";
+import { X, Rocket, Coins, Activity, Droplet, Lock, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { useLaunchpadAnalytics, AnalyticsPeriod, AnalyticsBucket } from "@/hooks/useLaunchpadAnalytics";
@@ -20,7 +20,7 @@ export function AnalyticsModal({
   onClose,
   chain,
   wethUsdPrice,
-  tvlEth,
+  totalMcUsd,
   poolTvlUsd,
   stakingTvlUsd,
 }: {
@@ -28,7 +28,7 @@ export function AnalyticsModal({
   onClose: () => void;
   chain: ChainUiConfig;
   wethUsdPrice: number | undefined;
-  tvlEth: number;
+  totalMcUsd: number;
   // Both null until every launch's on-chain reads (pool reserves / staking
   // totalStaked, batched via wagmi multicall) have resolved — distinct from
   // 0, which would mean "confirmed empty."
@@ -116,9 +116,9 @@ export function AnalyticsModal({
             value={isLoading ? null : formatNumber(data?.trades ?? 0)}
           />
           <StatCard
-            icon={Droplet}
-            label="Value locked"
-            value={`${tvlEth.toFixed(2)} ${chain.nativeCurrencyLabel}`}
+            icon={TrendingUp}
+            label="Total market cap"
+            value={formatCompactUsd(totalMcUsd)}
           />
           <StatCard
             icon={Droplet}

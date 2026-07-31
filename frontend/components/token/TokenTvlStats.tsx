@@ -17,7 +17,7 @@ export function TokenTvlStats({
   if (!hasStaking && !hasPool) return null;
 
   return (
-    <div className="mb-4 rounded-panel border border-line bg-grad-panel p-4 space-y-2.5">
+    <div className="mt-4 mb-4 rounded-panel border border-line bg-grad-panel p-4 space-y-2.5">
       {hasStaking && (
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted inline-flex items-center gap-1.5"><Lock size={14} /> Staking TVL</span>

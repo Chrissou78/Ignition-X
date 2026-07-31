@@ -82,9 +82,8 @@ export default function ChainListingPage() {
   // no extra queries needed.
   const platformStats = useMemo(() => {
     const totalLaunches = launches.length;
-    const totalTvlEth = launches.reduce((sum, l) => sum + (l.ethCollected ?? 0), 0);
     const totalMcUsd = launches.reduce((sum, l) => sum + (l.marketCapUsd ?? 0), 0);
-    return { totalLaunches, totalTvlEth, totalMcUsd };
+    return { totalLaunches, totalMcUsd };
   }, [launches]);
 
   // Each token's own USD price, derived from the market cap this same
@@ -468,7 +467,7 @@ export default function ChainListingPage() {
         onClose={() => setAnalyticsOpen(false)}
         chain={chainConfig}
         wethUsdPrice={wethUsdPrice}
-        tvlEth={platformStats.totalTvlEth}
+        totalMcUsd={platformStats.totalMcUsd}
         poolTvlUsd={platformPoolTvlUsd}
         stakingTvlUsd={platformStakingTvlUsd}
       />

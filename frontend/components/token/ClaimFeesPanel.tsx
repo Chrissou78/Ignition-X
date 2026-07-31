@@ -4,11 +4,12 @@
 import Link from "next/link";
 import { useReadContract } from "wagmi";
 import { Gift, Sprout } from "lucide-react";
-import { zeroAddress } from "viem";
+import { zeroAddress, formatUnits } from "viem";
 import { feeLockerAbi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount, formatNumber } from "@/lib/format";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 
 export function ClaimFeesPanel({
   chain,
@@ -139,10 +140,15 @@ export function ClaimFeesPanel({
       {hasPool && (
         <div className="border-t border-line mt-4 pt-4 flex items-center justify-between gap-3">
           <div>
-            <div className="text-muted text-xs">Staked in pool</div>
+            <div className="text-muted text-xs">Staked</div>
             <div className="font-mono text-text text-sm">
-              {totalStaked !== undefined ? `${formatTokenAmount(totalStaked as bigint, decimals)} ${symbol}` : "…"}
+              {totalStaked !== undefined ? `${formatTokenAmount(totalStaked as bigint, decimals, 0)} ${symbol}` : "…"}
             </div>
+            {totalStaked !== undefined && (
+              <div className="text-muted text-[11px] mt-0.5">
+                {((Number(formatUnits(totalStaked as bigint, decimals)) / PROJECT_SUPPLY) * 100).toFixed(2)}% of supply
+              </div>
+            )}
           </div>
           <Link
             href={`/${chain.slug}/stake`}
