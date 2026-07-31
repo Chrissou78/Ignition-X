@@ -215,6 +215,7 @@ export default function TokenDetailPage() {
                 <ClaimFeesPanel
                   chain={chainConfig}
                   positionId={token.position_id ? BigInt(token.position_id) : undefined}
+                  tokenAddress={tokenAddress}
                   symbol={token.symbol}
                   projectTokenIsToken0={projectTokenIsToken0}
                 />

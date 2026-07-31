@@ -14,6 +14,12 @@ export const PROJECT_SUPPLY = 1_000_000_000;
 export const GRADUATION_ETH_THRESHOLD = 4.2;
 export const GRADUATION_MARKET_CAP_ETH = 21;
 
+// Swaps moving less WETH than this are treated as dust (bot noise, dust
+// sweeps, rounding trades) on the price chart — real enough to index, too
+// small to represent genuine price action, and otherwise show up as noisy
+// single-trade wicks.
+export const DUST_TRADE_ETH_THRESHOLD = 0.0005;
+
 // Bonding % is defined directly off ETH collected, not tick position — this
 // guarantees it hits exactly 100% at GRADUATION_ETH_THRESHOLD by definition,
 // regardless of where the tick bounds happen to sit.

@@ -1,9 +1,11 @@
 // components/token/TradesTable.tsx
 "use client";
 
+import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { useTradesHistory } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
+import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 
 const TYPE_STYLE: Record<string, string> = {
@@ -29,12 +31,30 @@ export function TradesTable({
   symbol: string;
 }) {
   const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
+  const [hideMicro, setHideMicro] = useState(true);
 
   if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
 
+  // Burns have no ETH leg (ethAmount === null) — always kept regardless of
+  // the toggle, only actual swaps get judged against the dust threshold.
+  const visibleTrades = hideMicro
+    ? trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD)
+    : trades;
+  const hiddenCount = trades.length - visibleTrades.length;
+
   return (
-    <table className="w-full text-sm">
+    <div>
+      <label className="flex items-center justify-end gap-1.5 mb-2 text-xs text-muted cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={hideMicro}
+          onChange={(e) => setHideMicro(e.target.checked)}
+          className="accent-green"
+        />
+        Hide micro trades{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
+      </label>
+      <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-muted text-xs border-b border-line">
           <th className="py-2">Type</th>
@@ -46,7 +66,7 @@ export function TradesTable({
         </tr>
       </thead>
       <tbody>
-        {trades.map((t, i) => (
+        {visibleTrades.map((t, i) => (
           <tr key={i} className="border-b border-line/50">
             <td className={`py-2 font-bold capitalize ${TYPE_STYLE[t.type]}`}>
               {t.type}
@@ -71,6 +91,7 @@ export function TradesTable({
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }

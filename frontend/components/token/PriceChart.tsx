@@ -3,14 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import { createChart, ColorType, CandlestickSeries, LineStyle, type CandlestickData, type Time } from "lightweight-charts";
 import { tickToPrice } from "@/lib/uniswapMath";
-import { PROJECT_SUPPLY, initialMarketCapWeth, GRADUATION_MARKET_CAP_ETH } from "@/lib/launchConstants";
+import { PROJECT_SUPPLY, initialMarketCapWeth, GRADUATION_MARKET_CAP_ETH, DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 // Random-ish but stable bar heights (%) that read as "candlestick chart"
 // rather than a plain blank rectangle while price data is still loading.
 const SKELETON_BAR_HEIGHTS = [35, 55, 42, 68, 50, 74, 60, 45, 80, 58, 66, 40, 52, 70, 48, 62, 38, 56, 72, 44];
 
-interface SwapPoint { timestamp: string; tick: number; }
+interface SwapPoint { timestamp: string; tick: number; amount0: string; amount1: string; }
+
+// The WETH-side leg of a swap — whichever of amount0/amount1 isn't the
+// project token — as a plain ETH amount, regardless of trade direction
+// (buy/sell flips the sign of both legs, so this always takes the magnitude).
+function wethTradeSize(s: SwapPoint, projectTokenIsToken0: boolean): number {
+  const raw = projectTokenIsToken0 ? s.amount1 : s.amount0;
+  return Math.abs(Number(raw)) / 1e18;
+}
 type Timeframe = "1H" | "6H" | "24H" | "7D" | "ALL";
 const TIMEFRAMES: Timeframe[] = ["1H", "6H", "24H", "7D", "ALL"];
 const TF_MS: Record<Timeframe, number | null> = {
@@ -91,7 +99,9 @@ export function PriceChart({
     });
 
     const cutoff = TF_MS[timeframe] ? Date.now() - TF_MS[timeframe]! : 0;
-    const filtered = swaps.filter((s) => new Date(s.timestamp).getTime() >= cutoff);
+    const filtered = swaps
+      .filter((s) => new Date(s.timestamp).getTime() >= cutoff)
+      .filter((s) => wethTradeSize(s, projectTokenIsToken0) >= DUST_TRADE_ETH_THRESHOLD);
 
     // Anchor point: the pool's actual seeded starting market cap (~1.35 ETH),
     // not the first trade's price — a first-buy or two can already move the

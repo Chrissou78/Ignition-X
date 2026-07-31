@@ -1,9 +1,11 @@
 // components/token/ClaimFeesPanel.tsx
 "use client";
 
+import Link from "next/link";
 import { useReadContract } from "wagmi";
-import { Gift } from "lucide-react";
-import { feeLockerAbi } from "@/config/abis";
+import { Gift, Sprout } from "lucide-react";
+import { zeroAddress } from "viem";
+import { feeLockerAbi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount, formatNumber } from "@/lib/format";
@@ -11,16 +13,39 @@ import { formatTokenAmount, formatNumber } from "@/lib/format";
 export function ClaimFeesPanel({
   chain,
   positionId,
+  tokenAddress,
   symbol,
   decimals = 18,
 }: {
   chain: ChainUiConfig;
   positionId: bigint | number | undefined;
+  tokenAddress: `0x${string}`;
   symbol: string;
   decimals?: number;
   projectTokenIsToken0?: boolean | null;
 }) {
   const feeLockerAddress = chain.feeLockerAddress;
+
+  // The staking pool is where the token-side fee split above actually lands
+  // — same lookup StakingPanel.tsx uses, just to surface a TVL figure and a
+  // CTA here rather than the full stake/unstake UI.
+  const { data: poolAddress } = useReadContract({
+    address: chain.factoryAddress,
+    abi: launchFactoryAbi,
+    functionName: "stakingPoolOf",
+    args: [tokenAddress],
+    chainId: chain.chainId,
+    query: { enabled: !!tokenAddress },
+  });
+  const hasPool = !!poolAddress && poolAddress !== zeroAddress;
+
+  const { data: totalStaked } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "totalStaked",
+    chainId: chain.chainId,
+    query: { enabled: hasPool },
+  });
 
   // Normalize once — every downstream read needs a plain bigint, not the
   // wider bigint|number|undefined union the prop is typed as.
@@ -110,6 +135,23 @@ export function ClaimFeesPanel({
         <Stat label="To staking (WETH)" value={formatTokenAmount(stats.totalWethClaimedToStaking, 18)} />
         <Stat label="To platform (WETH)" value={formatTokenAmount(stats.totalWethClaimedToPlatform, 18)} />
       </div>
+
+      {hasPool && (
+        <div className="border-t border-line mt-4 pt-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-muted text-xs">Staked in pool</div>
+            <div className="font-mono text-text text-sm">
+              {totalStaked !== undefined ? `${formatTokenAmount(totalStaked as bigint, decimals)} ${symbol}` : "…"}
+            </div>
+          </div>
+          <Link
+            href={`/${chain.slug}/profile`}
+            className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-3 py-1.5 hover:bg-gold/[0.14] transition-colors shrink-0"
+          >
+            <Sprout size={13} /> Stake to Earn
+          </Link>
+        </div>
+      )}
     </Panel>
   );
 }

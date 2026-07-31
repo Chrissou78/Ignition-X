@@ -85,12 +85,20 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
     )
     .eq("chain_id", chainRow.id)
     .ilike("token_address", tokenAddress)
-    .order("block_number", { referencedTable: "swaps", ascending: true })
-    .limit(500, { referencedTable: "swaps" })
+    // Descending + limit gets the most RECENT 2000 swaps — ascending here
+    // would cap out at the oldest 2000 for any token past that trade count,
+    // permanently freezing the chart right after that many swaps regardless
+    // of how much has traded since. Reversed back to chronological order
+    // below since every consumer (the candlestick chart, trade feed) expects
+    // that.
+    .order("block_number", { referencedTable: "swaps", ascending: false })
+    .limit(2000, { referencedTable: "swaps" })
     .maybeSingle();
 
   if (error) throw error;
-  return data as TokenDetailRow | null;
+  const row = data as TokenDetailRow | null;
+  if (row) row.swaps = [...row.swaps].reverse();
+  return row;
 }
 
 export interface CreateMetadataInput {
