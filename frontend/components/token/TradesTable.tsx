@@ -87,13 +87,28 @@ export function TradesTable({
       <tbody>
         {visibleTrades.map((t, i) => (
           <tr key={i} className="border-b border-line/50">
-            <td className={`py-2 font-bold capitalize ${TYPE_STYLE[t.type]}`}>
-              {t.type}
-              {t.type === "burn" && t.source === "auto_claim" && (
-                <span className="ml-1 text-[10px] text-muted font-normal">(auto)</span>
+            <td className={`py-2 font-bold ${TYPE_STYLE[t.type]}`}>
+              {t.type === "burn" && t.source === "auto_claim" ? (
+                <span
+                  className="inline-flex items-center gap-1"
+                  title="Automatic burn from this token's LP trading fees, via FeeLocker's collectAndDistribute — not a holder-initiated burn."
+                >
+                  Fee Burn
+                  <span className="text-[10px] font-normal text-muted border border-line rounded-full px-1.5 py-px normal-case">
+                    platform
+                  </span>
+                </span>
+              ) : (
+                <span className="capitalize">{t.type}</span>
               )}
             </td>
-            <td className="py-2 font-mono text-muted">{shortAddr(t.wallet)}</td>
+            <td className="py-2 font-mono text-muted">
+              {t.type === "burn" && t.source === "auto_claim" ? (
+                <span title={t.wallet}>FeeLocker</span>
+              ) : (
+                shortAddr(t.wallet)
+              )}
+            </td>
             <td className="py-2 text-right font-mono">{t.tokenAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
             <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
             <td className="py-2 text-right text-muted text-xs">{new Date(t.timestamp).toLocaleTimeString()}</td>
