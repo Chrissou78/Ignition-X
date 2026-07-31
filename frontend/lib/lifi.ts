@@ -20,7 +20,7 @@
 // integrator tier caps the fee an unverified integrator string can charge,
 // and ours isn't verified yet. Raise this to 0.003 once the integrator is
 // verified on LI.FI's partner dashboard (portal.li.fi).
-import { createClient } from "@lifi/sdk";
+import { createClient, ChainId } from "@lifi/sdk";
 import { EthereumProvider } from "@lifi/sdk-provider-ethereum";
 import { SolanaProvider } from "@lifi/sdk-provider-solana";
 import { SuiProvider } from "@lifi/sdk-provider-sui";
@@ -36,6 +36,16 @@ import { WalletStandardSuiSigner } from "@/lib/suiSigner";
 import type { WalletWithSuiFeatures } from "@mysten/wallet-standard";
 
 export const LIFI_PLATFORM_FEE = 0.0025;
+
+// Without this, LI.FI falls back to its own default (public) Solana RPC for
+// every internal call it makes itself — including checkBalance(), which
+// retries reading the wallet's balance up to 6 times over 10s before
+// throwing BalanceError("Could not read wallet balance.") during a real
+// execute(), not just the quote step. Same rate-limit risk the wallet-
+// adapter's own connection already works around (see app/providers.tsx) —
+// reusing the identical env var means both go through the same paid RPC
+// once one's configured, instead of only the wallet connection being fixed.
+const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 
 function resolveStandardSolanaWallet(): Wallet | undefined {
   const name = getConnectedSolanaWalletName();
@@ -59,6 +69,9 @@ export const lifi = createClient({
   routeOptions: {
     fee: LIFI_PLATFORM_FEE,
     integrator: process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "hoodxchange",
+  },
+  rpcUrls: {
+    [ChainId.SOL]: [SOLANA_RPC_URL],
   },
   providers: [
     EthereumProvider({

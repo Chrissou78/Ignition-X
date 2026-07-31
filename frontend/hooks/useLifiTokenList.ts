@@ -39,6 +39,7 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
   const [searchResults, setSearchResults] = useState<Token[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [balances, setBalances] = useState<Record<string, bigint>>({});
+  const [balancesLoading, setBalancesLoading] = useState(false);
 
   useEffect(() => {
     if (!chainId) {
@@ -119,9 +120,11 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
   useEffect(() => {
     if (!walletAddress || tokens.length === 0) {
       setBalances({});
+      setBalancesLoading(false);
       return;
     }
     let cancelled = false;
+    setBalancesLoading(true);
     getTokenBalances(lifi, walletAddress, tokens)
       .then((results) => {
         if (cancelled) return;
@@ -133,11 +136,14 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
       })
       .catch(() => {
         if (!cancelled) setBalances({});
+      })
+      .finally(() => {
+        if (!cancelled) setBalancesLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [walletAddress, tokens]);
 
-  return { tokens, search, setSearch, isSearching, balances };
+  return { tokens, search, setSearch, isSearching, balances, balancesLoading };
 }

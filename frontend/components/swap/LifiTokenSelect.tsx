@@ -55,7 +55,7 @@ export function LifiTokenSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuRect, setMenuRect] = useState({ top: 0, left: 0, width: 300 });
-  const { tokens, search, setSearch, isSearching, balances } = useLifiTokenList(chainId, walletAddress);
+  const { tokens, search, setSearch, isSearching, balances, balancesLoading } = useLifiTokenList(chainId, walletAddress);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -111,6 +111,10 @@ export function LifiTokenSelect({
   }, [tokens, balances]);
 
   const selectedBalance = value ? balances[balanceKey(value.address)] ?? 0n : 0n;
+  // Distinguishes "confirmed zero" from "still fetching" — without this,
+  // a wallet that genuinely holds e.g. SOL saw "Balance: 0" for however
+  // long the lookup took, indistinguishable from actually having none.
+  const selectedBalanceKnown = value ? balanceKey(value.address) in balances : false;
 
   const handleSelect = (t: Token) => {
     onSelect(t);
@@ -134,7 +138,11 @@ export function LifiTokenSelect({
 
       {value && walletAddress && (
         <p className="text-xs text-muted mt-1 text-right">
-          Balance: {formatAmount(Number(formatUnits(selectedBalance, value.decimals)))} {value.symbol}
+          {selectedBalanceKnown
+            ? `Balance: ${formatAmount(Number(formatUnits(selectedBalance, value.decimals)))} ${value.symbol}`
+            : balancesLoading
+            ? "Balance: loading…"
+            : `Balance: 0 ${value.symbol}`}
         </p>
       )}
 

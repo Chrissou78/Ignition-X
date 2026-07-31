@@ -20,6 +20,7 @@ import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTok
 import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useLifiQuote } from "@/hooks/useLifiQuote";
+import { useLifiTokenList, balanceKey } from "@/hooks/useLifiTokenList";
 import { loadPendingRoute, clearPendingRoute } from "@/lib/lifiRoutePersistence";
 import { findRoute } from "@/lib/findRoute";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
@@ -738,6 +739,19 @@ export default function SwapPage() {
     setAmountIn(formatInputAmount(amount, tokenIn.decimals, 8));
   };
 
+  // Separate instance from the one LifiTokenSelect uses internally for its
+  // own "Balance:" line — that component doesn't expose its balances back
+  // up, and this is the only way the page itself can size 10/25/50/MAX
+  // against the actual cross-chain "You pay" token's balance.
+  const { balances: ccFromBalances } = useLifiTokenList(fromChainId, crossChainFromAddress);
+  const ccTokenInBalance = ccTokenIn ? ccFromBalances[balanceKey(ccTokenIn.address)] ?? 0n : 0n;
+  const setCcPercentAmount = (pct: number) => {
+    if (!ccTokenIn || ccTokenInBalance === 0n) return;
+    const amount = (ccTokenInBalance * BigInt(pct)) / 100n;
+    setCcAmountIn(formatInputAmount(amount, ccTokenIn.decimals, 8));
+    lifiQuote.reset();
+  };
+
   const routeLabel = useMemo(() => {
     if (!route || route.hops.length <= 2) return null;
     return route.hops
@@ -826,7 +840,7 @@ export default function SwapPage() {
           <MoonPayBuyPanel onContinueToSwap={handleContinueToSwapFromBuy} />
         ) : (
         <>
-        {(!isWrapPair && chartPoolAddress) || slot0 ? (
+        {!useLifi && ((!isWrapPair && chartPoolAddress) || slot0) ? (
           <div className="rounded-panel border border-line bg-grad-panel p-6 space-y-4">
             <PriceChart
               poolAddress={!isWrapPair ? chartPoolAddress : undefined}
@@ -884,6 +898,29 @@ export default function SwapPage() {
                   lifiQuote.reset();
                 }}
               />
+              {crossChainFromAddress && (
+                <div className="flex gap-2 mt-2">
+                  {[10, 25, 50].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setCcPercentAmount(pct)}
+                      disabled={!ccTokenIn || ccTokenInBalance === 0n}
+                      className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setCcPercentAmount(100)}
+                    disabled={!ccTokenIn || ccTokenInBalance === 0n}
+                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                  >
+                    MAX
+                  </button>
+                </div>
+              )}
               {!crossChainFromAddress && (
                 isSolanaSource ? (
                   // RainbowKit's Connect button (in Nav) only ever manages the
