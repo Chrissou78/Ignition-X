@@ -26,6 +26,7 @@ export function useLaunches(chain: ChainUiConfig | undefined) {
           const newLaunch: LaunchListRow = {
             ...(payload.new as LaunchRow),
             launch_metadata: null, // realtime insert has no metadata join yet; refetch will backfill it
+            fee_locker_positions: null, // same — the join (and its staking_pool_address) isn't set up yet this early either
           };
           queryClient.setQueryData<LaunchListRow[]>(queryKey, (old) =>
             old ? [newLaunch, ...old] : [newLaunch]
