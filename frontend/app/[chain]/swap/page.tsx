@@ -751,7 +751,7 @@ export default function SwapPage() {
   // own "Balance:" line — that component doesn't expose its balances back
   // up, and this is the only way the page itself can size 10/25/50/MAX
   // against the actual cross-chain "You pay" token's balance.
-  const { balances: ccFromBalances } = useLifiTokenList(fromChainId, crossChainFromAddress);
+  const { balances: ccFromBalances } = useLifiTokenList(fromChainId, crossChainFromAddress, ccTokenIn);
   const ccTokenInBalance = ccTokenIn ? ccFromBalances[balanceKey(ccTokenIn.address)] ?? 0n : 0n;
   const setCcPercentAmount = (pct: number) => {
     if (!ccTokenIn || ccTokenInBalance === 0n) return;

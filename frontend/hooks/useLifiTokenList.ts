@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getTokens, getTokenBalances, getChains } from "@lifi/sdk";
 import { ChainType, TokenTag, type Token } from "@lifi/types";
 import { lifi } from "@/lib/lifi";
+import { useLifiCustomTokens } from "@/hooks/useLifiCustomTokens";
 
 // LI.FI's own `tags` filter is AND, not OR — a single request for
 // [STABLECOIN, MAJOR_ASSET] returns nothing, since no token carries both
@@ -33,13 +34,32 @@ export function balanceKey(address: string): string {
   return address.startsWith("0x") ? address.toLowerCase() : address;
 }
 
-export function useLifiTokenList(chainId: number | undefined, walletAddress?: string) {
+// Unlike dedupeBySymbol (used for the curated majors/stables catalogs,
+// where a symbol collision means the same asset showing up twice), a pinned
+// custom token needs to survive being merged in even if it happens to share
+// a symbol with something already listed — that's exactly the "unlisted
+// look-alike contract" case pinning exists for. Address is the only safe
+// identity to dedupe custom tokens against.
+function dedupeByAddress(tokens: Token[]): Token[] {
+  const seen = new Set<string>();
+  const out: Token[] = [];
+  for (const t of tokens) {
+    const key = balanceKey(t.address);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+export function useLifiTokenList(chainId: number | undefined, walletAddress?: string, selectedToken?: Token | null) {
   const [defaultTokens, setDefaultTokens] = useState<Token[]>([]);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Token[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [balances, setBalances] = useState<Record<string, bigint>>({});
   const [balancesLoading, setBalancesLoading] = useState(false);
+  const { customTokens, pinToken, unpinToken } = useLifiCustomTokens(chainId);
 
   useEffect(() => {
     if (!chainId) {
@@ -127,7 +147,26 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
     };
   }, [search, chainId]);
 
-  const tokens = search.trim().length >= 2 ? searchResults : defaultTokens;
+  // Pinned tokens (searched-by-address, not part of LI.FI's curated list)
+  // stay visible in the default picker even with the search box empty —
+  // that's the whole point of pinning one.
+  const tokens = useMemo(() => {
+    if (search.trim().length >= 2) return searchResults;
+    return dedupeByAddress([...defaultTokens, ...customTokens]);
+  }, [search, searchResults, defaultTokens, customTokens]);
+
+  // Whatever token is currently selected must always have its balance
+  // fetched, even if it's neither in the curated default list nor pinned —
+  // otherwise picking a token via search, then clearing the search box (or
+  // just closing the dropdown), silently reverts `tokens` to the
+  // default+pinned set, drops the selected token out of the balance query
+  // below, and its displayed balance falls back to "0" even though it was
+  // correctly fetched a moment earlier.
+  const tokensForBalance = useMemo(() => {
+    if (!selectedToken) return tokens;
+    if (tokens.some((t) => balanceKey(t.address) === balanceKey(selectedToken.address))) return tokens;
+    return [...tokens, selectedToken];
+  }, [tokens, selectedToken]);
 
   // A direct on-chain balance check, not a LI.FI-side lookup — getTokenBalances
   // just dispatches to whichever SDKProvider matches each token's chain (the
@@ -136,14 +175,14 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
   // against @lifi/sdk-provider-ethereum's source: viem's readContract/
   // multicall against a real public client, no LI.FI backend involved).
   useEffect(() => {
-    if (!walletAddress || tokens.length === 0) {
+    if (!walletAddress || tokensForBalance.length === 0) {
       setBalances({});
       setBalancesLoading(false);
       return;
     }
     let cancelled = false;
     setBalancesLoading(true);
-    getTokenBalances(lifi, walletAddress, tokens)
+    getTokenBalances(lifi, walletAddress, tokensForBalance)
       .then((results) => {
         if (cancelled) return;
         const next: Record<string, bigint> = {};
@@ -161,7 +200,13 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
     return () => {
       cancelled = true;
     };
-  }, [walletAddress, tokens]);
+  }, [walletAddress, tokensForBalance]);
 
-  return { tokens, search, setSearch, isSearching, balances, balancesLoading };
+  const isPinned = (address: string) => customTokens.some((t) => balanceKey(t.address) === balanceKey(address));
+  const isDefault = (address: string) => defaultTokens.some((t) => balanceKey(t.address) === balanceKey(address));
+
+  return {
+    tokens, search, setSearch, isSearching, balances, balancesLoading,
+    pinToken, unpinToken, isPinned, isDefault,
+  };
 }

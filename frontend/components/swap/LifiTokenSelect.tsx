@@ -32,6 +32,15 @@ function LifiTokenIcon({ token, size = 20 }: { token: Token | null | undefined; 
   );
 }
 
+// Strips the balance/amountNum/valueUsd fields `enriched` (below) adds for
+// display back off before persisting — a bigint `balance` field breaks
+// JSON.stringify when pinning a token to localStorage.
+function toCanonicalToken(t: Token & { balance?: bigint; amountNum?: number; valueUsd?: number }): Token {
+  const { balance: _b, amountNum: _a, valueUsd: _v, ...clean } = t;
+  void _b; void _a; void _v;
+  return clean;
+}
+
 function formatAmount(n: number): string {
   if (n === 0) return "0";
   if (n < 0.0001) return n.toExponential(2);
@@ -55,7 +64,8 @@ export function LifiTokenSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuRect, setMenuRect] = useState({ top: 0, left: 0, width: 300 });
-  const { tokens, search, setSearch, isSearching, balances, balancesLoading } = useLifiTokenList(chainId, walletAddress);
+  const { tokens, search, setSearch, isSearching, balances, balancesLoading, pinToken, unpinToken, isPinned, isDefault } =
+    useLifiTokenList(chainId, walletAddress, value);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -163,29 +173,52 @@ export function LifiTokenSelect({
           {isSearching && <p className="text-xs text-muted px-2 py-1">Searching…</p>}
 
           <div className="space-y-1">
-            {enriched.map((t) => (
-              <button
-                key={t.address}
-                onClick={() => handleSelect(t)}
-                className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-left"
-              >
-                <div className="flex items-center gap-2">
-                  <LifiTokenIcon token={t} size={20} />
-                  <div>
-                    <div className="text-sm font-mono">{t.symbol}</div>
-                    <div className="text-xs text-muted">{t.name}</div>
-                  </div>
-                </div>
-                {t.balance > 0n && (
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-mono text-cream">{formatAmount(t.amountNum)}</div>
-                    {t.valueUsd !== undefined && (
-                      <div className="text-[10px] text-muted">${t.valueUsd.toFixed(2)}</div>
+            {enriched.map((t) => {
+              // Anything not part of LI.FI's curated native/major/stable list
+              // is a discovered contract address — offer pin/unpin instead of
+              // nothing, so a token found via search doesn't require
+              // re-searching every time to use it again.
+              const pinnable = !isDefault(t.address);
+              const pinned = isPinned(t.address);
+              return (
+                <div key={t.address} className="flex items-center gap-1">
+                  <button
+                    onClick={() => handleSelect(t)}
+                    className="flex-1 flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-white/5 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <LifiTokenIcon token={t} size={20} />
+                      <div>
+                        <div className="text-sm font-mono">{t.symbol}</div>
+                        <div className="text-xs text-muted">{t.name}</div>
+                      </div>
+                    </div>
+                    {t.balance > 0n && (
+                      <div className="text-right shrink-0">
+                        <div className="text-xs font-mono text-cream">{formatAmount(t.amountNum)}</div>
+                        {t.valueUsd !== undefined && (
+                          <div className="text-[10px] text-muted">${t.valueUsd.toFixed(2)}</div>
+                        )}
+                      </div>
                     )}
-                  </div>
-                )}
-              </button>
-            ))}
+                  </button>
+                  {pinnable && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (pinned) unpinToken(t.address);
+                        else pinToken(toCanonicalToken(t));
+                      }}
+                      className="text-muted hover:text-green-lite text-xs px-2"
+                      aria-label={pinned ? `Unpin ${t.symbol}` : `Pin ${t.symbol}`}
+                      title={pinned ? "Remove from your list" : "Keep in your list"}
+                    >
+                      {pinned ? "×" : "+"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
             {tokens.length === 0 && !isSearching && (
               <p className="text-xs text-muted p-2">
                 {search.trim().length >= 2 ? "No tokens found." : "Loading tokens…"}
