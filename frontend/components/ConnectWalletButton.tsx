@@ -3,6 +3,7 @@
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Wallet } from "lucide-react";
 import { useConnect } from "wagmi";
+import { useTelegramWebApp } from "@/lib/telegram";
 
 const SIZES = {
   sm: { pad: "px-3 py-1.5 text-xs gap-1.5", icon: 14 },
@@ -25,19 +26,25 @@ export function ConnectWalletButton({
 }) {
   const { pad, icon } = SIZES[size];
   const { connectors, connect } = useConnect();
+  const { isTelegram } = useTelegramWebApp();
 
-  // RainbowKit registers two wagmi connectors for a WalletConnect wallet
-  // entry: one with showQrModal:false (its own picker + inline QR screen)
-  // and one with showQrModal:true, flagged via rkDetails.isWalletConnectModalConnector
-  // (the official WalletConnect/Web3Modal popup). Connecting straight
-  // through the latter skips RainbowKit's picker and inline QR entirely —
-  // both are redundant now that WalletConnect is the only wallet option,
-  // and its own modal already covers every WC-compatible wallet via deep
-  // link/QR.
+  // Telegram's WebView has no real browser extension for MetaMask/Trust/
+  // Phantom to inject into, so WalletConnect (deep link/QR) is the only
+  // wallet option there (see providers.tsx) — going straight to its own
+  // modal skips a picker that would otherwise show a single, redundant
+  // entry. Outside Telegram there's a real picker (MetaMask, Trust,
+  // Phantom, WalletConnect) worth showing, so this shortcut only applies
+  // inside Telegram. RainbowKit registers two wagmi connectors for a
+  // WalletConnect wallet entry: one with showQrModal:false (its own picker
+  // + inline QR screen) and one with showQrModal:true, flagged via
+  // rkDetails.isWalletConnectModalConnector (the official WalletConnect/
+  // Web3Modal popup) — that's the one to connect through directly.
   const handleConnect = (openConnectModal: () => void) => {
-    const modalConnector = connectors.find(
-      (c) => (c as { rkDetails?: { isWalletConnectModalConnector?: boolean } }).rkDetails?.isWalletConnectModalConnector
-    );
+    const modalConnector = isTelegram
+      ? connectors.find(
+          (c) => (c as { rkDetails?: { isWalletConnectModalConnector?: boolean } }).rkDetails?.isWalletConnectModalConnector
+        )
+      : undefined;
     if (modalConnector) {
       connect({ connector: modalConnector });
     } else {

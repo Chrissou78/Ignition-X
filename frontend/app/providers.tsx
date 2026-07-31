@@ -17,7 +17,7 @@ import {
 } from "viem/chains";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
-import { walletConnectWallet } from "@rainbow-me/rainbowkit/wallets";
+import { metaMaskWallet, trustWallet, phantomWallet, walletConnectWallet } from "@rainbow-me/rainbowkit/wallets";
 import "@rainbow-me/rainbowkit/styles.css";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
@@ -75,16 +75,32 @@ const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polyg
 // it just isn't offered as a network choice to regular users' wallets.
 const walletChains = chains.filter((c) => !c.isTestnet);
 
+// Telegram's in-app browser can't reach a real browser extension (MetaMask,
+// Trust Wallet, Phantom's EVM connector all rely on `window.ethereum` being
+// injected by an extension that simply isn't there inside Telegram's
+// WebView) — WalletConnect's deep-link/QR flow is the only thing that
+// actually works there, which is why an earlier pass made it the only
+// option. That regressed the normal web app too, where those extensions
+// (and RainbowKit's own picker) work fine and are what most users expect.
+// Telegram launches a Mini App with `tgWebAppData` in the URL hash
+// synchronously, before any script (including telegram-web-app.js, loaded
+// afterInteractive in swap/page.tsx) has had a chance to run — checking the
+// hash directly here means this module-scope config can still tell
+// Telegram apart from a normal tab despite running before that script does.
+function isTelegramMiniApp(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.hash.includes("tgWebAppData");
+}
+
 export const wagmiConfig = getDefaultConfig({
   appName: "HoodXchange",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
-  // Only WalletConnect: it opens WalletConnect's own modal (real deep
-  // links + a working pairing QR scannable by any WC-compatible wallet),
-  // covering MetaMask/Rainbow/etc. without going through them individually.
-  // The per-wallet entries (MetaMask, Rainbow, Base) each fell back to
-  // RainbowKit's own inline QR (cuer) when their extension/app wasn't
-  // detected — a QR with no live session behind it once scanned.
-  wallets: [{ groupName: "Wallet", wallets: [walletConnectWallet] }],
+  wallets: isTelegramMiniApp()
+    ? [{ groupName: "Wallet", wallets: [walletConnectWallet] }]
+    : [
+        { groupName: "Popular", wallets: [metaMaskWallet, trustWallet, phantomWallet] },
+        { groupName: "Other", wallets: [walletConnectWallet] },
+      ],
   chains: [
     ...walletChains.map((c) => ({
       id: c.chainId,
