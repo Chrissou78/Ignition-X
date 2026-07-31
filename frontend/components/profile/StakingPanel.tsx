@@ -171,9 +171,14 @@ export function StakingPanel({
     refetchAllowance();
   };
 
+  // Clearing the typed amount alongside the refetch matters: leaving e.g.
+  // "1000000" in the stake input after a successful stake-everything tx
+  // meant the freshly-refetched (now ~0) wallet balance made that stale
+  // amount look like it "exceeds wallet balance" — a false error shown
+  // right after a stake that had already succeeded.
   if (approveSucceeded) refetchAllowance();
-  if (stakeSucceeded) { refetchAll(); resetStake(); }
-  if (unstakeSucceeded) { refetchAll(); resetUnstake(); }
+  if (stakeSucceeded) { refetchAll(); resetStake(); setStakeAmountStr(""); }
+  if (unstakeSucceeded) { refetchAll(); resetUnstake(); setUnstakeAmountStr(""); }
   if (claimSucceeded) { refetchAll(); resetClaim(); }
 
   const handleApprove = () => {
@@ -228,7 +233,7 @@ export function StakingPanel({
     hash: convertHash,
     query: { enabled: !!convertHash },
   });
-  if (convertSucceeded) { refetchAll(); resetConvert(); }
+  if (convertSucceeded) { refetchAll(); resetConvert(); setWethAmountStr(""); }
 
   const handleConvert = () => {
     if (!poolAddress || wethAmount === 0n || exceedsPendingForConvert) return;
