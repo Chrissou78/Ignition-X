@@ -228,9 +228,22 @@ export function StakingPanel({
   // Bonus conversion — confirmed against source: convertToBonus draws
   // from the caller's ALREADY-ACCRUED pendingWeth reward inside the
   // contract (u.pendingWeth -= wethAmount), never from the wallet. No
-  // transferFrom, no approval, no wallet-balance check. The only cap is
-  // the user's own pending WETH reward — the same number shown above.
+  // transferFrom, no approval, no wallet-balance check. There's a SECOND
+  // cap beyond the user's own pending WETH reward though — the contract
+  // also reverts (BonusReserveInsufficient) if the quoted token payout
+  // exceeds `bonusReserve`, the pool's own remaining bonus-token supply.
+  // That's a shared, protocol-wide pool, not per-user, so it can run out
+  // independently of how much WETH any one user has pending.
   // ---------------------------------------------------------------
+  const { data: bonusReserve } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "bonusReserve",
+    chainId: chain.chainId,
+    query: { enabled: hasPool },
+  });
+  const reserve = (bonusReserve as bigint) ?? 0n;
+
   const [wethAmountStr, setWethAmountStr] = useState("");
   const wethAmount = useMemo(() => {
     try {
@@ -251,6 +264,32 @@ export function StakingPanel({
     query: { enabled: hasPool && wethAmount > 0n },
   });
 
+  // Quoted against the FULL pending reward (not just whatever's currently
+  // typed) purely to size the "Max" button — _quoteBonusTokens is linear in
+  // wethAmount (a live-TWAP rate applied to the input), so scaling this same
+  // quote down by (reserve / quotedForFullPending) gives the largest WETH
+  // amount that still fits the reserve, without needing an on-chain inverse.
+  // It's an approximation (the TWAP can move between this read and the
+  // actual tx), which is exactly why exceedsBonusReserve below re-checks the
+  // CURRENTLY typed amount's own live quote before enabling Convert at all.
+  const { data: quotedForFullPending } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "quoteBonusTokens",
+    args: [pendingWeth],
+    chainId: chain.chainId,
+    query: { enabled: hasPool && pendingWeth > 0n },
+  });
+
+  const maxConvertibleWeth = useMemo(() => {
+    const quoted = (quotedForFullPending as bigint) ?? 0n;
+    if (pendingWeth === 0n) return 0n;
+    if (quoted === 0n || quoted <= reserve) return pendingWeth;
+    return (pendingWeth * reserve) / quoted;
+  }, [pendingWeth, quotedForFullPending, reserve]);
+
+  const exceedsBonusReserve = (quotedTokens as bigint | undefined) !== undefined && (quotedTokens as bigint) > reserve;
+
   const { writeContract: convertWrite, data: convertHash, isPending: isConverting, reset: resetConvert } = useWriteContract();
   const { isLoading: isConvertConfirming, isSuccess: convertSucceeded } = useWaitForTransactionReceipt({
     hash: convertHash,
@@ -259,7 +298,7 @@ export function StakingPanel({
   if (convertSucceeded) { refetchAll(); resetConvert(); setWethAmountStr(""); }
 
   const handleConvert = () => {
-    if (!poolAddress || wethAmount === 0n || exceedsPendingForConvert) return;
+    if (!poolAddress || wethAmount === 0n || exceedsPendingForConvert || exceedsBonusReserve) return;
     convertWrite({ address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "convertToBonus", args: [wethAmount], chainId: chain.chainId });
   };
 
@@ -342,10 +381,11 @@ export function StakingPanel({
       <div className="border-t border-line pt-3">
         <div className="flex justify-between items-baseline mb-1">
           <label className="text-xs text-muted">Convert pending WETH reward to bonus {symbol} (10% better than TWAP, 7-day lock)</label>
-          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setWethAmountStr(formatUnits(pendingWeth, 18))}>
+          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setWethAmountStr(formatUnits(maxConvertibleWeth, 18))}>
             Max
           </button>
         </div>
+        <p className="text-[11px] text-muted mb-1">Bonus reserve available: {formatTokenAmount(reserve, decimals)} {symbol}</p>
         <input
           type="text"
           inputMode="decimal"
@@ -357,10 +397,19 @@ export function StakingPanel({
         {exceedsPendingForConvert && wethAmount > 0n && (
           <p className="text-red-400 text-xs mb-2">Exceeds your pending WETH reward ({formatTokenAmount(pendingWeth, 18)}) — this converts reward, not wallet funds.</p>
         )}
-        {quotedTokens !== undefined && wethAmount > 0n && !exceedsPendingForConvert && (
+        {!exceedsPendingForConvert && exceedsBonusReserve && wethAmount > 0n && (
+          <p className="text-red-400 text-xs mb-2">
+            Would need {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, more than the {formatTokenAmount(reserve, decimals)} {symbol} left in the bonus reserve — lower the amount.
+          </p>
+        )}
+        {quotedTokens !== undefined && wethAmount > 0n && !exceedsPendingForConvert && !exceedsBonusReserve && (
           <p className="text-xs text-muted mb-2">≈ {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, locked 7 days</p>
         )}
-        <Button variant="gold" onClick={handleConvert} disabled={wethAmount === 0n || exceedsPendingForConvert || isConverting || isConvertConfirming}>
+        <Button
+          variant="gold"
+          onClick={handleConvert}
+          disabled={wethAmount === 0n || exceedsPendingForConvert || exceedsBonusReserve || isConverting || isConvertConfirming}
+        >
           {isConverting || isConvertConfirming ? "Converting…" : "Convert"}
         </Button>
       </div>
