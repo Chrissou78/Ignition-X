@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getTokens, getTokenBalances, getChains } from "@lifi/sdk";
-import { TokenTag, type Token } from "@lifi/types";
+import { ChainType, TokenTag, type Token } from "@lifi/types";
 import { lifi } from "@/lib/lifi";
 
 // LI.FI's own `tags` filter is AND, not OR — a single request for
@@ -56,7 +56,13 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
       // silently dropped it from the picker entirely. getChains()'s
       // nativeToken field is the same data LI.FI's own execution engine
       // trusts, so it's used here directly instead of depending on tags.
-      getChains(lifi),
+      //
+      // getChains() with NO chainTypes filter defaults to EVM-only on
+      // LI.FI's own API (confirmed live: an unfiltered /chains call returns
+      // 69 chains, all chainType "EVM", zero SVM/MVM) — so Sui (and Solana)
+      // never actually matched `c.id === chainId` here, silently defeating
+      // this whole fallback for exactly the non-EVM chains it exists for.
+      getChains(lifi, { chainTypes: [ChainType.EVM, ChainType.SVM, ChainType.MVM] }),
     ])
       .then(([majors, stables, chains]) => {
         if (cancelled) return;
