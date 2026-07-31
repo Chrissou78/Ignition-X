@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { formatUnits } from "viem";
 import type { Token } from "@lifi/types";
-import { useLifiTokenList } from "@/hooks/useLifiTokenList";
+import { useLifiTokenList, balanceKey } from "@/hooks/useLifiTokenList";
 
 function LifiTokenIcon({ token, size = 20 }: { token: Token | null | undefined; size?: number }) {
   const [errored, setErrored] = useState(false);
@@ -93,7 +93,7 @@ export function LifiTokenSelect({
   const enriched = useMemo(() => {
     return tokens
       .map((t) => {
-        const bal = balances[t.address.toLowerCase()] ?? 0n;
+        const bal = balances[balanceKey(t.address)] ?? 0n;
         const amountNum = Number(formatUnits(bal, t.decimals));
         const price = Number(t.priceUSD || 0);
         const valueUsd = price > 0 ? amountNum * price : undefined;
@@ -110,7 +110,7 @@ export function LifiTokenSelect({
       });
   }, [tokens, balances]);
 
-  const selectedBalance = value ? balances[value.address.toLowerCase()] ?? 0n : 0n;
+  const selectedBalance = value ? balances[balanceKey(value.address)] ?? 0n : 0n;
 
   const handleSelect = (t: Token) => {
     onSelect(t);

@@ -5,7 +5,8 @@ import { useParams } from "next/navigation";
 import Script from "next/script";
 import { useTelegramWebApp } from "@/lib/telegram";
 import { ArrowUpDown } from "lucide-react";
-import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useDisconnect, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useSuiWallet } from "@/lib/suiWallet";
@@ -31,6 +32,7 @@ import { TokenSelector } from "@/components/swap/TokenSelector";
 import { ChainSelect } from "@/components/swap/ChainSelect";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { LifiTokenSelect } from "@/components/swap/LifiTokenSelect";
+import { WalletStatus } from "@/components/swap/WalletStatus";
 import { MoonPayBuyPanel } from "@/components/swap/MoonPayBuyPanel";
 import { CrossChainProgress } from "@/components/swap/CrossChainProgress";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
@@ -60,6 +62,7 @@ export default function SwapPage() {
   const chainConfig = getChainConfig(chain);
   const { isTelegram } = useTelegramWebApp();
   const { address } = useAccount();
+  const { disconnect: disconnectEvm } = useDisconnect();
   const { slippage, setSlippage } = useSlippage();
   const { tokens: tokenList } = useTokenList(chainConfig);
 
@@ -84,9 +87,10 @@ export default function SwapPage() {
   // LI.FI-supported chain (EVM or Solana) on EITHER side routes the trade
   // through LI.FI instead of the local pool router, which only knows this
   // chain's own pools. ---
-  const { publicKey: solanaPublicKey } = useWallet();
+  const { publicKey: solanaPublicKey, connecting: solanaConnecting, disconnect: disconnectSolana } = useWallet();
   const { setVisible: setSolanaModalVisible } = useWalletModal();
   const suiWallet = useSuiWallet();
+  const { openConnectModal } = useConnectModal();
   const lifiQuote = useLifiQuote();
   const [fromChainId, setFromChainId] = useState(0);
   const [toChainId, setToChainId] = useState(0);
@@ -137,6 +141,47 @@ export default function SwapPage() {
     if (chainId === LIFI_SOLANA_CHAIN_ID) return solanaPublicKey?.toBase58();
     if (chainId === LIFI_SUI_CHAIN_ID) return suiWallet.account?.address;
     return address;
+  }
+
+  // Renders which wallet (if any) is live for a given side of the trade —
+  // "From" and "To" can each sit on a different chain type with its own
+  // independently-connected wallet, so this is shown for BOTH sides
+  // regardless of whether that side is currently missing a connection.
+  function renderWalletRow(side: "From" | "To", chainId: number) {
+    if (chainId === LIFI_SOLANA_CHAIN_ID) {
+      return (
+        <WalletStatus
+          side={side}
+          kind="solana"
+          address={solanaPublicKey?.toBase58()}
+          connecting={solanaConnecting}
+          onConnect={() => setSolanaModalVisible(true)}
+          onDisconnect={() => disconnectSolana().catch(() => {})}
+        />
+      );
+    }
+    if (chainId === LIFI_SUI_CHAIN_ID) {
+      return (
+        <WalletStatus
+          side={side}
+          kind="sui"
+          address={suiWallet.account?.address}
+          connecting={suiWallet.connecting}
+          onConnect={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
+          onDisconnect={() => suiWallet.disconnect()}
+        />
+      );
+    }
+    return (
+      <WalletStatus
+        side={side}
+        kind="evm"
+        networkName={lifiChains.find((c) => c.id === chainId)?.name}
+        address={address}
+        onConnect={() => openConnectModal?.()}
+        onDisconnect={() => disconnectEvm()}
+      />
+    );
   }
 
   const isSolanaSource = fromChainId === LIFI_SOLANA_CHAIN_ID;
@@ -814,6 +859,8 @@ export default function SwapPage() {
             />
           </div>
 
+          {renderWalletRow("From", fromChainId)}
+
           {!fromIsHere ? (
             <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
               <div className="flex justify-between items-center mb-2">
@@ -933,6 +980,8 @@ export default function SwapPage() {
               }}
             />
           </div>
+
+          {renderWalletRow("To", toChainId)}
 
           <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
             <div className="flex justify-between items-center mb-2">

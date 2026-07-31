@@ -24,6 +24,15 @@ function dedupeBySymbol(tokens: Token[]): Token[] {
 
 const SEARCH_DEBOUNCE_MS = 350;
 
+// EVM addresses are hex and case-insensitive (safe to normalize); Solana
+// (base58) and Sui (hex but case-sensitive by convention elsewhere in this
+// app) addresses are not — lowercasing a base58 mint can collide with or
+// simply fail to match a different token entirely. Only normalize the case
+// we know is safe.
+export function balanceKey(address: string): string {
+  return address.startsWith("0x") ? address.toLowerCase() : address;
+}
+
 export function useLifiTokenList(chainId: number | undefined, walletAddress?: string) {
   const [defaultTokens, setDefaultTokens] = useState<Token[]>([]);
   const [search, setSearch] = useState("");
@@ -118,7 +127,7 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
         if (cancelled) return;
         const next: Record<string, bigint> = {};
         for (const t of results) {
-          if (t.amount !== undefined) next[t.address.toLowerCase()] = t.amount;
+          if (t.amount !== undefined) next[balanceKey(t.address)] = t.amount;
         }
         setBalances(next);
       })
