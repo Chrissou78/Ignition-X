@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTokens, getTokenBalances } from "@lifi/sdk";
+import { getTokens, getTokenBalances, getChains } from "@lifi/sdk";
 import { TokenTag, type Token } from "@lifi/types";
 import { lifi } from "@/lib/lifi";
 
@@ -50,10 +50,22 @@ export function useLifiTokenList(chainId: number | undefined, walletAddress?: st
     Promise.all([
       getTokens(lifi, { chains: [chainId], tags: [TokenTag.MAJOR_ASSET] }),
       getTokens(lifi, { chains: [chainId], tags: [TokenTag.STABLECOIN] }),
+      // MAJOR_ASSET is LI.FI's own curation, not guaranteed to include a
+      // chain's actual native token — confirmed empty for Sui specifically
+      // (SUI itself isn't tagged major_asset in their catalog), which
+      // silently dropped it from the picker entirely. getChains()'s
+      // nativeToken field is the same data LI.FI's own execution engine
+      // trusts, so it's used here directly instead of depending on tags.
+      getChains(lifi),
     ])
-      .then(([majors, stables]) => {
+      .then(([majors, stables, chains]) => {
         if (cancelled) return;
-        const combined = [...(majors.tokens[chainId] ?? []), ...(stables.tokens[chainId] ?? [])];
+        const nativeToken = chains.find((c) => c.id === chainId)?.nativeToken;
+        const combined = [
+          ...(nativeToken ? [nativeToken] : []),
+          ...(majors.tokens[chainId] ?? []),
+          ...(stables.tokens[chainId] ?? []),
+        ];
         setDefaultTokens(dedupeBySymbol(combined));
       })
       .catch(() => {
