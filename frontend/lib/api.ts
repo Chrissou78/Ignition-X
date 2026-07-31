@@ -5,14 +5,11 @@ import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { ExtraSocial } from "@/lib/socialPlatforms";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 
-// How many of the most recent NON-dust swaps the chart gets. PostgREST can't
-// filter "whichever side is WETH" at the query level (that side flips per
-// token, per Uniswap's address-ordering rule — see usePoolTokenOrder.ts), so
-// dust has to be filtered out client-side after fetching. RAW_SWAP_FETCH_LIMIT
-// over-fetches to leave enough real trades after dust is dropped; a token
-// with an unusually extreme dust ratio can still fall short of CHART_SWAP_LIMIT.
-const CHART_SWAP_LIMIT = 2000;
-const RAW_SWAP_FETCH_LIMIT = 6000;
+// PostgREST's own per-request row cap (Supabase's default db-max-rows) —
+// not a business limit, just how many rows a single request can return.
+// getToken() below pages through this with `.range()` to fetch every swap
+// a token has ever had, uncapped.
+const SWAP_PAGE_SIZE = 1000;
 
 export interface LaunchRow {
   id: number;
@@ -90,37 +87,47 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
       `
       *,
       fee_locker_positions ( *, fee_collections ( amount_to_creator, amount_to_platform, timestamp ) ),
-      swaps ( * ),
       launch_metadata ( description, logo_url, banner_url, website_url, twitter_url, telegram_url, discord_url, extra_socials, dex_paid )
       `
     )
     .eq("chain_id", chainRow.id)
     .ilike("token_address", tokenAddress)
-    // Descending + limit gets the most RECENT swaps — ascending here would
-    // cap out at the oldest ones for any token past this trade count,
-    // permanently freezing the chart right after that many swaps regardless
-    // of how much has traded since.
-    .order("block_number", { referencedTable: "swaps", ascending: false })
-    .limit(RAW_SWAP_FETCH_LIMIT, { referencedTable: "swaps" })
     .maybeSingle();
 
   if (error) throw error;
-  const row = data as TokenDetailRow | null;
-  if (row) {
-    // Uniswap always orders a pool's token0/token1 by raw address comparison
-    // (see usePoolTokenOrder.ts) — deriving it here the same way tells us
-    // which side of each swap is WETH, without an extra on-chain read.
-    const projectTokenIsToken0 = tokenAddress.toLowerCase() < chain.wethAddress.toLowerCase();
-    const dustThresholdWei = parseEther(DUST_TRADE_ETH_THRESHOLD.toString());
-    const nonDust = row.swaps.filter((s) => {
-      const wethRaw = BigInt(projectTokenIsToken0 ? s.amount1 : s.amount0);
-      return (wethRaw < 0n ? -wethRaw : wethRaw) >= dustThresholdWei;
-    });
-    // Still descending at this point (query order) — take the most recent
-    // CHART_SWAP_LIMIT, then reverse to chronological order for the chart.
-    row.swaps = nonDust.slice(0, CHART_SWAP_LIMIT).reverse();
+  const row = data as (Omit<TokenDetailRow, "swaps"> & { swaps?: never }) | null;
+  if (!row) return null;
+
+  // Fetched separately from the embed above, and paged past PostgREST's own
+  // per-request row cap — every swap this token has ever had, not a capped
+  // window of them. A `.limit()` on the embedded relation looked like a
+  // window into "recent" trades but was actually just quietly truncating
+  // history (oldest-500, then newest-2000-including-dust) well before any
+  // real cap was needed.
+  const allSwaps: TokenDetailRow["swaps"] = [];
+  for (let offset = 0; ; offset += SWAP_PAGE_SIZE) {
+    const { data: page, error: swapsError } = await supabase
+      .from("swaps")
+      .select("id, sender, amount0, amount1, sqrt_price_x96, tick, tx_hash, block_number, timestamp")
+      .eq("launch_id", (row as any).id)
+      .order("block_number", { ascending: true })
+      .range(offset, offset + SWAP_PAGE_SIZE - 1);
+    if (swapsError) throw swapsError;
+    allSwaps.push(...((page ?? []) as TokenDetailRow["swaps"]));
+    if (!page || page.length < SWAP_PAGE_SIZE) break;
   }
-  return row;
+
+  // Uniswap always orders a pool's token0/token1 by raw address comparison
+  // (see usePoolTokenOrder.ts) — deriving it here the same way tells us
+  // which side of each swap is WETH, without an extra on-chain read.
+  const projectTokenIsToken0 = tokenAddress.toLowerCase() < chain.wethAddress.toLowerCase();
+  const dustThresholdWei = parseEther(DUST_TRADE_ETH_THRESHOLD.toString());
+  const swaps = allSwaps.filter((s) => {
+    const wethRaw = BigInt(projectTokenIsToken0 ? s.amount1 : s.amount0);
+    return (wethRaw < 0n ? -wethRaw : wethRaw) >= dustThresholdWei;
+  });
+
+  return { ...row, swaps } as TokenDetailRow;
 }
 
 export interface CreateMetadataInput {
