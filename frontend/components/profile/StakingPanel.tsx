@@ -173,9 +173,11 @@ export function StakingPanel({
   // an off-chain indexer, not these direct contract reads — it polls every
   // ~8s, so a single onChange() called the instant a tx confirms usually
   // fires before the indexer has even seen that block yet and just re-reads
-  // the same stale row. Retrying over the next ~30s gives it a real chance
-  // to catch up without requiring a manual page reload.
-  const RETRY_DELAYS_MS = [3000, 8000, 15000, 25000];
+  // the same stale row. A real-world indexer pass (multiple chains/launches
+  // processed per tick, plus its own confirmations delay) can take longer
+  // than a short burst accounts for, so this retries over ~2 minutes rather
+  // than giving up after ~25s.
+  const RETRY_DELAYS_MS = [3000, 8000, 15000, 25000, 40000, 60000, 90000, 120000];
   const scheduleParentRefresh = () => {
     onChange?.();
     for (const delay of RETRY_DELAYS_MS) {
