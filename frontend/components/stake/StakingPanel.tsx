@@ -3,7 +3,7 @@
 
 import { useMemo, useState } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
-import { parseUnits, formatUnits, zeroAddress, maxUint256 } from "viem";
+import { parseUnits, formatUnits, zeroAddress } from "viem";
 import { Check } from "lucide-react";
 import { erc20Abi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -205,11 +205,11 @@ export function StakingPanel({
   if (claimSucceeded) { refetchAll(); resetClaim(); }
 
   const handleApprove = () => {
-    if (!poolAddress) return;
-    // Approve the max uint256 rather than just the currently-typed amount —
-    // one approval covers every future stake, instead of needing a fresh
-    // approve tx (and its own confirmation wait) each time the amount changes.
-    approveStake({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [poolAddress as `0x${string}`, maxUint256], chainId: chain.chainId });
+    if (!poolAddress || stakeAmount === 0n) return;
+    // Approve only the currently-typed amount, not an unlimited allowance —
+    // a fresh approve tx is needed if the amount later changes, but the
+    // pool never holds standing permission to pull more than intended.
+    approveStake({ address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [poolAddress as `0x${string}`, stakeAmount], chainId: chain.chainId });
   };
   const handleStake = () => {
     if (!poolAddress || stakeAmount === 0n || exceedsWalletForStake) return;
