@@ -186,6 +186,12 @@ export function useLifiQuote() {
   return {
     quote,
     route,
+    // Route.containsSwitchChain is LI.FI's own flag for exactly this case —
+    // a bridge (e.g. Mayan, only reachable via the getRoutes fallback above)
+    // that needs a separate signature on the destination chain, not just
+    // the source. Only meaningful for the fallback path: a plain getQuote
+    // result never carries a Route object at all.
+    requiresChainSwitch: quoteRoute?.containsSwitchChain ?? false,
     loading,
     executing,
     error,

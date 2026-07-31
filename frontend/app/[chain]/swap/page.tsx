@@ -1124,6 +1124,12 @@ export default function SwapPage() {
             </div>
           )}
 
+          {useLifi && lifiQuote.quote && lifiQuote.requiresChainSwitch && (
+            <p className="text-xs text-amber-400 mb-4">
+              This route needs two separate confirmations — one to send from the source chain, and another on the destination chain once it arrives.
+            </p>
+          )}
+
           {useLifi && lifiQuote.error && (
             <p className="text-sm text-red-400 mb-4">{lifiQuote.error}</p>
           )}
