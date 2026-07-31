@@ -53,5 +53,10 @@ export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: strin
       return { created: (created ?? []) as CreatedLaunch[], invested: investedScaled };
     },
   });
-  return { created: query.data?.created ?? [], invested: query.data?.invested ?? [], isLoading: query.isLoading };
+  return {
+    created: query.data?.created ?? [],
+    invested: query.data?.invested ?? [],
+    isLoading: query.isLoading,
+    refetch: query.refetch,
+  };
 }

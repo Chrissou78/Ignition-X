@@ -16,11 +16,16 @@ export function StakingPanel({
   tokenAddress,
   symbol,
   decimals = 18,
+  onChange,
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
   symbol: string;
   decimals?: number;
+  // Lets the parent (the profile page's one-line summary row, shown before
+  // this panel is even expanded) refresh once a stake/unstake/convert lands
+  // — otherwise that row only ever picks up the change on a full page reload.
+  onChange?: () => void;
 }) {
   const { address } = useAccount();
 
@@ -169,6 +174,12 @@ export function StakingPanel({
     refetchFree();
     refetchWalletBalance();
     refetchAllowance();
+    // The parent's own summary (wallet balance / staked amount, e.g. the
+    // profile page's one-line row before this panel is expanded) is driven
+    // by an off-chain indexer, not these direct contract reads — it can lag
+    // a few seconds behind this tx confirming, same as it would on a manual
+    // page reload right after staking.
+    onChange?.();
   };
 
   // Clearing the typed amount alongside the refetch matters: leaving e.g.

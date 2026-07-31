@@ -2,7 +2,6 @@
 "use client";
 import { useAccount } from "wagmi";
 import { notFound, useParams } from "next/navigation";
-import Link from "next/link";
 import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useWalletProfile } from "@/hooks/useWalletProfile";
 import { useToggleSet } from "@/hooks/useToggleSet";
@@ -25,7 +24,7 @@ export default function ProfilePage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
   const { address, isConnected } = useAccount();
-  const { created, invested, isLoading } = useWalletProfile(chainConfig as ChainUiConfig, address);
+  const { created, invested, isLoading, refetch } = useWalletProfile(chainConfig as ChainUiConfig, address);
   const { isOpen, toggle } = useToggleSet();
 
   if (!chainConfig) return notFound();
@@ -59,15 +58,15 @@ export default function ProfilePage() {
                 {created.map((l) => (
                   <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-200 hover:border-green/50">
                     <div className="flex items-center justify-between">
-                      <Link href={`/${chainConfig.slug}/token/${l.token_address}`} className="font-bold hover:text-green">
+                      <span className="font-bold">
                         {l.name} <span className="text-green">${l.symbol}</span>
-                      </Link>
+                      </span>
                       <button onClick={() => toggle(l.id)} className="text-xs text-muted hover:text-gold transition-colors">
                         {isOpen(l.id) ? "Hide staking ▾" : "Stake ▸"}
                       </button>
                     </div>
                     {isOpen(l.id) && (
-                      <StakingPanel chain={chainConfig} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} />
+                      <StakingPanel chain={chainConfig} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}
@@ -87,8 +86,7 @@ export default function ProfilePage() {
                 {invested.map((h) => (
                   <div key={h.launch_id} className="border border-line rounded-panel bg-grad-panel p-3 transition-all duration-200 hover:border-green/50">
                     <div className="flex justify-between items-center">
-                      <Link href={`/${chainConfig.slug}/token/${h.token_address}`}
-                        className="flex-1 flex justify-between items-center hover:text-green transition-colors">
+                      <div className="flex-1 flex justify-between items-center">
                         <span>
                           {h.name} <span className="text-green-lite text-sm">${h.symbol}</span>
                           {h.staked > 0 && (
@@ -107,13 +105,13 @@ export default function ProfilePage() {
                             </span>
                           )}
                         </span>
-                      </Link>
+                      </div>
                       <button onClick={() => toggle(h.launch_id)} className="text-xs text-muted hover:text-gold transition-colors">
                         {isOpen(h.launch_id) ? "Hide staking ▾" : "Stake ▸"}
                       </button>
                     </div>
                     {isOpen(h.launch_id) && (
-                      <StakingPanel chain={chainConfig} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} />
+                      <StakingPanel chain={chainConfig} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}
