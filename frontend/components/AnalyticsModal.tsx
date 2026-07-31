@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Rocket, Coins, Activity, Droplet } from "lucide-react";
+import { X, Rocket, Coins, Activity, Droplet, Lock } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { useLaunchpadAnalytics, AnalyticsPeriod, AnalyticsBucket } from "@/hooks/useLaunchpadAnalytics";
@@ -21,12 +21,19 @@ export function AnalyticsModal({
   chain,
   wethUsdPrice,
   tvlEth,
+  poolTvlUsd,
+  stakingTvlUsd,
 }: {
   open: boolean;
   onClose: () => void;
   chain: ChainUiConfig;
   wethUsdPrice: number | undefined;
   tvlEth: number;
+  // Both null until every launch's on-chain reads (pool reserves / staking
+  // totalStaked, batched via wagmi multicall) have resolved — distinct from
+  // 0, which would mean "confirmed empty."
+  poolTvlUsd: number | null;
+  stakingTvlUsd: number | null;
 }) {
   const [period, setPeriod] = useState<AnalyticsPeriod>("daily");
   const { data, isLoading, isError } = useLaunchpadAnalytics(chain, period, wethUsdPrice, open);
@@ -92,7 +99,7 @@ export function AnalyticsModal({
 
         {isError && <p className="text-sm text-red-400 mb-4">Couldn't load analytics.</p>}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
           <StatCard
             icon={Coins}
             label={`Volume · ${periodLabel}`}
@@ -112,6 +119,16 @@ export function AnalyticsModal({
             icon={Droplet}
             label="Value locked"
             value={`${tvlEth.toFixed(2)} ${chain.nativeCurrencyLabel}`}
+          />
+          <StatCard
+            icon={Droplet}
+            label="Pool TVL"
+            value={poolTvlUsd === null ? null : formatCompactUsd(poolTvlUsd)}
+          />
+          <StatCard
+            icon={Lock}
+            label="Staking TVL"
+            value={stakingTvlUsd === null ? null : formatCompactUsd(stakingTvlUsd)}
           />
         </div>
 

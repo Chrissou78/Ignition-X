@@ -22,6 +22,8 @@ import { formatNumber } from "@/lib/format";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { useTvlStats } from "@/hooks/useTvlStats";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { AnalyticsModal } from "@/components/AnalyticsModal";
 
 const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
@@ -84,6 +86,19 @@ export default function ChainListingPage() {
     const totalMcUsd = launches.reduce((sum, l) => sum + (l.marketCapUsd ?? 0), 0);
     return { totalLaunches, totalTvlEth, totalMcUsd };
   }, [launches]);
+
+  // Each token's own USD price, derived from the market cap this same
+  // enriched list already computed (marketCapUsd / PROJECT_SUPPLY) rather
+  // than re-deriving it from a second tick/price fetch.
+  const tokenUsdPriceByAddress = useMemo(() => {
+    const map = new Map<string, number | null>();
+    for (const l of launches) {
+      map.set(l.token_address.toLowerCase(), l.marketCapUsd != null ? l.marketCapUsd / PROJECT_SUPPLY : null);
+    }
+    return map;
+  }, [launches]);
+
+  const { platformPoolTvlUsd, platformStakingTvlUsd } = useTvlStats(chainConfig, launches, wethUsdPrice, tokenUsdPriceByAddress);
 
   const filtered = useMemo(() => {
     let list: EnrichedLaunch[] = launches;
@@ -454,6 +469,8 @@ export default function ChainListingPage() {
         chain={chainConfig}
         wethUsdPrice={wethUsdPrice}
         tvlEth={platformStats.totalTvlEth}
+        poolTvlUsd={platformPoolTvlUsd}
+        stakingTvlUsd={platformStakingTvlUsd}
       />
     </PageChrome>
   );

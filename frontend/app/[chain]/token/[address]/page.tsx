@@ -11,6 +11,7 @@ import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useDexPaid } from "@/hooks/useDexPaid";
+import { useTvlStats, TvlSource } from "@/hooks/useTvlStats";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { PROJECT_SUPPLY, TICK_LOWER_BELOW, TICK_UPPER_ABOVE } from "@/lib/launchConstants";
 import { TokenHeader } from "@/components/token/TokenHeader";
@@ -18,6 +19,7 @@ import { MarketCapBar } from "@/components/token/MarketCapBar";
 import { BuySellPanel } from "@/components/token/BuySellPanel";
 import { PriceChart } from "@/components/token/PriceChart";
 import { TopHoldersMini } from "@/components/token/TopHoldersMini";
+import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -82,6 +84,29 @@ export default function TokenDetailPage() {
   ]);
   const wethUsdPrice = prices?.[chainConfig.wethAddress.toLowerCase()];
   const marketCapUsd = price && wethUsdPrice ? price * PROJECT_SUPPLY * wethUsdPrice : null;
+
+  const tvlSources = useMemo<TvlSource[]>(
+    () =>
+      token
+        ? [
+            {
+              token_address: token.token_address,
+              pool_address: token.pool_address,
+              fee_locker_positions: token.fee_locker_positions
+                ? { staking_pool_address: token.fee_locker_positions.staking_pool_address }
+                : null,
+            },
+          ]
+        : [],
+    [token]
+  );
+  const tokenUsdPriceByAddress = useMemo(() => {
+    const map = new Map<string, number | null>();
+    if (token) map.set(token.token_address.toLowerCase(), marketCapUsd != null ? marketCapUsd / PROJECT_SUPPLY : null);
+    return map;
+  }, [token, marketCapUsd]);
+  const { byAddress: tvlByAddress } = useTvlStats(chainConfig, tvlSources, wethUsdPrice, tokenUsdPriceByAddress);
+  const tokenTvl = token ? tvlByAddress.get(token.token_address.toLowerCase()) : undefined;
 
   // Derived from the same swap history PriceChart plots — not a separate
   // fetch. Falls back to the seeded launch price when the token is younger
@@ -207,6 +232,10 @@ export default function TokenDetailPage() {
                 {/* Buy / Sell / Burn — spontaneous burning is available to
                     any holder, not just the creator. */}
                 <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
+                <TokenTvlStats
+                  stakingTvlUsd={tokenTvl?.stakingTvlUsd ?? null}
+                  poolTvlUsd={tokenTvl?.poolTvlUsd ?? null}
+                />
                 <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} />
                 {/* Fee claiming is permissionless under the current
                     FeeLocker.sol — anyone can trigger collectAndDistribute,

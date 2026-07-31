@@ -57,6 +57,7 @@ export interface TokenDetailRow extends LaunchRow {
     creator_owner: string;
     creator_recipient: string;
     recipient_renounced: boolean;
+    staking_pool_address: string | null;
     fee_collections: {
       amount_to_creator: string;
       amount_to_platform: string;
@@ -229,6 +230,11 @@ export async function getActiveAd(chainId: number): Promise<AdSlot | null> {
 
 export interface LaunchListRow extends LaunchRow {
   launch_metadata: { logo_url: string | null; banner_url: string | null; description: string | null } | null;
+  // Nested one-to-one via fee_locker_positions (each launch mints its LP
+  // straight there) — used to price a token's staking pool for the
+  // platform-wide Staking TVL stat. null for a launch whose staking pool
+  // hasn't been recorded (or has none).
+  fee_locker_positions: { staking_pool_address: string | null } | null;
 }
 
 export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchListRow[]> {
@@ -237,7 +243,7 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<La
 
   const { data: launches, error } = await supabase
     .from("launches")
-    .select("*")
+    .select("*, fee_locker_positions ( staking_pool_address )")
     .eq("chain_id", chainRow.id)
     .order("timestamp", { ascending: false })
     .limit(limit);
