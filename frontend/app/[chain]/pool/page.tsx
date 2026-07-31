@@ -19,12 +19,16 @@ import {
 } from "@/lib/uniswapV4"; // pure tick math — protocol-agnostic despite the filename
 import { formatTokenAmount, formatInputAmount, formatNumber } from "@/lib/format";
 import { maybeClaimLpFees } from "@/lib/feeClaim";
+import { useLpPositions } from "@/hooks/useLpPositions";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { TokenSelector } from "@/components/swap/TokenSelector";
+import { LpPositionCard } from "@/components/pool/LpPositionCard";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 
 // These are the exact fee/tickSpacing pairs LaunchFactory and the swap page
@@ -85,6 +89,13 @@ export default function PoolPage() {
   const [startPrice, setStartPrice] = useState("");
   const [amountToken, setAmountToken] = useState("");
   const [amountEth, setAmountEth] = useState("");
+
+  // Pushing a range slider all the way to either edge means "no bound on
+  // this side" — the actual full min/max tick the protocol supports, not
+  // just whatever finite price the current zoom level happens to reach.
+  const [minAtInfinity, setMinAtInfinity] = useState(false);
+  const [maxAtInfinity, setMaxAtInfinity] = useState(false);
+  const [singleAtInfinity, setSingleAtInfinity] = useState(false);
 
   // Guard: the counterpart side is always WETH, so native ETH or WETH itself
   // can't be picked as the "project token" — that would be a degenerate pair.
@@ -177,6 +188,25 @@ export default function PoolPage() {
     return ratio * 10 ** (decimals0 - decimals1);
   };
 
+  // Tuning a range by price alone means mentally converting to "what market
+  // cap does this bound represent" every time — showing MC directly next to
+  // each bound is the whole point of a range in practice. `price` here is
+  // "project tokens per 1 ETH", so 1 token = 1/price ETH and MC = supply/price.
+  const { data: prices } = useTokenPrices(
+    chainConfig ? [{ address: chainConfig.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any] : []
+  );
+  const wethUsdPrice = chainConfig ? prices?.[chainConfig.wethAddress.toLowerCase()] : undefined;
+
+  const mcAtPrice = (price: number | undefined): number | undefined => {
+    if (!price || !Number.isFinite(price) || price <= 0) return undefined;
+    return PROJECT_SUPPLY / price; // ETH
+  };
+  const formatMc = (price: number | undefined): string => {
+    const ethMc = mcAtPrice(price);
+    if (ethMc === undefined) return "";
+    return wethUsdPrice ? `$${formatNumber(ethMc * wethUsdPrice, 0)} MC` : `${formatNumber(ethMc, 2)} ${chainConfig?.nativeCurrencyLabel} MC`;
+  };
+
   // Seed the min/max/single fields from the live price the first time a pool
   // with a readable price becomes available, so the slider isn't sitting on
   // an empty domain before the user touches anything.
@@ -197,13 +227,25 @@ export default function PoolPage() {
   // it themselves. Single-sided mode is excluded: its whole point is
   // depositing only one side, so there's no "other side" to fill in.
   const tickRangeForAutoCompute = (): { tickLower: number; tickUpper: number } | null => {
-    if (rangeMode === "full") return fullRangeTicks(activeFeeTier.tickSpacing);
+    const spacing = activeFeeTier.tickSpacing;
+    if (rangeMode === "full") return fullRangeTicks(spacing);
     if (rangeMode === "custom") {
-      const a = parseFloat(minPrice);
-      const b = parseFloat(maxPrice);
-      if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return null;
-      const tA = priceToTick(humanPriceToRatio(a), activeFeeTier.tickSpacing);
-      const tB = priceToTick(humanPriceToRatio(b), activeFeeTier.tickSpacing);
+      const fullBounds = fullRangeTicks(spacing);
+      let tA: number, tB: number;
+      if (minAtInfinity) {
+        tA = fullBounds.tickLower;
+      } else {
+        const a = parseFloat(minPrice);
+        if (!Number.isFinite(a) || a <= 0) return null;
+        tA = priceToTick(humanPriceToRatio(a), spacing);
+      }
+      if (maxAtInfinity) {
+        tB = fullBounds.tickUpper;
+      } else {
+        const b = parseFloat(maxPrice);
+        if (!Number.isFinite(b) || b <= 0) return null;
+        tB = priceToTick(humanPriceToRatio(b), spacing);
+      }
       return { tickLower: Math.min(tA, tB), tickUpper: Math.max(tA, tB) };
     }
     return null;
@@ -332,34 +374,56 @@ export default function PoolPage() {
     }
   }, [mintSuccess, mintHash]);
 
+  // Every position for this pair, any fee tier — not gated on poolExists for
+  // the currently-selected tier, since a wallet could hold a position from a
+  // different tier than whichever tab happens to be active right now.
+  const { positions: lpPositions, refetch: refetchLpPositions } = useLpPositions(
+    chainConfig, address, token0Addr, token1Addr
+  );
+  useEffect(() => {
+    if (mintSuccess) refetchLpPositions();
+  }, [mintSuccess]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleAddLiquidity = () => {
     if (!chainConfig || !token0Addr || !token1Addr || !address || currentTick === undefined) return;
 
     let tickLower: number, tickUpper: number;
     const spacing = activeFeeTier.tickSpacing;
 
+    const fullBounds = fullRangeTicks(spacing);
+
     if (rangeMode === "full") {
-      ({ tickLower, tickUpper } = fullRangeTicks(spacing));
+      ({ tickLower, tickUpper } = fullBounds);
     } else if (rangeMode === "custom") {
-      const rA = humanPriceToRatio(parseFloat(minPrice));
-      const rB = humanPriceToRatio(parseFloat(maxPrice));
-      const tA = priceToTick(rA, spacing);
-      const tB = priceToTick(rB, spacing);
-      tickLower = Math.min(tA, tB);
-      tickUpper = Math.max(tA, tB);
+      // A slider pushed all the way to an edge means "no bound on this
+      // side" — the protocol's actual min/max tick, not a price derived
+      // from whatever the current zoom level happens to reach.
+      if (minAtInfinity) {
+        tickLower = fullBounds.tickLower;
+      } else {
+        tickLower = priceToTick(humanPriceToRatio(parseFloat(minPrice)), spacing);
+      }
+      if (maxAtInfinity) {
+        tickUpper = fullBounds.tickUpper;
+      } else {
+        tickUpper = priceToTick(humanPriceToRatio(parseFloat(maxPrice)), spacing);
+      }
+      if (tickLower > tickUpper) [tickLower, tickUpper] = [tickUpper, tickLower];
     } else {
       // Single-sided: place the whole range on one side of the current tick.
       // Depositing only token0 -> range must sit ABOVE current price.
       // Depositing only token1 -> range must sit BELOW current price.
-      const boundRatio = humanPriceToRatio(parseFloat(singlePrice));
-      const boundTick = priceToTick(boundRatio, spacing);
       const cur = nearestUsableTick(currentTick, spacing);
       if (depositingToken0Single) {
         tickLower = cur + spacing;
-        tickUpper = Math.max(boundTick, tickLower + spacing);
+        tickUpper = singleAtInfinity
+          ? fullBounds.tickUpper
+          : Math.max(priceToTick(humanPriceToRatio(parseFloat(singlePrice)), spacing), tickLower + spacing);
       } else {
         tickUpper = cur - spacing;
-        tickLower = Math.min(boundTick, tickUpper - spacing);
+        tickLower = singleAtInfinity
+          ? fullBounds.tickLower
+          : Math.min(priceToTick(humanPriceToRatio(parseFloat(singlePrice)), spacing), tickUpper - spacing);
       }
     }
 
@@ -405,13 +469,15 @@ export default function PoolPage() {
   const curPos = currentPrice && domainMin && domainMax ? posFromPos(currentPrice, domainMin, domainMax) : 500;
   function posFromPos(price: number, dMin: number, dMax: number) { return posFromPrice(price, dMin, dMax); }
 
-  const minPos = domainMin && domainMax && minPrice ? posFromPrice(parseFloat(minPrice) || domainMin, domainMin, domainMax) : 250;
-  const maxPos = domainMin && domainMax && maxPrice ? posFromPrice(parseFloat(maxPrice) || domainMax, domainMin, domainMax) : 750;
+  const minPos = minAtInfinity ? 0 : domainMin && domainMax && minPrice ? posFromPrice(parseFloat(minPrice) || domainMin, domainMin, domainMax) : 250;
+  const maxPos = maxAtInfinity ? 1000 : domainMin && domainMax && maxPrice ? posFromPrice(parseFloat(maxPrice) || domainMax, domainMin, domainMax) : 750;
 
   // Single-sided slider is clamped to only the valid half of the domain.
   const singleDomainMin = domainMin && domainMax ? (depositingToken0Single ? currentPrice! : domainMin) : undefined;
   const singleDomainMax = domainMin && domainMax ? (depositingToken0Single ? domainMax : currentPrice!) : undefined;
-  const singlePos = singleDomainMin && singleDomainMax && singlePrice
+  const singlePos = singleAtInfinity
+    ? (depositingToken0Single ? 1000 : 0)
+    : singleDomainMin && singleDomainMax && singlePrice
     ? posFromPrice(parseFloat(singlePrice) || singleDomainMin, singleDomainMin, singleDomainMax)
     : 500;
 
@@ -495,6 +561,7 @@ export default function PoolPage() {
               {currentPrice !== undefined && (
                 <p className="text-xs text-muted mb-3">
                   Current price: <span className="text-green-lite">{formatNumber(currentPrice, 8)}</span> {validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel}
+                  {" · "}<span className="text-green-lite">{formatMc(currentPrice)}</span>
                 </p>
               )}
 
@@ -503,7 +570,7 @@ export default function PoolPage() {
                 {(["full", "custom", "single"] as RangeMode[]).map((m) => (
                   <button
                     key={m}
-                    onClick={() => setRangeMode(m)}
+                    onClick={() => { setRangeMode(m); setMinAtInfinity(false); setMaxAtInfinity(false); setSingleAtInfinity(false); }}
                     className={`px-3 py-1.5 rounded-full border text-xs capitalize ${rangeMode === m ? "border-green text-green-lite" : "border-line text-muted"}`}
                   >
                     {m === "single" ? "Single-sided" : m}
@@ -546,12 +613,20 @@ export default function PoolPage() {
                       />
                       <input
                         type="range" min={0} max={1000} value={minPos}
-                        onChange={(e) => setMinPrice(formatPriceInput(priceFromPos(Number(e.target.value), domainMin, domainMax)))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setMinAtInfinity(v <= 0);
+                          if (v > 0) setMinPrice(formatPriceInput(priceFromPos(v, domainMin, domainMax)));
+                        }}
                         className={sliderThumbClass}
                       />
                       <input
                         type="range" min={0} max={1000} value={maxPos}
-                        onChange={(e) => setMaxPrice(formatPriceInput(priceFromPos(Number(e.target.value), domainMin, domainMax)))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setMaxAtInfinity(v >= 1000);
+                          if (v < 1000) setMaxPrice(formatPriceInput(priceFromPos(v, domainMin, domainMax)));
+                        }}
                         className={sliderThumbClass}
                       />
                     </div>
@@ -560,11 +635,21 @@ export default function PoolPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-sm text-muted block mb-1">Min price</label>
-                      <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+                      <input
+                        className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none"
+                        value={minAtInfinity ? "0" : minPrice}
+                        onChange={(e) => { setMinAtInfinity(false); setMinPrice(e.target.value); }}
+                      />
+                      <p className="text-[11px] text-muted mt-1">{minAtInfinity ? "No lower bound" : formatMc(parseFloat(minPrice))}</p>
                     </div>
                     <div>
                       <label className="text-sm text-muted block mb-1">Max price</label>
-                      <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+                      <input
+                        className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none"
+                        value={maxAtInfinity ? "∞" : maxPrice}
+                        onChange={(e) => { setMaxAtInfinity(false); setMaxPrice(e.target.value); }}
+                      />
+                      <p className="text-[11px] text-muted mt-1">{maxAtInfinity ? "No upper bound (infinite MC)" : formatMc(parseFloat(maxPrice))}</p>
                     </div>
                   </div>
                 </div>
@@ -574,13 +659,13 @@ export default function PoolPage() {
                 <div className="mb-4 space-y-3">
                   <div className="flex gap-2">
                     <button
-                      onClick={() => { setSingleSide("token"); setAmountEth(""); }}
+                      onClick={() => { setSingleSide("token"); setAmountEth(""); setSingleAtInfinity(false); }}
                       className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "token" ? "border-green text-green-lite" : "border-line text-muted"}`}
                     >
                       {validProjectToken.symbol} only
                     </button>
                     <button
-                      onClick={() => { setSingleSide("eth"); setAmountToken(""); }}
+                      onClick={() => { setSingleSide("eth"); setAmountToken(""); setSingleAtInfinity(false); }}
                       className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "eth" ? "border-green text-green-lite" : "border-line text-muted"}`}
                     >
                       {chainConfig.nativeCurrencyLabel} only
@@ -620,7 +705,12 @@ export default function PoolPage() {
                       <div className="absolute top-0 bottom-0 w-px bg-ink/70" style={{ left: depositingToken0Single ? "0%" : "100%" }} title="Current price" />
                       <input
                         type="range" min={0} max={1000} value={singlePos}
-                        onChange={(e) => setSinglePrice(formatPriceInput(priceFromPos(Number(e.target.value), singleDomainMin, singleDomainMax)))}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          const atEdge = depositingToken0Single ? v >= 1000 : v <= 0;
+                          setSingleAtInfinity(atEdge);
+                          if (!atEdge) setSinglePrice(formatPriceInput(priceFromPos(v, singleDomainMin, singleDomainMax)));
+                        }}
                         className={sliderThumbClass}
                       />
                     </div>
@@ -631,10 +721,16 @@ export default function PoolPage() {
                   </label>
                   <p className="text-[11px] text-muted mb-1">
                     Your range always starts right at today's price automatically
-                    {nearBoundPrice !== undefined && <> (≈ {formatNumber(nearBoundPrice, 8)})</>} — this field only sets how
-                    far it extends beyond that, not the near edge.
+                    {nearBoundPrice !== undefined && <> (≈ {formatNumber(nearBoundPrice, 8)})</>} — drag the slider above
+                    (use Zoom window to widen its reach) to set how far it extends beyond that. Push it all the way to
+                    the edge for no bound at all (infinite max market cap).
                   </p>
-                  <input className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none" value={singlePrice} onChange={(e) => setSinglePrice(e.target.value)} />
+                  <div className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink font-mono text-sm">
+                    {singleAtInfinity ? "∞" : singlePrice ? formatNumber(parseFloat(singlePrice), 8) : "—"}
+                  </div>
+                  <p className="text-[11px] text-muted mt-1">
+                    {singleAtInfinity ? "No bound (infinite max market cap)" : formatMc(singlePrice ? parseFloat(singlePrice) : undefined)}
+                  </p>
                 </div>
               )}
 
@@ -694,6 +790,30 @@ export default function PoolPage() {
             ))}
           </div>
         </Panel>
+
+        {address && validProjectToken && token0Addr && token1Addr && lpPositions.length > 0 && (
+          <Panel>
+            <h2 className="font-display font-bold uppercase tracking-wide text-sm mb-3">
+              Your {validProjectToken.symbol} / {chainConfig.nativeCurrencyLabel} positions
+            </h2>
+            <div className="space-y-3">
+              {lpPositions.map((p) => (
+                <LpPositionCard
+                  key={p.tokenId.toString()}
+                  chain={chainConfig}
+                  position={p}
+                  token0={token0Addr as `0x${string}`}
+                  token1={token1Addr as `0x${string}`}
+                  decimals0={decimals0}
+                  decimals1={decimals1}
+                  wethIsToken0={wethIsToken0}
+                  projectSymbol={validProjectToken.symbol}
+                  onCollected={refetchLpPositions}
+                />
+              ))}
+            </div>
+          </Panel>
+        )}
 
         {!address && (
           <p className="text-center text-xs text-muted inline-flex items-center gap-1.5 justify-center w-full">
