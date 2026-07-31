@@ -1,7 +1,18 @@
+import { parseEther } from "viem";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { ExtraSocial } from "@/lib/socialPlatforms";
+import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
+
+// How many of the most recent NON-dust swaps the chart gets. PostgREST can't
+// filter "whichever side is WETH" at the query level (that side flips per
+// token, per Uniswap's address-ordering rule — see usePoolTokenOrder.ts), so
+// dust has to be filtered out client-side after fetching. RAW_SWAP_FETCH_LIMIT
+// over-fetches to leave enough real trades after dust is dropped; a token
+// with an unusually extreme dust ratio can still fall short of CHART_SWAP_LIMIT.
+const CHART_SWAP_LIMIT = 2000;
+const RAW_SWAP_FETCH_LIMIT = 6000;
 
 export interface LaunchRow {
   id: number;
@@ -85,19 +96,30 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
     )
     .eq("chain_id", chainRow.id)
     .ilike("token_address", tokenAddress)
-    // Descending + limit gets the most RECENT 2000 swaps — ascending here
-    // would cap out at the oldest 2000 for any token past that trade count,
+    // Descending + limit gets the most RECENT swaps — ascending here would
+    // cap out at the oldest ones for any token past this trade count,
     // permanently freezing the chart right after that many swaps regardless
-    // of how much has traded since. Reversed back to chronological order
-    // below since every consumer (the candlestick chart, trade feed) expects
-    // that.
+    // of how much has traded since.
     .order("block_number", { referencedTable: "swaps", ascending: false })
-    .limit(2000, { referencedTable: "swaps" })
+    .limit(RAW_SWAP_FETCH_LIMIT, { referencedTable: "swaps" })
     .maybeSingle();
 
   if (error) throw error;
   const row = data as TokenDetailRow | null;
-  if (row) row.swaps = [...row.swaps].reverse();
+  if (row) {
+    // Uniswap always orders a pool's token0/token1 by raw address comparison
+    // (see usePoolTokenOrder.ts) — deriving it here the same way tells us
+    // which side of each swap is WETH, without an extra on-chain read.
+    const projectTokenIsToken0 = tokenAddress.toLowerCase() < chain.wethAddress.toLowerCase();
+    const dustThresholdWei = parseEther(DUST_TRADE_ETH_THRESHOLD.toString());
+    const nonDust = row.swaps.filter((s) => {
+      const wethRaw = BigInt(projectTokenIsToken0 ? s.amount1 : s.amount0);
+      return (wethRaw < 0n ? -wethRaw : wethRaw) >= dustThresholdWei;
+    });
+    // Still descending at this point (query order) — take the most recent
+    // CHART_SWAP_LIMIT, then reverse to chronological order for the chart.
+    row.swaps = nonDust.slice(0, CHART_SWAP_LIMIT).reverse();
+  }
   return row;
 }
 
