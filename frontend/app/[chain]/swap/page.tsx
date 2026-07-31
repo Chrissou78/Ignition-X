@@ -143,29 +143,19 @@ export default function SwapPage() {
   // stops that specific pairing from being selectable at all instead of
   // surfacing a "no available quotes" error after the user's already typed
   // an amount and waited for a quote.
-  // Inside the Telegram Mini App there's no way to connect a Solana or Sui
-  // wallet at all — no in-webview browser extension, and no WalletConnect
-  // option built for either chain yet (unlike EVM, which already falls
-  // back to WalletConnect-only there) — so neither chain belongs in the
-  // picker there regardless of the Robinhood-pairing filter below.
-  const nonEvmUnavailable = (c: ExtendedChain) =>
-    isTelegram && (c.id === LIFI_SOLANA_CHAIN_ID || c.id === LIFI_SUI_CHAIN_ID);
-
   const fromChainOptions = useMemo(() => {
-    const base = lifiChains.filter((c) => !nonEvmUnavailable(c));
-    if (!chainConfig) return base;
-    if (toChainId === chainConfig.chainId) return base.filter((c) => c.id !== LIFI_SUI_CHAIN_ID);
-    if (toChainId === LIFI_SUI_CHAIN_ID) return base.filter((c) => c.id !== chainConfig.chainId);
-    return base;
-  }, [lifiChains, toChainId, chainConfig, isTelegram]);
+    if (!chainConfig) return lifiChains;
+    if (toChainId === chainConfig.chainId) return lifiChains.filter((c) => c.id !== LIFI_SUI_CHAIN_ID);
+    if (toChainId === LIFI_SUI_CHAIN_ID) return lifiChains.filter((c) => c.id !== chainConfig.chainId);
+    return lifiChains;
+  }, [lifiChains, toChainId, chainConfig]);
 
   const toChainOptions = useMemo(() => {
-    const base = lifiChains.filter((c) => !nonEvmUnavailable(c));
-    if (!chainConfig) return base;
-    if (fromChainId === chainConfig.chainId) return base.filter((c) => c.id !== LIFI_SUI_CHAIN_ID);
-    if (fromChainId === LIFI_SUI_CHAIN_ID) return base.filter((c) => c.id !== chainConfig.chainId);
-    return base;
-  }, [lifiChains, fromChainId, chainConfig, isTelegram]);
+    if (!chainConfig) return lifiChains;
+    if (fromChainId === chainConfig.chainId) return lifiChains.filter((c) => c.id !== LIFI_SUI_CHAIN_ID);
+    if (fromChainId === LIFI_SUI_CHAIN_ID) return lifiChains.filter((c) => c.id !== chainConfig.chainId);
+    return lifiChains;
+  }, [lifiChains, fromChainId, chainConfig]);
 
   // Resolves whichever wallet actually controls funds on a given LI.FI
   // chain id — EVM chains all share the one wagmi `address`, but Solana and
@@ -190,7 +180,6 @@ export default function SwapPage() {
           connecting={solanaConnecting}
           onConnect={() => setSolanaModalVisible(true)}
           onDisconnect={() => disconnectSolana().catch(() => {})}
-          disabledReason={isTelegram ? "Not available in Telegram" : undefined}
         />
       );
     }
@@ -203,7 +192,6 @@ export default function SwapPage() {
           connecting={suiWallet.connecting}
           onConnect={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
           onDisconnect={() => suiWallet.disconnect()}
-          disabledReason={isTelegram ? "Not available in Telegram" : undefined}
         />
       );
     }
@@ -999,39 +987,32 @@ export default function SwapPage() {
               )}
               {!crossChainFromAddress && (
                 isSolanaSource ? (
-                  isTelegram ? (
-                    <p className="text-xs text-muted mt-2">Solana isn't available inside Telegram — open this in a browser to use it.</p>
-                  ) : (
-                    // RainbowKit's Connect button (in Nav) only ever manages the
-                    // EVM wallet — it has no idea Solana exists, so it can't be
-                    // reused here. The Solana wallet-adapter's own modal (Phantom/
-                    // Solflare, already mounted app-wide via WalletModalProvider in
-                    // providers.tsx) is what actually needs opening instead.
-                    <button
-                      type="button"
-                      onClick={() => setSolanaModalVisible(true)}
-                      className="text-xs text-amber-400 hover:text-amber-300 underline mt-2"
-                    >
-                      Connect a Solana wallet to continue.
-                    </button>
-                  )
+                  // RainbowKit's Connect button (in Nav) only ever manages the
+                  // EVM wallet — it has no idea Solana exists, so it can't be
+                  // reused here. The Solana wallet-adapter's own modal (Phantom/
+                  // Solflare, WalletConnect, already mounted app-wide via
+                  // WalletModalProvider in providers.tsx) is what actually
+                  // needs opening instead.
+                  <button
+                    type="button"
+                    onClick={() => setSolanaModalVisible(true)}
+                    className="text-xs text-amber-400 hover:text-amber-300 underline mt-2"
+                  >
+                    Connect a Solana wallet to continue.
+                  </button>
                 ) : isSuiSource ? (
-                  isTelegram ? (
-                    <p className="text-xs text-muted mt-2">Sui isn't available inside Telegram — open this in a browser to use it.</p>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
-                      disabled={suiWallet.connecting || suiWallet.wallets.length === 0}
-                      className="text-xs text-amber-400 hover:text-amber-300 underline mt-2 disabled:opacity-60"
-                    >
-                      {suiWallet.wallets.length === 0
-                        ? "No Sui-compatible wallet detected (try Phantom)."
-                        : suiWallet.connecting
-                        ? "Connecting..."
-                        : "Connect a Sui wallet to continue."}
-                    </button>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
+                    disabled={suiWallet.connecting || suiWallet.wallets.length === 0}
+                    className="text-xs text-amber-400 hover:text-amber-300 underline mt-2 disabled:opacity-60"
+                  >
+                    {suiWallet.wallets.length === 0
+                      ? "No Sui-compatible wallet detected (try Phantom)."
+                      : suiWallet.connecting
+                      ? "Connecting..."
+                      : "Connect a Sui wallet to continue."}
+                  </button>
                 ) : (
                   <p className="text-xs text-amber-400 mt-2">Connect your wallet to continue.</p>
                 )
@@ -1215,36 +1196,28 @@ export default function SwapPage() {
           )}
 
           {useLifi && isSolanaDest && !crossChainToAddress && (
-            isTelegram ? (
-              <p className="text-xs text-muted mb-2">Solana isn't available inside Telegram — open this in a browser to use it.</p>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSolanaModalVisible(true)}
-                className="text-xs text-amber-400 hover:text-amber-300 underline mb-2 block"
-              >
-                This destination needs a connected Solana wallet too — connect one to continue.
-              </button>
-            )
+            <button
+              type="button"
+              onClick={() => setSolanaModalVisible(true)}
+              className="text-xs text-amber-400 hover:text-amber-300 underline mb-2 block"
+            >
+              This destination needs a connected Solana wallet too — connect one to continue.
+            </button>
           )}
 
           {useLifi && isSuiDest && !crossChainToAddress && (
-            isTelegram ? (
-              <p className="text-xs text-muted mb-2">Sui isn't available inside Telegram — open this in a browser to use it.</p>
-            ) : (
-              <button
-                type="button"
-                onClick={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
-                disabled={suiWallet.connecting || suiWallet.wallets.length === 0}
-                className="text-xs text-amber-400 hover:text-amber-300 underline mb-2 block disabled:opacity-60"
-              >
-                {suiWallet.wallets.length === 0
-                  ? "This destination needs a Sui-compatible wallet (try Phantom) — none detected."
-                  : suiWallet.connecting
-                  ? "Connecting..."
-                  : "This destination needs a connected Sui wallet too — connect one to continue."}
-              </button>
-            )
+            <button
+              type="button"
+              onClick={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
+              disabled={suiWallet.connecting || suiWallet.wallets.length === 0}
+              className="text-xs text-amber-400 hover:text-amber-300 underline mb-2 block disabled:opacity-60"
+            >
+              {suiWallet.wallets.length === 0
+                ? "This destination needs a Sui-compatible wallet (try Phantom) — none detected."
+                : suiWallet.connecting
+                ? "Connecting..."
+                : "This destination needs a connected Sui wallet too — connect one to continue."}
+            </button>
           )}
 
           {useLifi ? (

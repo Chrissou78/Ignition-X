@@ -23,11 +23,14 @@ import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-ad
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
+import { WalletAdapterNetwork } from "@solana/wallet-adapter-base";
+import { WalletConnectWalletAdapter } from "@walletconnect/solana-adapter";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { chains } from "@/config/chains";
 import { rhWalletTheme } from "@/config/walletTheme";
 import { setConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
 import { SuiWalletProvider } from "@/lib/suiWallet";
+import { WC_METADATA } from "@/lib/walletConnectMeta";
 
 // Every feature (swap, stake, create, ...) lives on its own subdomain
 // (swap.hoodxchange.com, stake.hoodxchange.com, ...) via middleware.ts's
@@ -169,7 +172,20 @@ function SolanaWalletErrorToast({ error, onDismiss }: { error: string | null; on
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const solanaWallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
+  // Telegram's WebView has no browser extension to connect Phantom/Solflare
+  // through (same reason the EVM wallet list above drops to WalletConnect-
+  // only there) — dropping the direct adapters there too, instead of
+  // leaving them in the list to show as permanently "not detected", mirrors
+  // that. The WC adapter itself is included either way: on the normal web
+  // app it's simply one more option alongside the direct adapters (its own
+  // modal, via @reown/appkit under the hood, handles the QR/deep-link UI).
+  const solanaWallets = useMemo(() => {
+    const wcAdapter = new WalletConnectWalletAdapter({
+      network: WalletAdapterNetwork.Mainnet,
+      options: { projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "", metadata: WC_METADATA },
+    });
+    return isTelegramMiniApp() ? [wcAdapter] : [new PhantomWalletAdapter(), new SolflareWalletAdapter(), wcAdapter];
+  }, []);
   const [walletError, setWalletError] = useState<string | null>(null);
 
   // Without this, wallet-adapter-react swallows every connection failure with

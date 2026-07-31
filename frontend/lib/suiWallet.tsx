@@ -14,9 +14,20 @@ import type { Wallet } from "@wallet-standard/base";
 import type { WalletAccount } from "@wallet-standard/base";
 import { SuiSignTransaction, type WalletWithSuiFeatures } from "@mysten/wallet-standard";
 import { setConnectedSuiWallet } from "@/lib/lifiSuiWallet";
+import { registerSuiWalletConnect } from "@/lib/suiWalletConnect";
 
 function isSuiWallet(wallet: Wallet): wallet is WalletWithSuiFeatures {
   return SuiSignTransaction in wallet.features;
+}
+
+// A real extension (if one's installed and can actually inject into this
+// page) is preferable to a fresh WalletConnect QR/deep-link flow, so it
+// sorts first — this is also what makes Telegram "just work" without any
+// Telegram-specific branching here: no extension can inject into Telegram's
+// WebView at all, so registerSuiWalletConnect()'s entry is the ONLY thing
+// that ever ends up in this list there, and this sort is a no-op.
+function sortWithWalletConnectLast(wallets: WalletWithSuiFeatures[]): WalletWithSuiFeatures[] {
+  return [...wallets].sort((a, b) => Number(a.name === "WalletConnect") - Number(b.name === "WalletConnect"));
 }
 
 interface SuiWalletState {
@@ -39,8 +50,9 @@ export function SuiWalletProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    registerSuiWalletConnect();
     const registry = getWallets();
-    const refresh = () => setWallets(registry.get().filter(isSuiWallet));
+    const refresh = () => setWallets(sortWithWalletConnectLast(registry.get().filter(isSuiWallet)));
     refresh();
     const offRegister = registry.on("register", refresh);
     const offUnregister = registry.on("unregister", refresh);

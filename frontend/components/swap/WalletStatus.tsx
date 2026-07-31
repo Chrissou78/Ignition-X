@@ -39,11 +39,12 @@ export function WalletStatus({
   connecting?: boolean;
   onConnect: () => void;
   onDisconnect?: () => void;
-  // Set when this wallet kind genuinely can't be connected right now (e.g.
-  // Solana/Sui inside the Telegram Mini App — there's no in-webview browser
-  // extension to connect to, and no WalletConnect option built for either
-  // chain yet) — renders a disabled button with this text instead of a
-  // "Connect" that would just silently fail or do nothing when tapped.
+  // Set when this wallet kind genuinely can't be connected right now —
+  // renders a disabled button with this text instead of a "Connect" that
+  // would just silently fail or do nothing when tapped. Currently unused
+  // (Solana and Sui both connect fine everywhere, including Telegram, via
+  // their WalletConnect fallback), kept as reusable infra for the next case
+  // where a chain/kind genuinely has no connection path available.
   disabledReason?: string;
 }) {
   const label = networkName ?? KIND_LABEL[kind];
