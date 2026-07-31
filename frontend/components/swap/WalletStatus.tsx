@@ -27,7 +27,11 @@ export function WalletStatus({
   onConnect,
   onDisconnect,
 }: {
-  side: "From" | "To";
+  // Optional: the swap page's per-side rows pass "From"/"To" for "From
+  // wallet (Solana)"-style text; the global multi-wallet dropdown omits it
+  // and just shows the network/kind name plainly ("Solana"), since "side"
+  // has no meaning outside a two-sided swap form.
+  side?: "From" | "To";
   kind: WalletKind;
   networkName?: string;
   address?: string;
@@ -40,7 +44,13 @@ export function WalletStatus({
   return (
     <div className="flex items-center justify-between text-xs mb-2 px-1">
       <span className="text-muted">
-        {side} wallet <span className="text-cream/70">({label})</span>
+        {side ? (
+          <>
+            {side} wallet <span className="text-cream/70">({label})</span>
+          </>
+        ) : (
+          label
+        )}
       </span>
       {address ? (
         <button

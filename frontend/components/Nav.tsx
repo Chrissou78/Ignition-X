@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAccount, useChainId, useSwitchChain } from "wagmi";
 import { getChainConfig } from "@/config/chains";
-import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { MultiWalletButton } from "@/components/MultiWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { homeHref } from "@/lib/routes";
@@ -100,7 +100,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <ConnectWalletButton size="sm" showNetworkSelector={subdomain === "swap" || pathname.includes("/swap")} />
+          <MultiWalletButton />
           <button
             className="md:hidden p-2 -mr-2"
             aria-label="Toggle menu"
