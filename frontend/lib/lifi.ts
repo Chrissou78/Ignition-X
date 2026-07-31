@@ -47,6 +47,16 @@ export const LIFI_PLATFORM_FEE = 0.0025;
 // once one's configured, instead of only the wallet connection being fixed.
 const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 
+// createClient()'s own `rpcUrls` defaults to `{}` with no built-in fallback
+// per chain — @lifi/sdk-provider-sui's getBalance() calls
+// client.getRpcUrlsByChainId(ChainId.SUI), which THROWS if nothing is
+// configured here (confirmed in its source: `if (!chainRpcUrls?.length)
+// throw`). That error is swallowed a few layers up, so the Sui balance
+// silently never populates and the UI is stuck showing 0. Same fix shape as
+// the Solana case above — just needs a URL, not a signer/executor (that's
+// what getSuiClient() below is for).
+const SUI_RPC_URL = process.env.NEXT_PUBLIC_SUI_RPC_URL ?? "https://fullnode.mainnet.sui.io:443";
+
 function resolveStandardSolanaWallet(): Wallet | undefined {
   const name = getConnectedSolanaWalletName();
   if (!name) return undefined;
@@ -72,6 +82,7 @@ export const lifi = createClient({
   },
   rpcUrls: {
     [ChainId.SOL]: [SOLANA_RPC_URL],
+    [ChainId.SUI]: [SUI_RPC_URL],
   },
   providers: [
     EthereumProvider({

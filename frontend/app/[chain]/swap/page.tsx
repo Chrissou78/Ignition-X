@@ -265,20 +265,28 @@ export default function SwapPage() {
       });
 
       if (toIsHere && nativeEntry) {
-        const last = result.steps[result.steps.length - 1];
-        const landed = last?.execution?.toAmount ?? result.toAmountMin ?? result.toAmount;
-        if (landed) {
-          setTokenIn(nativeEntry);
-          setAmountIn(formatInputAmount(BigInt(landed), 18, 8));
-        }
+        // Only drop into same-chain mode when there's a real second leg left
+        // (landed ETH still needs a local swap into a project token) — when
+        // the destination the user picked WAS native ETH, the trade is
+        // already fully done, so the form should stay exactly as the user
+        // set it up (still showing the cross-chain pair they defined) and
+        // just let balances catch up via their own 5s poll, instead of
+        // silently reassigning "From" to ETH and switching off cross-chain
+        // mode underneath them.
         const stillNeedsSecondHop = tokenOut && !tokenOut.isNative;
-        setBridgeNotice(
-          stillNeedsSecondHop
-            ? `Bridge complete — continue below to swap into ${tokenOut!.symbol}.`
-            : "Bridge complete — ETH has landed in your wallet."
-        );
-        setFromChainId(chainConfig.chainId);
-        setToChainId(chainConfig.chainId);
+        if (stillNeedsSecondHop) {
+          const last = result.steps[result.steps.length - 1];
+          const landed = last?.execution?.toAmount ?? result.toAmountMin ?? result.toAmount;
+          if (landed) {
+            setTokenIn(nativeEntry);
+            setAmountIn(formatInputAmount(BigInt(landed), 18, 8));
+          }
+          setFromChainId(chainConfig.chainId);
+          setToChainId(chainConfig.chainId);
+          setBridgeNotice(`Bridge complete — continue below to swap into ${tokenOut!.symbol}.`);
+        } else {
+          setBridgeNotice("Swap complete — ETH has landed in your wallet.");
+        }
       } else {
         const destChainName = lifiChains.find((c) => c.id === toChainId)?.name ?? "the destination chain";
         setBridgeNotice(`Swap complete — ${ccTokenOut?.symbol ?? "funds"} landed on ${destChainName}.`);
