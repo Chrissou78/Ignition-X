@@ -58,8 +58,8 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {subdomain !== "swap" && (
         <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
       )}
-      {subdomain !== "stake" && (
-        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
+      {subdomain !== "pool" && (
+        <FeatureLink feature="pool" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Pool</FeatureLink>
       )}
       {subdomain !== "disperse" && (
         <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Disperse</FeatureLink>
@@ -67,8 +67,8 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {subdomain !== "leaderboard" && (
         <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
       )}
-      {isConnected && subdomain !== "profile" && (
-        <FeatureLink feature="profile" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Profile</FeatureLink>
+      {subdomain !== "stake" && (
+        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
       )}
     </>
   );

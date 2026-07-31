@@ -38,7 +38,7 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature: str
   { icon: Rocket, title: "Launch Pad", desc: "Launch fair, community-first tokens.", feature: "create" },
   { icon: Send, title: "Multi-Sender", desc: "Send tokens to multiple wallets in one click.", feature: "disperse" },
   { icon: ArrowLeftRight, title: "Swap", desc: "Swap tokens instantly with low fees.", feature: "swap" },
-  { icon: Droplet, title: "LP Pool", desc: "Add or remove liquidity and earn rewards.", feature: "stake" },
+  { icon: Droplet, title: "LP Pool", desc: "Add or remove liquidity and earn rewards.", feature: "pool" },
   { icon: Landmark, title: "Cross-Chain Swap", desc: "Bridge and swap from any chain, straight into any token.", feature: "swap" },
   { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
   { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
@@ -192,7 +192,7 @@ export default function ChainListingPage() {
               <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
                 Launch a token <ArrowRight size={16} />
               </Button>
-              <Button href={featureHref("profile", chainConfig.slug, subdomain)} variant="ghost">
+              <Button href={featureHref("stake", chainConfig.slug, subdomain)} variant="ghost">
                 <Gift size={16} /> Holder rewards
               </Button>
             </Reveal>

@@ -145,7 +145,7 @@ export function ClaimFeesPanel({
             </div>
           </div>
           <Link
-            href={`/${chain.slug}/profile`}
+            href={`/${chain.slug}/stake`}
             className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-3 py-1.5 hover:bg-gold/[0.14] transition-colors shrink-0"
           >
             <Sprout size={13} /> Stake to Earn

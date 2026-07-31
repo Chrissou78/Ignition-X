@@ -56,7 +56,7 @@ export function TokenSelector({
   // Positioned via a portal + fixed coords (not CSS `absolute right-0`) so the
   // menu is placed relative to the viewport and clamped to stay on-screen —
   // the trigger isn't reliably near the container's right edge (e.g. the
-  // stake page's single left-aligned selector), so a static anchor runs
+  // pool page's single left-aligned selector), so a static anchor runs
   // the fixed-width menu off the left edge on narrow screens.
   useEffect(() => {
     if (!open || !triggerRef.current) return;

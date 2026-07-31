@@ -144,6 +144,47 @@ export function liquidityForAmounts(
   return l0 < l1 ? l0 : l1;
 }
 
+// Given ONE side of a two-sided liquidity deposit, derives the other side's
+// required amount for the same tick range — standard Uniswap V3 math (treat
+// the known side as the sole binding constraint to back out the implied
+// liquidity, then re-derive both amounts from that liquidity). Used to
+// auto-fill whichever amount field the user hasn't typed into yet, for
+// full-range and custom (two-sided) positions — single-sided mode already
+// zeroes the unused side deliberately and has no "other side" to compute.
+export function amountsForLiquidityGivenOneSide(
+  knownAmount: bigint,
+  knownIsAmount0: boolean,
+  sqrtPriceX96: bigint,
+  sqrtPriceLowerX96: bigint,
+  sqrtPriceUpperX96: bigint
+): { amount0: bigint; amount1: bigint } {
+  let sqrtPa = sqrtPriceLowerX96;
+  let sqrtPb = sqrtPriceUpperX96;
+  if (sqrtPa > sqrtPb) [sqrtPa, sqrtPb] = [sqrtPb, sqrtPa];
+  if (knownAmount <= 0n || sqrtPb <= sqrtPa) return { amount0: 0n, amount1: 0n };
+
+  const Q96 = 2n ** 96n;
+
+  if (sqrtPriceX96 <= sqrtPa) {
+    // Current price at/below the range: position is 100% token0 — the other
+    // side (token1) genuinely needs 0, not an auto-computed amount.
+    return knownIsAmount0 ? { amount0: knownAmount, amount1: 0n } : { amount0: 0n, amount1: 0n };
+  }
+  if (sqrtPriceX96 >= sqrtPb) {
+    // Current price at/above the range: position is 100% token1.
+    return knownIsAmount0 ? { amount0: 0n, amount1: 0n } : { amount0: 0n, amount1: knownAmount };
+  }
+
+  const liquidity = knownIsAmount0
+    ? (knownAmount * sqrtPriceX96 * sqrtPb) / (Q96 * (sqrtPb - sqrtPriceX96))
+    : (knownAmount * Q96) / (sqrtPriceX96 - sqrtPa);
+  if (liquidity <= 0n) return { amount0: 0n, amount1: 0n };
+
+  const amount0 = (liquidity * Q96 * (sqrtPb - sqrtPriceX96)) / (sqrtPriceX96 * sqrtPb);
+  const amount1 = (liquidity * (sqrtPriceX96 - sqrtPa)) / Q96;
+  return knownIsAmount0 ? { amount0: knownAmount, amount1 } : { amount0, amount1: knownAmount };
+}
+
 export function ratioToHumanPrice(ratio: number, decimals0: number, decimals1: number, wethIsToken0: boolean): number {
   const adjusted = ratio / 10 ** (decimals0 - decimals1);
   return wethIsToken0 ? adjusted : 1 / adjusted;

@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { chains } from "@/config/chains";
 
+// "stake" now means the actual token-staking wallet page (formerly
+// "profile") — the Uniswap V3 liquidity-provision page (formerly "stake")
+// moved to "pool", since that's what it actually does.
 const CHAIN_FEATURES: Record<string, string> = {
   swap: "swap",
   disperse: "disperse",
   create: "create",
-  stake: "stake",
+  pool: "pool",
   leaderboard: "leaderboard",
-  profile: "profile",
+  stake: "stake",
 };
 
 const DEFAULT_CHAIN = "robinhood";

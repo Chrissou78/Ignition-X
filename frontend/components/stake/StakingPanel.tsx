@@ -1,4 +1,4 @@
-// components/profile/StakingPanel.tsx
+// components/stake/StakingPanel.tsx
 "use client";
 
 import { useMemo, useState } from "react";
@@ -305,6 +305,11 @@ export function StakingPanel({
   if (isPoolLoading) return <Panel className="mt-3"><p className="text-xs text-muted">Checking staking availability…</p></Panel>;
   if (!hasPool) return <Panel className="mt-3"><p className="text-xs text-muted">No staking pool exists for {symbol} yet.</p></Panel>;
 
+  // Progressive disclosure: a wallet with nothing staked yet has no use for
+  // an Unstake box, and Claim/Convert are meaningless with nothing accrued —
+  // showing them empty just adds noise to what's otherwise a one-action page.
+  const hasRewards = pendingWeth > 0n || pendingToken > 0n;
+
   return (
     <Panel className="mt-3 space-y-4">
       <div className="grid grid-cols-2 gap-3 text-xs">
@@ -344,75 +349,81 @@ export function StakingPanel({
         )}
       </div>
 
-      <div className="border-t border-line pt-3">
-        <div className="flex justify-between items-baseline mb-1">
-          <label className="text-xs text-muted">Amount to unstake</label>
-          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setUnstakeAmountStr(formatUnits(free, decimals))}>
-            Max unstake
-          </button>
+      {staked > 0n && (
+        <div className="border-t border-line pt-3">
+          <div className="flex justify-between items-baseline mb-1">
+            <label className="text-xs text-muted">Amount to unstake</label>
+            <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setUnstakeAmountStr(formatUnits(free, decimals))}>
+              Max unstake
+            </button>
+          </div>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={unstakeAmountStr}
+            onChange={(e) => setUnstakeAmountStr(e.target.value)}
+            placeholder="0.0"
+            className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
+          />
+          {exceedsFreeForUnstake && unstakeAmount > 0n && (
+            <p className="text-red-400 text-xs mb-2">Exceeds unstakeable balance ({formatTokenAmount(free, decimals)} {symbol}).</p>
+          )}
+          <Button variant="ghost" onClick={handleUnstake} disabled={unstakeAmount === 0n || exceedsFreeForUnstake || isUnstaking || isUnstakeConfirming}>
+            {isUnstaking || isUnstakeConfirming ? "Unstaking…" : "Unstake"}
+          </Button>
         </div>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={unstakeAmountStr}
-          onChange={(e) => setUnstakeAmountStr(e.target.value)}
-          placeholder="0.0"
-          className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
-        />
-        {exceedsFreeForUnstake && unstakeAmount > 0n && (
-          <p className="text-red-400 text-xs mb-2">Exceeds unstakeable balance ({formatTokenAmount(free, decimals)} {symbol}).</p>
-        )}
-        <Button variant="ghost" onClick={handleUnstake} disabled={unstakeAmount === 0n || exceedsFreeForUnstake || isUnstaking || isUnstakeConfirming}>
-          {isUnstaking || isUnstakeConfirming ? "Unstaking…" : "Unstake"}
-        </Button>
-      </div>
+      )}
 
-      <div className="border-t border-line pt-3">
-        <Button variant="ghost" onClick={handleClaim} disabled={(pendingWeth === 0n && pendingToken === 0n) || isClaiming || isClaimConfirming}>
-          {isClaiming || isClaimConfirming ? "Claiming…" : "Claim rewards"}
-        </Button>
-        {claimSucceeded && (
-          <p className="text-green-lite text-xs mt-2 inline-flex items-center gap-1">
-            <Check size={12} /> Rewards claimed
-          </p>
-        )}
-      </div>
-
-      <div className="border-t border-line pt-3">
-        <div className="flex justify-between items-baseline mb-1">
-          <label className="text-xs text-muted">Convert pending WETH reward to bonus {symbol} (10% better than TWAP, 7-day lock)</label>
-          <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setWethAmountStr(formatUnits(maxConvertibleWeth, 18))}>
-            Max
-          </button>
+      {hasRewards && (
+        <div className="border-t border-line pt-3">
+          <Button variant="ghost" onClick={handleClaim} disabled={isClaiming || isClaimConfirming}>
+            {isClaiming || isClaimConfirming ? "Claiming…" : "Claim rewards"}
+          </Button>
+          {claimSucceeded && (
+            <p className="text-green-lite text-xs mt-2 inline-flex items-center gap-1">
+              <Check size={12} /> Rewards claimed
+            </p>
+          )}
         </div>
-        <p className="text-[11px] text-muted mb-1">Bonus reserve available: {formatTokenAmount(reserve, decimals)} {symbol}</p>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={wethAmountStr}
-          onChange={(e) => setWethAmountStr(e.target.value)}
-          placeholder="0.0"
-          className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
-        />
-        {exceedsPendingForConvert && wethAmount > 0n && (
-          <p className="text-red-400 text-xs mb-2">Exceeds your pending WETH reward ({formatTokenAmount(pendingWeth, 18)}) — this converts reward, not wallet funds.</p>
-        )}
-        {!exceedsPendingForConvert && exceedsBonusReserve && wethAmount > 0n && (
-          <p className="text-red-400 text-xs mb-2">
-            Would need {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, more than the {formatTokenAmount(reserve, decimals)} {symbol} left in the bonus reserve — lower the amount.
-          </p>
-        )}
-        {quotedTokens !== undefined && wethAmount > 0n && !exceedsPendingForConvert && !exceedsBonusReserve && (
-          <p className="text-xs text-muted mb-2">≈ {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, locked 7 days</p>
-        )}
-        <Button
-          variant="gold"
-          onClick={handleConvert}
-          disabled={wethAmount === 0n || exceedsPendingForConvert || exceedsBonusReserve || isConverting || isConvertConfirming}
-        >
-          {isConverting || isConvertConfirming ? "Converting…" : "Convert"}
-        </Button>
-      </div>
+      )}
+
+      {hasRewards && (
+        <div className="border-t border-line pt-3">
+          <div className="flex justify-between items-baseline mb-1">
+            <label className="text-xs text-muted">Convert pending WETH reward to bonus {symbol} (10% better than TWAP, 7-day lock)</label>
+            <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setWethAmountStr(formatUnits(maxConvertibleWeth, 18))}>
+              Max
+            </button>
+          </div>
+          <p className="text-[11px] text-muted mb-1">Bonus reserve available: {formatTokenAmount(reserve, decimals)} {symbol}</p>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={wethAmountStr}
+            onChange={(e) => setWethAmountStr(e.target.value)}
+            placeholder="0.0"
+            className="w-full bg-transparent border border-line rounded px-2 py-1 text-sm font-mono mb-1"
+          />
+          {exceedsPendingForConvert && wethAmount > 0n && (
+            <p className="text-red-400 text-xs mb-2">Exceeds your pending WETH reward ({formatTokenAmount(pendingWeth, 18)}) — this converts reward, not wallet funds.</p>
+          )}
+          {!exceedsPendingForConvert && exceedsBonusReserve && wethAmount > 0n && (
+            <p className="text-red-400 text-xs mb-2">
+              Would need {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, more than the {formatTokenAmount(reserve, decimals)} {symbol} left in the bonus reserve — lower the amount.
+            </p>
+          )}
+          {quotedTokens !== undefined && wethAmount > 0n && !exceedsPendingForConvert && !exceedsBonusReserve && (
+            <p className="text-xs text-muted mb-2">≈ {formatTokenAmount(quotedTokens as bigint, decimals)} {symbol}, locked 7 days</p>
+          )}
+          <Button
+            variant="gold"
+            onClick={handleConvert}
+            disabled={wethAmount === 0n || exceedsPendingForConvert || exceedsBonusReserve || isConverting || isConvertConfirming}
+          >
+            {isConverting || isConvertConfirming ? "Converting…" : "Convert"}
+          </Button>
+        </div>
+      )}
 
       {activeLocks.length > 0 && (
         <div className="border-t border-line pt-3">
