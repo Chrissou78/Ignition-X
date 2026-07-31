@@ -86,6 +86,40 @@ export const platformFeeRouterEventsAbi = [
   },
 ] as const;
 
+// StakingPool.sol — tracks each wallet's own staked balance per pool.
+// BonusConverted also adds to a user's staked balance (locked bonus tokens
+// from converting a pending WETH reward), same as a Staked deposit — it's
+// real capital added to totalStaked, just sourced from rewards instead of
+// the wallet, so it counts here too.
+export const stakingPoolEventsAbi = [
+  {
+    type: "event",
+    name: "Staked",
+    inputs: [
+      { name: "user", type: "address", indexed: true },
+      { name: "amount", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "Unstaked",
+    inputs: [
+      { name: "user", type: "address", indexed: true },
+      { name: "amount", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "BonusConverted",
+    inputs: [
+      { name: "user", type: "address", indexed: true },
+      { name: "wethConverted", type: "uint256", indexed: false },
+      { name: "tokensOut", type: "uint256", indexed: false },
+      { name: "unlockAt", type: "uint64", indexed: false },
+    ],
+  },
+] as const;
+
 export const erc20TransferEventAbi = [
   {
     type: "event",

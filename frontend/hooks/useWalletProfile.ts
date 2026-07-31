@@ -18,6 +18,7 @@ export interface InvestedHolding {
   name: string;
   symbol: string;
   balance: number;
+  staked: number;
 }
 
 export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: string | undefined) {
@@ -37,13 +38,16 @@ export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: strin
       });
       if (error) throw error;
 
-      // The RPC returns the raw on-chain balance (18 decimals, e.g.
-      // 8.258672179239505e+26) — divide down to a human-readable token count
-      // before it ever reaches a component, same convention as
-      // useTokenHolders.ts's percentage calc.
+      // The RPC returns raw on-chain amounts (18 decimals, e.g.
+      // 8.258672179239505e+26) — divide down to human-readable token counts
+      // before they ever reach a component, same convention as
+      // useTokenHolders.ts's percentage calc. `staked` is a wallet's own
+      // StakingPool.userInfo().staked amount (see get_wallet_holdings) — a
+      // holding can be staked-only (wallet balance 0) and still belongs here.
       const investedScaled = ((invested ?? []) as InvestedHolding[]).map((h) => ({
         ...h,
         balance: h.balance / 1e18,
+        staked: (h.staked ?? 0) / 1e18,
       }));
 
       return { created: (created ?? []) as CreatedLaunch[], invested: investedScaled };

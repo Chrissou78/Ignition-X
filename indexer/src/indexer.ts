@@ -6,6 +6,7 @@ import {
   feeLockerEventsAbi,
   poolEventsAbi,
   platformFeeRouterEventsAbi,
+  stakingPoolEventsAbi,
   erc20TransferEventAbi,
 } from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
@@ -329,11 +330,13 @@ async function indexChain(cfg: (typeof chains)[number]) {
     const tokenToLaunchId = new Map(knownLaunches.map((l) => [getAddress(l.token_address), l.id]));
 
     // Pre-fetch launch -> fee_locker_position id so auto-claim burns can be
-    // linked back to their position without a per-row query.
+    // linked back to their position without a per-row query. Also carries
+    // staking_pool_address, reused below (section 5) to watch every known
+    // pool's Staked/Unstaked/BonusConverted events — one query serves both.
     const launchIds = knownLaunches.map((l) => l.id);
     const { data: feeLockerPositionRows } = await supabase
       .from("fee_locker_positions")
-      .select("id, launch_id")
+      .select("id, launch_id, staking_pool_address")
       .in("launch_id", launchIds);
     const launchToFeeLockerPositionId = new Map(
       (feeLockerPositionRows ?? []).map((r) => [r.launch_id, r.id])
@@ -399,9 +402,63 @@ async function indexChain(cfg: (typeof chains)[number]) {
       );
       if (error) console.error(`[${cfg.slug}] token_burns upsert error:`, error);
     }
+
+    // --- 5. Staking events: per-wallet staked balance, across every known pool ---
+    // token_balances already has the pool CONTRACT's own aggregate balance
+    // (it's just another Transfer recipient), but not which staker owns how
+    // much of it — that only exists on-chain in StakingPool.userInfo(wallet),
+    // so it needs its own ledger. Without this, a wallet that staked its
+    // whole balance drops to a wallet balance of 0 and get_wallet_holdings()
+    // loses track of it entirely (see the 2026-07-31 migration).
+    const stakingPoolToLaunchId = new Map(
+      (feeLockerPositionRows ?? [])
+        .filter((r) => r.staking_pool_address)
+        .map((r) => [getAddress(r.staking_pool_address as string), r.launch_id])
+    );
+    const stakingPoolAddresses = Array.from(stakingPoolToLaunchId.keys()) as `0x${string}`[];
+
+    if (stakingPoolAddresses.length > 0) {
+      const stakingLogs = await client.getLogs({
+        address: stakingPoolAddresses,
+        events: stakingPoolEventsAbi,
+        fromBlock,
+        toBlock,
+      });
+
+      for (const log of stakingLogs) {
+        const launchId = stakingPoolToLaunchId.get(getAddress(log.address));
+        if (!launchId) continue;
+
+        let user: string;
+        let delta: bigint;
+        if (log.eventName === "Staked") {
+          ({ user } = log.args as any);
+          delta = (log.args as any).amount as bigint;
+        } else if (log.eventName === "Unstaked") {
+          ({ user } = log.args as any);
+          delta = -((log.args as any).amount as bigint);
+        } else if (log.eventName === "BonusConverted") {
+          user = (log.args as any).user;
+          delta = (log.args as any).tokensOut as bigint;
+        } else {
+          continue;
+        }
+        if (delta === 0n) continue;
+
+        const { error: stakeError } = await supabase.rpc("apply_stake_delta", {
+          p_chain_id: chainRow.id,
+          p_launch_id: launchId,
+          p_wallet: getAddress(user),
+          p_delta: delta.toString(),
+          p_tx_hash: log.transactionHash!,
+          p_log_index: log.logIndex!,
+        });
+        if (stakeError) console.error(`[${cfg.slug}] apply_stake_delta error:`, stakeError);
+      }
+    }
   }
 
-  // --- 5. Advance the checkpoint ---
+  // --- 6. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
