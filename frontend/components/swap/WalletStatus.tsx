@@ -26,6 +26,7 @@ export function WalletStatus({
   connecting = false,
   onConnect,
   onDisconnect,
+  disabledReason,
 }: {
   // Optional: the swap page's per-side rows pass "From"/"To" for "From
   // wallet (Solana)"-style text; the global multi-wallet dropdown omits it
@@ -38,6 +39,12 @@ export function WalletStatus({
   connecting?: boolean;
   onConnect: () => void;
   onDisconnect?: () => void;
+  // Set when this wallet kind genuinely can't be connected right now (e.g.
+  // Solana/Sui inside the Telegram Mini App — there's no in-webview browser
+  // extension to connect to, and no WalletConnect option built for either
+  // chain yet) — renders a disabled button with this text instead of a
+  // "Connect" that would just silently fail or do nothing when tapped.
+  disabledReason?: string;
 }) {
   const label = networkName ?? KIND_LABEL[kind];
 
@@ -61,6 +68,15 @@ export function WalletStatus({
           className="font-mono px-2 py-0.5 rounded-full border border-green/40 bg-panel text-green-lite hover:border-green disabled:hover:border-green/40 transition-colors"
         >
           {truncate(address)}
+        </button>
+      ) : disabledReason ? (
+        <button
+          type="button"
+          disabled
+          title={disabledReason}
+          className="px-2 py-0.5 rounded-full border border-line text-muted opacity-60 cursor-not-allowed"
+        >
+          {disabledReason}
         </button>
       ) : (
         <button

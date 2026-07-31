@@ -117,6 +117,7 @@ export function MultiWalletButton() {
                 connecting={solanaConnecting}
                 onConnect={() => setSolanaModalVisible(true)}
                 onDisconnect={() => disconnectSolana().catch(() => {})}
+                disabledReason={isTelegram ? "Not available in Telegram" : undefined}
               />
             )}
             {showNonEvm && (
@@ -126,6 +127,7 @@ export function MultiWalletButton() {
                 connecting={suiWallet.connecting}
                 onConnect={() => suiWallet.wallets[0] && suiWallet.connect(suiWallet.wallets[0].name)}
                 onDisconnect={() => suiWallet.disconnect()}
+                disabledReason={isTelegram ? "Not available in Telegram" : undefined}
               />
             )}
           </div>,
