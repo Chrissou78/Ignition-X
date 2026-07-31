@@ -437,6 +437,32 @@ export default function SwapPage() {
     try { return amountIn && tokenIn ? parseUnits(amountIn, tokenIn.decimals) : 0n; } catch { return 0n; }
   }, [amountIn, tokenIn]);
 
+  // Cross-chain quotes previously only ever (re)fetched on an explicit
+  // button click — changing "You pay" after a quote already loaded left the
+  // stale quote (and its stale amount) sitting there with no visual
+  // indication anything was out of date, since only the ccAmountIn input
+  // (the OTHER side's amount field, used when fromIsHere is false) called
+  // lifiQuote.reset() on change. Debounced auto-refetch on any input that
+  // actually feeds the quote closes that gap for both sides at once,
+  // matching how the same-chain form already recalculates as you type.
+  const AUTO_QUOTE_DEBOUNCE_MS = 700;
+  useEffect(() => {
+    if (!useLifi || !chainConfig) return;
+    if (!crossChainFromAddress || !crossChainToAddress) return;
+    const amountReady = fromIsHere ? parsedAmountIn > 0n : ccParsedAmountIn > 0n;
+    if (!amountReady) return;
+    if (!toIsHere && !ccTokenOut) return;
+    const timer = setTimeout(() => {
+      handleGetCrossChainQuote();
+    }, AUTO_QUOTE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    useLifi, chainConfig, fromChainId, toChainId, crossChainFromAddress, crossChainToAddress,
+    fromIsHere, toIsHere, tokenIn?.address, ccTokenIn?.address, ccTokenOut?.address,
+    parsedAmountIn, ccParsedAmountIn,
+  ]);
+
   // --- Route discovery for the actual swap: direct pair OR multi-hop via
   // WETH / HUB_TOKENS. This is what gates whether the Swap button is usable,
   // independent of whether a *direct* pool exists. ---
@@ -536,17 +562,25 @@ export default function SwapPage() {
   // it via the real WETH entry instead — same underlying asset, same price. ---
   const priceOf = (t: TokenListEntry | null) => (t?.isNative ? wethEntry : t) ?? null;
 
+  // `tokenOut` still holds whatever local project token got auto-selected on
+  // mount (see the default-token effect above) even while cross-chain mode
+  // is active and tokenOut isn't part of this trade at all — including it
+  // here fed that irrelevant token's own (often thin/fresh-launch) pool into
+  // the combined Dexscreener lookup below, which is exactly what let WETH's
+  // back-derived price come out wildly wrong ("You pay" showing a fixed,
+  // implausibly-low $ figure for native ETH regardless of amount).
   const priceTokens = useMemo(() => {
     const list: TokenListEntry[] = [];
     const seen = new Set<string>();
-    for (const t of [priceOf(tokenIn), priceOf(tokenOut)]) {
+    const candidates = useLifi ? [priceOf(tokenIn)] : [priceOf(tokenIn), priceOf(tokenOut)];
+    for (const t of candidates) {
       if (t && !seen.has(t.address.toLowerCase())) {
         seen.add(t.address.toLowerCase());
         list.push(t);
       }
     }
     return list;
-  }, [tokenIn, tokenOut, wethEntry]);
+  }, [tokenIn, tokenOut, wethEntry, useLifi]);
 
   const { data: prices } = useTokenPrices(priceTokens);
 
@@ -1172,8 +1206,8 @@ export default function SwapPage() {
                 {lifiQuote.loading ? "Fetching quote..." : "Get cross-chain quote"}
               </Button>
             ) : (
-              <Button onClick={handleCrossChainSwap} disabled={lifiQuote.executing}>
-                {lifiQuote.executing ? ccStatusText || "Swapping..." : "Swap"}
+              <Button onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
+                {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
           ) : isWrapPair ? (

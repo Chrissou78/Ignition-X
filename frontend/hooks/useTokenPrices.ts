@@ -2,16 +2,29 @@ import { useQuery } from "@tanstack/react-query";
 import { TokenListEntry } from "@/hooks/useTokenList";
 
 async function fetchPricesChunk(addrs: string[]): Promise<Record<string, number>> {
-  const map: Record<string, number> = {};
+  // Keyed by address -> the best (highest-liquidity) candidate seen so far.
+  // A plain first-match-wins was fragile: querying a chain's real WETH
+  // alongside some unrelated fresh-launch project token in the same request
+  // (as the swap page's combined "You pay"/"You receive" price lookup does)
+  // could return that project token's own thin pool BEFORE any deeper WETH
+  // pair, silently locking in an implausible back-derived WETH price for the
+  // rest of the session (confirmed: a low-liquidity pool made "You pay"
+  // show a fixed, wildly-wrong $ figure for native ETH).
+  const best: Record<string, { price: number; liquidity: number }> = {};
+  const consider = (addr: string | undefined, price: number, liquidity: number) => {
+    if (!addr || isNaN(price)) return;
+    if (!best[addr] || liquidity > best[addr].liquidity) best[addr] = { price, liquidity };
+  };
   try {
     const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${addrs.join(",")}`);
-    if (!res.ok) return map;
+    if (!res.ok) return {};
     const json = await res.json();
     for (const pair of json.pairs ?? []) {
-      // Case 1: our target token is the base token — priceUsd applies directly.
-      const baseAddr = pair.baseToken?.address?.toLowerCase();
+      const liquidity = Number(pair.liquidity?.usd) || 0;
       const basePrice = parseFloat(pair.priceUsd);
-      if (baseAddr && !isNaN(basePrice) && !(baseAddr in map)) map[baseAddr] = basePrice;
+
+      // Case 1: our target token is the base token — priceUsd applies directly.
+      consider(pair.baseToken?.address?.toLowerCase(), basePrice, liquidity);
 
       // Case 2: our target token is the quote token (this is WETH's usual role
       // in a project-token/WETH pool) — priceUsd and priceNative are both
@@ -19,13 +32,14 @@ async function fetchPricesChunk(addrs: string[]): Promise<Record<string, number>
       // own USD price: quoteUsd = priceUsd / priceNative. Without this branch,
       // WETH (and any other token that's almost always a quote asset) never
       // gets a price at all, since it virtually never shows up as baseToken.
-      const quoteAddr = pair.quoteToken?.address?.toLowerCase();
       const priceNative = parseFloat(pair.priceNative);
-      if (quoteAddr && !isNaN(basePrice) && !isNaN(priceNative) && priceNative > 0 && !(quoteAddr in map)) {
-        map[quoteAddr] = basePrice / priceNative;
+      if (!isNaN(priceNative) && priceNative > 0) {
+        consider(pair.quoteToken?.address?.toLowerCase(), basePrice / priceNative, liquidity);
       }
     }
   } catch {}
+  const map: Record<string, number> = {};
+  for (const [addr, v] of Object.entries(best)) map[addr] = v.price;
   return map;
 }
 
