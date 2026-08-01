@@ -514,6 +514,33 @@ function LaunchWizardInner() {
     }
   }
 
+  async function handleConfirmSocialsAndContinue() {
+    if (!draft || !sender) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // Persisted (not just kept in local state) so the generated project
+      // website at launch.hoodxchange.com/<slug> can show real social links
+      // even before the token itself is launched.
+      const { draft: updated } = await apiPatch<{ draft: ProjectDraft }>("/api/launch-ai/draft", {
+        draftId: draft.id,
+        creatorWallet: sender,
+        patch: {
+          website_url: website.trim() || null,
+          twitter_url: twitter.trim() || null,
+          telegram_url: telegram.trim() || null,
+          discord_url: discord.trim() || null,
+        },
+      });
+      setDraft(updated);
+      setStep("review");
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to save social links");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleGenerateBanner() {
     if (!draft || !sender) return;
     setBusy(true);
@@ -771,6 +798,7 @@ function LaunchWizardInner() {
                           name: draft.chosen_name,
                           ticker: draft.chosen_ticker,
                           description,
+                          narrative: draft.narrative,
                           logoUrl: draft.logo_url,
                           bannerUrl: draft.banner_url,
                           // Matches the real page's gating (see
@@ -779,6 +807,8 @@ function LaunchWizardInner() {
                           // tier is paid, so the preview shouldn't promise
                           // more than what'll really render.
                           showBanner: Boolean(draft.paid_tiers?.website),
+                          socials: { website, twitter, telegram, discord },
+                          chainName: chainConfig.name,
                         }}
                       />
                     </div>
@@ -804,7 +834,7 @@ function LaunchWizardInner() {
                   </div>
                 </div>
 
-                <Button onClick={() => setStep("review")}>Continue to launch</Button>
+                <Button onClick={handleConfirmSocialsAndContinue} disabled={busy}>Continue to launch</Button>
               </div>
             )}
 

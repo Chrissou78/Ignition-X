@@ -47,7 +47,15 @@ export async function GET(req: NextRequest) {
 // and launched_token_address/status only by the post-launch route. Letting
 // this generic PATCH touch any of those would bypass every gate this
 // feature actually depends on.
-const PATCHABLE_FIELDS = ["chosen_name", "chosen_ticker", "description"] as const;
+const PATCHABLE_FIELDS = [
+  "chosen_name",
+  "chosen_ticker",
+  "description",
+  "website_url",
+  "twitter_url",
+  "telegram_url",
+  "discord_url",
+] as const;
 
 export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);

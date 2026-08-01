@@ -19,11 +19,13 @@ interface PublicProject {
   name: string | null;
   ticker: string | null;
   description: string | null;
+  narrative: string | null;
   logoUrl: string | null;
   bannerUrl: string | null;
   status: "draft" | "launched" | "abandoned";
   launchedTokenAddress: string | null;
   hasWebsiteTier: boolean;
+  socials: { website: string | null; twitter: string | null; telegram: string | null; discord: string | null };
 }
 
 export default function ProjectWebsitePage() {
@@ -60,9 +62,13 @@ export default function ProjectWebsitePage() {
               name: project.name,
               ticker: project.ticker,
               description: project.description,
+              narrative: project.narrative,
               logoUrl: project.logoUrl,
               bannerUrl: project.bannerUrl,
               showBanner: project.hasWebsiteTier,
+              socials: project.socials,
+              tokenAddress: project.launchedTokenAddress,
+              chainName: chainConfig.name,
             }}
             launchedTokenHref={
               project.status === "launched" && project.launchedTokenAddress

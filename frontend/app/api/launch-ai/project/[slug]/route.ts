@@ -17,11 +17,18 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       name: draft.chosen_name,
       ticker: draft.chosen_ticker,
       description: draft.description,
+      narrative: draft.narrative,
       logoUrl: draft.logo_url,
       bannerUrl: draft.banner_url,
       status: draft.status,
       launchedTokenAddress: draft.launched_token_address,
       hasWebsiteTier: Boolean(draft.paid_tiers?.website),
+      socials: {
+        website: draft.website_url,
+        twitter: draft.twitter_url,
+        telegram: draft.telegram_url,
+        discord: draft.discord_url,
+      },
     },
   });
 }

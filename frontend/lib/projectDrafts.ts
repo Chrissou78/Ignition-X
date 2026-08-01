@@ -32,6 +32,10 @@ export interface ProjectDraft {
   logo_url: string | null;
   banner_url: string | null;
   website_html: string | null;
+  website_url: string | null;
+  twitter_url: string | null;
+  telegram_url: string | null;
+  discord_url: string | null;
   paid_tiers: Record<string, PaidTierRecord>;
   status: "draft" | "launched" | "abandoned";
   launched_token_address: string | null;
