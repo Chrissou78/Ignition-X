@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Script from "next/script";
 import { useTelegramWebApp } from "@/lib/telegram";
 import { ArrowUpDown } from "lucide-react";
-import { useAccount, useDisconnect, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useDisconnect, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -62,7 +62,8 @@ export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(chain);
   const { isTelegram } = useTelegramWebApp();
-  const { address } = useAccount();
+  const { address, chainId: connectedChainId } = useAccount();
+  const { switchChainAsync, isPending: isSwitchingChain } = useSwitchChain();
   const { disconnect: disconnectEvm } = useDisconnect();
   const { slippage, setSlippage } = useSlippage();
   const { tokens: tokenList } = useTokenList(chainConfig);
@@ -673,7 +674,27 @@ export default function SwapPage() {
 
   const needsApproval = !isEthIn && !isWrapPair && parsedAmountIn > 0n && (allowance ?? 0n) < parsedAmountIn;
 
-  const { writeContract: writeApprove, data: approveHash, isPending: isApproving } = useWriteContract();
+  // If the wallet is sitting on a different network than this page's chain,
+  // wagmi's writeContract (called with an explicit chainId below) rejects
+  // the request before it ever reaches the wallet — no popup, no visible
+  // error (neither write hook's `error` was being surfaced), which reads
+  // as the button silently doing nothing. Detect it up front and offer an
+  // explicit switch instead of only failing quietly once contract writes
+  // are attempted for non-LI.FI same-chain actions (wrap/approve/swap) —
+  // LI.FI cross-chain quotes deliberately span two different chains, so
+  // this check only applies to those three.
+  const wrongNetwork = Boolean(address && chainConfig && connectedChainId !== undefined && connectedChainId !== chainConfig.chainId);
+  const handleSwitchNetwork = async () => {
+    if (!chainConfig) return;
+    try {
+      await switchChainAsync({ chainId: chainConfig.chainId });
+    } catch {
+      // User rejected the switch or the wallet doesn't support it — nothing
+      // further to do here, they can retry the button.
+    }
+  };
+
+  const { writeContract: writeApprove, data: approveHash, isPending: isApproving, error: approveError } = useWriteContract();
   const { isLoading: isApproveConfirming, isSuccess: isApproveSuccess } = useWaitForTransactionReceipt({ hash: approveHash });
 
   useEffect(() => {
@@ -691,7 +712,7 @@ export default function SwapPage() {
     });
   };
 
-  const { writeContract, data: hash, isPending } = useWriteContract();
+  const { writeContract, data: hash, isPending, error: swapError } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
   // PlatformFeeRouterV2 accrues its fee in-contract instead of forwarding it
@@ -1258,18 +1279,31 @@ export default function SwapPage() {
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
+          ) : wrongNetwork ? (
+            <div>
+              <Button onClick={handleSwitchNetwork} disabled={isSwitchingChain}>
+                {isSwitchingChain ? "Switching..." : `Switch to ${chainConfig?.name}`}
+              </Button>
+              <p className="text-sm text-muted mt-2">Your wallet is connected to a different network than this page.</p>
+            </div>
           ) : isWrapPair ? (
             <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
               {isPending || isConfirming ? "Processing..." : isWrapping ? "Wrap ETH" : "Unwrap WETH"}
             </Button>
           ) : needsApproval ? (
-            <Button onClick={handleApprove} disabled={isApproving || isApproveConfirming}>
-              {isApproving || isApproveConfirming ? "Approving..." : `Approve ${tokenIn?.symbol}`}
-            </Button>
+            <div>
+              <Button onClick={handleApprove} disabled={isApproving || isApproveConfirming}>
+                {isApproving || isApproveConfirming ? "Approving..." : `Approve ${tokenIn?.symbol}`}
+              </Button>
+              {approveError && <p className="text-sm text-red-400 mt-2">{approveError.message}</p>}
+            </div>
           ) : (
-            <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming}>
-              {isPending || isConfirming ? "Swapping..." : "Swap"}
-            </Button>
+            <div>
+              <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming}>
+                {isPending || isConfirming ? "Swapping..." : "Swap"}
+              </Button>
+              {swapError && <p className="text-sm text-red-400 mt-2">{swapError.message}</p>}
+            </div>
           )}
 
           {!useLifi && isSuccess && <p className="text-green-lite text-sm mt-3">{isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"} confirmed.</p>}
