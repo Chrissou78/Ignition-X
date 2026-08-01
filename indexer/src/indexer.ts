@@ -13,6 +13,7 @@ import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
 import { verifyNewLaunch } from "./verifyContracts.js";
 import { refreshDailyStats } from "./dailyStats.js";
+import { refreshHourlyStats } from "./hourlyStats.js";
 
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
@@ -20,6 +21,10 @@ const FEE_CLAIM_INTERVAL_MS = 4 * 60 * 60 * 1000;
 // Frequent enough that "today" in the analytics modal never looks stale
 // for long, cheap enough (one small query pass per chain) not to matter.
 const DAILY_STATS_INTERVAL_MS = 15 * 60 * 1000;
+// Shorter than DAILY_STATS_INTERVAL_MS — the "daily" (last 24h) analytics
+// view this backs is the more actively-watched one, so staleness is more
+// noticeable there than on the monthly/all-time views daily_stats serves.
+const HOURLY_STATS_INTERVAL_MS = 3 * 60 * 1000;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
   const { data: existing, error: selectError } = await supabase
@@ -480,10 +485,17 @@ function scheduleDailyStats() {
   setInterval(tick, DAILY_STATS_INTERVAL_MS);
 }
 
+function scheduleHourlyStats() {
+  const tick = () => refreshHourlyStats().catch((err) => console.error("[hourlyStats] run failed:", err));
+  tick();
+  setInterval(tick, HOURLY_STATS_INTERVAL_MS);
+}
+
 async function main() {
   console.log(`Starting indexer for ${chains.length} chain(s)...`);
   scheduleFeeClaimer();
   scheduleDailyStats();
+  scheduleHourlyStats();
   while (true) {
     await Promise.all(
       chains.map((cfg) =>
