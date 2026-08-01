@@ -27,6 +27,7 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { ProjectWebsitePreview } from "@/components/ProjectWebsitePreview";
 
 type Step = "narrative" | "name" | "ticker" | "description" | "logo" | "addons" | "review";
 const STEP_ORDER: Step[] = ["narrative", "name", "ticker", "description", "logo", "addons", "review"];
@@ -760,6 +761,28 @@ function LaunchWizardInner() {
                   <p className="text-xs text-muted mb-2">
                     An enhanced project page at launch.hoodxchange.com/{draft.slug}, live once you launch.
                   </p>
+                  <div className="rounded-lg border border-line overflow-hidden mb-3">
+                    <div className="bg-bg-2 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-muted border-b border-line">
+                      Preview — updates as you go
+                    </div>
+                    <div className="p-3 pointer-events-none">
+                      <ProjectWebsitePreview
+                        project={{
+                          name: draft.chosen_name,
+                          ticker: draft.chosen_ticker,
+                          description,
+                          logoUrl: draft.logo_url,
+                          bannerUrl: draft.banner_url,
+                          // Matches the real page's gating (see
+                          // app/[chain]/launch/[slug]/page.tsx) — the
+                          // banner only actually shows once the website
+                          // tier is paid, so the preview shouldn't promise
+                          // more than what'll really render.
+                          showBanner: Boolean(draft.paid_tiers?.website),
+                        }}
+                      />
+                    </div>
+                  </div>
                   <PayTierButtons tier="website" draft={draft} chainSlug={chainConfig.slug} onPaid={(d) => setDraft(d)} />
                 </div>
 

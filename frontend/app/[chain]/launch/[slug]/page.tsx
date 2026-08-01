@@ -12,8 +12,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
-import { Panel } from "@/components/ui/Panel";
-import { Button } from "@/components/ui/Button";
+import { ProjectWebsitePreview } from "@/components/ProjectWebsitePreview";
 
 interface PublicProject {
   slug: string;
@@ -56,37 +55,21 @@ export default function ProjectWebsitePage() {
         {notFound && <p className="text-center text-muted">This project doesn't exist.</p>}
 
         {project && (
-          <div className="space-y-6">
-            {project.bannerUrl && project.hasWebsiteTier && (
-              <div className="w-full h-40 sm:h-56 rounded-panel overflow-hidden border border-line">
-                <img src={project.bannerUrl} alt="" className="w-full h-full object-cover" />
-              </div>
-            )}
-
-            <Panel>
-              <div className="flex items-center gap-4">
-                {project.logoUrl && (
-                  <img src={project.logoUrl} alt="" className="w-16 h-16 rounded-full object-cover border border-line shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <h1 className="font-display font-black uppercase text-2xl leading-none truncate">{project.name ?? "Untitled project"}</h1>
-                  {project.ticker && <div className="text-sm font-mono text-muted mt-1">${project.ticker}</div>}
-                </div>
-              </div>
-
-              {project.description && <p className="text-sm text-muted mt-4">{project.description}</p>}
-
-              <div className="mt-6">
-                {project.status === "launched" && project.launchedTokenAddress ? (
-                  <Button href={tokenHref(chainConfig.slug, project.launchedTokenAddress, subdomain)}>
-                    View live token page
-                  </Button>
-                ) : (
-                  <p className="text-xs text-amber-400 uppercase tracking-wide font-bold">Not launched yet</p>
-                )}
-              </div>
-            </Panel>
-          </div>
+          <ProjectWebsitePreview
+            project={{
+              name: project.name,
+              ticker: project.ticker,
+              description: project.description,
+              logoUrl: project.logoUrl,
+              bannerUrl: project.bannerUrl,
+              showBanner: project.hasWebsiteTier,
+            }}
+            launchedTokenHref={
+              project.status === "launched" && project.launchedTokenAddress
+                ? tokenHref(chainConfig.slug, project.launchedTokenAddress, subdomain)
+                : undefined
+            }
+          />
         )}
       </main>
     </PageChrome>
