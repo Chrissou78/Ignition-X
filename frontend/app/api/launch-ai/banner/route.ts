@@ -4,13 +4,21 @@ import { getOwnedDraft, updateDraft } from "@/lib/projectDrafts";
 import { generateImage } from "@/lib/aiImage";
 import { pinBufferToIpfs } from "@/lib/pinata";
 
-function buildPrompt(name: string, ticker: string, narrative: string): string {
-  return `Design a wide banner/header image (3:1 aspect ratio) for a crypto token project page called "${name}" (ticker: ${ticker}). Project concept: "${narrative}". Bold, modern, professional crypto branding, no text/letters in the image, visually striking as a page header background.`;
+function buildPrompt(name: string, ticker: string, narrative: string, instructions?: string, logoNotes?: string): string {
+  let prompt = `Design a wide banner/header image (3:1 aspect ratio) for a crypto token project page called "${name}" (ticker: ${ticker}). Project concept: "${narrative}". Bold, modern, professional crypto branding, no text/letters in the image, visually striking as a page header background.`;
+  // The banner and logo are generated independently (Pollinations has no
+  // reference-image/editing API to literally reuse the logo's pixels), so
+  // visual correlation is driven by carrying the logo's color/style notes
+  // into the banner's own prompt instead.
+  prompt += ` It must visually match the project's existing logo — same color palette and overall character/style.`;
+  if (logoNotes?.trim()) prompt += ` The logo's look was described as: ${logoNotes.trim()}.`;
+  if (instructions?.trim()) prompt += ` Additional requested changes from the user: ${instructions.trim()}.`;
+  return prompt;
 }
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const { draftId, creatorWallet } = body ?? {};
+  const { draftId, creatorWallet, instructions, logoNotes } = body ?? {};
 
   if (!draftId || !creatorWallet || !isAddress(creatorWallet)) {
     return NextResponse.json({ error: "Missing/invalid draftId or creatorWallet" }, { status: 400 });
@@ -33,7 +41,16 @@ export async function POST(req: NextRequest) {
 
   let url: string;
   try {
-    const buffer = await generateImage(buildPrompt(draft.chosen_name, draft.chosen_ticker, draft.narrative), { width: 1200, height: 400 });
+    const buffer = await generateImage(
+      buildPrompt(
+        draft.chosen_name,
+        draft.chosen_ticker,
+        draft.narrative,
+        typeof instructions === "string" ? instructions : undefined,
+        typeof logoNotes === "string" ? logoNotes : undefined
+      ),
+      { width: 1200, height: 400 }
+    );
     const pinned = await pinBufferToIpfs(buffer, `${draft.slug}-banner.jpg`, "image/jpeg");
     url = pinned.url;
   } catch (err: any) {

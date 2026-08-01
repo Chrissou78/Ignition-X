@@ -235,6 +235,7 @@ function LaunchWizardInner() {
 
   const [description, setDescription] = useState("");
   const [logoInstructions, setLogoInstructions] = useState("");
+  const [bannerInstructions, setBannerInstructions] = useState("");
 
   // Resume mid-wizard on refresh/reopen (e.g. a dropped tab) — checkout
   // itself is inline now (see PayTierButtons' embedded Checkout), so this
@@ -478,7 +479,14 @@ function LaunchWizardInner() {
     setBusy(true);
     setError(null);
     try {
-      const res = await apiPost<{ bannerUrl: string }>("/api/launch-ai/banner", { draftId: draft.id, creatorWallet: sender });
+      const res = await apiPost<{ bannerUrl: string }>("/api/launch-ai/banner", {
+        draftId: draft.id,
+        creatorWallet: sender,
+        instructions: bannerInstructions.trim() || undefined,
+        // Carries the logo's color/style notes into the banner prompt so
+        // the two stay visually correlated (see banner/route.ts's buildPrompt).
+        logoNotes: logoInstructions.trim() || undefined,
+      });
       setDraft({ ...draft, banner_url: res.bannerUrl });
     } catch (err: any) {
       setError(err?.message ?? "Banner generation failed");
@@ -539,6 +547,22 @@ function LaunchWizardInner() {
         ) : (
           <Panel>
             <StepDots current={step} />
+            {step !== "narrative" && !submittedHash && (
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = STEP_ORDER.indexOf(step);
+                  if (idx > 0) {
+                    setError(null);
+                    setStep(STEP_ORDER[idx - 1]);
+                  }
+                }}
+                disabled={busy}
+                className="text-xs text-muted hover:text-cream transition-colors mb-3 -mt-1 disabled:opacity-40"
+              >
+                ← Back
+              </button>
+            )}
             {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
 
             {step === "narrative" && (
@@ -666,18 +690,27 @@ function LaunchWizardInner() {
               <div className="space-y-5">
                 <div>
                   <h3 className="text-sm font-bold text-cream mb-1">Custom banner</h3>
-                  <p className="text-xs text-muted mb-2">AI-generated banner image for your token page.</p>
-                  {draft.paid_tiers?.banner && draft.banner_url ? (
-                    <img src={draft.banner_url} alt="Generated banner" className="w-full h-24 rounded-lg object-cover border border-line" />
-                  ) : draft.paid_tiers?.banner ? (
-                    <button
-                      type="button"
-                      onClick={handleGenerateBanner}
-                      disabled={busy}
-                      className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green-lite hover:border-green transition-colors"
-                    >
-                      {busy ? "Generating…" : "Generate banner now"}
-                    </button>
+                  <p className="text-xs text-muted mb-2">AI-generated banner image for your token page, matched to your logo's colors and style.</p>
+                  {draft.paid_tiers?.banner ? (
+                    <div className="space-y-2">
+                      {draft.banner_url && (
+                        <img src={draft.banner_url} alt="Generated banner" className="w-full h-24 rounded-lg object-cover border border-line" />
+                      )}
+                      <textarea
+                        className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[50px]"
+                        placeholder="e.g. more vibrant, add a skyline, keep it minimal…"
+                        value={bannerInstructions}
+                        onChange={(e) => setBannerInstructions(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleGenerateBanner}
+                        disabled={busy}
+                        className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green-lite hover:border-green transition-colors disabled:opacity-50"
+                      >
+                        {busy ? "Generating…" : draft.banner_url ? "Regenerate" : "Generate banner"}
+                      </button>
+                    </div>
                   ) : (
                     <PayTierButtons tier="banner" draft={draft} chainSlug={chainConfig.slug} onPaid={(d) => setDraft(d)} />
                   )}
