@@ -1,18 +1,17 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { formatEther, parseEther, decodeEventLog } from "viem";
 import {
   useAccount,
   useBalance,
+  usePublicClient,
   useReadContract,
   useSendTransaction,
   useWaitForTransactionReceipt,
   useWriteContract,
 } from "wagmi";
-import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe-js";
-import { getBrowserStripe } from "@/lib/stripeBrowser";
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
@@ -60,13 +59,20 @@ function StepDots({ current }: { current: Step }) {
   );
 }
 
-// After the embedded Checkout iframe reports completion, the actual
-// "paid" flag only lands via Stripe's webhook (checkout.session.completed),
-// which is async — so poll the draft briefly rather than trusting the
-// client-side event alone.
-async function pollDraftPaid(draftId: number, creatorWallet: string, tier: PaidTier): Promise<ProjectDraft | null> {
-  for (let i = 0; i < 10; i++) {
+// The popup shows Stripe's own hosted Checkout page; the ONLY way this
+// window learns the payment actually went through is by polling the draft
+// until the webhook (checkout.session.completed) marks the tier paid —
+// there's no postMessage/event from a cross-origin Stripe-hosted page to
+// listen for. Stops early if the user closes the popup without paying.
+async function pollDraftPaidOrPopupClosed(
+  popup: Window | null,
+  draftId: number,
+  creatorWallet: string,
+  tier: PaidTier
+): Promise<ProjectDraft | null> {
+  for (let i = 0; i < 120; i++) {
     await new Promise((r) => setTimeout(r, 1500));
+    if (popup && popup.closed) return null;
     try {
       const res = await fetch(`/api/launch-ai/draft?id=${draftId}&creatorWallet=${creatorWallet}`);
       const data = await res.json();
@@ -92,17 +98,50 @@ function PayTierButtons({
   const chainConfig = getChainConfig(chainSlug);
   const pricing = LAUNCH_TIER_PRICING[tier];
   const paid = Boolean(draft.paid_tiers?.[tier]);
+  const isFree = pricing.usdCents <= 0;
   const { sendTransactionAsync, isPending: isSending } = useSendTransaction();
+  const publicClient = usePublicClient({ chainId: chainConfig?.chainId });
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const [waitingOnWebhook, setWaitingOnWebhook] = useState(false);
+  const [awaitingPopup, setAwaitingPopup] = useState(false);
   const { address } = useAccount();
 
   if (paid) {
-    return <p className="text-xs text-green-lite">✓ Paid ({draft.paid_tiers[tier].method === "onchain" ? "on-chain" : "card"})</p>;
+    return <p className="text-xs text-green-lite">✓ Paid ({draft.paid_tiers[tier].method === "onchain" ? "on-chain" : draft.paid_tiers[tier].method === "free" ? "free" : "card"})</p>;
   }
   if (!chainConfig) return null;
+
+  // Priced at 0 (testing) — skip both payment rails entirely rather than
+  // making the user confirm a pointless 0-value on-chain tx in MetaMask.
+  const enableFree = async () => {
+    if (!address) return;
+    setError(null);
+    try {
+      const res = await apiPost<{ free?: boolean; paidTiers?: ProjectDraft["paid_tiers"] }>("/api/launch-ai/checkout", {
+        draftId: draft.id,
+        creatorWallet: address,
+        tier,
+      });
+      onPaid({ ...draft, paid_tiers: res.paidTiers ?? draft.paid_tiers });
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to enable");
+    }
+  };
+
+  if (isFree) {
+    return (
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={enableFree}
+          className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green-lite hover:border-green transition-colors"
+        >
+          Enable (free — testing)
+        </button>
+        {error && <p className="text-xs text-red-400">{error}</p>}
+      </div>
+    );
+  }
 
   const payOnchain = async () => {
     if (!address) return;
@@ -114,6 +153,13 @@ function PayTierButtons({
         chainId: chainConfig.chainId,
       });
       setConfirming(true);
+      // Wait for the tx to actually be mined before asking the server to
+      // validate it — otherwise the server's own RPC node can 404 on
+      // getTransaction() for a hash MetaMask only just broadcast, which is
+      // what "Transaction not found on this chain" was coming from.
+      if (publicClient) {
+        await publicClient.waitForTransactionReceipt({ hash });
+      }
       const updated = await apiPost<{ paidTiers: ProjectDraft["paid_tiers"] }>("/api/launch-ai/confirm-payment", {
         draftId: draft.id,
         creatorWallet: address,
@@ -132,53 +178,43 @@ function PayTierButtons({
   const payWithCard = async () => {
     if (!address) return;
     setError(null);
+    // Open the popup synchronously (before the await below) so browsers
+    // don't treat it as a blocked pop-up — it starts blank and gets
+    // pointed at the real Checkout URL once the session is created.
+    const popup = window.open("", "hoodxchange_stripe_checkout", "width=480,height=760,noopener=no,noreferrer=no");
     try {
-      const res = await apiPost<{ free?: boolean; paidTiers?: ProjectDraft["paid_tiers"]; clientSecret?: string }>(
+      const res = await apiPost<{ free?: boolean; paidTiers?: ProjectDraft["paid_tiers"]; checkoutUrl?: string }>(
         "/api/launch-ai/checkout",
-        { draftId: draft.id, creatorWallet: address, tier }
+        { draftId: draft.id, creatorWallet: address, tier, chainSlug }
       );
       if (res.free) {
+        popup?.close();
         onPaid({ ...draft, paid_tiers: res.paidTiers ?? draft.paid_tiers });
         return;
       }
-      if (res.clientSecret) setClientSecret(res.clientSecret);
+      if (!res.checkoutUrl) throw new Error("Checkout did not return a URL");
+      if (popup) {
+        popup.location.href = res.checkoutUrl;
+      } else {
+        // Popup blocked — fall back to a normal same-tab redirect rather
+        // than silently doing nothing.
+        window.location.href = res.checkoutUrl;
+        return;
+      }
+      setAwaitingPopup(true);
+      const updated = await pollDraftPaidOrPopupClosed(popup, draft.id, address, tier);
+      setAwaitingPopup(false);
+      if (updated) {
+        popup.close();
+        onPaid(updated);
+      } else {
+        setError("Payment window closed before completing — try again if you didn't mean to cancel.");
+      }
     } catch (err: any) {
+      popup?.close();
       setError(err?.message ?? "Checkout failed to start");
     }
   };
-
-  const handleCheckoutComplete = useCallback(async () => {
-    if (!address) return;
-    setWaitingOnWebhook(true);
-    const updated = await pollDraftPaid(draft.id, address, tier);
-    setWaitingOnWebhook(false);
-    setClientSecret(null);
-    if (updated) {
-      onPaid(updated);
-    } else {
-      setError("Payment is processing — refresh in a moment if it doesn't update.");
-    }
-  }, [address, draft.id, tier, onPaid]);
-
-  if (clientSecret) {
-    return (
-      <div className="space-y-2">
-        {waitingOnWebhook ? (
-          <p className="text-xs text-muted">Confirming payment…</p>
-        ) : (
-          <div className="rounded-lg overflow-hidden border border-line">
-            <EmbeddedCheckoutProvider
-              stripe={getBrowserStripe()}
-              options={{ clientSecret, onComplete: handleCheckoutComplete }}
-            >
-              <EmbeddedCheckout />
-            </EmbeddedCheckoutProvider>
-          </div>
-        )}
-        {error && <p className="text-xs text-red-400">{error}</p>}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-2">
@@ -194,9 +230,10 @@ function PayTierButtons({
         <button
           type="button"
           onClick={payWithCard}
-          className="flex-1 text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-2 text-muted hover:text-cream hover:border-cream/40 transition-colors"
+          disabled={awaitingPopup}
+          className="flex-1 text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-2 text-muted hover:text-cream hover:border-cream/40 transition-colors disabled:opacity-50"
         >
-          Pay ${(pricing.usdCents / 100).toFixed(2)} by card
+          {awaitingPopup ? "Waiting for payment…" : `Pay $${(pricing.usdCents / 100).toFixed(2)} by card`}
         </button>
       </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
@@ -237,10 +274,12 @@ function LaunchWizardInner() {
   const [logoInstructions, setLogoInstructions] = useState("");
   const [bannerInstructions, setBannerInstructions] = useState("");
 
-  // Resume mid-wizard on refresh/reopen (e.g. a dropped tab) — checkout
-  // itself is inline now (see PayTierButtons' embedded Checkout), so this
-  // no longer needs to handle a post-Stripe-redirect case, just a plain
-  // "come back to an in-progress draft" case.
+  // Resume mid-wizard on refresh/reopen (e.g. a dropped tab). Also covers
+  // the popup Checkout window itself navigating to success_url/cancel_url
+  // (only happens if the user clicks Stripe's own back/done link inside the
+  // popup rather than it just closing) — either way, the main tab's own
+  // polling in PayTierButtons is what actually detects payment, this is
+  // just a "don't lose the draft" safety net.
   useEffect(() => {
     const resumeId = searchParams.get("draftId");
     if (!resumeId || !sender || draft) return;

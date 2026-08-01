@@ -11,7 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
 export interface PaidTierRecord {
-  method: "onchain" | "stripe";
+  method: "onchain" | "stripe" | "free";
   amount: string;
   txHash?: string;
   stripeSessionId?: string;

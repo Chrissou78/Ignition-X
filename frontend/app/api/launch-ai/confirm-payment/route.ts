@@ -41,14 +41,26 @@ export async function POST(req: NextRequest) {
 
   const publicClient = createPublicClient({ chain: toViemChain(chainConfig), transport: http(chainConfig.rpcUrl) });
 
+  // The client already waits for the tx to be mined before calling this
+  // route, but retry a few times anyway — this server's own RPC node can
+  // still lag a beat behind the one the wallet broadcast through.
   let tx;
   let receipt;
-  try {
-    [tx, receipt] = await Promise.all([
-      publicClient.getTransaction({ hash: txHash as `0x${string}` }),
-      publicClient.getTransactionReceipt({ hash: txHash as `0x${string}` }),
-    ]);
-  } catch {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      [tx, receipt] = await Promise.all([
+        publicClient.getTransaction({ hash: txHash as `0x${string}` }),
+        publicClient.getTransactionReceipt({ hash: txHash as `0x${string}` }),
+      ]);
+      lastErr = undefined;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 4) await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  if (lastErr || !tx || !receipt) {
     return NextResponse.json({ error: "Transaction not found on this chain" }, { status: 404 });
   }
 
