@@ -70,6 +70,9 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {subdomain !== "stake" && (
         <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
       )}
+      {subdomain !== "launch" && (
+        <FeatureLink feature="launch" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Launch</FeatureLink>
+      )}
     </>
   );
 
