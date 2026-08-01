@@ -13,8 +13,39 @@ export interface TierPricing {
   ethAmount: string; // decimal ETH string, parsed with parseEther where used
 }
 
+// Read from env so prices can be tuned (or zeroed for testing) per
+// deployment without a code change/redeploy of logic — falls back to 0
+// when unset, matching the "0 for testing" default already in use.
+// Note: Stripe's Checkout Sessions reject a genuinely $0.00 line item
+// outright (their minimum charge is $0.50), so
+// app/api/launch-ai/checkout/route.ts short-circuits and marks a tier paid
+// immediately without ever calling Stripe whenever usdCents is 0 — the
+// on-chain path already handles a 0-value transfer fine on its own (a real
+// tx, just moving 0 ETH), no special-casing needed there.
+function usdCentsFromEnv(name: string): number {
+  const raw = process.env[name];
+  const parsed = raw ? Number(raw) : 0;
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
+}
+
+function ethAmountFromEnv(name: string): string {
+  return process.env[name] ?? "0";
+}
+
 export const LAUNCH_TIER_PRICING: Record<PaidTier, TierPricing> = {
-  banner: { label: "AI-generated banner", usdCents: 1500, ethAmount: "0.005" },
-  website: { label: "Project website", usdCents: 4900, ethAmount: "0.015" },
-  dexscreener: { label: "Dexscreener enhanced profile", usdCents: 29900, ethAmount: "0.09" },
+  banner: {
+    label: "AI-generated banner",
+    usdCents: usdCentsFromEnv("LAUNCH_PRICE_BANNER_USD_CENTS"),
+    ethAmount: ethAmountFromEnv("LAUNCH_PRICE_BANNER_ETH"),
+  },
+  website: {
+    label: "Project website",
+    usdCents: usdCentsFromEnv("LAUNCH_PRICE_WEBSITE_USD_CENTS"),
+    ethAmount: ethAmountFromEnv("LAUNCH_PRICE_WEBSITE_ETH"),
+  },
+  dexscreener: {
+    label: "Dexscreener enhanced profile",
+    usdCents: usdCentsFromEnv("LAUNCH_PRICE_DEXSCREENER_USD_CENTS"),
+    ethAmount: ethAmountFromEnv("LAUNCH_PRICE_DEXSCREENER_ETH"),
+  },
 };

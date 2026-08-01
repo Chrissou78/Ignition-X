@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { formatEther, parseEther, decodeEventLog } from "viem";
 import {
@@ -11,6 +11,8 @@ import {
   useWaitForTransactionReceipt,
   useWriteContract,
 } from "wagmi";
+import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe-js";
+import { getBrowserStripe } from "@/lib/stripeBrowser";
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
@@ -58,6 +60,24 @@ function StepDots({ current }: { current: Step }) {
   );
 }
 
+// After the embedded Checkout iframe reports completion, the actual
+// "paid" flag only lands via Stripe's webhook (checkout.session.completed),
+// which is async — so poll the draft briefly rather than trusting the
+// client-side event alone.
+async function pollDraftPaid(draftId: number, creatorWallet: string, tier: PaidTier): Promise<ProjectDraft | null> {
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const res = await fetch(`/api/launch-ai/draft?id=${draftId}&creatorWallet=${creatorWallet}`);
+      const data = await res.json();
+      if (res.ok && data.draft?.paid_tiers?.[tier]) return data.draft as ProjectDraft;
+    } catch {
+      // keep polling — a transient fetch failure shouldn't abort the wait
+    }
+  }
+  return null;
+}
+
 function PayTierButtons({
   tier,
   draft,
@@ -75,6 +95,8 @@ function PayTierButtons({
   const { sendTransactionAsync, isPending: isSending } = useSendTransaction();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [waitingOnWebhook, setWaitingOnWebhook] = useState(false);
   const { address } = useAccount();
 
   if (paid) {
@@ -111,17 +133,52 @@ function PayTierButtons({
     if (!address) return;
     setError(null);
     try {
-      const { checkoutUrl } = await apiPost<{ checkoutUrl: string }>("/api/launch-ai/checkout", {
-        draftId: draft.id,
-        creatorWallet: address,
-        tier,
-        chainSlug,
-      });
-      window.location.href = checkoutUrl;
+      const res = await apiPost<{ free?: boolean; paidTiers?: ProjectDraft["paid_tiers"]; clientSecret?: string }>(
+        "/api/launch-ai/checkout",
+        { draftId: draft.id, creatorWallet: address, tier }
+      );
+      if (res.free) {
+        onPaid({ ...draft, paid_tiers: res.paidTiers ?? draft.paid_tiers });
+        return;
+      }
+      if (res.clientSecret) setClientSecret(res.clientSecret);
     } catch (err: any) {
       setError(err?.message ?? "Checkout failed to start");
     }
   };
+
+  const handleCheckoutComplete = useCallback(async () => {
+    if (!address) return;
+    setWaitingOnWebhook(true);
+    const updated = await pollDraftPaid(draft.id, address, tier);
+    setWaitingOnWebhook(false);
+    setClientSecret(null);
+    if (updated) {
+      onPaid(updated);
+    } else {
+      setError("Payment is processing — refresh in a moment if it doesn't update.");
+    }
+  }, [address, draft.id, tier, onPaid]);
+
+  if (clientSecret) {
+    return (
+      <div className="space-y-2">
+        {waitingOnWebhook ? (
+          <p className="text-xs text-muted">Confirming payment…</p>
+        ) : (
+          <div className="rounded-lg overflow-hidden border border-line">
+            <EmbeddedCheckoutProvider
+              stripe={getBrowserStripe()}
+              options={{ clientSecret, onComplete: handleCheckoutComplete }}
+            >
+              <EmbeddedCheckout />
+            </EmbeddedCheckoutProvider>
+          </div>
+        )}
+        {error && <p className="text-xs text-red-400">{error}</p>}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
@@ -177,10 +234,12 @@ function LaunchWizardInner() {
   const [selectedTicker, setSelectedTicker] = useState("");
 
   const [description, setDescription] = useState("");
+  const [logoInstructions, setLogoInstructions] = useState("");
 
-  // Resume mid-wizard after a Stripe redirect — success_url points back
-  // here with ?draftId=&paid=<tier>, since nothing's launched yet at
-  // payment time (see app/api/launch-ai/checkout/route.ts).
+  // Resume mid-wizard on refresh/reopen (e.g. a dropped tab) — checkout
+  // itself is inline now (see PayTierButtons' embedded Checkout), so this
+  // no longer needs to handle a post-Stripe-redirect case, just a plain
+  // "come back to an in-progress draft" case.
   useEffect(() => {
     const resumeId = searchParams.get("draftId");
     if (!resumeId || !sender || draft) return;
@@ -401,7 +460,11 @@ function LaunchWizardInner() {
     setBusy(true);
     setError(null);
     try {
-      const res = await apiPost<{ logoUrl: string }>("/api/launch-ai/logo", { draftId: draft.id, creatorWallet: sender });
+      const res = await apiPost<{ logoUrl: string }>("/api/launch-ai/logo", {
+        draftId: draft.id,
+        creatorWallet: sender,
+        instructions: logoInstructions.trim() || undefined,
+      });
       setDraft({ ...draft, logo_url: res.logoUrl });
     } catch (err: any) {
       setError(err?.message ?? "Logo generation failed");
@@ -576,6 +639,15 @@ function LaunchWizardInner() {
                 {draft.logo_url && (
                   <img src={draft.logo_url} alt="Generated logo" className="w-32 h-32 rounded-full mx-auto object-cover border border-line" />
                 )}
+                <div>
+                  <label className="text-xs text-muted block mb-1">Want changes? Describe them (optional)</label>
+                  <textarea
+                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[60px]"
+                    placeholder="e.g. make it blue, add a background, change the shape…"
+                    value={logoInstructions}
+                    onChange={(e) => setLogoInstructions(e.target.value)}
+                  />
+                </div>
                 <div className="flex gap-2">
                   <button
                     type="button"

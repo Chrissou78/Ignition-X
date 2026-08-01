@@ -4,13 +4,19 @@ import { getOwnedDraft, updateDraft } from "@/lib/projectDrafts";
 import { generateImage } from "@/lib/aiImage";
 import { pinBufferToIpfs } from "@/lib/pinata";
 
-function buildPrompt(name: string, ticker: string, narrative: string): string {
-  return `Design a clean, modern, professional crypto token logo icon for a project called "${name}" (ticker: ${ticker}). Project concept: "${narrative}". The logo must be a simple, bold, iconic mark that reads well at small sizes (like a coin/app icon) — square composition, centered subject, no text/letters in the image, solid or simple gradient background, no photorealistic style.`;
+function buildPrompt(name: string, ticker: string, narrative: string, instructions?: string): string {
+  const base = `Design a clean, modern, professional crypto token logo icon for a project called "${name}" (ticker: ${ticker}). Project concept: "${narrative}". The logo must be a simple, bold, iconic mark that reads well at small sizes (like a coin/app icon) — square composition, centered subject, no text/letters in the image, solid or simple gradient background, no photorealistic style.`;
+  // Pollinations is text-to-image only — there's no reference-image/editing
+  // API to iterate on the exact previous image, so user feedback ("make it
+  // blue", "add a background") is folded into the prompt for a fresh
+  // regeneration rather than a true edit of the prior result.
+  if (!instructions?.trim()) return base;
+  return `${base} Additional requested changes from the user: ${instructions.trim()}.`;
 }
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const { draftId, creatorWallet } = body ?? {};
+  const { draftId, creatorWallet, instructions } = body ?? {};
 
   if (!draftId || !creatorWallet || !isAddress(creatorWallet)) {
     return NextResponse.json({ error: "Missing/invalid draftId or creatorWallet" }, { status: 400 });
@@ -27,7 +33,10 @@ export async function POST(req: NextRequest) {
 
   let url: string;
   try {
-    const buffer = await generateImage(buildPrompt(draft.chosen_name, draft.chosen_ticker, draft.narrative), { width: 768, height: 768 });
+    const buffer = await generateImage(
+      buildPrompt(draft.chosen_name, draft.chosen_ticker, draft.narrative, typeof instructions === "string" ? instructions : undefined),
+      { width: 768, height: 768 }
+    );
     const pinned = await pinBufferToIpfs(buffer, `${draft.slug}-logo.jpg`, "image/jpeg");
     url = pinned.url;
   } catch (err: any) {
