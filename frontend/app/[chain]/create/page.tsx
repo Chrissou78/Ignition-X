@@ -30,10 +30,7 @@ function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | u
   return { active: true, label: `${Math.floor(remaining / 60)}m ${remaining % 60}s` };
 }
 
-// Center-crops the picked image to the required aspect ratio (width/height)
-// before it's ever previewed or uploaded — so a logo is always 1:1 and a
-// banner always 3:1 regardless of what the user actually selected.
-async function cropToAspect(file: File, aspectRatio: number): Promise<File> {
+async function getImageDimensions(file: File): Promise<{ width: number; height: number }> {
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -42,31 +39,19 @@ async function cropToAspect(file: File, aspectRatio: number): Promise<File> {
       image.onerror = reject;
       image.src = objectUrl;
     });
-
-    const srcRatio = img.width / img.height;
-    let sx = 0, sy = 0, sw = img.width, sh = img.height;
-    if (srcRatio > aspectRatio) {
-      sw = img.height * aspectRatio;
-      sx = (img.width - sw) / 2;
-    } else if (srcRatio < aspectRatio) {
-      sh = img.width / aspectRatio;
-      sy = (img.height - sh) / 2;
-    }
-
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(sw);
-    canvas.height = Math.round(sh);
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, file.type || "image/png", 0.92)
-    );
-    if (!blob) return file;
-    return new File([blob], file.name, { type: blob.type });
+    return { width: img.naturalWidth, height: img.naturalHeight };
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+// 2% tolerance — enough to absorb a pixel or two of rounding from whatever
+// tool exported the image, not enough to let an actually-mismatched crop
+// (e.g. 4:3 passed off as 3:1) through.
+const ASPECT_RATIO_TOLERANCE = 0.02;
+
+function matchesAspectRatio(width: number, height: number, aspectRatio: number): boolean {
+  return Math.abs(width / height - aspectRatio) / aspectRatio <= ASPECT_RATIO_TOLERANCE;
 }
 
 function ImagePicker({
@@ -75,14 +60,17 @@ function ImagePicker({
   onChange,
   aspect,
   aspectRatio,
+  ratioLabel,
 }: {
   label: string;
   file: File | null;
   onChange: (f: File | null) => void;
   aspect: string;
   aspectRatio: number;
+  ratioLabel: string;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   // Create the blob URL once per file change (not on every re-render, which
   // happens every second from the cooldown timer) — otherwise the <img> src
   // keeps getting swapped out before the browser finishes loading it.
@@ -93,18 +81,31 @@ function ImagePicker({
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  // Images are rejected outright rather than auto-cropped — a silent crop
+  // can cut off part of the artwork the user didn't intend to lose, so the
+  // ratio requirement is enforced strictly and the user re-exports/crops
+  // it themselves instead.
   const handleFile = async (f: File | null) => {
-    if (!f) { onChange(null); return; }
+    if (!f) { onChange(null); setError(null); return; }
     try {
-      onChange(await cropToAspect(f, aspectRatio));
+      const { width, height } = await getImageDimensions(f);
+      if (!matchesAspectRatio(width, height, aspectRatio)) {
+        setError(`Must be ${ratioLabel} — this image is ${width}×${height}. Crop it to that ratio and re-upload.`);
+        onChange(null);
+        return;
+      }
+      setError(null);
+      onChange(f);
     } catch {
-      onChange(f); // cropping failed for some reason — fall back to the original rather than blocking upload
+      setError("Couldn't read this image — try a different file.");
+      onChange(null);
     }
   };
 
   return (
     <div>
       <label className="text-sm text-muted block mb-1">{label}</label>
+      <p className="text-[11px] text-muted mb-1">Must be exactly {ratioLabel}.</p>
       <label
         className={`block ${aspect} border border-dashed border-line rounded-lg cursor-pointer bg-bg-2 overflow-hidden flex items-center justify-center hover:border-green transition-colors`}
       >
@@ -120,6 +121,7 @@ function ImagePicker({
           onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
         />
       </label>
+      {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
     </div>
   );
 }
@@ -353,8 +355,8 @@ export default function CreateTokenPage() {
 
         <Panel>
           <div className="space-y-4">
-            <ImagePicker label="Logo (square)" file={logoFile} onChange={setLogoFile} aspect="w-24 h-24 rounded-full" aspectRatio={1} />
-            <ImagePicker label="Banner (wide)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-32 rounded-lg" aspectRatio={3} />
+            <ImagePicker label="Logo (square)" file={logoFile} onChange={setLogoFile} aspect="w-24 h-24 rounded-full" aspectRatio={1} ratioLabel="1:1 (square)" />
+            <ImagePicker label="Banner (wide)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-32 rounded-lg" aspectRatio={3} ratioLabel="3:1 (wide)" />
 
             <div>
               <label className="text-sm text-muted block mb-1">Token name</label>

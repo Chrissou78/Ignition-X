@@ -7,6 +7,7 @@
 // wallet in ADMIN_WALLETS.
 import { useState } from "react";
 import { useAccount, useSignMessage } from "wagmi";
+import { getChainConfig } from "@/config/chains";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -61,6 +62,9 @@ export default function AdminPage() {
   const [diagnostic, setDiagnostic] = useState<FeeDiagnostic | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
+  const [claiming, setClaiming] = useState(false);
+  const [claimResult, setClaimResult] = useState<{ hash: string; status: string } | null>(null);
+
   async function handleUnlock() {
     if (!address) return;
     setUnlocking(true);
@@ -92,15 +96,12 @@ export default function AdminPage() {
     }
   }
 
-  async function handleSelect(project: AdminProject) {
-    if (!auth) return;
-    setSelected(project);
-    setDiagnostic(null);
+  async function loadDiagnostic(project: AdminProject, a: { wallet: string; signature: string; timestamp: number }) {
     setLoadingDetail(true);
     setError(null);
     try {
       const res = await apiPost<FeeDiagnostic>("/api/admin/projects/fees", {
-        ...auth,
+        ...a,
         chainSlug: project.chains?.slug,
         tokenAddress: project.token_address,
         positionId: project.position_id,
@@ -111,6 +112,36 @@ export default function AdminPage() {
       setError(err?.message ?? "Failed to load fee diagnostic");
     } finally {
       setLoadingDetail(false);
+    }
+  }
+
+  async function handleSelect(project: AdminProject) {
+    if (!auth) return;
+    setSelected(project);
+    setDiagnostic(null);
+    setClaimResult(null);
+    await loadDiagnostic(project, auth);
+  }
+
+  async function handleClaim() {
+    if (!auth || !selected) return;
+    setClaiming(true);
+    setClaimResult(null);
+    setError(null);
+    try {
+      const res = await apiPost<{ hash: string; status: string }>("/api/admin/projects/claim", {
+        ...auth,
+        chainSlug: selected.chains?.slug,
+        positionId: selected.position_id,
+      });
+      setClaimResult(res);
+      // Refresh the diagnostic (lifetime/pending numbers) without wiping
+      // the claim result banner the way handleSelect's reset would.
+      await loadDiagnostic(selected, auth);
+    } catch (err: any) {
+      setError(err?.message ?? "Claim failed");
+    } finally {
+      setClaiming(false);
     }
   }
 
@@ -203,6 +234,36 @@ export default function AdminPage() {
                     <p className="text-xs text-red-400 border-t border-line pt-3">
                       Pending-fee check failed: {diagnostic.pendingCheckFailed}
                     </p>
+                  )}
+                  {diagnostic.exists && (
+                    <div className="border-t border-line pt-3 space-y-1">
+                      <button
+                        type="button"
+                        onClick={handleClaim}
+                        disabled={claiming}
+                        className="text-xs font-bold uppercase tracking-wide border border-amber-400/40 rounded-full px-3 py-2 text-amber-400 hover:border-amber-400 transition-colors disabled:opacity-50"
+                      >
+                        {claiming ? "Claiming…" : "Claim now (manual)"}
+                      </button>
+                      <p className="text-[11px] text-muted">
+                        Forces collectAndDistribute() via the same keeper wallet the scheduled job uses — works even below threshold or if the pending-fee preview above failed; real on-chain tx and gas cost.
+                      </p>
+                    </div>
+                  )}
+                  {claimResult && (
+                    <div className={`border-t border-line pt-3 text-xs ${claimResult.status === "success" ? "text-green-lite" : "text-red-400"}`}>
+                      Claim tx {claimResult.status}:{" "}
+                      {(() => {
+                        const explorerUrl = selected?.chains ? getChainConfig(selected.chains.slug)?.explorerUrl : undefined;
+                        return explorerUrl ? (
+                          <a href={`${explorerUrl}/tx/${claimResult.hash}`} target="_blank" rel="noreferrer" className="underline break-all">
+                            {claimResult.hash}
+                          </a>
+                        ) : (
+                          <span className="break-all">{claimResult.hash}</span>
+                        );
+                      })()}
+                    </div>
                   )}
                 </div>
               )}
