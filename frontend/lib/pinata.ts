@@ -8,7 +8,11 @@ export async function pinBufferToIpfs(buffer: Buffer, filename: string, mime: st
   if (!jwt) throw new Error("Pinata not configured");
 
   const form = new FormData();
-  form.append("file", new Blob([buffer], { type: mime }), filename);
+  // Node's Buffer types its underlying .buffer as ArrayBufferLike (which
+  // includes SharedArrayBuffer), while DOM's BlobPart wants a concrete
+  // ArrayBuffer — a real runtime Buffer is never actually backed by a
+  // SharedArrayBuffer, so this is a type-level mismatch only.
+  form.append("file", new Blob([buffer as unknown as BlobPart], { type: mime }), filename);
   form.append("pinataMetadata", JSON.stringify({ name: filename }));
 
   const res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
