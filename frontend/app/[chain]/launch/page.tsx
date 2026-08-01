@@ -25,6 +25,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 
 type Step = "narrative" | "name" | "ticker" | "description" | "logo" | "addons" | "review";
 const STEP_ORDER: Step[] = ["narrative", "name", "ticker", "description", "logo", "addons", "review"];
@@ -467,7 +468,10 @@ function LaunchWizardInner() {
 
         {!sender ? (
           <Panel>
-            <p className="text-sm text-amber-400 text-center">Connect your wallet to start.</p>
+            <div className="flex flex-col items-center gap-3 py-2">
+              <p className="text-sm text-amber-400 text-center">Connect your wallet to start.</p>
+              <ConnectWalletButton size="lg" />
+            </div>
           </Panel>
         ) : (
           <Panel>
