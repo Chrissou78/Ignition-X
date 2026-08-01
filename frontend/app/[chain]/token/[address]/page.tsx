@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { notFound, useParams } from "next/navigation";
-import { useReadContract } from "wagmi";
+import { useReadContract, useReadContracts } from "wagmi";
 import { formatEther } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, launchTokenAbi } from "@/config/abis";
@@ -84,6 +84,7 @@ export default function TokenDetailPage() {
   ]);
   const wethUsdPrice = prices?.[chainConfig.wethAddress.toLowerCase()];
   const marketCapUsd = price && wethUsdPrice ? price * PROJECT_SUPPLY * wethUsdPrice : null;
+  const priceUsd = price != null && wethUsdPrice ? price * wethUsdPrice : null;
 
   const tvlSources = useMemo<TvlSource[]>(
     () =>
@@ -139,28 +140,26 @@ export default function TokenDetailPage() {
   });
   const ethCollected = wethInPool ? Number(formatEther(wethInPool as bigint)) : null;
 
-  // ERC20Burnable decrements totalSupply() on every burn, so this is already
+  // Both reads only need `tokenAddress` (from the URL, available
+  // immediately) — batched into one multicall instead of two separate RPC
+  // round trips, since neither has to wait on the other or on `token`.
+  //
+  // ERC20Burnable decrements totalSupply() on every burn, so that's already
   // "supply minus burnt" straight from the token itself — no need to also
-  // read FeeLocker's burn stats and subtract.
-  const { data: circulatingSupply } = useReadContract({
-    address: tokenAddress,
-    abi: erc20Abi,
-    functionName: "totalSupply",
-    chainId: chainConfig.chainId,
+  // read FeeLocker's burn stats and subtract. On-chain metadata is the
+  // source of truth for logo/description/socials — set once in the
+  // LaunchToken constructor, can never drift or be silently lost the way a
+  // failed Supabase write could. Banner still comes from Supabase since it
+  // isn't part of the on-chain TokenInfo struct.
+  const { data: tokenReads, isLoading: infoLoading } = useReadContracts({
+    contracts: [
+      { address: tokenAddress, abi: erc20Abi, functionName: "totalSupply", chainId: chainConfig.chainId },
+      { address: tokenAddress, abi: launchTokenAbi, functionName: "getTokenInfo", chainId: chainConfig.chainId },
+    ] as const,
     query: { enabled: Boolean(tokenAddress) },
   });
-
-  // On-chain metadata is the source of truth for logo/description/socials —
-  // it's set once in the LaunchToken constructor and can never drift or be
-  // silently lost the way a failed Supabase write could. Banner still comes
-  // from Supabase since it isn't part of the on-chain TokenInfo struct.
-  const { data: onChainInfo, isLoading: infoLoading } = useReadContract({
-    address: tokenAddress,
-    abi: launchTokenAbi,
-    functionName: "getTokenInfo",
-    chainId: chainConfig.chainId,
-    query: { enabled: Boolean(tokenAddress) },
-  });
+  const circulatingSupply = tokenReads?.[0]?.result;
+  const onChainInfo = tokenReads?.[1]?.result;
 
   const mergedMetadata = onChainInfo
     ? {
@@ -195,6 +194,7 @@ export default function TokenDetailPage() {
               chainName={chainConfig.name}
               timestamp={token.timestamp}
               price={price}
+              priceUsd={priceUsd}
               change24h={change24h}
               circulatingSupply={circulatingSupply as bigint | undefined}
               metadata={mergedMetadata}

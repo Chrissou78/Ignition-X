@@ -12,6 +12,12 @@ export function useToken(chain: ChainUiConfig | undefined, tokenAddress: string)
     queryKey,
     queryFn: () => getToken(chain as ChainUiConfig, tokenAddress),
     enabled: Boolean(chain),
+    // Without this, react-query treats the data as stale immediately, so
+    // every remount/window-refocus re-runs the whole query (launch row +
+    // fee collections join + bounded swaps fetch) even though the realtime
+    // subscription below already keeps `swaps` current in between — most of
+    // what a full refetch would get you, for free, without the round trip.
+    staleTime: 30_000,
   });
 
   useEffect(() => {

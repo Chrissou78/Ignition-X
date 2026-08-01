@@ -32,6 +32,7 @@ export function TokenHeader({
   chainName,
   timestamp,
   price,
+  priceUsd,
   change24h,
   circulatingSupply,
   metadata,
@@ -46,6 +47,7 @@ export function TokenHeader({
   chainName: string;
   timestamp: string;
   price: number | null;
+  priceUsd: number | null;
   change24h: number | null;
   circulatingSupply?: bigint;
   metadata: Metadata | null;
@@ -200,7 +202,16 @@ export function TokenHeader({
                 </span>
               </div>
             )}
-            {price !== null && <div className="text-3xl font-bold font-mono">{price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH</div>}
+            {priceUsd !== null && (
+              <div className="text-3xl font-bold font-mono">
+                ${priceUsd < 0.01 ? priceUsd.toExponential(3) : priceUsd.toFixed(priceUsd < 1 ? 6 : 2)}
+              </div>
+            )}
+            {price !== null && (
+              <div className={`font-mono text-muted ${priceUsd !== null ? "text-xs" : "text-3xl font-bold text-cream"}`}>
+                {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH
+              </div>
+            )}
             {change24h != null && (
               <div className={`font-mono font-bold text-base ${up ? "text-green" : "text-down"}`}>
                 {up ? "▲" : "▼"} {Math.abs(change24h).toFixed(1)}% (24h)

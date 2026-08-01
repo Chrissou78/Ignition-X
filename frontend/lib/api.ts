@@ -7,9 +7,19 @@ import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 
 // PostgREST's own per-request row cap (Supabase's default db-max-rows) —
 // not a business limit, just how many rows a single request can return.
-// getToken() below pages through this with `.range()` to fetch every swap
-// a token has ever had, uncapped.
 const SWAP_PAGE_SIZE = 1000;
+
+// getToken() used to page through ALL of a token's swaps unbounded, which
+// made the token page's initial load scale with the token's entire trade
+// count — on a high-volume token this meant paginating through tens of
+// thousands of rows (several sequential round trips) before the page could
+// render anything, since nearly everything on the page (chart, change24h,
+// TVL, tabs) waterfalls behind this one query. Capped to the most recent
+// N swaps instead — plenty for the chart's "ALL" timeframe on the vast
+// majority of tokens; only a token with more than this many trades ever
+// loses its very earliest history from that view, which is an acceptable
+// trade for the page no longer being blocked on full history every time.
+const SWAP_FETCH_CAP = 5000;
 
 export interface LaunchRow {
   id: number;
@@ -99,24 +109,26 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
   const row = data as (Omit<TokenDetailRow, "swaps"> & { swaps?: never }) | null;
   if (!row) return null;
 
-  // Fetched separately from the embed above, and paged past PostgREST's own
-  // per-request row cap — every swap this token has ever had, not a capped
-  // window of them. A `.limit()` on the embedded relation looked like a
-  // window into "recent" trades but was actually just quietly truncating
-  // history (oldest-500, then newest-2000-including-dust) well before any
-  // real cap was needed.
+  // Fetched separately from the embed above. Bounded to the most recent
+  // SWAP_FETCH_CAP rows (paged past PostgREST's own per-request row cap to
+  // get there) rather than every swap the token has ever had — see
+  // SWAP_FETCH_CAP's comment for why. Fetched newest-first so the cap keeps
+  // the MOST RECENT trades, then reversed back to ascending order for
+  // everything downstream (chart, change24h) that expects chronological order.
   const allSwaps: TokenDetailRow["swaps"] = [];
-  for (let offset = 0; ; offset += SWAP_PAGE_SIZE) {
+  for (let offset = 0; offset < SWAP_FETCH_CAP; offset += SWAP_PAGE_SIZE) {
+    const pageEnd = Math.min(offset + SWAP_PAGE_SIZE, SWAP_FETCH_CAP) - 1;
     const { data: page, error: swapsError } = await supabase
       .from("swaps")
       .select("id, sender, amount0, amount1, sqrt_price_x96, tick, tx_hash, block_number, timestamp")
       .eq("launch_id", (row as any).id)
-      .order("block_number", { ascending: true })
-      .range(offset, offset + SWAP_PAGE_SIZE - 1);
+      .order("block_number", { ascending: false })
+      .range(offset, pageEnd);
     if (swapsError) throw swapsError;
     allSwaps.push(...((page ?? []) as TokenDetailRow["swaps"]));
-    if (!page || page.length < SWAP_PAGE_SIZE) break;
+    if (!page || page.length < pageEnd - offset + 1) break;
   }
+  allSwaps.reverse();
 
   // Uniswap always orders a pool's token0/token1 by raw address comparison
   // (see usePoolTokenOrder.ts) — deriving it here the same way tells us
