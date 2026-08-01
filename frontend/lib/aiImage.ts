@@ -1,34 +1,29 @@
-// Thin wrapper around Google's Gemini image generation ("Nano Banana Pro")
-// — used by the logo/banner generation routes. Server-only: GEMINI_API_KEY
-// must never reach the client.
-import { GoogleGenAI } from "@google/genai";
+// Pollinations.ai image generation — used by the logo/banner generation
+// routes. Deliberately not a paid provider: no API key, no billing, ever
+// (switched away from Gemini's image models after confirming, live, that
+// this Google Cloud project has zero free-tier quota for image generation
+// on ANY model — gemini-3-pro-image and gemini-2.5-flash-preview-image
+// both returned "limit: 0" — so a model swap alone never had a chance of
+// working without enabling billing).
+// Trade-off: quality/reliability is more hit-or-miss than a paid model and
+// there's no real SLA, which is the accepted cost of "never pay for this."
+const BASE_URL = "https://image.pollinations.ai/prompt";
 
-// Overridable via env in case the exact model id available to this API key
-// differs (Google renames/versions these fairly often) — this is today's
-// best-known id for the "Nano Banana Pro" image model at the time this was
-// written; check Google AI Studio's model list if generation starts 404ing.
-const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-3-pro-image-preview";
+// Returns an image buffer (JPEG), or throws if the request fails outright.
+// width/height default to a square logo-ish shape; callers pass their own
+// for other aspect ratios (e.g. a wide banner).
+export async function generateImage(prompt: string, opts?: { width?: number; height?: number }): Promise<Buffer> {
+  const width = opts?.width ?? 768;
+  const height = opts?.height ?? 768;
+  // A random seed per call — Pollinations returns the SAME image for the
+  // same prompt+dimensions otherwise, defeating "regenerate" entirely.
+  const seed = Math.floor(Math.random() * 1_000_000_000);
+  const url = `${BASE_URL}/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${seed}`;
 
-let client: GoogleGenAI | null = null;
-function getClient(): GoogleGenAI {
-  if (!client) client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  return client;
-}
-
-// Returns a PNG buffer, or throws if no image came back (e.g. the prompt
-// was refused by Gemini's own safety filter).
-export async function generateImage(prompt: string): Promise<Buffer> {
-  const ai = getClient();
-  const response = await ai.models.generateContent({
-    model: IMAGE_MODEL,
-    contents: prompt,
-  });
-
-  const parts = response.candidates?.[0]?.content?.parts ?? [];
-  for (const part of parts) {
-    if (part.inlineData?.data) {
-      return Buffer.from(part.inlineData.data, "base64");
-    }
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Pollinations image generation failed: ${res.status}`);
   }
-  throw new Error("Gemini returned no image data (prompt may have been refused)");
+  const arrayBuffer = await res.arrayBuffer();
+  return Buffer.from(arrayBuffer);
 }

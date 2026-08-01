@@ -27,8 +27,8 @@ export async function POST(req: NextRequest) {
 
   let url: string;
   try {
-    const buffer = await generateImage(buildPrompt(draft.chosen_name, draft.chosen_ticker, draft.narrative));
-    const pinned = await pinBufferToIpfs(buffer, `${draft.slug}-logo.png`, "image/png");
+    const buffer = await generateImage(buildPrompt(draft.chosen_name, draft.chosen_ticker, draft.narrative), { width: 768, height: 768 });
+    const pinned = await pinBufferToIpfs(buffer, `${draft.slug}-logo.jpg`, "image/jpeg");
     url = pinned.url;
   } catch (err: any) {
     console.error("[launch-ai/logo] generation failed:", err);
