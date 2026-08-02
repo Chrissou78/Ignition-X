@@ -14,6 +14,7 @@ import { runFeeClaimer } from "./feeClaimer.js";
 import { verifyNewLaunch } from "./verifyContracts.js";
 import { refreshDailyStats } from "./dailyStats.js";
 import { refreshHourlyStats } from "./hourlyStats.js";
+import { updateCandlesForSwap } from "./candles.js";
 
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
@@ -233,6 +234,13 @@ async function indexChain(cfg: (typeof chains)[number]) {
   if (knownLaunches && knownLaunches.length > 0) {
     const poolAddresses = knownLaunches.map((l) => getAddress(l.pool_address) as `0x${string}`);
     const poolToLaunchId = new Map(knownLaunches.map((l) => [getAddress(l.pool_address), l.id]));
+    // Uniswap orders a pool's tokens by raw address — same trick used
+    // everywhere else in this codebase (dailyStats.ts, hourlyStats.ts,
+    // frontend/hooks/useLaunchpadAnalytics.ts) to tell which side is WETH
+    // without an extra on-chain read. Needed here to feed candles.ts.
+    const launchToProjectTokenIsToken0 = new Map(
+      knownLaunches.map((l) => [l.id, BigInt(getAddress(l.token_address)) < BigInt(cfg.wethAddress)])
+    );
 
     const swapLogs = await client.getLogs({
       address: poolAddresses,
@@ -318,6 +326,20 @@ async function indexChain(cfg: (typeof chains)[number]) {
         { onConflict: "tx_hash,log_index" }
       );
       if (error) console.error(`[${cfg.slug}] swap upsert error:`, error);
+
+      const projectTokenIsToken0 = launchToProjectTokenIsToken0.get(launchId);
+      if (projectTokenIsToken0 !== undefined) {
+        await updateCandlesForSwap(supabase, {
+          chainId: chainRow.id,
+          launchId,
+          projectTokenIsToken0,
+          tick: Number(tick),
+          amount0: a0,
+          amount1: a1,
+          timestampMs: Number(block.timestamp) * 1000,
+          isFeeLiquidation,
+        });
+      }
     }
 
     // --- 4. Transfers: accurate balance ledger + burn events ---

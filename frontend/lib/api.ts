@@ -1,25 +1,7 @@
-import { parseEther } from "viem";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { ExtraSocial } from "@/lib/socialPlatforms";
-import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
-
-// PostgREST's own per-request row cap (Supabase's default db-max-rows) —
-// not a business limit, just how many rows a single request can return.
-const SWAP_PAGE_SIZE = 1000;
-
-// getToken() used to page through ALL of a token's swaps unbounded, which
-// made the token page's initial load scale with the token's entire trade
-// count — on a high-volume token this meant paginating through tens of
-// thousands of rows (several sequential round trips) before the page could
-// render anything, since nearly everything on the page (chart, change24h,
-// TVL, tabs) waterfalls behind this one query. Capped to the most recent
-// N swaps instead — plenty for the chart's "ALL" timeframe on the vast
-// majority of tokens; only a token with more than this many trades ever
-// loses its very earliest history from that view, which is an acceptable
-// trade for the page no longer being blocked on full history every time.
-const SWAP_FETCH_CAP = 5000;
 
 export interface LaunchRow {
   id: number;
@@ -74,20 +56,15 @@ export interface TokenDetailRow extends LaunchRow {
       timestamp: string;
     }[];
   } | null;
-  swaps: {
-    id: number;
-    sender: string;
-    amount0: string;
-    amount1: string;
-    sqrt_price_x96: string;
-    tick: number;
-    tx_hash: string;
-    block_number: string;
-    timestamp: string;
-  }[];
   launch_metadata: LaunchMetadataRow | null;
 }
 
+// Used to page through every swap a token ever had (unbounded, then capped
+// at 5000) so the chart/change24h could be derived client-side — both now
+// come from the precomputed candles table instead (see
+// migrations/2026-08-02-candles.sql and hooks/useCandles.ts), so this query
+// no longer needs a swaps fetch of any kind, bounded or not. What's left is
+// a single Supabase round trip regardless of how many trades a token has had.
 export async function getToken(chain: ChainUiConfig, tokenAddress: string): Promise<TokenDetailRow | null> {
   const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
   if (!chainRow) return null;
@@ -106,41 +83,7 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
     .maybeSingle();
 
   if (error) throw error;
-  const row = data as (Omit<TokenDetailRow, "swaps"> & { swaps?: never }) | null;
-  if (!row) return null;
-
-  // Fetched separately from the embed above. Bounded to the most recent
-  // SWAP_FETCH_CAP rows (paged past PostgREST's own per-request row cap to
-  // get there) rather than every swap the token has ever had — see
-  // SWAP_FETCH_CAP's comment for why. Fetched newest-first so the cap keeps
-  // the MOST RECENT trades, then reversed back to ascending order for
-  // everything downstream (chart, change24h) that expects chronological order.
-  const allSwaps: TokenDetailRow["swaps"] = [];
-  for (let offset = 0; offset < SWAP_FETCH_CAP; offset += SWAP_PAGE_SIZE) {
-    const pageEnd = Math.min(offset + SWAP_PAGE_SIZE, SWAP_FETCH_CAP) - 1;
-    const { data: page, error: swapsError } = await supabase
-      .from("swaps")
-      .select("id, sender, amount0, amount1, sqrt_price_x96, tick, tx_hash, block_number, timestamp")
-      .eq("launch_id", (row as any).id)
-      .order("block_number", { ascending: false })
-      .range(offset, pageEnd);
-    if (swapsError) throw swapsError;
-    allSwaps.push(...((page ?? []) as TokenDetailRow["swaps"]));
-    if (!page || page.length < pageEnd - offset + 1) break;
-  }
-  allSwaps.reverse();
-
-  // Uniswap always orders a pool's token0/token1 by raw address comparison
-  // (see usePoolTokenOrder.ts) — deriving it here the same way tells us
-  // which side of each swap is WETH, without an extra on-chain read.
-  const projectTokenIsToken0 = tokenAddress.toLowerCase() < chain.wethAddress.toLowerCase();
-  const dustThresholdWei = parseEther(DUST_TRADE_ETH_THRESHOLD.toString());
-  const swaps = allSwaps.filter((s) => {
-    const wethRaw = BigInt(projectTokenIsToken0 ? s.amount1 : s.amount0);
-    return (wethRaw < 0n ? -wethRaw : wethRaw) >= dustThresholdWei;
-  });
-
-  return { ...row, swaps } as TokenDetailRow;
+  return data as TokenDetailRow | null;
 }
 
 export interface CreateMetadataInput {

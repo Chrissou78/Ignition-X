@@ -12,12 +12,13 @@ import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useDexPaid } from "@/hooks/useDexPaid";
 import { useTvlStats, TvlSource } from "@/hooks/useTvlStats";
-import { tickToPrice } from "@/lib/uniswapMath";
-import { PROJECT_SUPPLY, TICK_LOWER_BELOW, TICK_UPPER_ABOVE } from "@/lib/launchConstants";
+import { useCandles } from "@/hooks/useCandles";
+import { PROJECT_SUPPLY, initialMarketCapWeth } from "@/lib/launchConstants";
 import { TokenHeader } from "@/components/token/TokenHeader";
 import { MarketCapBar } from "@/components/token/MarketCapBar";
 import { BuySellPanel } from "@/components/token/BuySellPanel";
 import { PriceChart } from "@/components/token/PriceChart";
+import { ChartStatsRow } from "@/components/token/ChartStatsRow";
 import { TopHoldersMini } from "@/components/token/TopHoldersMini";
 import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
@@ -109,26 +110,54 @@ export default function TokenDetailPage() {
   const { byAddress: tvlByAddress } = useTvlStats(chainConfig, tvlSources, wethUsdPrice, tokenUsdPriceByAddress);
   const tokenTvl = token ? tvlByAddress.get(token.token_address.toLowerCase()) : undefined;
 
-  // Derived from the same swap history PriceChart plots — not a separate
-  // fetch. Falls back to the seeded launch price when the token is younger
-  // than 24h (there's no "24h ago" trade to compare against yet).
-  const change24h = useMemo(() => {
-    if (!token || price === null) return null;
-    const cutoffMs = Date.now() - 24 * 3600 * 1000;
-    const launchMs = new Date(token.timestamp).getTime();
-    const priorSwaps = token.swaps.filter((s) => new Date(s.timestamp).getTime() <= cutoffMs);
+  // Precomputed hourly candles (see migrations/2026-08-02-candles.sql) back
+  // both the chart and these stats now, instead of re-deriving them from
+  // token.swaps (capped at the 5000 most recent) on every render — one
+  // small, fast, already-cached query instead of client-side math over a
+  // potentially large raw array.
+  const { data: hourlyCandles } = useCandles(token?.id, "1h");
 
-    let oldPrice: number;
-    if (priorSwaps.length > 0) {
-      oldPrice = tickToPrice(priorSwaps[priorSwaps.length - 1].tick, projectTokenIsToken0);
-    } else if (launchMs <= cutoffMs) {
-      return null; // launched >24h ago but no recorded trade before the cutoff — no honest baseline
-    } else {
-      oldPrice = tickToPrice(projectTokenIsToken0 ? TICK_LOWER_BELOW : TICK_UPPER_ABOVE, projectTokenIsToken0);
+  const change24h = useMemo(() => {
+    if (!token || !hourlyCandles || price === null) return null;
+    const launchMs = new Date(token.timestamp).getTime();
+    const cutoffMs = Date.now() - 24 * 3600_000;
+
+    if (hourlyCandles.length === 0) {
+      // No trade has happened yet at all — fall back to the seeded launch
+      // price only if the token is still younger than the 24h window;
+      // otherwise there's genuinely no honest baseline to compare against.
+      if (launchMs > cutoffMs) {
+        const seedMcap = initialMarketCapWeth(projectTokenIsToken0);
+        return seedMcap ? ((price * PROJECT_SUPPLY - seedMcap) / seedMcap) * 100 : null;
+      }
+      return null;
     }
-    if (!oldPrice) return null;
-    return ((price - oldPrice) / oldPrice) * 100;
-  }, [token, price, projectTokenIsToken0]);
+
+    const latest = hourlyCandles[hourlyCandles.length - 1];
+    const old = [...hourlyCandles].reverse().find((c) => c.bucketStart <= cutoffMs);
+    if (old) {
+      if (!old.close) return null;
+      return ((latest.close - old.close) / old.close) * 100;
+    }
+    if (launchMs <= cutoffMs) return null; // launched >24h ago but no candle before the cutoff — no honest baseline
+    const seedMcap = initialMarketCapWeth(projectTokenIsToken0);
+    return seedMcap ? ((latest.close - seedMcap) / seedMcap) * 100 : null;
+  }, [token, hourlyCandles, price, projectTokenIsToken0]);
+
+  const change1h = useMemo(() => {
+    if (!hourlyCandles || hourlyCandles.length < 2) return null;
+    const latest = hourlyCandles[hourlyCandles.length - 1];
+    const prev = hourlyCandles[hourlyCandles.length - 2];
+    if (!prev.close) return null;
+    return ((latest.close - prev.close) / prev.close) * 100;
+  }, [hourlyCandles]);
+
+  const volume24hUsd = useMemo(() => {
+    if (!hourlyCandles || !wethUsdPrice) return null;
+    const cutoffMs = Date.now() - 24 * 3600_000;
+    const weth = hourlyCandles.filter((c) => c.bucketStart >= cutoffMs).reduce((sum, c) => sum + c.volumeWeth, 0);
+    return weth * wethUsdPrice;
+  }, [hourlyCandles, wethUsdPrice]);
 
   const { data: wethInPool } = useReadContract({
     address: chainConfig.wethAddress,
@@ -209,12 +238,13 @@ export default function TokenDetailPage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
               <div className="lg:col-span-2">
-                <PriceChart
-                  swaps={token.swaps}
-                  projectTokenIsToken0={projectTokenIsToken0}
-                  wethUsdPrice={wethUsdPrice}
-                  launchTimestamp={token.timestamp}
+                <ChartStatsRow
+                  marketCapUsd={marketCapUsd}
+                  change1h={change1h}
+                  change24h={change24h}
+                  volume24hUsd={volume24hUsd}
                 />
+                <PriceChart launchId={token.id} wethUsdPrice={wethUsdPrice} />
                 {/* Trades/Holders/Chat/Burns sit directly under the chart,
                     in the same column — mirrors the mockup's layout instead
                     of running full-width below the whole grid. */}
