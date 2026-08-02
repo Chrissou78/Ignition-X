@@ -16,27 +16,76 @@ export interface TradeRow {
   timestamp: string;
 }
 
-// PostgREST's own per-request row cap (Supabase's default db-max-rows) —
-// pages of this size are fetched in a loop until exhausted, so the trade
-// list isn't capped at any fixed count.
+// PostgREST's own per-request row cap (Supabase's default db-max-rows).
 const PAGE_SIZE = 1000;
+// Same tradeoff as lib/api.ts's SWAP_FETCH_CAP: bounds the worst case
+// (a token with an enormous trade count) instead of paginating through
+// every trade it's ever had. The first page below is what actually
+// determines how fast the table shows *something* — this cap only limits
+// how much history keeps loading in the background afterward.
+const FETCH_CAP = 5000;
+// Small enough to come back near-instantly, big enough to fill more than
+// one page of the visible table right away.
+const FIRST_PAGE_SIZE = 200;
 
-async function fetchAll<T>(
-  table: string,
-  select: string,
-  launchId: number,
-  extra?: (q: any) => any
-): Promise<T[]> {
-  const rows: T[] = [];
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    let q = supabase.from(table).select(select).eq("launch_id", launchId).order("timestamp", { ascending: false });
-    if (extra) q = extra(q);
-    const { data, error } = await q.range(offset, offset + PAGE_SIZE - 1);
-    if (error) throw error;
-    rows.push(...((data ?? []) as T[]));
-    if (!data || data.length < PAGE_SIZE) break;
-  }
-  return rows;
+type SwapDbRow = { wallet: string | null; amount0: string; amount1: string; tx_hash: string; timestamp: string; is_fee_liquidation?: boolean };
+type BurnDbRow = { burner: string; amount: string; source: "spontaneous" | "auto_claim"; tx_hash: string; timestamp: string };
+
+function mapSwapRow(s: SwapDbRow, projectTokenIsToken0: boolean): TradeRow | null {
+  if (!s.wallet) return null;
+  const tokenAmountRaw = projectTokenIsToken0 ? BigInt(s.amount0) : BigInt(s.amount1);
+  const wethAmountRaw = projectTokenIsToken0 ? BigInt(s.amount1) : BigInt(s.amount0);
+  // Negative project-token delta = pool sent tokens to the trader = buy.
+  const type: TradeType = tokenAmountRaw < 0n ? "buy" : "sell";
+  return {
+    type,
+    wallet: s.wallet, // the real trader, from PlatformFeeRouterV2's own SwapExecuted event
+    tokenAmount: Number(formatEther(tokenAmountRaw < 0n ? -tokenAmountRaw : tokenAmountRaw)),
+    ethAmount: Number(formatEther(wethAmountRaw < 0n ? -wethAmountRaw : wethAmountRaw)),
+    txHash: s.tx_hash,
+    timestamp: s.timestamp,
+  };
+}
+
+function mapBurnRow(b: BurnDbRow): TradeRow {
+  return {
+    type: "burn",
+    wallet: b.burner,
+    tokenAmount: Number(formatEther(BigInt(b.amount))),
+    ethAmount: null,
+    source: b.source,
+    txHash: b.tx_hash,
+    timestamp: b.timestamp,
+  };
+}
+
+function sortByTimeDesc(rows: TradeRow[]): TradeRow[] {
+  return [...rows].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+}
+
+async function fetchSwapsPage(launchId: number, from: number, to: number): Promise<SwapDbRow[]> {
+  const { data, error } = await supabase
+    .from("swaps")
+    .select("wallet, amount0, amount1, tx_hash, timestamp")
+    .eq("launch_id", launchId)
+    // Router-internal fee liquidations aren't trades — they're the platform
+    // selling its in-kind fee cut for WETH, same tx as a real swap.
+    .eq("is_fee_liquidation", false)
+    .order("timestamp", { ascending: false })
+    .range(from, to);
+  if (error) throw error;
+  return (data ?? []) as SwapDbRow[];
+}
+
+async function fetchBurnsPage(launchId: number, from: number, to: number): Promise<BurnDbRow[]> {
+  const { data, error } = await supabase
+    .from("token_burns")
+    .select("burner, amount, source, tx_hash, timestamp")
+    .eq("launch_id", launchId)
+    .order("timestamp", { ascending: false })
+    .range(from, to);
+  if (error) throw error;
+  return (data ?? []) as BurnDbRow[];
 }
 
 export function useTradesHistory(launchId: number | undefined, projectTokenIsToken0: boolean) {
@@ -47,71 +96,108 @@ export function useTradesHistory(launchId: number | undefined, projectTokenIsTok
   const query = useQuery<TradeRow[]>({
     queryKey,
     enabled: launchId !== undefined,
+    // Realtime (below) patches new rows straight into cache, so a plain
+    // remount/refocus doesn't need to redo the whole paginated fetch.
+    staleTime: 30_000,
     queryFn: async () => {
-      const [swaps, burns] = await Promise.all([
-        fetchAll<{ wallet: string | null; amount0: string; amount1: string; tx_hash: string; timestamp: string }>(
-          "swaps",
-          "wallet, amount0, amount1, tx_hash, timestamp",
-          launchId as number,
-          // Router-internal fee liquidations aren't trades — they're the
-          // platform selling its in-kind fee cut for WETH, same tx as a real
-          // swap. Excluded here rather than at display time so they can never
-          // leak into a count.
-          (q) => q.eq("is_fee_liquidation", false)
-        ),
-        fetchAll<{ burner: string; amount: string; source: "spontaneous" | "auto_claim"; tx_hash: string; timestamp: string }>(
-          "token_burns",
-          "burner, amount, source, tx_hash, timestamp",
-          launchId as number
-        ),
+      const id = launchId as number;
+
+      // First page fetched alone and pushed into the cache immediately —
+      // this is what makes the table show real rows almost instantly
+      // instead of waiting on the full (potentially many-page) history.
+      const [firstSwaps, firstBurns] = await Promise.all([
+        fetchSwapsPage(id, 0, FIRST_PAGE_SIZE - 1),
+        fetchBurnsPage(id, 0, FIRST_PAGE_SIZE - 1),
       ]);
+      let rows = sortByTimeDesc([
+        ...firstSwaps.map((s) => mapSwapRow(s, projectTokenIsToken0)).filter((r): r is TradeRow => r !== null),
+        ...firstBurns.map(mapBurnRow),
+      ]);
+      queryClient.setQueryData<TradeRow[]>(queryKey, rows);
 
-      const swapRows: TradeRow[] = (swaps ?? [])
-        .filter((s) => s.wallet)
-        .map((s) => {
-          const tokenAmountRaw = projectTokenIsToken0 ? BigInt(s.amount0) : BigInt(s.amount1);
-          const wethAmountRaw = projectTokenIsToken0 ? BigInt(s.amount1) : BigInt(s.amount0);
-          // Negative project-token delta = pool sent tokens to the trader = buy.
-          const type: TradeType = tokenAmountRaw < 0n ? "buy" : "sell";
-          return {
-            type,
-            wallet: s.wallet as string, // the real trader, from PlatformFeeRouterV2's own SwapExecuted event
-            tokenAmount: Number(formatEther(tokenAmountRaw < 0n ? -tokenAmountRaw : tokenAmountRaw)),
-            ethAmount: Number(formatEther(wethAmountRaw < 0n ? -wethAmountRaw : wethAmountRaw)),
-            txHash: s.tx_hash,
-            timestamp: s.timestamp,
-          };
-        });
+      // Neither source needs more pages if its first page came back short.
+      let needMoreSwaps = firstSwaps.length === FIRST_PAGE_SIZE;
+      let needMoreBurns = firstBurns.length === FIRST_PAGE_SIZE;
+      const allSwaps = [...firstSwaps];
+      const allBurns = [...firstBurns];
 
-      const burnRows: TradeRow[] = (burns ?? []).map((b) => ({
-        type: "burn",
-        wallet: b.burner,
-        tokenAmount: Number(formatEther(BigInt(b.amount))),
-        ethAmount: null,
-        source: b.source,
-        txHash: b.tx_hash,
-        timestamp: b.timestamp,
-      }));
+      // Continue loading the rest in the background, in same-size pages,
+      // merging + re-rendering after every page so the table keeps filling
+      // in rather than jumping once at the very end.
+      for (let offset = FIRST_PAGE_SIZE; offset < FETCH_CAP && (needMoreSwaps || needMoreBurns); offset += PAGE_SIZE) {
+        const pageEnd = Math.min(offset + PAGE_SIZE, FETCH_CAP) - 1;
+        const [swapsPage, burnsPage] = await Promise.all([
+          needMoreSwaps ? fetchSwapsPage(id, offset, pageEnd) : Promise.resolve([]),
+          needMoreBurns ? fetchBurnsPage(id, offset, pageEnd) : Promise.resolve([]),
+        ]);
+        if (needMoreSwaps) {
+          allSwaps.push(...swapsPage);
+          needMoreSwaps = swapsPage.length === pageEnd - offset + 1;
+        }
+        if (needMoreBurns) {
+          allBurns.push(...burnsPage);
+          needMoreBurns = burnsPage.length === pageEnd - offset + 1;
+        }
+        rows = sortByTimeDesc([
+          ...allSwaps.map((s) => mapSwapRow(s, projectTokenIsToken0)).filter((r): r is TradeRow => r !== null),
+          ...allBurns.map(mapBurnRow),
+        ]);
+        queryClient.setQueryData<TradeRow[]>(queryKey, rows);
+      }
 
-      return [...swapRows, ...burnRows].sort(
-        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      );
+      return rows;
     },
   });
 
   useEffect(() => {
     if (launchId === undefined) return;
+
+    // Patches new rows straight into cache instead of invalidating (which
+    // would re-run the whole paginated fetch above on every single trade).
+    // Same pattern useToken.ts's swaps channel already uses successfully —
+    // this is also what fixes the "chart updates after sleep, trades list
+    // doesn't" bug: invalidate-then-refetch is a second async round trip
+    // that a just-woken tab's websocket reconnect can leave hanging, while
+    // a direct cache patch has nothing further to wait on.
     const channel = supabase
       .channel(`trades-${launchId}-${instanceId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "swaps", filter: `launch_id=eq.${launchId}` }, () =>
-        queryClient.invalidateQueries({ queryKey })
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "swaps", filter: `launch_id=eq.${launchId}` },
+        (payload) => {
+          const row = payload.new as SwapDbRow;
+          if (row.is_fee_liquidation) return;
+          const mapped = mapSwapRow(row, projectTokenIsToken0);
+          if (!mapped) return;
+          queryClient.setQueryData<TradeRow[]>(queryKey, (old) => sortByTimeDesc([mapped, ...(old ?? [])]));
+        }
       )
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "token_burns", filter: `launch_id=eq.${launchId}` }, () =>
-        queryClient.invalidateQueries({ queryKey })
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "token_burns", filter: `launch_id=eq.${launchId}` },
+        (payload) => {
+          const mapped = mapBurnRow(payload.new as BurnDbRow);
+          queryClient.setQueryData<TradeRow[]>(queryKey, (old) => sortByTimeDesc([mapped, ...(old ?? [])]));
+        }
       )
       .subscribe();
+
+    // Belt-and-suspenders for the sleep/resume case: force a full resync
+    // when the tab becomes visible again, in case the realtime channel's
+    // reconnect silently dropped events while it was suspended. react-query
+    // already does something like this via refetchOnWindowFocus, but that
+    // depends on the browser firing a focus/visibilitychange event the way
+    // it's expected to — this doesn't rely on that alone.
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") {
+        queryClient.invalidateQueries({ queryKey });
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisible);
+
     return () => {
       supabase.removeChannel(channel);
+      document.removeEventListener("visibilitychange", handleVisible);
     };
   }, [launchId, projectTokenIsToken0, instanceId]);
 

@@ -1,12 +1,12 @@
 import Image from "next/image";
-import { Target, MessageCircle, Lock } from "lucide-react";
+import { Crown, MessageCircle, Lock } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TimeAgo } from "@/components/TimeAgo";
 
-export function MostWantedSkeleton() {
+export function KingOfTheHoodSkeleton() {
   return (
     <div className="flex gap-4 items-center p-4 rounded-panel border border-line bg-grad-panel">
       <Skeleton className="w-[100px] h-[100px] shrink-0 rounded-xl" />
@@ -30,7 +30,7 @@ function shortenAddress(addr: string) {
 /// Full-width "king of the hill" bar — the board's top slot, sitting above
 /// the token grid. Mirrors the mockup's .koth: big thumb, name+badge line,
 /// description, and a footer row of mcap / change / trades / lock status.
-export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
+export function KingOfTheHood({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
   const logoUrl = launch.launch_metadata?.logo_url;
   const bannerUrl = launch.launch_metadata?.banner_url;
   const description = launch.launch_metadata?.description;
@@ -46,8 +46,8 @@ export function MostWanted({ chain, launch }: { chain: ChainUiConfig; launch: En
           : "linear-gradient(135deg, rgba(111,184,141,.12), rgba(102,169,131,.04)), linear-gradient(180deg, #0D1F16, #05130C)",
       }}
     >
-      <span className="absolute top-3 right-4 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold">
-        <Target size={13} strokeWidth={2.5} /> Most Wanted
+      <span className="absolute top-3 right-4 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold" title="King of the Hood">
+        <Crown size={13} strokeWidth={2.5} /> KotH
       </span>
 
       <div className="w-[100px] h-[100px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">

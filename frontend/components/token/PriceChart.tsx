@@ -1,7 +1,8 @@
 // frontend/components/token/PriceChart.tsx — full file
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createChart, ColorType, CandlestickSeries, LineStyle, type CandlestickData, type Time } from "lightweight-charts";
+import { createChart, ColorType, CandlestickSeries, LineStyle, type IChartApi, type CandlestickData, type Time } from "lightweight-charts";
+import { Copy, Check } from "lucide-react";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { PROJECT_SUPPLY, initialMarketCapWeth, GRADUATION_MARKET_CAP_ETH, DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -80,7 +81,29 @@ export function PriceChart({
   launchTimestamp: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("24H");
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+
+  const handleCopyImage = async () => {
+    setCopyError(null);
+    const chart = chartRef.current;
+    if (!chart) return;
+    try {
+      // lightweight-charts renders straight to canvas — takeScreenshot()
+      // returns a fresh canvas snapshot of exactly what's currently drawn,
+      // no need to re-render anything separately for the copy.
+      const canvas = chart.takeScreenshot();
+      const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("Couldn't render chart image");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (err: any) {
+      setCopyError(err?.message ?? "Copy failed — your browser may not support image clipboard access.");
+    }
+  };
 
   useEffect(() => {
     if (!containerRef.current || !wethUsdPrice) return;
@@ -92,6 +115,7 @@ export function PriceChart({
       height: 320,
       timeScale: { timeVisible: true, secondsVisible: false },
     });
+    chartRef.current = chart;
     const series = chart.addSeries(CandlestickSeries, {
       upColor: "#66A983", downColor: "#FF5A6E",
       borderUpColor: "#66A983", borderDownColor: "#FF5A6E",
@@ -147,7 +171,11 @@ export function PriceChart({
 
     const handleResize = () => { if (containerRef.current) chart.applyOptions({ width: containerRef.current.clientWidth }); };
     window.addEventListener("resize", handleResize);
-    return () => { window.removeEventListener("resize", handleResize); chart.remove(); };
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      chart.remove();
+      chartRef.current = null;
+    };
   }, [swaps, projectTokenIsToken0, wethUsdPrice, timeframe, launchTimestamp]);
 
   if (!wethUsdPrice) {
@@ -162,7 +190,14 @@ export function PriceChart({
 
   return (
     <div>
-      <div className="flex gap-1.5 mb-2 justify-end">
+      <div className="flex gap-1.5 mb-2 justify-end items-center">
+        <button
+          onClick={handleCopyImage}
+          title="Copy chart image to clipboard"
+          className="p-1.5 rounded-full border border-line text-muted hover:text-green hover:border-green/50 transition-colors"
+        >
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+        </button>
         {TIMEFRAMES.map((tf) => (
           <button key={tf} onClick={() => setTimeframe(tf)}
             className={`px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
@@ -172,6 +207,7 @@ export function PriceChart({
           </button>
         ))}
       </div>
+      {copyError && <p className="text-xs text-red-400 mb-2 text-right">{copyError}</p>}
       <div ref={containerRef} className="border border-line rounded-panel bg-grad-panel p-2" />
     </div>
   );

@@ -1,9 +1,9 @@
 // components/token/TradesTable.tsx
 "use client";
 
-import { useEffect, useState } from "react";
-import { ExternalLink, ChevronLeft, ChevronRight } from "lucide-react";
-import { useTradesHistory } from "@/hooks/useTradesHistory";
+import { useEffect, useMemo, useState } from "react";
+import { ExternalLink, ChevronLeft, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
+import { useTradesHistory, TradeRow } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
@@ -21,6 +21,43 @@ function shortAddr(addr: string | null | undefined) {
 
 const PAGE_SIZE = 50;
 
+type SortKey = "type" | "wallet" | "tokenAmount" | "ethAmount" | "timestamp";
+type SortDir = "asc" | "desc";
+
+function sortValue(t: TradeRow, key: SortKey): string | number {
+  switch (key) {
+    case "type": return t.type;
+    case "wallet": return t.wallet?.toLowerCase() ?? "";
+    case "tokenAmount": return t.tokenAmount;
+    case "ethAmount": return t.ethAmount ?? -1;
+    case "timestamp": return new Date(t.timestamp).getTime();
+  }
+}
+
+function SortableHeader({
+  label, sortKey, active, dir, onClick, align = "left",
+}: {
+  label: string;
+  sortKey: SortKey;
+  active: boolean;
+  dir: SortDir;
+  onClick: (key: SortKey) => void;
+  align?: "left" | "right";
+}) {
+  return (
+    <th className={`py-2 ${align === "right" ? "text-right" : "text-left"}`}>
+      <button
+        type="button"
+        onClick={() => onClick(sortKey)}
+        className={`inline-flex items-center gap-1 hover:text-cream transition-colors ${active ? "text-cream" : ""}`}
+      >
+        {label}
+        {active && (dir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
+      </button>
+    </th>
+  );
+}
+
 export function TradesTable({
   chain,
   launchId,
@@ -34,58 +71,102 @@ export function TradesTable({
 }) {
   const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
   const [hideMicro, setHideMicro] = useState(true);
+  const [walletFilter, setWalletFilter] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("timestamp");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [page, setPage] = useState(0);
 
-  // Toggling the filter (or the underlying trade list itself refreshing)
+  const handleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "timestamp" ? "desc" : "asc");
+    }
+  };
+
+  // Toggling a filter/sort (or the underlying trade list itself refreshing)
   // can easily leave `page` pointing past the new, shorter result set —
   // reset back to the first page rather than render an empty page.
   useEffect(() => {
     setPage(0);
-  }, [hideMicro, launchId]);
+  }, [hideMicro, walletFilter, launchId]);
+
+  // Every hook must run on every render — the early returns below (loading/
+  // empty states) come AFTER this, not before, so this can't turn into the
+  // "rendered fewer hooks than expected" crash a conditional useMemo would.
+  const walletNeedle = walletFilter.trim().toLowerCase();
+  const sortedTrades = useMemo(() => {
+    const source = trades ?? [];
+    // Burns have no ETH leg (ethAmount === null) — always kept regardless of
+    // the toggle, only actual swaps get judged against the dust threshold.
+    const dustFiltered = hideMicro
+      ? source.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD)
+      : source;
+    const filtered = walletNeedle
+      ? dustFiltered.filter((t) => t.wallet?.toLowerCase().includes(walletNeedle))
+      : dustFiltered;
+    const copy = [...filtered];
+    copy.sort((a, b) => {
+      const av = sortValue(a, sortKey);
+      const bv = sortValue(b, sortKey);
+      const cmp = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv));
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return copy;
+  }, [trades, hideMicro, walletNeedle, sortKey, sortDir]);
 
   if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
 
-  // Burns have no ETH leg (ethAmount === null) — always kept regardless of
-  // the toggle, only actual swaps get judged against the dust threshold.
-  const filteredTrades = hideMicro
-    ? trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD)
-    : trades;
-  const hiddenCount = trades.length - filteredTrades.length;
+  const hiddenCount = hideMicro
+    ? trades.length - trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD).length
+    : 0;
 
-  const pageCount = Math.max(1, Math.ceil(filteredTrades.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(sortedTrades.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
-  const visibleTrades = filteredTrades.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
+  const visibleTrades = sortedTrades.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-2 mb-2">
+      <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
         <span className="text-xs text-muted">
-          {filteredTrades.length.toLocaleString()} trade{filteredTrades.length === 1 ? "" : "s"}
+          {sortedTrades.length.toLocaleString()} trade{sortedTrades.length === 1 ? "" : "s"}
         </span>
-        <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer select-none">
+        <div className="flex items-center gap-3 flex-wrap">
           <input
-            type="checkbox"
-            checked={hideMicro}
-            onChange={(e) => setHideMicro(e.target.checked)}
-            className="accent-green"
+            type="text"
+            value={walletFilter}
+            onChange={(e) => setWalletFilter(e.target.value)}
+            placeholder="Filter by wallet…"
+            className="text-xs bg-transparent border border-line rounded-md px-2 py-1 outline-none focus:border-green transition-colors w-36"
           />
-          Hide micro trades{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
-        </label>
+          <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={hideMicro}
+              onChange={(e) => setHideMicro(e.target.checked)}
+              className="accent-green"
+            />
+            Hide micro trades{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
+          </label>
+        </div>
       </div>
       <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-muted text-xs border-b border-line">
-          <th className="py-2">Type</th>
-          <th className="py-2">Wallet</th>
-          <th className="py-2 text-right">{symbol} Amount</th>
-          <th className="py-2 text-right">ETH</th>
-          <th className="py-2 text-right">Time</th>
+          <SortableHeader label="Type" sortKey="type" active={sortKey === "type"} dir={sortDir} onClick={handleSort} />
+          <SortableHeader label="Wallet" sortKey="wallet" active={sortKey === "wallet"} dir={sortDir} onClick={handleSort} />
+          <SortableHeader label={`${symbol} Amount`} sortKey="tokenAmount" active={sortKey === "tokenAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label="ETH" sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label="Time" sortKey="timestamp" active={sortKey === "timestamp"} dir={sortDir} onClick={handleSort} align="right" />
           <th className="py-2 text-right">Tx</th>
         </tr>
       </thead>
       <tbody>
-        {visibleTrades.map((t, i) => (
+        {visibleTrades.length === 0 ? (
+          <tr><td colSpan={6} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
+        ) : visibleTrades.map((t, i) => (
           <tr key={i} className="border-b border-line/50">
             <td className={`py-2 font-bold ${TYPE_STYLE[t.type]}`}>
               {t.type === "burn" && t.source === "auto_claim" ? (

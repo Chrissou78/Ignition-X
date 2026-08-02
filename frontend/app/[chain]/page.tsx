@@ -9,7 +9,7 @@ import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { TokenCard, TokenCardSkeleton } from "@/components/TokenCard";
 import { Ticker } from "@/components/Ticker";
-import { MostWanted, MostWantedSkeleton } from "@/components/MostWanted";
+import { KingOfTheHood, KingOfTheHoodSkeleton } from "@/components/KingOfTheHood";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
 import { RewardsGrid } from "@/components/RewardsGrid";
@@ -64,7 +64,7 @@ export default function ChainListingPage() {
   if (!chainConfig) return notFound();
 
   const subdomain = useSubdomain();
-  const { launches, mostWanted, isLoading, isError } = useLaunchesWithStats(chainConfig);
+  const { launches, kingOfTheHood, isLoading, isError } = useLaunchesWithStats(chainConfig);
 
   // Same WETH price feed the enriched launch list uses — needed to price
   // swap volume in USD inside the analytics modal.
@@ -291,12 +291,12 @@ export default function ChainListingPage() {
 
             {isLoading && (
               <div className="mb-4">
-                <MostWantedSkeleton />
+                <KingOfTheHoodSkeleton />
               </div>
             )}
-            {mostWanted && (
+            {kingOfTheHood && (
               <Reveal delayMs={120} className="mb-4">
-                <MostWanted chain={chainConfig} launch={mostWanted} />
+                <KingOfTheHood chain={chainConfig} launch={kingOfTheHood} />
               </Reveal>
             )}
 

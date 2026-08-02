@@ -127,7 +127,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
     });
   }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data]);
 
-  const mostWanted = useMemo(() => {
+  const kingOfTheHood = useMemo(() => {
     if (enriched.length === 0) return null;
     return [...enriched].sort((a, b) => {
       if (b.swapCount24h !== a.swapCount24h) return b.swapCount24h - a.swapCount24h;
@@ -135,5 +135,5 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
     })[0];
   }, [enriched]);
 
-  return { launches: enriched, mostWanted, isLoading, isError };
+  return { launches: enriched, kingOfTheHood, isLoading, isError };
 }
