@@ -1,17 +1,47 @@
 "use client";
 
-// Ops-only fee/verification diagnostics across every launched project.
-// Deliberately not linked from the public Nav and not chain-scoped (a
-// launch spans whichever chain it's on, so this lists all of them
-// together) — reachable only by whoever knows the URL and controls a
-// wallet in ADMIN_WALLETS.
+// Single admin entry point — ONE wallet signature unlocks both "folders":
+// per-project fee diagnostics/claiming, and platform contract owner state
+// + fee-wallet balance monitoring. These used to be two separate pages
+// (/admin and /admin/contracts) each requiring their own sign-in, which
+// read as "the new work didn't happen" when someone only ever checked one
+// of the two URLs. /admin/contracts now just redirects here.
 import { useState } from "react";
-import { useAccount, useSignMessage } from "wagmi";
+import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { parseEther } from "viem";
+import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
+import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi } from "@/config/abis";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { CopyIconButton } from "@/components/CopyableAddress";
+
+// ---------- shared ----------
+
+async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error ?? "Request failed");
+  return data as T;
+}
+
+function short(addr: string | null | undefined) {
+  if (!addr) return "—";
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+}
+
+function isAddressLike(value: string): boolean {
+  return /^0x[a-fA-F0-9]{40}$/.test(value);
+}
+
+function fmtUsd(v: number | null | undefined): string | null {
+  if (v === null || v === undefined) return null;
+  return v.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: v < 1 ? 4 : 2 });
+}
+
+// ================= Folder 1: Project fee diagnostics =================
 
 interface AdminProject {
   id: number;
@@ -40,12 +70,770 @@ interface FeeDiagnostic {
   verification: { token: boolean; stakingPool: boolean | null };
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error ?? "Request failed");
-  return data as T;
+function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: string; timestamp: number }; onError: (msg: string) => void }) {
+  const [projects, setProjects] = useState<AdminProject[]>([]);
+  const [loadingList, setLoadingList] = useState(false);
+  const [selected, setSelected] = useState<AdminProject | null>(null);
+  const [diagnostic, setDiagnostic] = useState<FeeDiagnostic | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [claimResult, setClaimResult] = useState<{ hash: string; status: string } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  async function loadProjects() {
+    setLoadingList(true);
+    try {
+      const res = await apiPost<{ projects: AdminProject[] }>("/api/admin/projects", auth);
+      setProjects(res.projects);
+      setLoaded(true);
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to load projects");
+    } finally {
+      setLoadingList(false);
+    }
+  }
+
+  if (!loaded && !loadingList) loadProjects();
+
+  async function loadDiagnostic(project: AdminProject) {
+    setLoadingDetail(true);
+    try {
+      const res = await apiPost<FeeDiagnostic>("/api/admin/projects/fees", {
+        ...auth,
+        chainSlug: project.chains?.slug,
+        tokenAddress: project.token_address,
+        positionId: project.position_id,
+        stakingPoolAddress: project.fee_locker_positions?.staking_pool_address,
+      });
+      setDiagnostic(res);
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to load fee diagnostic");
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  async function handleSelect(project: AdminProject) {
+    setSelected(project);
+    setDiagnostic(null);
+    setClaimResult(null);
+    await loadDiagnostic(project);
+  }
+
+  async function handleClaim() {
+    if (!selected) return;
+    setClaiming(true);
+    setClaimResult(null);
+    try {
+      const res = await apiPost<{ hash: string; status: string }>("/api/admin/projects/claim", {
+        ...auth,
+        chainSlug: selected.chains?.slug,
+        positionId: selected.position_id,
+      });
+      setClaimResult(res);
+      await loadDiagnostic(selected);
+    } catch (err: any) {
+      onError(err?.message ?? "Claim failed");
+    } finally {
+      setClaiming(false);
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <Panel>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Projects</h2>
+          <button onClick={loadProjects} className="text-xs text-green hover:underline">
+            {loadingList ? "Loading…" : "Refresh"}
+          </button>
+        </div>
+        <div className="space-y-1 max-h-[70vh] overflow-y-auto">
+          {projects.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => handleSelect(p)}
+              className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
+                selected?.id === p.id ? "border-green bg-green/10" : "border-line hover:border-green/50"
+              }`}
+            >
+              <div className="flex justify-between">
+                <span className="font-bold text-cream">{p.name} <span className="text-muted font-mono">${p.symbol}</span></span>
+                <span className="text-xs text-muted">{p.chains?.name ?? "?"}</span>
+              </div>
+              <div className="text-xs font-mono text-muted truncate">{p.token_address}</div>
+            </button>
+          ))}
+          {projects.length === 0 && !loadingList && <p className="text-xs text-muted">No projects loaded.</p>}
+        </div>
+      </Panel>
+
+      <Panel>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-muted mb-3">Diagnostic</h2>
+        {!selected && <p className="text-xs text-muted">Select a project on the left.</p>}
+        {selected && loadingDetail && <p className="text-xs text-muted">Loading…</p>}
+        {selected && diagnostic && (
+          <div className="space-y-4 text-sm">
+            <div>
+              <div className="font-bold text-cream mb-1">{selected.name} (${selected.symbol})</div>
+              <div className="text-xs font-mono text-muted break-all">{selected.token_address}</div>
+            </div>
+
+            <div className="flex gap-4 text-xs">
+              <span className={diagnostic.verification.token ? "text-green-lite" : "text-red-400"}>
+                Token: {diagnostic.verification.token ? "verified" : "NOT verified"}
+              </span>
+              {diagnostic.verification.stakingPool !== null && (
+                <span className={diagnostic.verification.stakingPool ? "text-green-lite" : "text-red-400"}>
+                  StakingPool: {diagnostic.verification.stakingPool ? "verified" : "NOT verified"}
+                </span>
+              )}
+            </div>
+
+            <div className="border-t border-line pt-3 space-y-1">
+              <div className="text-xs uppercase tracking-wide text-muted font-bold mb-1">Lifetime collected</div>
+              <div className="flex justify-between"><span className="text-muted">Token burned</span><span className="font-mono">{diagnostic.lifetime.totalTokenBurned}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Burn events</span><span className="font-mono">{diagnostic.lifetime.burnCount}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Token → staking</span><span className="font-mono">{diagnostic.lifetime.totalTokenClaimedToStaking}</span></div>
+              <div className="flex justify-between"><span className="text-muted">WETH → staking</span><span className="font-mono">{diagnostic.lifetime.totalWethClaimedToStaking}</span></div>
+              <div className="flex justify-between"><span className="text-muted">WETH → platform</span><span className="font-mono">{diagnostic.lifetime.totalWethClaimedToPlatform}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Claim events</span><span className="font-mono">{diagnostic.lifetime.claimCount}</span></div>
+            </div>
+
+            {diagnostic.pending && (
+              <div className="border-t border-line pt-3 space-y-1">
+                <div className="text-xs uppercase tracking-wide text-muted font-bold mb-1">Currently pending (uncollected)</div>
+                <div className="flex justify-between"><span className="text-muted">WETH-side</span><span className="font-mono">{diagnostic.pending.weth}</span></div>
+                <div className="flex justify-between"><span className="text-muted">Token-side</span><span className="font-mono">{diagnostic.pending.token}</span></div>
+                <p className={`text-xs ${diagnostic.pending.aboveThreshold ? "text-amber-400" : "text-muted"}`}>
+                  {diagnostic.pending.aboveThreshold
+                    ? `Above the ${diagnostic.pending.thresholdEth} ETH auto-claim threshold — should be picked up on the next fee-claimer run. If it's stayed like this across several runs, something's failing silently.`
+                    : `Below the ${diagnostic.pending.thresholdEth} ETH auto-claim threshold — normal, not enough accrued yet.`}
+                </p>
+              </div>
+            )}
+            {diagnostic.pendingCheckFailed && (
+              <p className="text-xs text-red-400 border-t border-line pt-3">
+                Pending-fee check failed: {diagnostic.pendingCheckFailed}
+              </p>
+            )}
+            {diagnostic.exists && (
+              <div className="border-t border-line pt-3 space-y-1">
+                <button
+                  type="button"
+                  onClick={handleClaim}
+                  disabled={claiming}
+                  className="text-xs font-bold uppercase tracking-wide border border-amber-400/40 rounded-full px-3 py-2 text-amber-400 hover:border-amber-400 transition-colors disabled:opacity-50"
+                >
+                  <Flame size={13} className="inline mr-1" />
+                  {claiming ? "Claiming…" : "Claim now (manual)"}
+                </button>
+                <p className="text-[11px] text-muted">
+                  Forces collectAndDistribute() via the same keeper wallet the scheduled job uses — works even below threshold or if the pending-fee preview above failed; real on-chain tx and gas cost.
+                </p>
+              </div>
+            )}
+            {claimResult && (
+              <div className={`border-t border-line pt-3 text-xs ${claimResult.status === "success" ? "text-green-lite" : "text-red-400"}`}>
+                Claim tx {claimResult.status}:{" "}
+                {(() => {
+                  const explorerUrl = selected?.chains ? getChainConfig(selected.chains.slug)?.explorerUrl : undefined;
+                  return explorerUrl ? (
+                    <a href={`${explorerUrl}/tx/${claimResult.hash}`} target="_blank" rel="noreferrer" className="underline break-all">
+                      {claimResult.hash}
+                    </a>
+                  ) : (
+                    <span className="break-all">{claimResult.hash}</span>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
 }
+
+// ================= Folder 2: Contracts & fee wallets =================
+
+interface ContractSnapshot {
+  key: string;
+  label: string;
+  address: `0x${string}`;
+  ownable: "none" | "single-step" | "two-step";
+  owner: string | null;
+  pendingOwner: string | null;
+  variables: Record<string, string>;
+}
+interface ChainSnapshot {
+  slug: string;
+  name: string;
+  chainId: number;
+  explorerUrl: string;
+  contracts: ContractSnapshot[];
+}
+interface EvmWalletBalance {
+  chainId: number;
+  name: string;
+  balance: string | null;
+  symbol: string;
+  usd: number | null;
+  explorerUrl: string | null;
+}
+interface CrossChainWallet {
+  address: string;
+  balance: number | null;
+  symbol: string;
+  usd: number | null;
+  explorerUrl: string;
+}
+interface FeeWalletsSnapshot {
+  robinhoodMultisig: { address: string; chain: string; balance: string | null; symbol: string; usd: number | null; explorerUrl: string | null };
+  crossChain: {
+    evm: { address: string; chains: EvmWalletBalance[] };
+    solana: CrossChainWallet;
+    sui: CrossChainWallet;
+    tron: CrossChainWallet;
+  };
+}
+
+const ABI_BY_KEY: Record<string, any> = {
+  launchFactory: launchFactoryAbi,
+  feeLocker: feeLockerAbi,
+  disperseFee: disperseAbi,
+  liquidityFeeRouter: liquidityFeeRouterAbi,
+  platformFeeRouterV2: platformFeeRouterV2Abi,
+};
+
+type FieldKind = "eth" | "bps" | "raw" | "address" | "seconds";
+const FIELD_SETTERS: Record<string, Record<string, { setter: string; kind: FieldKind }>> = {
+  launchFactory: {
+    launchFee: { setter: "setLaunchFee", kind: "eth" },
+    minWalletBalance: { setter: "setMinWalletBalance", kind: "eth" },
+    launchCooldown: { setter: "setLaunchCooldown", kind: "seconds" },
+  },
+  disperseFee: {
+    feeRecipient: { setter: "setFeeRecipient", kind: "address" },
+    flatFee: { setter: "setFlatFee", kind: "eth" },
+    transferGasLimit: { setter: "setTransferGasLimit", kind: "raw" },
+  },
+  liquidityFeeRouter: {
+    feeRecipient: { setter: "setFeeRecipient", kind: "address" },
+    liquidityFeeBps: { setter: "setLiquidityFeeBps", kind: "raw" },
+  },
+  platformFeeRouterV2: {
+    feeRecipient: { setter: "setFeeRecipient", kind: "address" },
+    swapFeeBps: { setter: "setSwapFeeBps", kind: "raw" },
+  },
+  feeLocker: {
+    platformRecipient: { setter: "setPlatformRecipient", kind: "address" },
+  },
+};
+
+function parseFieldValue(kind: FieldKind, raw: string): bigint | `0x${string}` {
+  switch (kind) {
+    case "eth":
+      return parseEther(raw.trim());
+    case "seconds":
+    case "raw":
+    case "bps":
+      return BigInt(raw.trim());
+    case "address":
+      return raw.trim() as `0x${string}`;
+    default: {
+      const _exhaustive: never = kind;
+      throw new Error(`Unsupported field kind: ${String(_exhaustive)}`);
+    }
+  }
+}
+
+function displayValueToInputDefault(displayValue: string, kind: FieldKind): string {
+  if (kind === "eth") return displayValue.replace(/\s*ETH$/, "");
+  if (kind === "raw" || kind === "seconds") return displayValue.replace(/\s*(bps|s)$/, "");
+  return displayValue;
+}
+
+// One editable variable row — read-only display unless a setter mapping
+// exists for that field on that contract. Label sits on its own line above
+// the value for address-shaped values specifically — those are long enough
+// that sharing a row with the label (and an Edit button/input alongside)
+// was overlapping/clipping on anything narrower than a very wide card.
+function VariableRow({
+  contract,
+  fieldKey,
+  displayValue,
+  onDone,
+}: {
+  contract: ContractSnapshot;
+  fieldKey: string;
+  displayValue: string;
+  onDone: () => void;
+}) {
+  const def = FIELD_SETTERS[contract.key]?.[fieldKey];
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(() => displayValueToInputDefault(displayValue, def?.kind ?? "raw"));
+  const [error, setError] = useState<string | null>(null);
+  const { writeContractAsync, isPending } = useWriteContract();
+  const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
+  const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
+
+  if (isSuccess && txHash) {
+    setTxHash(undefined);
+    setEditing(false);
+    onDone();
+  }
+
+  async function submit() {
+    if (!def) return;
+    setError(null);
+    try {
+      const arg = parseFieldValue(def.kind, value);
+      const hash = await writeContractAsync({
+        address: contract.address,
+        abi: ABI_BY_KEY[contract.key],
+        functionName: def.setter,
+        args: [arg],
+      });
+      setTxHash(hash);
+    } catch (err: any) {
+      setError(err?.shortMessage ?? err?.message ?? "Transaction failed");
+    }
+  }
+
+  const asAddress = isAddressLike(displayValue);
+
+  return (
+    <div className={`py-1.5 border-b border-line/50 last:border-0 ${asAddress ? "space-y-1" : "flex items-center justify-between gap-2"}`}>
+      <span className="text-xs text-muted uppercase tracking-wide">{fieldKey}</span>
+      {!editing ? (
+        <div className={`flex items-center gap-2 min-w-0 ${asAddress ? "" : "shrink-0"}`}>
+          {asAddress ? (
+            <>
+              <span className="font-mono text-xs text-cream truncate" title={displayValue}>{short(displayValue)}</span>
+              <CopyIconButton value={displayValue} />
+            </>
+          ) : (
+            <span className="font-mono text-sm text-cream">{displayValue}</span>
+          )}
+          {def && (
+            <button onClick={() => setEditing(true)} className="text-[11px] text-green hover:underline shrink-0">
+              Edit
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="w-full sm:w-48 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream min-w-0"
+          />
+          <button
+            onClick={submit}
+            disabled={isPending || waiting}
+            className="text-[11px] font-bold text-green hover:underline disabled:opacity-40 shrink-0"
+          >
+            {isPending || waiting ? "Confirm…" : "Save"}
+          </button>
+          <button onClick={() => setEditing(false)} className="text-[11px] text-muted hover:underline shrink-0">
+            Cancel
+          </button>
+        </div>
+      )}
+      {error && <p className="text-[11px] text-red-400">{error}</p>}
+    </div>
+  );
+}
+
+// FeeLocker's two bps distributions are set as pairs — dedicated editor.
+function FeeLockerBpsEditor({
+  contract,
+  label,
+  setter,
+  fieldA,
+  fieldB,
+  onDone,
+}: {
+  contract: ContractSnapshot;
+  label: string;
+  setter: string;
+  fieldA: string;
+  fieldB: string;
+  onDone: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [a, setA] = useState(() => contract.variables[fieldA]?.replace(/\s*bps$/, "") ?? "0");
+  const [b, setB] = useState(() => contract.variables[fieldB]?.replace(/\s*bps$/, "") ?? "0");
+  const [error, setError] = useState<string | null>(null);
+  const { writeContractAsync, isPending } = useWriteContract();
+  const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
+  const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
+
+  if (isSuccess && txHash) {
+    setTxHash(undefined);
+    setEditing(false);
+    onDone();
+  }
+
+  async function submit() {
+    setError(null);
+    try {
+      const hash = await writeContractAsync({
+        address: contract.address,
+        abi: ABI_BY_KEY[contract.key],
+        functionName: setter,
+        args: [Number(a), Number(b)],
+      });
+      setTxHash(hash);
+    } catch (err: any) {
+      setError(err?.shortMessage ?? err?.message ?? "Transaction failed");
+    }
+  }
+
+  return (
+    <div className="py-1.5 border-b border-line/50 last:border-0">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-xs text-muted uppercase tracking-wide">{label}</span>
+        {!editing ? (
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-sm text-cream">
+              {contract.variables[fieldA]} / {contract.variables[fieldB]}
+            </span>
+            <button onClick={() => setEditing(true)} className="text-[11px] text-green hover:underline">
+              Edit
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <input value={a} onChange={(e) => setA(e.target.value)} className="w-20 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream" />
+            <span className="text-muted text-xs">/</span>
+            <input value={b} onChange={(e) => setB(e.target.value)} className="w-20 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream" />
+            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-green hover:underline disabled:opacity-40">
+              {isPending || waiting ? "Confirm…" : "Save"}
+            </button>
+            <button onClick={() => setEditing(false)} className="text-[11px] text-muted hover:underline">
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+      {error && <p className="text-[11px] text-red-400 mt-1">{error}</p>}
+    </div>
+  );
+}
+
+function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: ContractSnapshot; chainName: string; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const { writeContractAsync, isPending } = useWriteContract();
+  const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
+  const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
+
+  if (isSuccess && txHash) {
+    setTxHash(undefined);
+    setOpen(false);
+    setConfirmText("");
+    onDone();
+  }
+
+  const requiredPhrase = `RENOUNCE ${contract.label}`;
+  const canConfirm = confirmText.trim() === requiredPhrase;
+
+  async function submit() {
+    setError(null);
+    try {
+      const hash = await writeContractAsync({
+        address: contract.address,
+        abi: ABI_BY_KEY[contract.key],
+        functionName: "renounceOwnership",
+        args: [],
+      });
+      setTxHash(hash);
+    } catch (err: any) {
+      setError(err?.shortMessage ?? err?.message ?? "Transaction failed");
+    }
+  }
+
+  if (contract.ownable === "none") return null;
+
+  return (
+    <div className="mt-3 border-t border-red-500/30 pt-3">
+      {!open ? (
+        <button onClick={() => setOpen(true)} className="text-[11px] font-bold uppercase tracking-wide text-red-400 hover:underline">
+          Danger zone: renounce ownership…
+        </button>
+      ) : (
+        <div className="space-y-2 bg-red-500/5 border border-red-500/30 rounded-lg p-3">
+          <p className="text-xs text-red-300 font-bold">
+            ⚠ This permanently and irreversibly gives up owner control of {contract.label} on {chainName}.
+          </p>
+          <p className="text-[11px] text-red-300/80">
+            After this, nobody — including you — will ever be able to change {contract.label}&rsquo;s fee recipient, fee %, or any
+            other owner-only setting again. There is no undo, no recovery wallet, no admin override. Whatever the current values
+            are (shown above) become permanent for the life of the contract. Only do this once you are certain the configuration is
+            final and you want the contract to run fully autonomously forever.
+          </p>
+          <p className="text-[11px] text-muted">
+            Type <span className="font-mono text-cream">{requiredPhrase}</span> to confirm:
+          </p>
+          <input
+            value={confirmText}
+            onChange={(e) => setConfirmText(e.target.value)}
+            className="w-full bg-black/30 border border-red-500/40 rounded px-2 py-1.5 text-xs font-mono text-cream"
+            placeholder={requiredPhrase}
+          />
+          <div className="flex gap-2">
+            <Button variant="danger" size="sm" disabled={!canConfirm || isPending || waiting} onClick={submit}>
+              {isPending || waiting ? "Confirm in wallet…" : "Permanently renounce ownership"}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => { setOpen(false); setConfirmText(""); setError(null); }}>
+              Cancel
+            </Button>
+          </div>
+          {error && <p className="text-[11px] text-red-400">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug: string; chainName: string; contract: ContractSnapshot; onRefresh: () => void }) {
+  const explorerUrl = getChainConfig(chainSlug)?.explorerUrl;
+  const isFeeLockerBps = contract.key === "feeLocker";
+
+  return (
+    <Panel className="hover:-translate-y-0">
+      <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
+        <h3 className="font-bold text-cream">{contract.label}</h3>
+        <span className="text-[10px] uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5 shrink-0">
+          {contract.ownable === "two-step" ? "Ownable2Step" : contract.ownable === "single-step" ? "Ownable" : "Unowned"}
+        </span>
+      </div>
+      <div className="flex items-center gap-1 mb-3 min-w-0">
+        <a href={explorerUrl ? `${explorerUrl}/address/${contract.address}` : undefined} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-green truncate">
+          {contract.address}
+        </a>
+        <CopyIconButton value={contract.address} />
+      </div>
+
+      {contract.ownable !== "none" && (
+        <div className="text-xs mb-3 space-y-0.5">
+          <div className="flex justify-between items-center gap-2">
+            <span className="text-muted shrink-0">Owner</span>
+            <span className="font-mono text-cream truncate" title={contract.owner ?? undefined}>{short(contract.owner)}</span>
+          </div>
+          {contract.pendingOwner && (
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-muted shrink-0">Pending owner</span>
+              <span className="font-mono text-amber-400 truncate" title={contract.pendingOwner}>{short(contract.pendingOwner)}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="border-t border-line pt-2">
+        {isFeeLockerBps ? (
+          <>
+            <VariableRow contract={contract} fieldKey="platformRecipient" displayValue={contract.variables.platformRecipient} onDone={onRefresh} />
+            <FeeLockerBpsEditor
+              contract={contract}
+              label="wethPlatformBps / wethStakingBps"
+              setter="setWethDistribution"
+              fieldA="wethPlatformBps"
+              fieldB="wethStakingBps"
+              onDone={onRefresh}
+            />
+            <FeeLockerBpsEditor
+              contract={contract}
+              label="tokenBurnBps / tokenStakingBps"
+              setter="setTokenDistribution"
+              fieldA="tokenBurnBps"
+              fieldB="tokenStakingBps"
+              onDone={onRefresh}
+            />
+          </>
+        ) : (
+          Object.entries(contract.variables).map(([k, v]) => (
+            <VariableRow key={k} contract={contract} fieldKey={k} displayValue={v} onDone={onRefresh} />
+          ))
+        )}
+      </div>
+
+      <RenounceOwnershipPanel contract={contract} chainName={chainName} onDone={onRefresh} />
+    </Panel>
+  );
+}
+
+function EvmWalletRow({ w }: { w: EvmWalletBalance }) {
+  const usd = fmtUsd(w.usd);
+  return (
+    <div className="flex justify-between items-center text-xs py-0.5 gap-2">
+      <span className="text-muted shrink-0">{w.name}</span>
+      <span className="text-right">
+        {w.explorerUrl ? (
+          <a href={w.explorerUrl} target="_blank" rel="noreferrer" className="font-mono text-cream hover:text-green">
+            {w.balance !== null ? `${Number(w.balance).toFixed(4)} ${w.symbol}` : "?"}
+          </a>
+        ) : (
+          <span className="font-mono text-cream">{w.balance !== null ? `${Number(w.balance).toFixed(4)} ${w.symbol}` : "?"}</span>
+        )}
+        {usd && <span className="text-muted ml-1.5">({usd})</span>}
+      </span>
+    </div>
+  );
+}
+
+function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapshot | null; loading: boolean; onRefresh: () => void }) {
+  const multisigUsd = data ? fmtUsd(data.robinhoodMultisig.usd) : null;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Fee wallets</h2>
+        <button onClick={onRefresh} className="text-xs text-green hover:underline">{loading ? "Refreshing…" : "Refresh"}</button>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Panel className="hover:-translate-y-0">
+          <h3 className="font-bold text-cream mb-1">Robinhood fees multisig</h3>
+          {data ? (
+            <>
+              <div className="flex items-center gap-1 mb-3">
+                <a href={data.robinhoodMultisig.explorerUrl ?? undefined} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-green truncate">
+                  {data.robinhoodMultisig.address}
+                </a>
+                <CopyIconButton value={data.robinhoodMultisig.address} />
+              </div>
+              <div className="flex justify-between items-center text-sm gap-2">
+                <span className="text-muted">{data.robinhoodMultisig.chain}</span>
+                <span className="text-right">
+                  <span className="font-mono text-cream">
+                    {data.robinhoodMultisig.balance !== null ? `${Number(data.robinhoodMultisig.balance).toFixed(4)} ${data.robinhoodMultisig.symbol}` : "?"}
+                  </span>
+                  {multisigUsd && <span className="text-muted ml-1.5 text-xs">({multisigUsd})</span>}
+                </span>
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-muted">Loading…</p>
+          )}
+        </Panel>
+
+        <Panel className="hover:-translate-y-0">
+          <h3 className="font-bold text-cream mb-1">Cross-chain fee wallet (LI.FI)</h3>
+          {data ? (
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center gap-1 mb-1">
+                  <span className="text-[11px] font-mono text-muted truncate">{data.crossChain.evm.address}</span>
+                  <CopyIconButton value={data.crossChain.evm.address} />
+                  <span className="text-[10px] uppercase tracking-wide text-muted border border-line rounded-full px-1.5 shrink-0">EVM</span>
+                </div>
+                {data.crossChain.evm.chains.map((w) => (
+                  <EvmWalletRow key={w.chainId} w={w} />
+                ))}
+              </div>
+              <div className="border-t border-line pt-2 space-y-1.5">
+                {(["solana", "sui", "tron"] as const).map((key) => {
+                  const w = data.crossChain[key];
+                  const usd = fmtUsd(w.usd);
+                  return (
+                    <div key={key}>
+                      <div className="flex items-center gap-1">
+                        <span className="text-[11px] font-mono text-muted truncate">{w.address}</span>
+                        <CopyIconButton value={w.address} />
+                        <span className="text-[10px] uppercase tracking-wide text-muted border border-line rounded-full px-1.5 shrink-0">{key}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs gap-2">
+                        <span className="text-muted">Balance</span>
+                        <span className="text-right">
+                          <a href={w.explorerUrl} target="_blank" rel="noreferrer" className="font-mono text-cream hover:text-green">
+                            {w.balance !== null ? `${w.balance.toFixed(4)} ${w.symbol}` : "?"}
+                          </a>
+                          {usd && <span className="text-muted ml-1.5">({usd})</span>}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-muted">Loading…</p>
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature: string; timestamp: number }; onError: (msg: string) => void }) {
+  const [chainsData, setChainsData] = useState<ChainSnapshot[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [feeWallets, setFeeWallets] = useState<FeeWalletsSnapshot | null>(null);
+  const [feeWalletsLoading, setFeeWalletsLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  async function loadData() {
+    setLoading(true);
+    try {
+      const res = await apiPost<{ chains: ChainSnapshot[] }>("/api/admin/contracts", auth);
+      setChainsData(res.chains);
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to load contract data");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadFeeWallets() {
+    setFeeWalletsLoading(true);
+    try {
+      const res = await apiPost<FeeWalletsSnapshot>("/api/admin/fee-wallets", auth);
+      setFeeWallets(res);
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to load fee wallet balances");
+    } finally {
+      setFeeWalletsLoading(false);
+    }
+  }
+
+  if (!loaded) {
+    setLoaded(true);
+    loadData();
+    loadFeeWallets();
+  }
+
+  return (
+    <div className="space-y-6">
+      <FeeWalletsPanel data={feeWallets} loading={feeWalletsLoading} onRefresh={loadFeeWallets} />
+
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Contracts</h2>
+        <button onClick={loadData} className="text-xs text-green hover:underline">
+          {loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+      {chainsData.map((chain) => (
+        <div key={chain.slug} className="space-y-3">
+          <h3 className="text-sm font-bold uppercase tracking-wide text-muted">{chain.name} <span className="font-mono text-[11px]">({chain.chainId})</span></h3>
+          {/* Two columns max, not three — each card gets real width instead
+              of a cramped third-of-the-page sliver, stacking into more rows
+              instead. */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {chain.contracts.map((c) => (
+              <ContractCard key={c.key} chainSlug={chain.slug} chainName={chain.name} contract={c} onRefresh={loadData} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ================= Page shell =================
+
+type Folder = "projects" | "contracts";
 
 export default function AdminPage() {
   const { address } = useAccount();
@@ -54,16 +842,7 @@ export default function AdminPage() {
   const [auth, setAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [projects, setProjects] = useState<AdminProject[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
-
-  const [selected, setSelected] = useState<AdminProject | null>(null);
-  const [diagnostic, setDiagnostic] = useState<FeeDiagnostic | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-
-  const [claiming, setClaiming] = useState(false);
-  const [claimResult, setClaimResult] = useState<{ hash: string; status: string } | null>(null);
+  const [folder, setFolder] = useState<Folder>("projects");
 
   async function handleUnlock() {
     if (!address) return;
@@ -73,9 +852,7 @@ export default function AdminPage() {
       const timestamp = Date.now();
       const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
-      const nextAuth = { wallet: address, signature, timestamp };
-      setAuth(nextAuth);
-      await loadProjects(nextAuth);
+      setAuth({ wallet: address, signature, timestamp });
     } catch (err: any) {
       setError(err?.shortMessage ?? err?.message ?? "Failed to unlock");
     } finally {
@@ -83,81 +860,10 @@ export default function AdminPage() {
     }
   }
 
-  async function loadProjects(a: { wallet: string; signature: string; timestamp: number }) {
-    setLoadingList(true);
-    setError(null);
-    try {
-      const res = await apiPost<{ projects: AdminProject[] }>("/api/admin/projects", a);
-      setProjects(res.projects);
-    } catch (err: any) {
-      setError(err?.message ?? "Failed to load projects");
-    } finally {
-      setLoadingList(false);
-    }
-  }
-
-  async function loadDiagnostic(project: AdminProject, a: { wallet: string; signature: string; timestamp: number }) {
-    setLoadingDetail(true);
-    setError(null);
-    try {
-      const res = await apiPost<FeeDiagnostic>("/api/admin/projects/fees", {
-        ...a,
-        chainSlug: project.chains?.slug,
-        tokenAddress: project.token_address,
-        positionId: project.position_id,
-        stakingPoolAddress: project.fee_locker_positions?.staking_pool_address,
-      });
-      setDiagnostic(res);
-    } catch (err: any) {
-      setError(err?.message ?? "Failed to load fee diagnostic");
-    } finally {
-      setLoadingDetail(false);
-    }
-  }
-
-  async function handleSelect(project: AdminProject) {
-    if (!auth) return;
-    setSelected(project);
-    setDiagnostic(null);
-    setClaimResult(null);
-    await loadDiagnostic(project, auth);
-  }
-
-  async function handleClaim() {
-    if (!auth || !selected) return;
-    setClaiming(true);
-    setClaimResult(null);
-    setError(null);
-    try {
-      const res = await apiPost<{ hash: string; status: string }>("/api/admin/projects/claim", {
-        ...auth,
-        chainSlug: selected.chains?.slug,
-        positionId: selected.position_id,
-      });
-      setClaimResult(res);
-      // Refresh the diagnostic (lifetime/pending numbers) without wiping
-      // the claim result banner the way handleSelect's reset would.
-      await loadDiagnostic(selected, auth);
-    } catch (err: any) {
-      setError(err?.message ?? "Claim failed");
-    } finally {
-      setClaiming(false);
-    }
-  }
-
   return (
     <PageChrome>
-      <main className="max-w-5xl mx-auto px-4 pt-16 pb-16 space-y-6">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <h1 className="font-display font-black uppercase text-2xl">Ops: project fee diagnostics</h1>
-          {/* This page only ever covered per-project fee diagnostics/claiming.
-              Contract owner state, setters, renounce-ownership, and platform
-              fee-wallet balances all live at a separate URL — link both ways
-              so neither reads as a dead end. */}
-          <a href="/admin/contracts" className="text-xs font-bold uppercase tracking-wide text-green hover:underline">
-            Contracts &amp; fee wallets →
-          </a>
-        </div>
+      <main className="max-w-6xl mx-auto px-4 pt-16 pb-16 space-y-6">
+        <h1 className="font-display font-black uppercase text-2xl">Ops</h1>
 
         {!address ? (
           <Panel><ConnectWalletButton size="lg" /></Panel>
@@ -167,117 +873,32 @@ export default function AdminPage() {
             <Button onClick={handleUnlock} disabled={unlocking}>{unlocking ? "Confirm in wallet…" : "Unlock"}</Button>
           </Panel>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Panel>
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Projects</h2>
-                <button onClick={() => loadProjects(auth)} className="text-xs text-green hover:underline">
-                  {loadingList ? "Loading…" : "Refresh"}
+          <>
+            <div className="flex gap-2 border-b border-line">
+              {(
+                [
+                  { key: "projects" as const, label: "📁 Projects" },
+                  { key: "contracts" as const, label: "📁 Contracts & Fee Wallets" },
+                ]
+              ).map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setFolder(f.key)}
+                  className={`px-4 py-2 text-sm font-bold uppercase tracking-wide border-b-2 -mb-px transition-colors ${
+                    folder === f.key ? "border-green text-green" : "border-transparent text-muted hover:text-cream"
+                  }`}
+                >
+                  {f.label}
                 </button>
-              </div>
-              <div className="space-y-1 max-h-[70vh] overflow-y-auto">
-                {projects.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => handleSelect(p)}
-                    className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
-                      selected?.id === p.id ? "border-green bg-green/10" : "border-line hover:border-green/50"
-                    }`}
-                  >
-                    <div className="flex justify-between">
-                      <span className="font-bold text-cream">{p.name} <span className="text-muted font-mono">${p.symbol}</span></span>
-                      <span className="text-xs text-muted">{p.chains?.name ?? "?"}</span>
-                    </div>
-                    <div className="text-xs font-mono text-muted truncate">{p.token_address}</div>
-                  </button>
-                ))}
-                {projects.length === 0 && !loadingList && <p className="text-xs text-muted">No projects loaded.</p>}
-              </div>
-            </Panel>
+              ))}
+            </div>
 
-            <Panel>
-              <h2 className="text-sm font-bold uppercase tracking-wide text-muted mb-3">Diagnostic</h2>
-              {!selected && <p className="text-xs text-muted">Select a project on the left.</p>}
-              {selected && loadingDetail && <p className="text-xs text-muted">Loading…</p>}
-              {selected && diagnostic && (
-                <div className="space-y-4 text-sm">
-                  <div>
-                    <div className="font-bold text-cream mb-1">{selected.name} (${selected.symbol})</div>
-                    <div className="text-xs font-mono text-muted break-all">{selected.token_address}</div>
-                  </div>
-
-                  <div className="flex gap-4 text-xs">
-                    <span className={diagnostic.verification.token ? "text-green-lite" : "text-red-400"}>
-                      Token: {diagnostic.verification.token ? "verified" : "NOT verified"}
-                    </span>
-                    {diagnostic.verification.stakingPool !== null && (
-                      <span className={diagnostic.verification.stakingPool ? "text-green-lite" : "text-red-400"}>
-                        StakingPool: {diagnostic.verification.stakingPool ? "verified" : "NOT verified"}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="border-t border-line pt-3 space-y-1">
-                    <div className="text-xs uppercase tracking-wide text-muted font-bold mb-1">Lifetime collected</div>
-                    <div className="flex justify-between"><span className="text-muted">Token burned</span><span className="font-mono">{diagnostic.lifetime.totalTokenBurned}</span></div>
-                    <div className="flex justify-between"><span className="text-muted">Burn events</span><span className="font-mono">{diagnostic.lifetime.burnCount}</span></div>
-                    <div className="flex justify-between"><span className="text-muted">Token → staking</span><span className="font-mono">{diagnostic.lifetime.totalTokenClaimedToStaking}</span></div>
-                    <div className="flex justify-between"><span className="text-muted">WETH → staking</span><span className="font-mono">{diagnostic.lifetime.totalWethClaimedToStaking}</span></div>
-                    <div className="flex justify-between"><span className="text-muted">WETH → platform</span><span className="font-mono">{diagnostic.lifetime.totalWethClaimedToPlatform}</span></div>
-                    <div className="flex justify-between"><span className="text-muted">Claim events</span><span className="font-mono">{diagnostic.lifetime.claimCount}</span></div>
-                  </div>
-
-                  {diagnostic.pending && (
-                    <div className="border-t border-line pt-3 space-y-1">
-                      <div className="text-xs uppercase tracking-wide text-muted font-bold mb-1">Currently pending (uncollected)</div>
-                      <div className="flex justify-between"><span className="text-muted">WETH-side</span><span className="font-mono">{diagnostic.pending.weth}</span></div>
-                      <div className="flex justify-between"><span className="text-muted">Token-side</span><span className="font-mono">{diagnostic.pending.token}</span></div>
-                      <p className={`text-xs ${diagnostic.pending.aboveThreshold ? "text-amber-400" : "text-muted"}`}>
-                        {diagnostic.pending.aboveThreshold
-                          ? `Above the ${diagnostic.pending.thresholdEth} ETH auto-claim threshold — should be picked up on the next fee-claimer run. If it's stayed like this across several runs, something's failing silently.`
-                          : `Below the ${diagnostic.pending.thresholdEth} ETH auto-claim threshold — normal, not enough accrued yet.`}
-                      </p>
-                    </div>
-                  )}
-                  {diagnostic.pendingCheckFailed && (
-                    <p className="text-xs text-red-400 border-t border-line pt-3">
-                      Pending-fee check failed: {diagnostic.pendingCheckFailed}
-                    </p>
-                  )}
-                  {diagnostic.exists && (
-                    <div className="border-t border-line pt-3 space-y-1">
-                      <button
-                        type="button"
-                        onClick={handleClaim}
-                        disabled={claiming}
-                        className="text-xs font-bold uppercase tracking-wide border border-amber-400/40 rounded-full px-3 py-2 text-amber-400 hover:border-amber-400 transition-colors disabled:opacity-50"
-                      >
-                        {claiming ? "Claiming…" : "Claim now (manual)"}
-                      </button>
-                      <p className="text-[11px] text-muted">
-                        Forces collectAndDistribute() via the same keeper wallet the scheduled job uses — works even below threshold or if the pending-fee preview above failed; real on-chain tx and gas cost.
-                      </p>
-                    </div>
-                  )}
-                  {claimResult && (
-                    <div className={`border-t border-line pt-3 text-xs ${claimResult.status === "success" ? "text-green-lite" : "text-red-400"}`}>
-                      Claim tx {claimResult.status}:{" "}
-                      {(() => {
-                        const explorerUrl = selected?.chains ? getChainConfig(selected.chains.slug)?.explorerUrl : undefined;
-                        return explorerUrl ? (
-                          <a href={`${explorerUrl}/tx/${claimResult.hash}`} target="_blank" rel="noreferrer" className="underline break-all">
-                            {claimResult.hash}
-                          </a>
-                        ) : (
-                          <span className="break-all">{claimResult.hash}</span>
-                        );
-                      })()}
-                    </div>
-                  )}
-                </div>
-              )}
-            </Panel>
-          </div>
+            {folder === "projects" ? (
+              <ProjectsFolder auth={auth} onError={setError} />
+            ) : (
+              <ContractsFolder auth={auth} onError={setError} />
+            )}
+          </>
         )}
 
         {error && <p className="text-sm text-red-400">{error}</p>}

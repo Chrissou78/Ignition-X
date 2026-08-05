@@ -180,6 +180,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
-  const results = await Promise.all(chains.map((c) => snapshotChain(c)));
+  // Testnet contract state isn't useful for ops monitoring — same
+  // production-only scope as /api/admin/fee-wallets already has.
+  const results = await Promise.all(chains.filter((c) => !c.isTestnet).map((c) => snapshotChain(c)));
   return NextResponse.json({ chains: results });
 }

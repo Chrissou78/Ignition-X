@@ -45,17 +45,70 @@ async function readOrNull<T>(fn: () => Promise<T>): Promise<T | null> {
   }
 }
 
-async function getEvmBalance(chainId: number, name: string, rpcUrl: string | undefined, explorerUrl: string | undefined, address: `0x${string}`, nativeSymbol: string) {
+// One CoinGecko simple-price call for every native coin these wallets can
+// hold, instead of a per-chain lookup — same handful of symbols repeat
+// across chains (every ETH L2 here prices off plain "ethereum").
+const COINGECKO_IDS: Record<string, string> = {
+  ETH: "ethereum",
+  POL: "matic-network", // CoinGecko still lists Polygon's token under its old id post-rename
+  MATIC: "matic-network",
+  BNB: "binancecoin",
+  AVAX: "avalanche-2",
+  MON: "monad",
+  SOL: "solana",
+  SUI: "sui",
+  TRX: "tron",
+};
+
+async function fetchUsdPrices(symbols: string[]): Promise<Record<string, number>> {
+  const ids = Array.from(new Set(symbols.map((s) => COINGECKO_IDS[s]).filter(Boolean)));
+  if (ids.length === 0) return {};
+  try {
+    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids.join(",")}&vs_currencies=usd`, {
+      // Admin dashboard refresh cadence doesn't need live-tick prices — a
+      // minute-stale price is fine and keeps this from hammering the free
+      // CoinGecko tier on every page load.
+      next: { revalidate: 60 },
+    });
+    const json = (await res.json()) as Record<string, { usd?: number }>;
+    const bySymbol: Record<string, number> = {};
+    for (const [symbol, id] of Object.entries(COINGECKO_IDS)) {
+      if (json[id]?.usd !== undefined) bySymbol[symbol] = json[id].usd as number;
+    }
+    return bySymbol;
+  } catch {
+    return {};
+  }
+}
+
+function usdValue(balance: string | number | null, symbol: string, prices: Record<string, number>): number | null {
+  if (balance === null) return null;
+  const price = prices[symbol];
+  if (price === undefined) return null;
+  return Number(balance) * price;
+}
+
+async function getEvmBalance(
+  chainId: number,
+  name: string,
+  rpcUrl: string | undefined,
+  explorerUrl: string | undefined,
+  address: `0x${string}`,
+  nativeSymbol: string,
+  prices: Record<string, number>
+) {
   const client = createPublicClient({
     chain: { id: chainId, name, nativeCurrency: { decimals: 18, name: nativeSymbol, symbol: nativeSymbol }, rpcUrls: { default: { http: [rpcUrl ?? ""] } } } as any,
     transport: http(rpcUrl),
   });
-  const balance = await readOrNull(() => client.getBalance({ address }));
+  const balanceRaw = await readOrNull(() => client.getBalance({ address }));
+  const balance = balanceRaw !== null ? formatEther(balanceRaw) : null;
   return {
     chainId,
     name,
-    balance: balance !== null ? formatEther(balance) : null,
+    balance,
     symbol: nativeSymbol,
+    usd: usdValue(balance, nativeSymbol, prices),
     explorerUrl: explorerUrl ? `${explorerUrl}/address/${address}` : null,
   };
 }
@@ -105,6 +158,8 @@ export async function POST(req: NextRequest) {
 
   const robinhoodChain = chains.find((c) => c.slug === "robinhood");
 
+  const prices = await fetchUsdPrices(["ETH", "POL", "BNB", "AVAX", "MON", "SOL", "SUI", "TRX"]);
+
   const [robinhoodMultisigBalance, evmBalances, solBalance, suiBalance, tronBalance] = await Promise.all([
     robinhoodChain
       ? readOrNull(async () => {
@@ -117,10 +172,10 @@ export async function POST(req: NextRequest) {
       : Promise.resolve(null),
     Promise.all([
       ...(robinhoodChain
-        ? [getEvmBalance(robinhoodChain.chainId, robinhoodChain.name, robinhoodChain.rpcUrl, robinhoodChain.explorerUrl, CROSS_CHAIN_EVM as `0x${string}`, robinhoodChain.nativeCurrencyLabel)]
+        ? [getEvmBalance(robinhoodChain.chainId, robinhoodChain.name, robinhoodChain.rpcUrl, robinhoodChain.explorerUrl, CROSS_CHAIN_EVM as `0x${string}`, robinhoodChain.nativeCurrencyLabel, prices)]
         : []),
       ...EXTERNAL_EVM_CHAINS.map((c) =>
-        getEvmBalance(c.id, c.name, c.rpcUrls.default.http[0], c.blockExplorers?.default.url, CROSS_CHAIN_EVM as `0x${string}`, c.nativeCurrency.symbol)
+        getEvmBalance(c.id, c.name, c.rpcUrls.default.http[0], c.blockExplorers?.default.url, CROSS_CHAIN_EVM as `0x${string}`, c.nativeCurrency.symbol, prices)
       ),
     ]),
     getSolanaBalance(CROSS_CHAIN_SOL),
@@ -134,13 +189,32 @@ export async function POST(req: NextRequest) {
       chain: robinhoodChain?.name ?? "Robinhood",
       balance: robinhoodMultisigBalance,
       symbol: "ETH",
+      usd: usdValue(robinhoodMultisigBalance, "ETH", prices),
       explorerUrl: robinhoodChain ? `${robinhoodChain.explorerUrl}/address/${ROBINHOOD_MULTISIG}` : null,
     },
     crossChain: {
       evm: { address: CROSS_CHAIN_EVM, chains: evmBalances },
-      solana: { address: CROSS_CHAIN_SOL, balance: solBalance, symbol: "SOL", explorerUrl: `https://solscan.io/account/${CROSS_CHAIN_SOL}` },
-      sui: { address: CROSS_CHAIN_SUI, balance: suiBalance, symbol: "SUI", explorerUrl: `https://suiscan.xyz/mainnet/account/${CROSS_CHAIN_SUI}` },
-      tron: { address: CROSS_CHAIN_TRON, balance: tronBalance, symbol: "TRX", explorerUrl: `https://tronscan.org/#/address/${CROSS_CHAIN_TRON}` },
+      solana: {
+        address: CROSS_CHAIN_SOL,
+        balance: solBalance,
+        symbol: "SOL",
+        usd: usdValue(solBalance, "SOL", prices),
+        explorerUrl: `https://solscan.io/account/${CROSS_CHAIN_SOL}`,
+      },
+      sui: {
+        address: CROSS_CHAIN_SUI,
+        balance: suiBalance,
+        symbol: "SUI",
+        usd: usdValue(suiBalance, "SUI", prices),
+        explorerUrl: `https://suiscan.xyz/mainnet/account/${CROSS_CHAIN_SUI}`,
+      },
+      tron: {
+        address: CROSS_CHAIN_TRON,
+        balance: tronBalance,
+        symbol: "TRX",
+        usd: usdValue(tronBalance, "TRX", prices),
+        explorerUrl: `https://tronscan.org/#/address/${CROSS_CHAIN_TRON}`,
+      },
     },
   });
 }
