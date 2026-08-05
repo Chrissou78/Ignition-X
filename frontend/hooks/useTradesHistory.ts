@@ -63,6 +63,23 @@ function sortByTimeDesc(rows: TradeRow[]): TradeRow[] {
   return [...rows].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 }
 
+function rowKey(r: TradeRow): string {
+  return `${r.type}-${r.txHash}-${r.wallet}-${r.timestamp}`;
+}
+
+// Union of this fetch's own rows and whatever's currently cached (which may
+// hold realtime-arrived rows this fetch doesn't know about yet), deduped —
+// see the comment where this is first called for why a plain overwrite was
+// the actual bug.
+function mergeRows(fetched: TradeRow[], cached: TradeRow[] | undefined): TradeRow[] {
+  if (!cached || cached.length === 0) return fetched;
+  const byKey = new Map(fetched.map((r) => [rowKey(r), r]));
+  for (const r of cached) {
+    if (!byKey.has(rowKey(r))) byKey.set(rowKey(r), r);
+  }
+  return sortByTimeDesc([...byKey.values()]);
+}
+
 async function fetchSwapsPage(launchId: number, from: number, to: number): Promise<SwapDbRow[]> {
   const { data, error } = await supabase
     .from("swaps")
@@ -113,7 +130,16 @@ export function useTradesHistory(launchId: number | undefined, projectTokenIsTok
         ...firstSwaps.map((s) => mapSwapRow(s, projectTokenIsToken0)).filter((r): r is TradeRow => r !== null),
         ...firstBurns.map(mapBurnRow),
       ]);
-      queryClient.setQueryData<TradeRow[]>(queryKey, rows);
+      // Merge with whatever's already in cache rather than overwriting it —
+      // a realtime INSERT (see the subscription below) could have already
+      // patched in a brand-new trade before this first page even resolved.
+      // Every later setQueryData call in this queryFn does the same merge,
+      // for the same reason: this loop's own `rows` is only ever a snapshot
+      // of what THIS fetch has paged through, and blindly overwriting the
+      // cache with it was silently erasing any realtime row that arrived
+      // mid-fetch — exactly the "trades disappear after a while" bug on any
+      // token active enough to need more than one background page.
+      queryClient.setQueryData<TradeRow[]>(queryKey, (old) => mergeRows(rows, old));
 
       // Neither source needs more pages if its first page came back short.
       let needMoreSwaps = firstSwaps.length === FIRST_PAGE_SIZE;
@@ -142,10 +168,14 @@ export function useTradesHistory(launchId: number | undefined, projectTokenIsTok
           ...allSwaps.map((s) => mapSwapRow(s, projectTokenIsToken0)).filter((r): r is TradeRow => r !== null),
           ...allBurns.map(mapBurnRow),
         ]);
-        queryClient.setQueryData<TradeRow[]>(queryKey, rows);
+        queryClient.setQueryData<TradeRow[]>(queryKey, (old) => mergeRows(rows, old));
       }
 
-      return rows;
+      // Whatever the cache actually ended up holding (this fetch's rows PLUS
+      // any realtime arrivals merged in along the way) is the correct
+      // final value — not just this closure's own `rows`, which never
+      // learns about a realtime row on its own.
+      return queryClient.getQueryData<TradeRow[]>(queryKey) ?? rows;
     },
   });
 

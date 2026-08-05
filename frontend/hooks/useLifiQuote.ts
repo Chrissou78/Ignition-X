@@ -49,6 +49,18 @@ export interface LifiQuoteParams {
 
 export function useLifiQuote() {
   const [quote, setQuote] = useState<LiFiStep | null>(null);
+  // The sender address the CURRENT quote was actually fetched for — kept
+  // separate from whatever wallet happens to be connected right now.
+  // LI.FI's Solana execution path resolves its signer dynamically, by
+  // wallet name, entirely independent of the address baked into the quote
+  // — if the user switches which Solana wallet is connected between
+  // fetching a quote and hitting Swap, the route still carries the OLD
+  // wallet's address but would silently sign with the NEW wallet instead,
+  // which is exactly the "wallet signing is not the same" bug this guards
+  // against. The caller must compare this against the live connected
+  // address before calling executeQuote — see swap/page.tsx's
+  // handleCrossChainSwap.
+  const [quoteFromAddress, setQuoteFromAddress] = useState<string | null>(null);
   // Only set when `quote` came from the getRoutes fallback below — the real
   // (possibly multi-step) Route it was derived from, already Route-shaped
   // and directly executable, unlike a single quote step which still needs
@@ -79,6 +91,7 @@ export function useLifiQuote() {
         slippage: p.slippage,
       });
       setQuote(step);
+      setQuoteFromAddress(p.fromAddress);
       return step;
     } catch (e: any) {
       try {
@@ -97,11 +110,13 @@ export function useLifiQuote() {
         const displayStep = routeToDisplayStep(best);
         setQuote(displayStep);
         setQuoteRoute(best);
+        setQuoteFromAddress(p.fromAddress);
         return displayStep;
       } catch {
         const msg = e?.message ?? "Failed to fetch cross-chain quote";
         setError(msg);
         setQuote(null);
+        setQuoteFromAddress(null);
         throw e;
       }
     } finally {
@@ -129,7 +144,17 @@ export function useLifiQuote() {
   // /SolanaProvider, wired in lib/lifi.ts) matches the step's chain type.
   // onUpdate fires on every step-status change so the caller can render live
   // progress (wallet confirmation -> pending -> done) instead of one long spinner.
-  const executeQuote = useCallback(async (step: LiFiStep, onUpdate?: (r: RouteExtended) => void) => {
+  // expectedFromAddress is the LIVE currently-connected sender address, read
+  // fresh by the caller right before calling this — compared against the
+  // address the quote was actually fetched for (quoteFromAddress) so a
+  // wallet switch during the auto-quote debounce window can never execute
+  // a route signed by the wrong wallet (see quoteFromAddress's comment).
+  const executeQuote = useCallback(async (step: LiFiStep, expectedFromAddress: string, onUpdate?: (r: RouteExtended) => void) => {
+    if (quoteFromAddress && expectedFromAddress.toLowerCase() !== quoteFromAddress.toLowerCase()) {
+      const msg = "Your connected wallet changed since this quote was fetched — refresh the quote before swapping.";
+      setError(msg);
+      throw new Error(msg);
+    }
     setExecuting(true);
     setError(null);
     try {
@@ -151,7 +176,7 @@ export function useLifiQuote() {
     } finally {
       setExecuting(false);
     }
-  }, [handleRouteUpdate, quoteRoute]);
+  }, [handleRouteUpdate, quoteRoute, quoteFromAddress]);
 
   // Picks a route back up after an interrupted execution (tab closed/reloaded
   // mid-swap) — given the persisted route object itself (see
@@ -179,12 +204,14 @@ export function useLifiQuote() {
   const reset = useCallback(() => {
     setQuote(null);
     setQuoteRoute(null);
+    setQuoteFromAddress(null);
     setRoute(null);
     setError(null);
   }, []);
 
   return {
     quote,
+    quoteFromAddress,
     route,
     // Route.containsSwitchChain is LI.FI's own flag for exactly this case —
     // a bridge (e.g. Mayan, only reachable via the getRoutes fallback above)

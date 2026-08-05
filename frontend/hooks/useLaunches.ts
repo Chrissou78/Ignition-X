@@ -4,14 +4,20 @@ import { ChainUiConfig } from "@/config/chains";
 import { getLaunches, LaunchRow, LaunchListRow } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 
-export function useLaunches(chain: ChainUiConfig | undefined) {
+export function useLaunches(chain: ChainUiConfig | undefined, knownChainId?: number) {
   const queryClient = useQueryClient();
   const queryKey = ["launches", chain?.slug];
 
   const query = useQuery<LaunchListRow[]>({
     queryKey,
-    queryFn: () => getLaunches(chain!),
+    queryFn: () => getLaunches(chain!, undefined, knownChainId),
     enabled: !!chain,
+    // Without this, react-query treats the list as stale immediately, so
+    // every mount/window-refocus re-runs getLaunches()'s full 3-step
+    // waterfall (chains lookup -> launches -> launch_metadata) even though
+    // the realtime subscription below already keeps new launches patched
+    // in between.
+    staleTime: 30_000,
   });
 
   useEffect(() => {

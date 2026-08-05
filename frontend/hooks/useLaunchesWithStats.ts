@@ -8,6 +8,8 @@ import { useLaunches } from "@/hooks/useLaunches";
 import { useTokenMarketCaps, MarketCapInfo } from "@/hooks/useTokenMarketCap";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useEthCollected } from "@/hooks/useEthCollected";
+import { useTrendingStats } from "@/hooks/useTrendingStats";
+import { useRecentBuyFlashes } from "@/hooks/useRecentBuyFlashes";
 import { bondingPercent, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
 
@@ -22,6 +24,21 @@ export interface EnrichedLaunch extends LaunchListRow {
   swapCount24h: number;
   status: LaunchStatus;
   isHot: boolean;
+  // Briefly true right after a real buy comes in for this launch — see
+  // useRecentBuyFlashes.ts. Drives the card's highlight halo.
+  isFlashing: boolean;
+  // All-time aggregates backing the KotH trending score (and the project
+  // leaderboard) — see migrations/2026-08-05-launch-trending-stats.sql.
+  // athMcapEth is in the same ETH-market-cap terms candles already use.
+  totalVolumeWeth: number;
+  totalTrades: number;
+  athMcapEth: number;
+  holderCount: number;
+  totalBurned: number;
+  // 0-1, equal-weighted average of each metric normalized against
+  // whatever the platform's current highest value for that metric is —
+  // the basis for picking KotH and ranking the leaderboard.
+  trendingScore: number;
 }
 
 // Status thresholds now reflect real net ETH contributed to the pool,
@@ -34,16 +51,11 @@ const GRADUATED_ETH_THRESHOLD = GRADUATION_ETH_THRESHOLD;
 const HOT_SWAP_THRESHOLD = 5;
 
 export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
-  const { data: launches, isLoading, isError } = useLaunches(chain);
-
-  const { data: prices } = useTokenPrices(
-    launches ? [{ address: chain!.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any] : []
-  );
-  const wethUsdPrice = prices?.[chain!.wethAddress.toLowerCase()];
-
-  const marketCaps = useTokenMarketCaps(chain, launches, wethUsdPrice);
-  const ethCollectedMap = useEthCollected(chain, launches);
-
+  // Resolved once and cached forever (chain slug -> row id never changes) —
+  // fetched before useLaunches so its id can be handed straight to
+  // getLaunches (see useLaunches' knownChainId param), instead of
+  // getLaunches repeating the exact same chains-table lookup on every call
+  // with no way for react-query to dedupe it against this cached copy.
   const chainRowQuery = useQuery({
     queryKey: ["chainRow", chain?.slug],
     queryFn: async () => {
@@ -55,6 +67,17 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   });
   const chainId = chainRowQuery.data;
 
+  const { data: launches, isLoading, isError } = useLaunches(chain, chainId);
+
+  const { data: prices } = useTokenPrices(
+    launches ? [{ address: chain!.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any] : []
+  );
+  const wethUsdPrice = prices?.[chain!.wethAddress.toLowerCase()];
+
+  const marketCaps = useTokenMarketCaps(chain, launches, wethUsdPrice);
+  const ethCollectedMap = useEthCollected(chain, launches);
+  const { data: trendingStats } = useTrendingStats(chainId);
+
   const baselineQuery = useQuery({
     queryKey: ["baselineTicks", chainId],
     queryFn: async () => {
@@ -63,6 +86,11 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       return new Map<number, number>((data ?? []).map((r: any) => [r.launch_id, r.tick]));
     },
     enabled: chainId !== undefined,
+    // Without this, mount/focus forces an immediate extra fetch on top of
+    // the 30s poll — staleTime matching refetchInterval means a
+    // remount/refocus within that window just reuses the still-fresh data
+    // instead of doubling up on it.
+    staleTime: 30000,
     refetchInterval: 30000,
   });
 
@@ -74,6 +102,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       return new Map<number, number>((data ?? []).map((r: any) => [r.launch_id, Number(r.swap_count)]));
     },
     enabled: chainId !== undefined,
+    staleTime: 30000,
     refetchInterval: 30000,
   });
 
@@ -86,13 +115,17 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       return new Map<number, string>((data ?? []).map((r: any) => [r.launch_id, r.last_activity_at]));
     },
     enabled: chainId !== undefined,
+    staleTime: 30000,
     refetchInterval: 30000,
   });
 
   const enriched = useMemo<EnrichedLaunch[]>(() => {
     if (!launches) return [];
 
-    return launches.map((launch) => {
+    // First pass: everything that doesn't depend on knowing the platform's
+    // maxima yet (trendingScore needs those, computed in the second pass
+    // below).
+    const withRawStats = launches.map((launch) => {
       const mc: MarketCapInfo | undefined = marketCaps.get(launch.token_address.toLowerCase());
       const ethCollected = ethCollectedMap.get(launch.id) ?? null;
       const bondingPct = ethCollected !== null ? bondingPercent(ethCollected) : 0;
@@ -113,6 +146,8 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       else if (ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
       else if (ageHours <= NEW_THRESHOLD_HOURS) status = "new";
 
+      const trend = trendingStats?.get(launch.id);
+
       return {
         ...launch,
         marketCapUsd: mc?.marketCapUsd ?? null,
@@ -123,17 +158,47 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
         swapCount24h,
         status,
         isHot: swapCount24h >= HOT_SWAP_THRESHOLD,
+        totalVolumeWeth: trend?.totalVolumeWeth ?? 0,
+        totalTrades: trend?.totalTrades ?? 0,
+        athMcapEth: trend?.athMcapEth ?? 0,
+        holderCount: trend?.holderCount ?? 0,
+        totalBurned: trend?.totalBurned ?? 0,
       };
     });
-  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data]);
 
+    // Second pass: trendingScore — equal-weighted (25% each) average of
+    // volume/trades/ATH mcap/holders, each normalized against whichever
+    // launch currently has the highest value for that one metric. A launch
+    // that's #1 on every metric scores 1.0; one with no activity at all
+    // scores 0.
+    const maxVolume = Math.max(1, ...withRawStats.map((l) => l.totalVolumeWeth));
+    const maxTrades = Math.max(1, ...withRawStats.map((l) => l.totalTrades));
+    const maxAth = Math.max(1, ...withRawStats.map((l) => l.athMcapEth));
+    const maxHolders = Math.max(1, ...withRawStats.map((l) => l.holderCount));
+
+    return withRawStats.map((l) => {
+      const trendingScore =
+        (l.totalVolumeWeth / maxVolume + l.totalTrades / maxTrades + l.athMcapEth / maxAth + l.holderCount / maxHolders) / 4;
+      return { ...l, trendingScore, isFlashing: false };
+    });
+  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats]);
+
+  // Kept separate from `enriched` above on purpose — a flash starting/
+  // ending updates this on its own ~2.5s cadence per launch, and re-running
+  // the whole enriched computation (market caps, trending score maxima
+  // across every launch, etc.) on every flash tick would be wasteful.
+  const flashingIds = useRecentBuyFlashes(chainId, launches, chain?.wethAddress);
+  const enrichedWithFlash = useMemo(() => {
+    if (flashingIds.size === 0) return enriched;
+    return enriched.map((l) => (flashingIds.has(l.id) ? { ...l, isFlashing: true } : l));
+  }, [enriched, flashingIds]);
+
+  // Highest trendingScore wins — see the comment on its computation above
+  // for what goes into it (volume/trades/ATH mcap/holders, equal-weighted).
   const kingOfTheHood = useMemo(() => {
-    if (enriched.length === 0) return null;
-    return [...enriched].sort((a, b) => {
-      if (b.swapCount24h !== a.swapCount24h) return b.swapCount24h - a.swapCount24h;
-      return (b.marketCapUsd ?? 0) - (a.marketCapUsd ?? 0);
-    })[0];
-  }, [enriched]);
+    if (enrichedWithFlash.length === 0) return null;
+    return [...enrichedWithFlash].sort((a, b) => b.trendingScore - a.trendingScore)[0];
+  }, [enrichedWithFlash]);
 
-  return { launches: enriched, kingOfTheHood, isLoading, isError };
+  return { launches: enrichedWithFlash, kingOfTheHood, isLoading, isError, wethUsdPrice };
 }

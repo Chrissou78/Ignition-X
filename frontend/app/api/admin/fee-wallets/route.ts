@@ -1,0 +1,146 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createPublicClient, http, formatEther } from "viem";
+import { mainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad } from "viem/chains";
+import { Connection, PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import { chains } from "@/config/chains";
+import { verifyAdmin } from "@/lib/adminAuth";
+
+// Read-only balance snapshot for the platform's real-money fee wallets,
+// across every chain HoodXchange's swap actually touches — not just
+// Robinhood. Two distinct wallets, per the addresses given directly (not
+// derived from anywhere in config, since the cross-chain one isn't wired
+// into config/chains.ts at all):
+//   - the Robinhood-chain platform fee multisig (matches
+//     config/chains.ts's platformFeeRecipient for the "robinhood" entry)
+//   - the LI.FI cross-chain fee wallet, which is a DIFFERENT address per
+//     chain family (one EVM address reused across every EVM chain, plus
+//     one each for Solana/Sui/Tron — those three ecosystems don't share an
+//     address format with EVM or each other).
+const ROBINHOOD_MULTISIG = "0x72388d2b7ABaC743107a3251C6652B9d49C215C4";
+const CROSS_CHAIN_EVM = "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9";
+const CROSS_CHAIN_SOL = "VFQKD5PTv4jbbZ4gb5dk5m5Kz7Na41EYX1W9GPMbSDG";
+const CROSS_CHAIN_SUI = "0x69f6d576c8f67e3d7bd1a4e24f8993f30502aa03bae83e8f5a361277cdb4a171";
+const CROSS_CHAIN_TRON = "TCGE3JwMfMXiF26xiEJyXvTXb2tutdDXxR";
+
+const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+// NOT lib/lifi.ts's default (https://fullnode.mainnet.sui.io:443) — confirmed
+// live that Sui Foundation's own public fullnodes have already dropped
+// suix_getBalance ("Method not found... JSON-RPC on public fullnodes has
+// been deprecated"), full decommission planned ~Oct 2026. publicnode's
+// mirror still serves the legacy JSON-RPC surface. lib/lifi.ts likely needs
+// this same fix — flagging separately, out of scope for this route.
+const SUI_RPC_URL = process.env.NEXT_PUBLIC_SUI_RPC_URL ?? "https://sui-rpc.publicnode.com";
+
+// Every external EVM chain the bridge lets a user swap FROM (same list as
+// app/providers.tsx's BRIDGE_EXTERNAL_CHAINS) — the cross-chain fee wallet
+// can end up holding native gas-token dust/fees on any of these, not just
+// Robinhood itself.
+const EXTERNAL_EVM_CHAINS = [mainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad];
+
+async function readOrNull<T>(fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch {
+    return null;
+  }
+}
+
+async function getEvmBalance(chainId: number, name: string, rpcUrl: string | undefined, explorerUrl: string | undefined, address: `0x${string}`, nativeSymbol: string) {
+  const client = createPublicClient({
+    chain: { id: chainId, name, nativeCurrency: { decimals: 18, name: nativeSymbol, symbol: nativeSymbol }, rpcUrls: { default: { http: [rpcUrl ?? ""] } } } as any,
+    transport: http(rpcUrl),
+  });
+  const balance = await readOrNull(() => client.getBalance({ address }));
+  return {
+    chainId,
+    name,
+    balance: balance !== null ? formatEther(balance) : null,
+    symbol: nativeSymbol,
+    explorerUrl: explorerUrl ? `${explorerUrl}/address/${address}` : null,
+  };
+}
+
+async function getSolanaBalance(address: string) {
+  try {
+    const connection = new Connection(SOLANA_RPC_URL, "confirmed");
+    const lamports = await connection.getBalance(new PublicKey(address));
+    return lamports / LAMPORTS_PER_SOL;
+  } catch {
+    return null;
+  }
+}
+
+async function getSuiBalance(address: string) {
+  try {
+    const res = await fetch(SUI_RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "suix_getBalance", params: [address] }),
+    });
+    const json = await res.json();
+    const totalBalance = json?.result?.totalBalance;
+    return totalBalance ? Number(totalBalance) / 1e9 : null; // MIST -> SUI, 9 decimals
+  } catch {
+    return null;
+  }
+}
+
+async function getTronBalance(address: string) {
+  try {
+    const res = await fetch(`https://api.trongrid.io/v1/accounts/${address}`);
+    const json = await res.json();
+    const sun = json?.data?.[0]?.balance;
+    return typeof sun === "number" ? sun / 1_000_000 : 0; // an account with 0 TRX simply has no `balance` field
+  } catch {
+    return null;
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => null);
+  const { wallet, signature, timestamp } = body ?? {};
+  if (!(await verifyAdmin(wallet, signature, timestamp))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+
+  const robinhoodChain = chains.find((c) => c.slug === "robinhood");
+
+  const [robinhoodMultisigBalance, evmBalances, solBalance, suiBalance, tronBalance] = await Promise.all([
+    robinhoodChain
+      ? readOrNull(async () => {
+          const client = createPublicClient({
+            chain: { id: robinhoodChain.chainId, name: robinhoodChain.name, nativeCurrency: { decimals: 18, name: "ETH", symbol: "ETH" }, rpcUrls: { default: { http: [robinhoodChain.rpcUrl] } } } as any,
+            transport: http(robinhoodChain.rpcUrl),
+          });
+          return formatEther(await client.getBalance({ address: ROBINHOOD_MULTISIG as `0x${string}` }));
+        })
+      : Promise.resolve(null),
+    Promise.all([
+      ...(robinhoodChain
+        ? [getEvmBalance(robinhoodChain.chainId, robinhoodChain.name, robinhoodChain.rpcUrl, robinhoodChain.explorerUrl, CROSS_CHAIN_EVM as `0x${string}`, robinhoodChain.nativeCurrencyLabel)]
+        : []),
+      ...EXTERNAL_EVM_CHAINS.map((c) =>
+        getEvmBalance(c.id, c.name, c.rpcUrls.default.http[0], c.blockExplorers?.default.url, CROSS_CHAIN_EVM as `0x${string}`, c.nativeCurrency.symbol)
+      ),
+    ]),
+    getSolanaBalance(CROSS_CHAIN_SOL),
+    getSuiBalance(CROSS_CHAIN_SUI),
+    getTronBalance(CROSS_CHAIN_TRON),
+  ]);
+
+  return NextResponse.json({
+    robinhoodMultisig: {
+      address: ROBINHOOD_MULTISIG,
+      chain: robinhoodChain?.name ?? "Robinhood",
+      balance: robinhoodMultisigBalance,
+      symbol: "ETH",
+      explorerUrl: robinhoodChain ? `${robinhoodChain.explorerUrl}/address/${ROBINHOOD_MULTISIG}` : null,
+    },
+    crossChain: {
+      evm: { address: CROSS_CHAIN_EVM, chains: evmBalances },
+      solana: { address: CROSS_CHAIN_SOL, balance: solBalance, symbol: "SOL", explorerUrl: `https://solscan.io/account/${CROSS_CHAIN_SOL}` },
+      sui: { address: CROSS_CHAIN_SUI, balance: suiBalance, symbol: "SUI", explorerUrl: `https://suiscan.xyz/mainnet/account/${CROSS_CHAIN_SUI}` },
+      tron: { address: CROSS_CHAIN_TRON, balance: tronBalance, symbol: "TRX", explorerUrl: `https://tronscan.org/#/address/${CROSS_CHAIN_TRON}` },
+    },
+  });
+}

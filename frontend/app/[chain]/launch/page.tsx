@@ -9,6 +9,7 @@ import {
   usePublicClient,
   useReadContract,
   useSendTransaction,
+  useSignMessage,
   useWaitForTransactionReceipt,
   useWriteContract,
 } from "wagmi";
@@ -258,6 +259,32 @@ function LaunchWizardInner() {
   const subdomain = useSubdomain();
   const { address: sender } = useAccount();
 
+  // Launch Wizard is admin-only for the moment (explicit product decision,
+  // not permanent) — same signed-message pattern as /admin, checked
+  // server-side too (see app/api/launch-ai/draft/route.ts) since that's
+  // the real gate; this is just so non-admins see a clear message instead
+  // of a wizard that fails opaquely on its first API call.
+  const { signMessageAsync } = useSignMessage();
+  const [adminAuth, setAdminAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
+  const handleUnlock = async () => {
+    if (!sender) return;
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const timestamp = Date.now();
+      const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
+      const signature = await signMessageAsync({ message });
+      setAdminAuth({ wallet: sender, signature, timestamp });
+    } catch (err: any) {
+      setUnlockError(err?.shortMessage ?? err?.message ?? "Failed to unlock");
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
   const [step, setStep] = useState<Step>("narrative");
   const [draft, setDraft] = useState<ProjectDraft | null>(null);
   const [narrative, setNarrative] = useState("");
@@ -395,7 +422,7 @@ function LaunchWizardInner() {
   if (!chainConfig) return null;
 
   async function handleStartNarrative() {
-    if (!sender || !narrative.trim()) return;
+    if (!sender || !narrative.trim() || !adminAuth) return;
     setBusy(true);
     setError(null);
     try {
@@ -403,6 +430,9 @@ function LaunchWizardInner() {
         chainSlug: chainConfig!.slug,
         creatorWallet: sender,
         narrative,
+        adminWallet: adminAuth.wallet,
+        adminSignature: adminAuth.signature,
+        adminTimestamp: adminAuth.timestamp,
       });
       setDraft(created);
       await handleGenerateNames(created);
@@ -609,6 +639,14 @@ function LaunchWizardInner() {
             <div className="flex flex-col items-center gap-3 py-2">
               <p className="text-sm text-amber-400 text-center">Connect your wallet to start.</p>
               <ConnectWalletButton size="lg" />
+            </div>
+          </Panel>
+        ) : !adminAuth ? (
+          <Panel>
+            <div className="flex flex-col items-center gap-3 py-2">
+              <p className="text-sm text-amber-400 text-center">The Launch Wizard is admin-only for now — sign to confirm access.</p>
+              <Button onClick={handleUnlock} disabled={unlocking}>{unlocking ? "Confirm in wallet…" : "Unlock"}</Button>
+              {unlockError && <p className="text-xs text-red-400">{unlockError}</p>}
             </div>
           </Panel>
         ) : (

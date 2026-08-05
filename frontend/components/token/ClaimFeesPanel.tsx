@@ -1,9 +1,10 @@
 // components/token/ClaimFeesPanel.tsx
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { useReadContract } from "wagmi";
-import { Gift, Sprout } from "lucide-react";
+import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { Gift, Sprout, Flame } from "lucide-react";
 import { zeroAddress, formatUnits } from "viem";
 import { feeLockerAbi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -51,6 +52,36 @@ export function ClaimFeesPanel({
   // Normalize once — every downstream read needs a plain bigint, not the
   // wider bigint|number|undefined union the prop is typed as.
   const positionIdBigInt = positionId !== undefined ? BigInt(positionId) : undefined;
+
+  // collectAndDistribute() is permissionless on FeeLocker (see StakingPool.sol/
+  // FeeLocker.sol) — anyone can trigger it, they just don't receive anything
+  // themselves (fees route entirely to burn/staking/platform per protocol
+  // rules, never to the caller). Today this only happens via the indexer's
+  // 4-hourly keeper or incidentally when someone stakes/unstakes/claims
+  // (StakingPool's auto-harvest). This button lets any visitor force it now
+  // instead of waiting, same on-chain call the keeper itself makes.
+  const { address } = useAccount();
+  const { writeContractAsync, isPending: isClaiming } = useWriteContract();
+  const [claimHash, setClaimHash] = useState<`0x${string}` | undefined>();
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({ hash: claimHash });
+
+  const handleClaim = async () => {
+    if (positionIdBigInt === undefined) return;
+    setClaimError(null);
+    try {
+      const hash = await writeContractAsync({
+        address: feeLockerAddress,
+        abi: feeLockerAbi,
+        functionName: "collectAndDistribute",
+        args: [positionIdBigInt],
+        chainId: chain.chainId,
+      });
+      setClaimHash(hash);
+    } catch (err: any) {
+      setClaimError(err?.shortMessage ?? err?.message ?? "Claim failed");
+    }
+  };
 
   const { data: statsRaw } = useReadContract({
     address: feeLockerAddress,
@@ -122,11 +153,23 @@ export function ClaimFeesPanel({
           </div>
         </div>
       )}
-      <p className="text-xs text-muted mb-4">
-        LP fees on this position are collected and distributed automatically. {symbol} splits between burn and the
-        staking pool; WETH splits between the staking pool and the platform. Nothing is claimable to an individual
-        wallet.
+      <p className="text-xs text-muted mb-3">
+        LP fees on this position are collected and distributed automatically — {symbol} splits between burn and the
+        staking pool, WETH splits between the staking pool and the platform. Nothing pays out to an individual wallet;
+        this button just triggers that same distribution early instead of waiting for the scheduled run.
       </p>
+
+      <button
+        type="button"
+        onClick={handleClaim}
+        disabled={!address || positionIdBigInt === undefined || isClaiming || isClaimConfirming}
+        className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-burn border border-burn/45 bg-burn/[0.07] rounded-full px-3 py-1.5 hover:bg-burn/[0.14] transition-colors disabled:opacity-50"
+      >
+        <Flame size={13} />
+        {isClaiming ? "Confirm in wallet…" : isClaimConfirming ? "Claiming…" : "Claim fees now"}
+      </button>
+      {claimError && <p className="text-xs text-red-400 mb-3">{claimError}</p>}
+      {claimSucceeded && <p className="text-xs text-green-lite mb-3">Distributed — stats above will update shortly.</p>}
 
       <div className="border-t border-line pt-4 grid grid-cols-2 gap-3 text-xs">
         <Stat label="Total burned" value={`${formatTokenAmount(stats.totalTokenBurned, decimals)} ${symbol}`} />

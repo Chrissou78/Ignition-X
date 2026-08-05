@@ -18,6 +18,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { metaMaskWallet, trustWallet, phantomWallet, walletConnectWallet } from "@rainbow-me/rainbowkit/wallets";
+import { robinhoodWallet } from "@/lib/robinhoodWalletConnector";
 import "@rainbow-me/rainbowkit/styles.css";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
@@ -101,7 +102,11 @@ export const wagmiConfig = getDefaultConfig({
   wallets: isTelegramMiniApp()
     ? [{ groupName: "Wallet", wallets: [walletConnectWallet] }]
     : [
-        { groupName: "Popular", wallets: [metaMaskWallet, trustWallet, phantomWallet] },
+        // Robinhood Wallet first — it's the flagship wallet for the chain
+        // HoodXchange itself runs on. See lib/robinhoodWalletConnector.ts
+        // for why this is a branded WalletConnect shortcut, not a separate
+        // integration.
+        { groupName: "Popular", wallets: [robinhoodWallet, metaMaskWallet, trustWallet, phantomWallet] },
         { groupName: "Other", wallets: [walletConnectWallet] },
       ],
   chains: [

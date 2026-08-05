@@ -82,7 +82,13 @@ export default function SwapPage() {
     }
   }, [tokenList, nativeEntry, wethEntry, tokenIn, tokenOut]);
 
-  const tokenInBalance = useTokenBalance(tokenIn, chainConfig?.chainId);
+  const { value: tokenInBalance, refetch: refetchTokenInBalance } = useTokenBalance(tokenIn, chainConfig?.chainId);
+  // Not used for display here (TokenSelector renders "You receive"'s own
+  // balance internally) — only kept for its refetch handle. wagmi dedupes
+  // identical queries across every call site with the same args, so
+  // refetching from here still updates TokenSelector's own subscription to
+  // the same underlying balance.
+  const { refetch: refetchTokenOutBalance } = useTokenBalance(tokenOut, chainConfig?.chainId);
 
   // --- Cross-chain (LI.FI) swap: "From"/"To" default to this chain itself
   // (same-chain mode, everything else below unchanged); picking any other
@@ -107,6 +113,12 @@ export default function SwapPage() {
     setPendingResumeRoute(loadPendingRoute());
   }, []);
   const [bridgeNotice, setBridgeNotice] = useState<string | null>(null);
+  // True only while genuinely waiting on the second (same-chain) swap after
+  // a bridge lands as ETH — distinct from bridgeNotice itself, which is
+  // also used for the "fully done, nothing left to confirm" case. Drives
+  // both the "Step 1 of 2" framing above and the Swap button highlight
+  // below so it's obvious another confirmation is still needed.
+  const [awaitingSecondHop, setAwaitingSecondHop] = useState(false);
   const [tab, setTab] = useState<"swap" | "buy">("swap");
 
   function handleContinueToSwapFromBuy(purchasedChainId: number) {
@@ -115,6 +127,7 @@ export default function SwapPage() {
     setCcTokenIn(null);
     lifiQuote.reset();
     setBridgeNotice(null);
+    setAwaitingSecondHop(false);
   }
 
   useEffect(() => {
@@ -223,6 +236,17 @@ export default function SwapPage() {
   const isSuiSource = fromChainId === LIFI_SUI_CHAIN_ID;
   const crossChainFromAddress = resolveWalletAddress(fromChainId);
 
+  // See useLifiQuote.ts's quoteFromAddress comment — this catches a wallet
+  // switch that happened between fetching the quote and hitting Swap
+  // (the "wallet signing is not the same" bug), so the UI can force a
+  // re-quote instead of letting Swap execute a route built for a wallet
+  // that's no longer connected.
+  const quoteWalletStale = Boolean(
+    lifiQuote.quoteFromAddress &&
+      crossChainFromAddress &&
+      lifiQuote.quoteFromAddress.toLowerCase() !== crossChainFromAddress.toLowerCase()
+  );
+
   // LI.FI defaults `toAddress` to `fromAddress` when omitted — fine within
   // one VM (EVM->EVM), but wrong the moment source and destination are
   // different address formats (an EVM address isn't valid on Solana/Sui and
@@ -272,6 +296,7 @@ export default function SwapPage() {
     if (!destTokenAddress) return;
 
     setBridgeNotice(null);
+    setAwaitingSecondHop(false);
     try {
       await lifiQuote.fetchQuote({
         fromChainId,
@@ -289,10 +314,11 @@ export default function SwapPage() {
   };
 
   const handleCrossChainSwap = async () => {
-    if (!lifiQuote.quote || !chainConfig) return;
+    if (!lifiQuote.quote || !chainConfig || !crossChainFromAddress) return;
     setBridgeNotice(null);
+    setAwaitingSecondHop(false);
     try {
-      const result = await lifiQuote.executeQuote(lifiQuote.quote, (r) => {
+      const result = await lifiQuote.executeQuote(lifiQuote.quote, crossChainFromAddress, (r) => {
         const last = r.steps[r.steps.length - 1];
         const action = last?.execution?.actions?.[last.execution.actions.length - 1];
         setCcStatusText(action?.message ?? last?.execution?.status ?? null);
@@ -318,8 +344,10 @@ export default function SwapPage() {
           setFromChainId(chainConfig.chainId);
           setToChainId(chainConfig.chainId);
           setBridgeNotice(`Bridge complete — continue below to swap into ${tokenOut!.symbol}.`);
+          setAwaitingSecondHop(true);
         } else {
           setBridgeNotice("Swap complete — ETH has landed in your wallet.");
+          setAwaitingSecondHop(false);
         }
       } else {
         const destChainName = lifiChains.find((c) => c.id === toChainId)?.name ?? "the destination chain";
@@ -346,6 +374,7 @@ export default function SwapPage() {
   const handleResumeSwap = async () => {
     if (!chainConfig || !pendingResumeRoute || !nativeEntry) return;
     setBridgeNotice(null);
+    setAwaitingSecondHop(false);
     try {
       const result = await lifiQuote.resumeQuote(pendingResumeRoute, (r) => {
         const last = r.steps[r.steps.length - 1];
@@ -524,6 +553,14 @@ export default function SwapPage() {
   // actually ETH) — this is what a mismatched-looking quote traced back to.
   const crossChainEthAmount = useLifi && toIsHere && lifiQuote.quote ? BigInt(lifiQuote.quote.estimate.toAmount) : 0n;
 
+  // LI.FI always lands as native ETH when the destination is this chain
+  // (see handleGetCrossChainQuote's comment) — picking a specific project
+  // token as "To" means a SECOND, separate same-chain swap still has to
+  // happen after the bridge lands, which is the "cinematic is unclear"
+  // multi-step flow this drives both the upfront notice and the
+  // step-2-ready button highlight below.
+  const needsSecondHop = useLifi && toIsHere && !!tokenOut && !tokenOut.isNative;
+
   const { data: secondHopRoute, isFetching: isRoutingSecondHop } = useQuery({
     queryKey: ["crossChainSecondHop", chainConfig?.slug, tokenOut?.address, crossChainEthAmount.toString()],
     queryFn: () =>
@@ -694,6 +731,26 @@ export default function SwapPage() {
     }
   };
 
+  // Auto-trigger the switch instead of just waiting for a manual click —
+  // this is exactly the moment right after a cross-chain bridge lands and
+  // the flow drops into same-chain mode for the second local swap (see
+  // stillNeedsSecondHop below), which is what made "asking to change the
+  // chain" feel like an extra, confusing step in that flow. Only fires
+  // once per mismatch (autoSwitchAttempted guards it) so a user who
+  // dismisses/rejects the wallet prompt isn't stuck in a retry loop — the
+  // manual button below still works as a fallback.
+  const [autoSwitchAttempted, setAutoSwitchAttempted] = useState(false);
+  useEffect(() => {
+    if (!wrongNetwork) {
+      setAutoSwitchAttempted(false);
+      return;
+    }
+    if (autoSwitchAttempted) return;
+    setAutoSwitchAttempted(true);
+    handleSwitchNetwork();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wrongNetwork]);
+
   const { writeContract: writeApprove, data: approveHash, isPending: isApproving, error: approveError } = useWriteContract();
   const { isLoading: isApproveConfirming, isSuccess: isApproveSuccess } = useWaitForTransactionReceipt({ hash: approveHash });
 
@@ -721,6 +778,29 @@ export default function SwapPage() {
   useEffect(() => {
     if (isSuccess && !isWrapPair && chainConfig && tokenOutAddr) {
       maybeClaimSwapBridgeFees(chainConfig, tokenOutAddr as `0x${string}`);
+    }
+  }, [isSuccess, hash]);
+
+  // Clears the "step 1 of 2 done, one more to go" state once that second
+  // (same-chain) swap actually confirms — otherwise the highlighted button
+  // and banner would linger after there's nothing left to confirm.
+  useEffect(() => {
+    if (isSuccess && awaitingSecondHop) {
+      setAwaitingSecondHop(false);
+      setBridgeNotice(null);
+    }
+  }, [isSuccess, hash]);
+
+  // Both balances otherwise only update on their own 5s poll (see
+  // useTokenBalance.ts) — force an immediate re-read the moment the tx
+  // confirms instead of leaving the receiving side to sit on a stale
+  // number for however much of that interval is left. Sender was refetched
+  // here too even though it wasn't the one reported stuck, since there's no
+  // reason to leave it on the slower path either.
+  useEffect(() => {
+    if (isSuccess) {
+      refetchTokenInBalance();
+      refetchTokenOutBalance();
     }
   }, [isSuccess, hash]);
 
@@ -820,6 +900,7 @@ export default function SwapPage() {
     setCcAmountIn("");
     lifiQuote.reset();
     setBridgeNotice(null);
+    setAwaitingSecondHop(false);
   };
 
   const fromSideReady = fromIsHere ? !!tokenIn : !!ccTokenIn;
@@ -964,6 +1045,7 @@ export default function SwapPage() {
                 setCcTokenIn(null);
                 lifiQuote.reset();
                 setBridgeNotice(null);
+    setAwaitingSecondHop(false);
                 setCcAmountIn("");
               }}
             />
@@ -1115,6 +1197,7 @@ export default function SwapPage() {
                 setCcTokenOut(null);
                 lifiQuote.reset();
                 setBridgeNotice(null);
+    setAwaitingSecondHop(false);
               }}
             />
           </div>
@@ -1183,9 +1266,11 @@ export default function SwapPage() {
             </div>
           )}
 
-          {useLifi && lifiQuote.quote && lifiQuote.requiresChainSwitch && (
+          {useLifi && lifiQuote.quote && (lifiQuote.requiresChainSwitch || needsSecondHop) && (
             <p className="text-xs text-amber-400 mb-4">
-              This route needs two separate confirmations — one to send from the source chain, and another on the destination chain once it arrives.
+              {needsSecondHop
+                ? `This will take 2 separate confirmations: first the bridge to ETH${toIsHere ? ` on ${chainConfig?.name}` : ""}, then a second swap from that ETH into ${tokenOut?.symbol ?? "your token"} — you'll be prompted for each one separately.`
+                : "This route needs two separate confirmations — one to send from the source chain, and another on the destination chain once it arrives."}
             </p>
           )}
 
@@ -1195,7 +1280,12 @@ export default function SwapPage() {
 
           {useLifi && lifiQuote.route && <CrossChainProgress route={lifiQuote.route} />}
 
-          {bridgeNotice && <p className="text-sm text-green-lite mb-4">{bridgeNotice}</p>}
+          {bridgeNotice && (
+            <p className="text-sm text-green-lite mb-4 font-bold">
+              {awaitingSecondHop ? "✓ Step 1 of 2 done — " : "✓ "}
+              {bridgeNotice}
+            </p>
+          )}
 
           {!useLifi && routeLabel && (
             <p className="text-xs text-green mb-2">Route: {routeLabel}</p>
@@ -1274,6 +1364,20 @@ export default function SwapPage() {
               >
                 {lifiQuote.loading ? "Fetching quote..." : "Get cross-chain quote"}
               </Button>
+            ) : quoteWalletStale ? (
+              // The connected sender wallet changed since this quote was
+              // fetched — executing it now would sign with a different
+              // wallet than the one the route was actually built for (the
+              // "wallet signing is not the same" bug). Force a fresh quote
+              // instead of letting Swap run against the stale one.
+              <div>
+                <Button onClick={handleGetCrossChainQuote} disabled={lifiQuote.loading}>
+                  {lifiQuote.loading ? "Refreshing quote..." : "Wallet changed — refresh quote"}
+                </Button>
+                <p className="text-xs text-amber-400 mt-2 text-center">
+                  Your connected sender wallet changed since this quote was fetched.
+                </p>
+              </div>
             ) : (
               <Button onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
@@ -1284,7 +1388,11 @@ export default function SwapPage() {
               <Button onClick={handleSwitchNetwork} disabled={isSwitchingChain}>
                 {isSwitchingChain ? "Switching..." : `Switch to ${chainConfig?.name}`}
               </Button>
-              <p className="text-sm text-muted mt-2">Your wallet is connected to a different network than this page.</p>
+              <p className="text-sm text-muted mt-2">
+                {isSwitchingChain
+                  ? "Confirm the network switch in your wallet…"
+                  : "Your wallet is on a different network — we already asked it to switch, confirm the prompt or click above to retry."}
+              </p>
             </div>
           ) : isWrapPair ? (
             <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
@@ -1299,9 +1407,16 @@ export default function SwapPage() {
             </div>
           ) : (
             <div>
-              <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming}>
-                {isPending || isConfirming ? "Swapping..." : "Swap"}
-              </Button>
+              {awaitingSecondHop && !isPending && !isConfirming && (
+                <p className="text-xs text-amber-400 font-bold mb-2 text-center animate-pulse">
+                  ⚠ Action required — confirm this second transaction to finish your swap
+                </p>
+              )}
+              <div className={awaitingSecondHop && !isPending && !isConfirming ? "rounded-full ring-2 ring-amber-400 animate-pulse" : ""}>
+                <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming}>
+                  {isPending || isConfirming ? "Swapping..." : awaitingSecondHop ? "Confirm swap 2 of 2" : "Swap"}
+                </Button>
+              </div>
               {swapError && <p className="text-sm text-red-400 mt-2">{swapError.message}</p>}
             </div>
           )}

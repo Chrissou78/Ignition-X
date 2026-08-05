@@ -16,6 +16,14 @@ import { refreshDailyStats } from "./dailyStats.js";
 import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 
+// The classic "burn" address — not address(0), but a well-known unspendable
+// address some wallets/tools send tokens to as a manual burn instead of
+// calling the token's own burn() function. Confirmed happening on real
+// STAG transfers — the zeroAddress-only check below was missing these
+// entirely, on top of the token_address schema bug (see the comment at the
+// token_burns upsert).
+const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
+
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
 const FEE_CLAIM_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -405,7 +413,8 @@ async function indexChain(cfg: (typeof chains)[number]) {
       });
       if (balanceError) console.error(`[${cfg.slug}] apply_token_transfer error:`, balanceError);
 
-      if (getAddress(to) !== zeroAddress) continue;
+      const toAddr = getAddress(to);
+      if (toAddr !== zeroAddress && toAddr !== DEAD_ADDRESS) continue;
 
       const block = await client.getBlock({ blockNumber: log.blockNumber! });
 
@@ -414,11 +423,20 @@ async function indexChain(cfg: (typeof chains)[number]) {
         ? launchToFeeLockerPositionId.get(launchId) ?? null
         : null;
 
+      // NOTE: token_burns has no token_address column (confirmed live via
+      // PostgREST's schema — chain_id/launch_id/burner/amount/tx_hash/
+      // log_index/block_number/timestamp/source/position_id/claim_tx_hash/
+      // fee_locker_position_id is the real column set). Including it here
+      // used to make PostgREST reject the whole upsert every single time
+      // ("column token_burns.token_address does not exist"), silently
+      // logged and swallowed by the check below — which is why this table
+      // was 100% empty platform-wide despite burns genuinely happening
+      // on-chain (confirmed against a real tx: FeeLocker -> address(0) for
+      // STAG, block 28313484, never made it into this table).
       const { error } = await supabase.from("token_burns").upsert(
         {
           chain_id: chainRow.id,
           launch_id: launchId,
-          token_address: getAddress(log.address),
           burner: getAddress(from),
           amount: (value as bigint).toString(),
           tx_hash: log.transactionHash!,

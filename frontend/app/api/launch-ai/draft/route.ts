@@ -1,12 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAddress } from "viem";
 import { createDraft, getOwnedDraft, updateDraft, type ProjectDraft } from "@/lib/projectDrafts";
+import { verifyAdmin } from "@/lib/adminAuth";
 
 const MAX_NARRATIVE_LEN = 2000;
 
+// Launch Wizard is admin-only for the moment (explicit product decision,
+// not permanent) — gated here rather than only in the UI, since this route
+// is the single entry point that creates a new draft; every other
+// launch-ai route only ever operates on a draft that already exists, so
+// blocking creation here blocks the whole flow for non-admins regardless
+// of whether the client-side check is bypassed.
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const { chainSlug, creatorWallet, narrative } = body ?? {};
+  const { chainSlug, creatorWallet, narrative, adminWallet, adminSignature, adminTimestamp } = body ?? {};
+
+  if (!(await verifyAdmin(adminWallet, adminSignature, adminTimestamp))) {
+    return NextResponse.json({ error: "Launch Wizard is admin-only for now" }, { status: 403 });
+  }
 
   if (!chainSlug || typeof chainSlug !== "string") {
     return NextResponse.json({ error: "Missing/invalid chainSlug" }, { status: 400 });

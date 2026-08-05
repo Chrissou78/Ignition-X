@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, ArrowUp, ArrowDown } from "luc
 import { useTokenHolders } from "@/hooks/useTokenHolders";
 import { ChainUiConfig } from "@/config/chains";
 import { SkeletonRows } from "@/components/ui/Skeleton";
+import { CopyIconButton } from "@/components/CopyableAddress";
 
 function shortenAddress(addr: string | null | undefined) {
   return addr ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : "—";
@@ -125,15 +126,18 @@ export function HoldersList({
             <tr key={h.address} className="border-b border-line/50 last:border-0">
               <td className="px-4 py-3 text-muted">{currentPage * PAGE_SIZE + i + 1}</td>
               <td className="px-4 py-3 font-mono text-xs">
-                <a
-                  href={`${chain.explorerUrl}/address/${h.address}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-green inline-flex items-center gap-1"
-                >
-                  {shortenAddress(h.address)}
-                  <ExternalLink size={11} />
-                </a>
+                <span className="inline-flex items-center gap-1.5">
+                  <a
+                    href={`${chain.explorerUrl}/address/${h.address}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-green inline-flex items-center gap-1"
+                  >
+                    {shortenAddress(h.address)}
+                    <ExternalLink size={11} />
+                  </a>
+                  <CopyIconButton value={h.address} title="Copy wallet address" />
+                </span>
               </td>
               <td className="px-4 py-3 font-mono text-xs text-cream">
                 {h.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}

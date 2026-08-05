@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
-import { Lock, Copy, Check, BadgeCheck, Wallet } from "lucide-react";
+import { Lock, Copy, Check, BadgeCheck, Globe, Link2 } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
+import { XIcon, TelegramIcon, DiscordIcon, MetaMaskIcon } from "@/components/icons/BrandIcons";
+import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
 
 interface Metadata {
   description: string | null;
@@ -104,11 +106,11 @@ export function TokenHeader({
   };
 
   const socials = [
-    { url: metadata?.website_url, label: "Website" },
-    { url: metadata?.twitter_url, label: "X" },
-    { url: metadata?.telegram_url, label: "Telegram" },
-    { url: metadata?.discord_url, label: "Discord" },
-    { url: metadata?.farcaster_url, label: "Farcaster" },
+    { url: metadata?.website_url, label: "Website", icon: <Globe size={14} /> },
+    { url: metadata?.twitter_url, label: "X", icon: <XIcon size={13} /> },
+    { url: metadata?.telegram_url, label: "Telegram", icon: <TelegramIcon size={14} /> },
+    { url: metadata?.discord_url, label: "Discord", icon: <DiscordIcon size={14} /> },
+    { url: metadata?.farcaster_url, label: "Farcaster", icon: <Link2 size={14} /> },
   ]; // no longer filtered — every slot always renders, disabled if empty
 
   // Unlike the fixed slots above, these are opt-in per token — only render
@@ -175,17 +177,9 @@ export function TokenHeader({
               <button
                 onClick={handleAddToWallet}
                 className="hover:text-green transition-colors inline-flex items-center gap-1"
-                title="Add token to wallet"
+                title="Add token to MetaMask"
               >
-                {addedToWallet ? (
-                  <>
-                    <Check size={12} /> added
-                  </>
-                ) : (
-                  <>
-                    <Wallet size={12} /> add to wallet
-                  </>
-                )}
+                {addedToWallet ? <Check size={13} /> : <MetaMaskIcon size={13} />}
               </button>
             </div>
             {addToWalletError && <p className="text-red-400 text-xs mt-1">{addToWalletError}</p>}
@@ -248,16 +242,18 @@ export function TokenHeader({
                     href={withProtocol(s.url)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+                    title={s.label}
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
                   >
-                    {s.label}
+                    {s.icon}
                   </a>
                 ) : (
                   <span
                     key={s.label}
-                    className="text-xs font-bold uppercase tracking-wide border border-line/40 rounded-full px-3 py-1.5 text-muted/30 cursor-not-allowed select-none"
+                    title={s.label}
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line/40 text-muted/30 cursor-not-allowed select-none"
                   >
-                    {s.label}
+                    {s.icon}
                   </span>
                 )
               )}
@@ -269,9 +265,10 @@ export function TokenHeader({
                 href={withProtocol(s.url)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+                title={s.platform === "custom" ? s.label ?? "Link" : platformLabel(s.platform)}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
               >
-                {platformLabel(s.platform)}
+                {s.platform === "custom" ? <CustomSocialIcon id={s.icon ?? "link"} size={14} /> : <Link2 size={14} />}
               </a>
             ))}
         </div>

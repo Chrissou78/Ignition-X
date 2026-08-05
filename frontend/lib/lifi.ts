@@ -24,7 +24,7 @@ import { createClient, ChainId } from "@lifi/sdk";
 import { EthereumProvider } from "@lifi/sdk-provider-ethereum";
 import { SolanaProvider } from "@lifi/sdk-provider-solana";
 import { SuiProvider } from "@lifi/sdk-provider-sui";
-import { SuiJsonRpcClient, getJsonRpcFullnodeUrl } from "@mysten/sui/jsonRpc";
+import { SuiJsonRpcClient } from "@mysten/sui/jsonRpc";
 import { SUI_MAINNET_CHAIN } from "@mysten/wallet-standard";
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet } from "@wallet-standard/base";
@@ -55,7 +55,14 @@ const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.ma
 // silently never populates and the UI is stuck showing 0. Same fix shape as
 // the Solana case above — just needs a URL, not a signer/executor (that's
 // what getSuiClient() below is for).
-const SUI_RPC_URL = process.env.NEXT_PUBLIC_SUI_RPC_URL ?? "https://fullnode.mainnet.sui.io:443";
+//
+// NOT Sui Foundation's own public fullnode (fullnode.mainnet.sui.io) —
+// confirmed live (2026-08-05) that its JSON-RPC surface already rejects
+// suix_getBalance with "Method not found... JSON-RPC on public fullnodes
+// has been deprecated", full decommission planned ~Oct 2026. publicnode's
+// mirror still serves the legacy JSON-RPC surface real wallet code here
+// needs (SuiJsonRpcClient below, and LI.FI's own internal balance checks).
+const SUI_RPC_URL = process.env.NEXT_PUBLIC_SUI_RPC_URL ?? "https://sui-rpc.publicnode.com";
 
 function resolveStandardSolanaWallet(): Wallet | undefined {
   const name = getConnectedSolanaWalletName();
@@ -68,7 +75,12 @@ function resolveStandardSolanaWallet(): Wallet | undefined {
 let suiClient: SuiJsonRpcClient | null = null;
 function getSuiClient(): SuiJsonRpcClient {
   if (!suiClient) {
-    suiClient = new SuiJsonRpcClient({ url: getJsonRpcFullnodeUrl("mainnet"), network: "mainnet" });
+    // Was getJsonRpcFullnodeUrl("mainnet") (Sui Foundation's own public
+    // fullnode) — silently ignored SUI_RPC_URL entirely and points at the
+    // now-deprecated JSON-RPC surface described above. Using the same
+    // SUI_RPC_URL as the LI.FI client's own rpcUrls config keeps this one
+    // source of truth instead of two independently-broken defaults.
+    suiClient = new SuiJsonRpcClient({ url: SUI_RPC_URL, network: "mainnet" });
   }
   return suiClient;
 }

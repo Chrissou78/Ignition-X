@@ -16,9 +16,18 @@ export const SOCIAL_PLATFORMS = [
 
 export type SocialPlatformId = (typeof SOCIAL_PLATFORMS)[number]["id"];
 
+// "custom" covers anything not in the fixed list above — the user supplies
+// their own label and picks an icon (see components/icons/CustomSocialIcons)
+// instead of it being derived from a known platform id.
+export const CUSTOM_SOCIAL_PLATFORM = "custom" as const;
+const MAX_CUSTOM_LABEL_LEN = 30;
+
 export interface ExtraSocial {
-  platform: SocialPlatformId;
+  platform: SocialPlatformId | typeof CUSTOM_SOCIAL_PLATFORM;
   url: string;
+  // Only meaningful (and required) when platform === "custom".
+  label?: string;
+  icon?: string;
 }
 
 const PLATFORM_IDS = new Set<string>(SOCIAL_PLATFORMS.map((p) => p.id));
@@ -28,17 +37,17 @@ export function platformLabel(id: string): string {
 }
 
 // Defensive: extra_socials is a free-form JSONB column, so anything read back
-// out of it is untrusted shape-wise — drop rows that aren't a known platform
-// with a non-empty url rather than letting them reach the renderer.
+// out of it is untrusted shape-wise — drop rows that aren't either a known
+// fixed platform or a well-formed custom entry, each with a non-empty url.
 export function parseExtraSocials(raw: unknown): ExtraSocial[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (e): e is ExtraSocial =>
-      !!e &&
-      typeof e === "object" &&
-      typeof (e as any).platform === "string" &&
-      typeof (e as any).url === "string" &&
-      PLATFORM_IDS.has((e as any).platform) &&
-      (e as any).url.trim().length > 0
-  );
+  return raw.filter((e): e is ExtraSocial => {
+    if (!e || typeof e !== "object") return false;
+    const { platform, url, label } = e as any;
+    if (typeof url !== "string" || url.trim().length === 0) return false;
+    if (platform === CUSTOM_SOCIAL_PLATFORM) {
+      return typeof label === "string" && label.trim().length > 0 && label.length <= MAX_CUSTOM_LABEL_LEN;
+    }
+    return typeof platform === "string" && PLATFORM_IDS.has(platform);
+  });
 }

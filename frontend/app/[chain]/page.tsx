@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, ArrowLeftRight, Droplet, Landmark, TrendingUp } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -36,14 +36,17 @@ const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
 // "board" isn't a real feature route — it just scrolls to the board section
 // further down this same page, since Trending is a lens on that list rather
 // than its own destination.
-const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature: string }[] = [
+// RWA has no `feature` route yet (task #38 is still an admin-only scaffold —
+// see app/[chain]/rwa/page.tsx) — omitted here entirely, the render loop
+// below treats a missing `feature` as "no link, just a coming-soon card".
+const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature?: string }[] = [
   { icon: Rocket, title: "Launch Pad", desc: "Launch fair, community-first tokens.", feature: "create" },
   { icon: Send, title: "Multi-Sender", desc: "Send tokens to multiple wallets in one click.", feature: "disperse" },
-  { icon: ArrowLeftRight, title: "Swap", desc: "Swap tokens instantly with low fees.", feature: "swap" },
   { icon: Droplet, title: "LP Pool", desc: "Add or remove liquidity and earn rewards.", feature: "pool" },
   { icon: Landmark, title: "Cross-Chain Swap", desc: "Bridge and swap from any chain, straight into any token.", feature: "swap" },
   { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
   { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
+  { icon: Building2, title: "RWA", desc: "Tokenize real-world assets — coming soon." },
 ];
 
 const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [
@@ -217,6 +220,20 @@ export default function ChainListingPage() {
               className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-8 max-w-6xl"
             >
               {VALUE_PROPS.map((v) => {
+                if (!v.feature) {
+                  // No destination yet (RWA) — render as a plain, non-clickable
+                  // card instead of a dead/placeholder link.
+                  return (
+                    <div
+                      key={v.title}
+                      className="flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel opacity-70"
+                    >
+                      <v.icon className="text-green mb-1" size={26} strokeWidth={2} />
+                      <div className="font-display font-bold uppercase text-xs tracking-wide">{v.title}</div>
+                      <div className="text-[11px] text-muted leading-snug">{v.desc}</div>
+                    </div>
+                  );
+                }
                 const href = v.feature === "board" ? "#board" : featureHref(v.feature, chainConfig.slug, subdomain);
                 return (
                   <a
@@ -296,7 +313,7 @@ export default function ChainListingPage() {
             )}
             {kingOfTheHood && (
               <Reveal delayMs={120} className="mb-4">
-                <KingOfTheHood chain={chainConfig} launch={kingOfTheHood} />
+                <KingOfTheHood chain={chainConfig} launch={kingOfTheHood} wethUsdPrice={wethUsdPrice} />
               </Reveal>
             )}
 
@@ -331,7 +348,7 @@ export default function ChainListingPage() {
                         style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
                       >
                         {rowItems.map((launch) => (
-                          <TokenCard key={launch.id} chain={chainConfig} launch={launch} />
+                          <TokenCard key={launch.id} chain={chainConfig} launch={launch} wethUsdPrice={wethUsdPrice} />
                         ))}
                       </div>
                     );

@@ -184,7 +184,7 @@ export async function getActiveAd(chainId: number): Promise<AdSlot | null> {
 }
 
 export interface LaunchListRow extends LaunchRow {
-  launch_metadata: { logo_url: string | null; banner_url: string | null; description: string | null } | null;
+  launch_metadata: { logo_url: string | null; banner_url: string | null; description: string | null; dex_paid: boolean | null } | null;
   // Nested one-to-one via fee_locker_positions (each launch mints its LP
   // straight there) — used to price a token's staking pool for the
   // platform-wide Staking TVL stat. null for a launch whose staking pool
@@ -192,14 +192,23 @@ export interface LaunchListRow extends LaunchRow {
   fee_locker_positions: { staking_pool_address: string | null } | null;
 }
 
-export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<LaunchListRow[]> {
-  const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
-  if (!chainRow) return [];
+// knownChainId lets a caller that already has this chain's row id cached
+// (e.g. useLaunchesWithStats' own chainRowQuery, staleTime: Infinity) skip
+// this function's own chains lookup — otherwise every call re-runs that
+// lookup fresh, with no way for react-query to dedupe it against a cache
+// entry from a totally separate useQuery call elsewhere on the same page.
+export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainId?: number): Promise<LaunchListRow[]> {
+  let chainId = knownChainId;
+  if (chainId === undefined) {
+    const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
+    if (!chainRow) return [];
+    chainId = chainRow.id;
+  }
 
   const { data: launches, error } = await supabase
     .from("launches")
     .select("*, fee_locker_positions ( staking_pool_address )")
-    .eq("chain_id", chainRow.id)
+    .eq("chain_id", chainId)
     .order("timestamp", { ascending: false })
     .limit(limit);
 
@@ -212,8 +221,8 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100): Promise<La
   const addresses = launches.map((l) => l.token_address);
   const { data: metadata } = await supabase
     .from("launch_metadata")
-    .select("token_address, logo_url, banner_url, description")
-    .eq("chain_id", chainRow.id)
+    .select("token_address, logo_url, banner_url, description, dex_paid")
+    .eq("chain_id", chainId)
     .in("token_address", addresses);
 
   const metaByAddress = new Map((metadata ?? []).map((m) => [m.token_address, m]));

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Lock, Flame, MessageCircle } from "lucide-react";
+import { Lock, Flame, MessageCircle, Trophy, Droplet, BadgeCheck } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
@@ -51,17 +51,31 @@ function Badge({ launch }: { launch: EnrichedLaunch }) {
   return null;
 }
 
-export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
+export function TokenCard({
+  chain, launch, wethUsdPrice,
+}: {
+  chain: ChainUiConfig;
+  launch: EnrichedLaunch;
+  wethUsdPrice?: number;
+}) {
   const subdomain = useSubdomain();
   const logoUrl = launch.launch_metadata?.logo_url;
   const bannerUrl = launch.launch_metadata?.banner_url;
   const description = launch.launch_metadata?.description;
+  const dexPaid = Boolean(launch.launch_metadata?.dex_paid);
   const up = launch.change24h != null && launch.change24h >= 0;
+  // athMcapEth is already a market-cap figure (see migrations/2026-08-05-
+  // launch-trending-stats.sql) — just needs a live ETH/USD rate, not a
+  // further multiply by supply.
+  const athUsd = launch.athMcapEth > 0 && wethUsdPrice ? launch.athMcapEth * wethUsdPrice : null;
+  const volumeUsd = launch.totalVolumeWeth > 0 && wethUsdPrice ? launch.totalVolumeWeth * wethUsdPrice : null;
 
   return (
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
-      className="group flex gap-3 p-3 bg-grad-panel border border-line rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-green hover:shadow-greenGlow"
+      className={`group flex gap-3 p-3 bg-grad-panel border rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-green hover:shadow-greenGlow ${
+        launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-line"
+      }`}
       style={
         bannerUrl
           ? {
@@ -104,6 +118,29 @@ export function TokenCard({ chain, launch }: { chain: ChainUiConfig; launch: Enr
             {launch.change24h == null ? "—" : `${up ? "▲" : "▼"} ${Math.abs(launch.change24h).toFixed(1)}%`}
           </span>
         </div>
+
+        {(athUsd != null || volumeUsd != null || dexPaid) && (
+          <div className="mt-1 flex items-center gap-2.5 text-[10px] text-muted flex-wrap">
+            {athUsd != null && (
+              <span className="inline-flex items-center gap-1" title="All-time high market cap">
+                <Trophy size={10} className="text-gold" /> {formatUsd(athUsd)}
+              </span>
+            )}
+            {volumeUsd != null && (
+              <span className="inline-flex items-center gap-1" title="All-time trading volume">
+                <Droplet size={10} /> {formatUsd(volumeUsd)}
+              </span>
+            )}
+            {dexPaid && (
+              <span
+                className="inline-flex items-center gap-0.5 text-green font-bold"
+                title="Enhanced Token Info paid for on Dexscreener"
+              >
+                <BadgeCheck size={10} /> Dex Paid
+              </span>
+            )}
+          </div>
+        )}
 
         {launch.status !== "graduated" && (
           <div className="mt-1.5 h-1 rounded-full bg-bg/70 border border-line/60 overflow-hidden">

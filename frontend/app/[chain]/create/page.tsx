@@ -9,7 +9,8 @@ import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { formatNumber } from "@/lib/format";
 import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
-import { SOCIAL_PLATFORMS, ExtraSocial, SocialPlatformId } from "@/lib/socialPlatforms";
+import { SOCIAL_PLATFORMS, ExtraSocial, SocialPlatformId, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
+import { CUSTOM_SOCIAL_ICON_IDS, CustomSocialIcon, type CustomSocialIconId } from "@/components/icons/CustomSocialIcons";
 import { supabase } from "@/lib/supabase";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
@@ -269,8 +270,8 @@ export default function CreateTokenPage() {
           telegramUrl: telegram,
           discordUrl: discord,
           extraSocials: extraSocials
-            .map((r) => ({ ...r, url: r.url.trim() }))
-            .filter((r) => r.url.length > 0),
+            .map((r) => ({ ...r, url: r.url.trim(), label: r.label?.trim() }))
+            .filter((r) => r.url.length > 0 && (r.platform !== CUSTOM_SOCIAL_PLATFORM || !!r.label)),
         });
         setMetaStatus("done");
       } catch (err) {
@@ -402,35 +403,77 @@ export default function CreateTokenPage() {
               <label className="text-sm text-muted block mb-2">More socials (optional)</label>
               {extraSocials.length > 0 && (
                 <div className="space-y-2 mb-2">
-                  {extraSocials.map((row, i) => (
-                    <div key={i} className="flex gap-2">
-                      <select
-                        className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
-                        value={row.platform}
-                        onChange={(e) => updateExtraSocial(i, { platform: e.target.value as SocialPlatformId })}
-                      >
-                        {SOCIAL_PLATFORMS.map((p) => (
-                          <option key={p.id} value={p.id} className="bg-panel text-cream">
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
-                        placeholder="https://…"
-                        value={row.url}
-                        onChange={(e) => updateExtraSocial(i, { url: e.target.value })}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeExtraSocial(i)}
-                        className="shrink-0 px-3 rounded-lg border border-line text-muted hover:text-down hover:border-down/50 transition-colors"
-                        aria-label="Remove link"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
+                  {extraSocials.map((row, i) => {
+                    const isCustom = row.platform === CUSTOM_SOCIAL_PLATFORM;
+                    return (
+                      <div key={i} className="space-y-1.5 border border-line/60 rounded-lg p-2">
+                        <div className="flex gap-2">
+                          <select
+                            className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
+                            value={row.platform}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (value === CUSTOM_SOCIAL_PLATFORM) {
+                                updateExtraSocial(i, { platform: CUSTOM_SOCIAL_PLATFORM, label: "", icon: CUSTOM_SOCIAL_ICON_IDS[0] });
+                              } else {
+                                updateExtraSocial(i, { platform: value as SocialPlatformId, label: undefined, icon: undefined });
+                              }
+                            }}
+                          >
+                            {SOCIAL_PLATFORMS.map((p) => (
+                              <option key={p.id} value={p.id} className="bg-panel text-cream">
+                                {p.label}
+                              </option>
+                            ))}
+                            <option value={CUSTOM_SOCIAL_PLATFORM} className="bg-panel text-cream">
+                              Custom…
+                            </option>
+                          </select>
+                          {isCustom && (
+                            <input
+                              className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors"
+                              placeholder="Label"
+                              maxLength={30}
+                              value={row.label ?? ""}
+                              onChange={(e) => updateExtraSocial(i, { label: e.target.value })}
+                            />
+                          )}
+                          <input
+                            className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                            placeholder="https://…"
+                            value={row.url}
+                            onChange={(e) => updateExtraSocial(i, { url: e.target.value })}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeExtraSocial(i)}
+                            className="shrink-0 px-3 rounded-lg border border-line text-muted hover:text-down hover:border-down/50 transition-colors"
+                            aria-label="Remove link"
+                          >
+                            ×
+                          </button>
+                        </div>
+                        {isCustom && (
+                          <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
+                            <span className="text-[10px] text-muted uppercase tracking-wide mr-1">Icon</span>
+                            {CUSTOM_SOCIAL_ICON_IDS.map((iconId) => (
+                              <button
+                                key={iconId}
+                                type="button"
+                                onClick={() => updateExtraSocial(i, { icon: iconId })}
+                                className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+                                  row.icon === iconId ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream hover:border-cream/40"
+                                }`}
+                                aria-label={`Use ${iconId} icon`}
+                              >
+                                <CustomSocialIcon id={iconId as CustomSocialIconId} size={13} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               <button

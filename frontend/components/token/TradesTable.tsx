@@ -7,6 +7,15 @@ import { useTradesHistory, TradeRow } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
+import { CopyIconButton } from "@/components/CopyableAddress";
+
+// Implied per-token price at the moment of this trade — derived from the
+// row's own amounts (ethAmount / tokenAmount), not a separate fetch. Burns
+// have no ETH leg, so there's no price to show for them.
+function tradePriceEth(t: TradeRow): number | null {
+  if (t.ethAmount === null || t.tokenAmount === 0) return null;
+  return t.ethAmount / t.tokenAmount;
+}
 
 const TYPE_STYLE: Record<string, string> = {
   buy: "text-green-lite",
@@ -21,7 +30,7 @@ function shortAddr(addr: string | null | undefined) {
 
 const PAGE_SIZE = 50;
 
-type SortKey = "type" | "wallet" | "tokenAmount" | "ethAmount" | "timestamp";
+type SortKey = "type" | "wallet" | "tokenAmount" | "price" | "ethAmount" | "timestamp";
 type SortDir = "asc" | "desc";
 
 function sortValue(t: TradeRow, key: SortKey): string | number {
@@ -29,6 +38,7 @@ function sortValue(t: TradeRow, key: SortKey): string | number {
     case "type": return t.type;
     case "wallet": return t.wallet?.toLowerCase() ?? "";
     case "tokenAmount": return t.tokenAmount;
+    case "price": return tradePriceEth(t) ?? -1;
     case "ethAmount": return t.ethAmount ?? -1;
     case "timestamp": return new Date(t.timestamp).getTime();
   }
@@ -158,6 +168,7 @@ export function TradesTable({
           <SortableHeader label="Type" sortKey="type" active={sortKey === "type"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label="Wallet" sortKey="wallet" active={sortKey === "wallet"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label={`${symbol} Amount`} sortKey="tokenAmount" active={sortKey === "tokenAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label="Price (ETH)" sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
           <SortableHeader label="ETH" sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
           <SortableHeader label="Time" sortKey="timestamp" active={sortKey === "timestamp"} dir={sortDir} onClick={handleSort} align="right" />
           <th className="py-2 text-right">Tx</th>
@@ -165,7 +176,7 @@ export function TradesTable({
       </thead>
       <tbody>
         {visibleTrades.length === 0 ? (
-          <tr><td colSpan={6} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
+          <tr><td colSpan={7} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
         ) : visibleTrades.map((t, i) => (
           <tr key={i} className="border-b border-line/50">
             <td className={`py-2 font-bold ${TYPE_STYLE[t.type]}`}>
@@ -187,10 +198,19 @@ export function TradesTable({
               {t.type === "burn" && t.source === "auto_claim" ? (
                 <span title={t.wallet}>FeeLocker</span>
               ) : (
-                shortAddr(t.wallet)
+                <span className="inline-flex items-center gap-1">
+                  {shortAddr(t.wallet)}
+                  {t.wallet && <CopyIconButton value={t.wallet} title="Copy wallet address" />}
+                </span>
               )}
             </td>
             <td className="py-2 text-right font-mono">{t.tokenAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+            <td className="py-2 text-right font-mono text-muted">
+              {(() => {
+                const p = tradePriceEth(t);
+                return p !== null ? (p < 0.001 ? p.toExponential(3) : p.toFixed(6)) : "—";
+              })()}
+            </td>
             <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
             <td className="py-2 text-right text-muted text-xs">{new Date(t.timestamp).toLocaleTimeString()}</td>
             <td className="py-2 text-right">

@@ -4,7 +4,10 @@ import { useMemo } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useReadContract, useReadContracts } from "wagmi";
 import { formatEther } from "viem";
+import { ArrowLeft } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
+import { useSubdomain } from "@/lib/subdomain-context";
+import { homeHref } from "@/lib/routes";
 import { erc20Abi, launchTokenAbi } from "@/config/abis";
 import { useToken } from "@/hooks/useToken";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
@@ -68,6 +71,7 @@ export default function TokenDetailPage() {
   if (!chainConfig) return notFound();
 
   const tokenAddress = params.address as `0x${string}`;
+  const subdomain = useSubdomain();
   const { data: token, isLoading, isError } = useToken(chainConfig, tokenAddress);
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chainConfig.wethAddress);
@@ -210,6 +214,12 @@ export default function TokenDetailPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
+        <a
+          href={homeHref(chainConfig.slug, subdomain)}
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-green transition-colors mb-4"
+        >
+          <ArrowLeft size={15} /> Back
+        </a>
         {isLoading && <TokenDetailSkeleton />}
         {isError && <p role="alert" className="text-red-400">Couldn't load this token.</p>}
 

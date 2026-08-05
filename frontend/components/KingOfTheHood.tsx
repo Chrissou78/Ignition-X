@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { Crown, MessageCircle, Lock } from "lucide-react";
+import { Crown, MessageCircle, Lock, Trophy, Droplet, BadgeCheck } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
@@ -30,16 +30,27 @@ function shortenAddress(addr: string) {
 /// Full-width "king of the hill" bar — the board's top slot, sitting above
 /// the token grid. Mirrors the mockup's .koth: big thumb, name+badge line,
 /// description, and a footer row of mcap / change / trades / lock status.
-export function KingOfTheHood({ chain, launch }: { chain: ChainUiConfig; launch: EnrichedLaunch }) {
+export function KingOfTheHood({
+  chain, launch, wethUsdPrice,
+}: {
+  chain: ChainUiConfig;
+  launch: EnrichedLaunch;
+  wethUsdPrice?: number;
+}) {
   const logoUrl = launch.launch_metadata?.logo_url;
   const bannerUrl = launch.launch_metadata?.banner_url;
   const description = launch.launch_metadata?.description;
+  const dexPaid = Boolean(launch.launch_metadata?.dex_paid);
   const up = launch.change24h != null && launch.change24h >= 0;
+  const athUsd = launch.athMcapEth > 0 && wethUsdPrice ? launch.athMcapEth * wethUsdPrice : null;
+  const volumeUsd = launch.totalVolumeWeth > 0 && wethUsdPrice ? launch.totalVolumeWeth * wethUsdPrice : null;
 
   return (
     <a
       href={`/${chain.slug}/token/${launch.token_address}`}
-      className="flex gap-4 items-center p-4 rounded-panel border border-gold/40 relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-goldGlow"
+      className={`flex gap-4 items-center p-4 rounded-panel border relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-goldGlow ${
+        launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-gold/40"
+      }`}
       style={{
         background: bannerUrl
           ? `linear-gradient(135deg, rgba(111,184,141,.20), rgba(102,169,131,.08)), linear-gradient(180deg, rgba(13,31,22,.88), rgba(5,19,12,.94)), url(${withProtocol(bannerUrl)}) center/cover`
@@ -84,6 +95,25 @@ export function KingOfTheHood({ chain, launch }: { chain: ChainUiConfig; launch:
             <span className="text-gold font-bold">{launch.bondingPct.toFixed(1)}% bonded</span>
           )}
         </div>
+        {(athUsd != null || volumeUsd != null || dexPaid) && (
+          <div className="flex items-center gap-3.5 flex-wrap text-[11.5px] text-muted mt-1.5">
+            {athUsd != null && (
+              <span className="inline-flex items-center gap-1" title="All-time high market cap">
+                <Trophy size={12} className="text-gold" /> {formatUsd(athUsd)} ATH
+              </span>
+            )}
+            {volumeUsd != null && (
+              <span className="inline-flex items-center gap-1" title="All-time trading volume">
+                <Droplet size={12} /> {formatUsd(volumeUsd)} volume
+              </span>
+            )}
+            {dexPaid && (
+              <span className="inline-flex items-center gap-1 text-green font-bold" title="Enhanced Token Info paid for on Dexscreener">
+                <BadgeCheck size={12} /> Dex Paid
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </a>
   );

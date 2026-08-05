@@ -3,6 +3,7 @@ import { Flame } from "lucide-react";
 import { useBurnHistory } from "@/hooks/useBurnHistory";
 import { ChainUiConfig } from "@/config/chains";
 import { SkeletonRows } from "@/components/ui/Skeleton";
+import { CopyIconButton } from "@/components/CopyableAddress";
 
 function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
 
@@ -25,7 +26,12 @@ export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; lau
         <tbody>
           {burns.map((b, i) => (
             <tr key={i} className="border-b border-line/50 last:border-0">
-              <td className="px-4 py-3 font-mono text-xs text-muted">{shortenAddress(b.burner)}</td>
+              <td className="px-4 py-3 font-mono text-xs text-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  {shortenAddress(b.burner)}
+                  {b.burner && <CopyIconButton value={b.burner} title="Copy wallet address" />}
+                </span>
+              </td>
               <td className="px-4 py-3 text-burn font-bold">
                 <span className="inline-flex items-center gap-1">
                   <Flame size={14} /> {b.amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}

@@ -12,6 +12,7 @@ const CHAIN_FEATURES: Record<string, string> = {
   leaderboard: "leaderboard",
   stake: "stake",
   launch: "launch",
+  rwa: "rwa",
 };
 
 const DEFAULT_CHAIN = "robinhood";
