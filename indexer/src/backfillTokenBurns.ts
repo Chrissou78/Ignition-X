@@ -26,6 +26,33 @@ import { erc20TransferEventAbi } from "./abis/events.js";
 const MAX_BLOCK_RANGE = 5000n;
 const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
 
+// The public Robinhood RPC 429s if getLogs chunks fire back-to-back with no
+// gap — confirmed live (ran out of retries mid-scan on a real backfill).
+// A fixed pace between chunks plus its own backoff-and-retry on 429
+// specifically (separate from viem's built-in retry, which already
+// exhausted itself before reaching here) keeps a many-chunk chain from
+// aborting entirely on the first rate-limit hit.
+const CHUNK_DELAY_MS = 400;
+const MAX_429_RETRIES = 6;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      const is429 = err?.code === 429 || err?.details === "Too Many Requests" || err?.cause?.code === 429;
+      if (!is429 || attempt >= MAX_429_RETRIES) throw err;
+      const backoffMs = 1000 * 2 ** attempt;
+      console.warn(`  rate-limited, retrying in ${backoffMs}ms (attempt ${attempt + 1}/${MAX_429_RETRIES})`);
+      await sleep(backoffMs);
+    }
+  }
+}
+
 async function backfillChain(cfg: (typeof chains)[number]) {
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
 
@@ -72,8 +99,11 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   let scanned = 0;
   for (let from = earliestLaunchBlock; from <= safeBlock; from += MAX_BLOCK_RANGE + 1n) {
     const to = from + MAX_BLOCK_RANGE < safeBlock ? from + MAX_BLOCK_RANGE : safeBlock;
-    const logs = await client.getLogs({ address: tokenAddresses, events: erc20TransferEventAbi, fromBlock: from, toBlock: to });
+    const logs = await withRateLimitRetry(() =>
+      client.getLogs({ address: tokenAddresses, events: erc20TransferEventAbi, fromBlock: from, toBlock: to })
+    );
     scanned += logs.length;
+    await sleep(CHUNK_DELAY_MS);
 
     for (const log of logs) {
       if (log.eventName !== "Transfer") continue;
@@ -85,7 +115,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
       const launchId = tokenToLaunchId.get(getAddress(log.address));
       if (!launchId) continue;
 
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await withRateLimitRetry(() => client.getBlock({ blockNumber: log.blockNumber! }));
       const isAutoClaimBurn = getAddress(fromAddr) === feeLockerAddress;
 
       const { error } = await supabase.from("token_burns").upsert(
