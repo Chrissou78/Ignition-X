@@ -945,7 +945,15 @@ export default function SwapPage() {
     // — without it, a 100% MAX on a native token here (e.g. ETH on Arbitrum
     // as the bridge's origin chain) left nothing for the origin-chain leg's
     // own gas, and the swap would fail to even broadcast.
-    if (pct === 100 && ccTokenIn.isNative) {
+    //
+    // @lifi/types' Token has no `isNative` field (unlike our own local
+    // TokenListItem) — LI.FI represents an EVM chain's native token via the
+    // zero address instead, so that's what's checked here. Only scoped to
+    // EVM: Solana/Sui have entirely different fee models this buffer
+    // wasn't designed for, and ccTokenIn can be either depending on
+    // fromChainId's chain type.
+    const isEvmNative = ccTokenIn.address === "0x0000000000000000000000000000000000000000";
+    if (pct === 100 && isEvmNative) {
       const buffer = parseUnits(NATIVE_GAS_BUFFER, ccTokenIn.decimals);
       amount = amount > buffer ? amount - buffer : 0n;
     }
