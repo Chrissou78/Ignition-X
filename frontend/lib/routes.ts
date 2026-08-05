@@ -36,6 +36,15 @@ export function homeHref(chainSlug: string, currentSubdomain: string): string {
   return `https://${ROOT_DOMAIN}${path}`;
 }
 
+// Docs is chain-agnostic content (how the whole app works, not one chain's
+// data) so it lives at the root domain's /docs, never under a chainSlug or
+// its own subdomain — same "am I already on the root domain" check as the
+// other helpers, just always pointing at the one fixed path.
+export function docsHref(currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+  return isOnRootDomain ? "/docs" : `https://${ROOT_DOMAIN}/docs`;
+}
+
 // Same shape as featureHref, but for a specific generated project's page
 // under the "launch" feature (launch.hoodxchange.com/<chainSlug>/<slug>) —
 // featureHref/homeHref only ever go down to "/<chainSlug>", nothing deeper.

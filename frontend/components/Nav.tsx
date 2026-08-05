@@ -9,7 +9,7 @@ import { getChainConfig } from "@/config/chains";
 import { MultiWalletButton } from "@/components/MultiWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
-import { homeHref } from "@/lib/routes";
+import { homeHref, docsHref } from "@/lib/routes";
 
 export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const { isConnected } = useAccount();
@@ -81,6 +81,9 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {subdomain !== "rwa" && (
         <FeatureLink feature="rwa" chainSlug={activeChainSlug} className="transition-colors hover:text-green">NFT/RWA</FeatureLink>
       )}
+      {/* Chain-agnostic — always the root domain's /docs, not a FeatureLink
+          (there's no chainSlug-scoped or subdomain version of it). */}
+      <a href={docsHref(subdomain)} className="transition-colors hover:text-green">Docs</a>
     </>
   );
 
