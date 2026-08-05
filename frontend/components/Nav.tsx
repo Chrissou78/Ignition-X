@@ -55,13 +55,6 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   // feature instead of it being a path segment.
   const navLinks = (
     <>
-      {/* Admin-only for the moment, same as Launch below — the nav entry
-          itself stays visible to everyone (so it isn't a secret the page
-          exists), the actual gate is the signed-message check on the RWA
-          page itself. See app/[chain]/rwa/page.tsx. */}
-      {subdomain !== "rwa" && (
-        <FeatureLink feature="rwa" chainSlug={activeChainSlug} className="transition-colors hover:text-green">RWA</FeatureLink>
-      )}
       {subdomain !== "swap" && (
         <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
       )}
@@ -79,6 +72,14 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       )}
       {subdomain !== "launch" && (
         <FeatureLink feature="launch" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Launch</FeatureLink>
+      )}
+      {/* Admin-only for the moment, same as Launch above — the nav entry
+          itself stays visible to everyone (so it isn't a secret the page
+          exists), the actual gate is the signed-message check on the RWA
+          page itself. See app/[chain]/rwa/page.tsx. Last in the list per
+          explicit request. */}
+      {subdomain !== "rwa" && (
+        <FeatureLink feature="rwa" chainSlug={activeChainSlug} className="transition-colors hover:text-green">NFT/RWA</FeatureLink>
       )}
     </>
   );

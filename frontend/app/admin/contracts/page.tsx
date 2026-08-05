@@ -577,12 +577,17 @@ export default function AdminContractsPage() {
   return (
     <PageChrome>
       <main className="max-w-6xl mx-auto px-4 pt-16 pb-16 space-y-6">
-        <div>
-          <h1 className="font-display font-black uppercase text-2xl">Ops: contracts &amp; fees</h1>
-          <p className="text-sm text-muted">
-            Live owner/config state for every platform contract. Edits are signed and broadcast from your own wallet — the
-            contracts&rsquo; onlyOwner checks are what actually enforce access, this page just keeps the UI itself admin-only.
-          </p>
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="font-display font-black uppercase text-2xl">Ops: contracts &amp; fees</h1>
+            <p className="text-sm text-muted">
+              Live owner/config state for every platform contract. Edits are signed and broadcast from your own wallet — the
+              contracts&rsquo; onlyOwner checks are what actually enforce access, this page just keeps the UI itself admin-only.
+            </p>
+          </div>
+          <a href="/admin" className="text-xs font-bold uppercase tracking-wide text-green hover:underline shrink-0">
+            ← Project fee diagnostics
+          </a>
         </div>
 
         {!address ? (

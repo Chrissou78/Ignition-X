@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { Gift, Sprout, Flame } from "lucide-react";
 import { zeroAddress, formatUnits } from "viem";
@@ -11,15 +12,44 @@ import { ChainUiConfig } from "@/config/chains";
 import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount, formatNumber } from "@/lib/format";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
+import { supabase } from "@/lib/supabase";
+
+// FeeLocker.getPositionStats()'s totalTokenBurned/burnCount only reflect
+// burns the FeeLocker CONTRACT ITSELF executed (auto_claim, always to
+// address(0)) — it has no visibility into a holder sending tokens straight
+// to the dead address (0x000...dEaD) on their own, which the indexer tracks
+// separately in token_burns with source="spontaneous" (see
+// indexer/src/indexer.ts's DEAD_ADDRESS check). Without this, "Total
+// burned"/"Burn events" undercounted real burns — confirmed live against
+// STAG's own token_burns rows.
+function useSpontaneousBurnTotals(launchId: number | undefined) {
+  return useQuery<{ amount: bigint; count: number }>({
+    queryKey: ["spontaneousBurnTotals", launchId],
+    enabled: launchId !== undefined,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("token_burns")
+        .select("amount")
+        .eq("launch_id", launchId as number)
+        .eq("source", "spontaneous");
+      if (error) throw error;
+      const rows = data ?? [];
+      return { amount: rows.reduce((sum, r) => sum + BigInt(r.amount), 0n), count: rows.length };
+    },
+  });
+}
 
 export function ClaimFeesPanel({
   chain,
+  launchId,
   positionId,
   tokenAddress,
   symbol,
   decimals = 18,
 }: {
   chain: ChainUiConfig;
+  launchId: number | undefined;
   positionId: bigint | number | undefined;
   tokenAddress: `0x${string}`;
   symbol: string;
@@ -110,6 +140,13 @@ export function ClaimFeesPanel({
       }
     : null;
 
+  const { data: spontaneousBurns } = useSpontaneousBurnTotals(launchId);
+  // Combined total = FeeLocker's own auto_claim counter + spontaneous
+  // dead-wallet burns the indexer tracked separately — see
+  // useSpontaneousBurnTotals above for why neither source alone is complete.
+  const combinedTotalBurned = (stats ? stats.totalTokenBurned : 0n) + (spontaneousBurns?.amount ?? 0n);
+  const combinedBurnCount = (stats ? stats.burnCount : 0) + (spontaneousBurns?.count ?? 0);
+
   // Real, on-chain-derived split — not the protocol's configured bps, but
   // how history has actually broken down so far (burn vs. staking vs.
   // platform), so the bar never shows a number the contract hasn't paid out.
@@ -172,8 +209,8 @@ export function ClaimFeesPanel({
       {claimSucceeded && <p className="text-xs text-green-lite mb-3">Distributed — stats above will update shortly.</p>}
 
       <div className="border-t border-line pt-4 grid grid-cols-2 gap-3 text-xs">
-        <Stat label="Total burned" value={`${formatTokenAmount(stats.totalTokenBurned, decimals)} ${symbol}`} />
-        <Stat label="Burn events" value={formatNumber(stats.burnCount)} />
+        <Stat label="Total burned" value={`${formatTokenAmount(combinedTotalBurned, decimals)} ${symbol}`} />
+        <Stat label="Burn events" value={formatNumber(combinedBurnCount)} />
         <Stat label="Total distributions" value={formatNumber(stats.claimCount)} />
         <Stat label={`To staking (${symbol})`} value={formatTokenAmount(stats.totalTokenClaimedToStaking, decimals)} />
         <Stat label="To staking (WETH)" value={formatTokenAmount(stats.totalWethClaimedToStaking, 18)} />

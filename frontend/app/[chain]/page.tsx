@@ -46,7 +46,7 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature?: st
   { icon: Landmark, title: "Cross-Chain Swap", desc: "Bridge and swap from any chain, straight into any token.", feature: "swap" },
   { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
   { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
-  { icon: Building2, title: "RWA", desc: "Tokenize real-world assets — coming soon." },
+  { icon: Building2, title: "NFT/RWA", desc: "Tokenize real-world assets — coming soon." },
 ];
 
 const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [

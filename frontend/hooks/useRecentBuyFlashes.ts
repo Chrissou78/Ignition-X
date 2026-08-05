@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { formatEther } from "viem";
 import { supabase } from "@/lib/supabase";
 import { LaunchListRow } from "@/lib/api";
 
@@ -8,17 +9,25 @@ import { LaunchListRow } from "@/lib/api";
 // brief highlight halo when a buy happens rather than each of up to 100
 // cards opening its own subscription.
 const FLASH_DURATION_MS = 2500;
+// Below this, bots/dust buys were triggering the halo non-stop on active
+// tokens — a real, noticeable "someone just bought" moment should mean a
+// few real dollars changed hands, not a $0.01 sniper-bot ping.
+const MIN_BUY_USD = 2;
 
 export function useRecentBuyFlashes(
   chainId: number | undefined,
   launches: Pick<LaunchListRow, "id" | "token_address">[] | undefined,
-  wethAddress: string | undefined
+  wethAddress: string | undefined,
+  wethUsdPrice: number | undefined
 ): Set<number> {
   const [flashing, setFlashing] = useState<Set<number>>(new Set());
   const timeoutsRef = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
     if (chainId === undefined || !launches || launches.length === 0 || !wethAddress) return;
+    // No known ETH/USD rate yet — fail closed (no flash) rather than flash
+    // on every buy regardless of size, which would defeat the threshold.
+    if (!wethUsdPrice) return;
 
     // Uniswap orders a pool's tokens by raw address — same trick used
     // throughout this codebase to tell which side of a swap is WETH
@@ -41,6 +50,13 @@ export function useRecentBuyFlashes(
           // Negative project-token delta = pool sent tokens to the trader = buy.
           const tokenAmountRaw = BigInt(projectTokenIsToken0 ? row.amount0 : row.amount1);
           if (tokenAmountRaw >= 0n) return; // a sell — only buys get the flash
+
+          // The WETH-side delta is on the other field — its magnitude is
+          // what the trader actually paid, in ETH terms, for this buy.
+          const wethAmountRaw = BigInt(projectTokenIsToken0 ? row.amount1 : row.amount0);
+          const wethAmountAbs = wethAmountRaw < 0n ? -wethAmountRaw : wethAmountRaw;
+          const buyUsd = Number(formatEther(wethAmountAbs)) * wethUsdPrice;
+          if (buyUsd < MIN_BUY_USD) return;
 
           const launchId = row.launch_id;
           setFlashing((prev) => {
@@ -73,7 +89,7 @@ export function useRecentBuyFlashes(
       timeoutsRef.current.forEach((t) => clearTimeout(t));
       timeoutsRef.current.clear();
     };
-  }, [chainId, launches, wethAddress]);
+  }, [chainId, launches, wethAddress, wethUsdPrice]);
 
   return flashing;
 }

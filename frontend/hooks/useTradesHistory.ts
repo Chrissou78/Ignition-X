@@ -18,12 +18,15 @@ export interface TradeRow {
 
 // PostgREST's own per-request row cap (Supabase's default db-max-rows).
 const PAGE_SIZE = 1000;
-// Same tradeoff as lib/api.ts's SWAP_FETCH_CAP: bounds the worst case
-// (a token with an enormous trade count) instead of paginating through
-// every trade it's ever had. The first page below is what actually
-// determines how fast the table shows *something* — this cap only limits
-// how much history keeps loading in the background afterward.
-const FETCH_CAP = 5000;
+// A genuine safety ceiling, not a practical one — this used to be 5000,
+// which silently truncated history for any real token past that count
+// (confirmed live: STAG had 63,663 swap rows, BRACKETS 35,224 — both far
+// past it, both missing ~90% of their trade history with zero indication
+// anything was cut off). The loop below already fetches in cheap 1000-row
+// pages in the background after the fast first page, so there's no reason
+// to stop early for anything short of a truly pathological trade count;
+// this just stops an infinite loop if something is badly wrong.
+const FETCH_CAP = 200_000;
 // Small enough to come back near-instantly, big enough to fill more than
 // one page of the visible table right away.
 const FIRST_PAGE_SIZE = 200;

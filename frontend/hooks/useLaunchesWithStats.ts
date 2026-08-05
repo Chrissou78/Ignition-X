@@ -187,7 +187,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   // ending updates this on its own ~2.5s cadence per launch, and re-running
   // the whole enriched computation (market caps, trending score maxima
   // across every launch, etc.) on every flash tick would be wasteful.
-  const flashingIds = useRecentBuyFlashes(chainId, launches, chain?.wethAddress);
+  const flashingIds = useRecentBuyFlashes(chainId, launches, chain?.wethAddress, wethUsdPrice);
   const enrichedWithFlash = useMemo(() => {
     if (flashingIds.size === 0) return enriched;
     return enriched.map((l) => (flashingIds.has(l.id) ? { ...l, isFlashing: true } : l));

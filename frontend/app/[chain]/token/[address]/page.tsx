@@ -283,6 +283,7 @@ export default function TokenDetailPage() {
                     parameters. No creator gating needed here anymore. */}
                 <ClaimFeesPanel
                   chain={chainConfig}
+                  launchId={token.id}
                   positionId={token.position_id ? BigInt(token.position_id) : undefined}
                   tokenAddress={tokenAddress}
                   symbol={token.symbol}

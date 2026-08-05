@@ -148,7 +148,16 @@ export default function AdminPage() {
   return (
     <PageChrome>
       <main className="max-w-5xl mx-auto px-4 pt-16 pb-16 space-y-6">
-        <h1 className="font-display font-black uppercase text-2xl">Ops: project fee diagnostics</h1>
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <h1 className="font-display font-black uppercase text-2xl">Ops: project fee diagnostics</h1>
+          {/* This page only ever covered per-project fee diagnostics/claiming.
+              Contract owner state, setters, renounce-ownership, and platform
+              fee-wallet balances all live at a separate URL — link both ways
+              so neither reads as a dead end. */}
+          <a href="/admin/contracts" className="text-xs font-bold uppercase tracking-wide text-green hover:underline">
+            Contracts &amp; fee wallets →
+          </a>
+        </div>
 
         {!address ? (
           <Panel><ConnectWalletButton size="lg" /></Panel>

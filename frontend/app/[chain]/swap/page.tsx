@@ -720,7 +720,23 @@ export default function SwapPage() {
   // are attempted for non-LI.FI same-chain actions (wrap/approve/swap) —
   // LI.FI cross-chain quotes deliberately span two different chains, so
   // this check only applies to those three.
-  const wrongNetwork = Boolean(address && chainConfig && connectedChainId !== undefined && connectedChainId !== chainConfig.chainId);
+  //
+  // `!useLifi && !lifiQuote.executing` is load-bearing, not decorative:
+  // without it, this flipped true the instant LI.FI's own executeRoute()
+  // switched the wallet onto the ORIGIN chain (e.g. Arbitrum) mid cross-
+  // chain swap — chainConfig.chainId is always this page's Robinhood chain,
+  // so from this check's point of view that looked identical to "wrong
+  // network" and fired handleSwitchNetwork() below, fighting LI.FI's own
+  // in-flight switchChain call for the exact same connector. Two concurrent
+  // switchChain calls against one connector is exactly what produced the
+  // live "connector (id: 4663) does not match the connection's chain (id:
+  // 42161)" wagmi error — confirmed via a targeted investigation, not
+  // guessed. lifiQuote.executing is included too so this stays disarmed for
+  // the brief window right as a bridge leg lands and the flow drops back to
+  // same-chain mode (useLifi flips false slightly before executing does).
+  const wrongNetwork = Boolean(
+    address && chainConfig && connectedChainId !== undefined && connectedChainId !== chainConfig.chainId && !useLifi && !lifiQuote.executing
+  );
   const handleSwitchNetwork = async () => {
     if (!chainConfig) return;
     try {
@@ -924,7 +940,15 @@ export default function SwapPage() {
   const ccTokenInBalance = ccTokenIn ? ccFromBalances[balanceKey(ccTokenIn.address)] ?? 0n : 0n;
   const setCcPercentAmount = (pct: number) => {
     if (!ccTokenIn || ccTokenInBalance === 0n) return;
-    const amount = (ccTokenInBalance * BigInt(pct)) / 100n;
+    let amount = (ccTokenInBalance * BigInt(pct)) / 100n;
+    // Same reservation as the same-chain MAX handler above (setPercentAmount)
+    // — without it, a 100% MAX on a native token here (e.g. ETH on Arbitrum
+    // as the bridge's origin chain) left nothing for the origin-chain leg's
+    // own gas, and the swap would fail to even broadcast.
+    if (pct === 100 && ccTokenIn.isNative) {
+      const buffer = parseUnits(NATIVE_GAS_BUFFER, ccTokenIn.decimals);
+      amount = amount > buffer ? amount - buffer : 0n;
+    }
     setCcAmountIn(formatInputAmount(amount, ccTokenIn.decimals, 8));
     lifiQuote.reset();
   };
