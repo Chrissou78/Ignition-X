@@ -98,11 +98,17 @@ function parseFieldValue(kind: FieldKind, raw: string): bigint | `0x${string}` {
       return parseEther(raw.trim());
     case "seconds":
     case "raw":
+    case "bps":
       return BigInt(raw.trim());
     case "address":
       return raw.trim() as `0x${string}`;
+    default: {
+      const _exhaustive: never = kind;
+      throw new Error(`Unsupported field kind: ${String(_exhaustive)}`);
+    }
   }
 }
+
 
 function displayValueToInputDefault(displayValue: string, kind: FieldKind): string {
   if (kind === "eth") return displayValue.replace(/\s*ETH$/, "");

@@ -26,14 +26,15 @@ import { erc20TransferEventAbi } from "./abis/events.js";
 const MAX_BLOCK_RANGE = 5000n;
 const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
 
-// The public Robinhood RPC 429s if getLogs chunks fire back-to-back with no
-// gap — confirmed live (ran out of retries mid-scan on a real backfill).
-// A fixed pace between chunks plus its own backoff-and-retry on 429
-// specifically (separate from viem's built-in retry, which already
-// exhausted itself before reaching here) keeps a many-chunk chain from
-// aborting entirely on the first rate-limit hit.
-const CHUNK_DELAY_MS = 400;
-const MAX_429_RETRIES = 6;
+// The public Robinhood RPC 429s hard on a bulk historical scan — confirmed
+// live twice: first a run that fully exhausted viem's own built-in retry
+// (fixed by adding withRateLimitRetry below), then a second run that still
+// spent most of its time retrying at only 400ms between chunks. A much
+// bigger fixed gap between requests (proactive pacing) cuts down on how
+// often the reactive 429 backoff below even needs to kick in, rather than
+// relying on it alone.
+const CHUNK_DELAY_MS = 1500;
+const MAX_429_RETRIES = 8;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
