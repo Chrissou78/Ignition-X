@@ -118,6 +118,21 @@ export const stakingPoolEventsAbi = [
       { name: "unlockAt", type: "uint64", indexed: false },
     ],
   },
+  // Fired every time FeeLocker's staking-side split lands in the pool
+  // (collectAndDistribute -> StakingPool.notifyReward) — the only source of
+  // real reward inflow this contract has. Tracked so a trailing-window APY
+  // can be computed from actual historical reward flow instead of a single
+  // instantaneous on-chain snapshot (see indexer.ts section 5 and
+  // migrations/2026-08-06-staking-reward-events.sql).
+  {
+    type: "event",
+    name: "RewardNotified",
+    inputs: [
+      { name: "wethAmount", type: "uint256", indexed: false },
+      { name: "tokenToRewards", type: "uint256", indexed: false },
+      { name: "tokenToBonusReserve", type: "uint256", indexed: false },
+    ],
+  },
 ] as const;
 
 export const erc20TransferEventAbi = [

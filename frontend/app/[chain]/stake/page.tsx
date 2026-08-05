@@ -72,7 +72,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(l.id) && (
-                      <StakingPanel chain={chainConfig} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} onChange={refetch} />
+                      <StakingPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}
@@ -117,7 +117,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(h.launch_id) && (
-                      <StakingPanel chain={chainConfig} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} onChange={refetch} />
+                      <StakingPanel chain={chainConfig} launchId={h.launch_id} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}

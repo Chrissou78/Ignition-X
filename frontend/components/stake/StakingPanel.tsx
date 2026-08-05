@@ -10,15 +10,22 @@ import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount } from "@/lib/format";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { useStakingRewardHistory } from "@/hooks/useStakingRewardHistory";
 
 export function StakingPanel({
   chain,
+  launchId,
   tokenAddress,
   symbol,
   decimals = 18,
   onChange,
 }: {
   chain: ChainUiConfig;
+  // Used only to look up real reward history for the APY estimate below —
+  // everything else in this panel reads live on-chain state and never
+  // needed a launch id before.
+  launchId: number | string;
   tokenAddress: `0x${string}`;
   symbol: string;
   decimals?: number;
@@ -89,6 +96,46 @@ export function StakingPanel({
     if (!locks || lockHead === undefined) return [];
     return (locks as { amount: bigint; unlockAt: bigint }[]).slice(Number(lockHead));
   }, [locks, lockHead]);
+
+  // --- APY estimate ---
+  // Real reward inflow over a trailing (up to) 30-day window, annualized
+  // against the pool's current total staked value — not a single
+  // instantaneous on-chain snapshot, which can't express a rate at all.
+  const { data: totalStakedRaw } = useReadContract({
+    address: poolAddress as `0x${string}`,
+    abi: stakingPoolAbi,
+    functionName: "totalStaked",
+    chainId: chain.chainId,
+    query: { enabled: hasPool },
+  });
+  const totalStaked = (totalStakedRaw as bigint) ?? 0n;
+
+  const { data: prices } = useTokenPrices(
+    hasPool
+      ? [
+          { address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
+          { address: tokenAddress, decimals, symbol, isNative: false, name: symbol } as any,
+        ]
+      : []
+  );
+  const wethUsdPrice = prices?.[chain.wethAddress.toLowerCase()];
+  const tokenUsdPrice = prices?.[tokenAddress.toLowerCase()];
+
+  const { data: rewardHistory } = useStakingRewardHistory(hasPool ? Number(launchId) : undefined, decimals);
+
+  const apy = useMemo(() => {
+    if (!rewardHistory || !wethUsdPrice || !tokenUsdPrice) return null;
+    const totalStakedTokens = Number(formatUnits(totalStaked, decimals));
+    const totalStakedUsd = totalStakedTokens * tokenUsdPrice;
+    if (totalStakedUsd <= 0) return null;
+
+    const rewardUsdOverWindow = rewardHistory.totalWeth * wethUsdPrice + rewardHistory.totalTokenRewards * tokenUsdPrice;
+    const annualizedRewardUsd = rewardUsdOverWindow * (365 / rewardHistory.windowDays);
+    return {
+      pct: (annualizedRewardUsd / totalStakedUsd) * 100,
+      windowDays: rewardHistory.windowDays,
+    };
+  }, [rewardHistory, wethUsdPrice, tokenUsdPrice, totalStaked, decimals]);
 
   // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
   const { data: walletBalance, refetch: refetchWalletBalance } = useReadContract({
@@ -312,6 +359,24 @@ export function StakingPanel({
 
   return (
     <Panel className="mt-3 space-y-4">
+      {apy !== null && (
+        <div className="border border-gold/40 bg-gold/[0.06] rounded-lg px-3 py-2 flex items-center justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-wide text-gold-lite font-bold">Estimated APY</div>
+            <div className="text-[10px] text-muted">
+              Annualized from {apy.windowDays < 1.5 ? "under a day" : `${Math.round(apy.windowDays)} day${Math.round(apy.windowDays) === 1 ? "" : "s"}`} of real reward history
+              {apy.windowDays < 7 && " — low-confidence, still early"}
+            </div>
+          </div>
+          <div className="text-xl font-black text-gold font-mono">{apy.pct.toFixed(1)}%</div>
+        </div>
+      )}
+      {apy === null && totalStaked > 0n && (
+        <p className="text-[11px] text-muted">
+          APY estimate not available yet — needs at least one reward distribution to this pool to calculate a rate.
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-3 text-xs">
         <Stat label="Staked" value={`${formatTokenAmount(staked, decimals)} ${symbol}`} />
         <Stat label="Available to unstake" value={`${formatTokenAmount(free, decimals)} ${symbol}`} />

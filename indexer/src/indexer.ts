@@ -478,6 +478,31 @@ async function indexChain(cfg: (typeof chains)[number]) {
         const launchId = stakingPoolToLaunchId.get(getAddress(log.address));
         if (!launchId) continue;
 
+        if (log.eventName === "RewardNotified") {
+          // Real reward-inflow history — feeds the stake page's trailing-
+          // window APY (see migrations/2026-08-06-staking-reward-events.sql),
+          // not the per-wallet staked-balance ledger below.
+          const { wethAmount, tokenToRewards, tokenToBonusReserve } = log.args as any;
+          const block = await client.getBlock({ blockNumber: log.blockNumber! });
+          const { error: rewardError } = await supabase.from("staking_reward_events").upsert(
+            {
+              chain_id: chainRow.id,
+              launch_id: launchId,
+              staking_pool_address: getAddress(log.address),
+              weth_amount: (wethAmount as bigint).toString(),
+              token_to_rewards: (tokenToRewards as bigint).toString(),
+              token_to_bonus_reserve: (tokenToBonusReserve as bigint).toString(),
+              tx_hash: log.transactionHash!,
+              log_index: log.logIndex!,
+              block_number: log.blockNumber!.toString(),
+              timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+            },
+            { onConflict: "tx_hash,log_index" }
+          );
+          if (rewardError) console.error(`[${cfg.slug}] staking_reward_events upsert error:`, rewardError);
+          continue;
+        }
+
         let user: string;
         let delta: bigint;
         if (log.eventName === "Staked") {
