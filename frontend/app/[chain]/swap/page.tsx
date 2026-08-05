@@ -1159,6 +1159,15 @@ export default function SwapPage() {
                   <p className="text-xs text-amber-400 mt-2">Connect your wallet to continue.</p>
                 )
               )}
+              {lifiQuote.amountTooLow && (
+                // LI.FI has no static per-token/chain minimum to look up ahead
+                // of time (see useLifiQuote.ts's looksLikeAmountTooLow) — this
+                // only fires once an actual quote attempt fails in a way that
+                // looks like the amount itself was the problem.
+                <p className="text-xs text-amber-400 mt-2">
+                  This amount looks too small for LI.FI to find a route on this token/chain — try increasing it.
+                </p>
+              )}
             </div>
           ) : (
             <div className="border border-line rounded-xl p-3 mb-3 bg-bg/60">
@@ -1196,6 +1205,11 @@ export default function SwapPage() {
                   MAX
                 </button>
               </div>
+              {useLifi && lifiQuote.amountTooLow && (
+                <p className="text-xs text-amber-400 mt-2">
+                  This amount looks too small for LI.FI to find a route on this token/chain — try increasing it.
+                </p>
+              )}
             </div>
           )}
 

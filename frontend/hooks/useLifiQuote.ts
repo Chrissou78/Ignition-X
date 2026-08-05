@@ -47,8 +47,29 @@ export interface LifiQuoteParams {
   slippage?: number; // 0.03 = 3%
 }
 
+// LI.FI doesn't expose a static "minimum amount" per token/chain — the real
+// minimum is per-bridge-path and dynamic (gas costs, liquidity), and the
+// numbers in a failed quote's error detail are sometimes denominated in an
+// intermediate swap token rather than the actual "from" token (confirmed
+// live: a 1-wei ETH quote's filteredOut reasons cited wildly different
+// "Transferred amount" figures for the same input, one per bridge's own
+// intermediate token). Rather than parse and display a number that could
+// silently be wrong, this only detects the *shape* of an amount-too-low
+// failure and surfaces a qualitative warning — see swap/page.tsx.
+function looksLikeAmountTooLow(err: any): boolean {
+  const httpErr = err?.cause?.responseBody ? err.cause : err?.responseBody ? err : null;
+  const unavailable = httpErr?.responseBody?.errors;
+  if (!unavailable) return false;
+  const reasons: string[] = [
+    ...(unavailable.filteredOut ?? []).map((r: any) => r?.reason ?? ""),
+    ...(unavailable.failed ?? []).flatMap((f: any) => Object.values(f?.subpaths ?? {}).flat()).map((t: any) => t?.message ?? t?.code ?? ""),
+  ];
+  return reasons.some((r) => /acceptable range|fees? higher than|amount.*too low|negative resulting/i.test(r));
+}
+
 export function useLifiQuote() {
   const [quote, setQuote] = useState<LiFiStep | null>(null);
+  const [amountTooLow, setAmountTooLow] = useState(false);
   // The sender address the CURRENT quote was actually fetched for — kept
   // separate from whatever wallet happens to be connected right now.
   // LI.FI's Solana execution path resolves its signer dynamically, by
@@ -79,6 +100,7 @@ export function useLifiQuote() {
     setLoading(true);
     setError(null);
     setQuoteRoute(null);
+    setAmountTooLow(false);
     try {
       const step = await getQuote(lifi, {
         fromChain: p.fromChainId,
@@ -112,11 +134,15 @@ export function useLifiQuote() {
         setQuoteRoute(best);
         setQuoteFromAddress(p.fromAddress);
         return displayStep;
-      } catch {
+      } catch (routesErr: any) {
         const msg = e?.message ?? "Failed to fetch cross-chain quote";
         setError(msg);
         setQuote(null);
         setQuoteFromAddress(null);
+        // getRoutes' error is the one more likely to carry the full
+        // unavailableRoutes detail (that's the /routes endpoint's actual
+        // response shape) — check both, since either could have it.
+        setAmountTooLow(looksLikeAmountTooLow(routesErr) || looksLikeAmountTooLow(e));
         throw e;
       }
     } finally {
@@ -207,6 +233,7 @@ export function useLifiQuote() {
     setQuoteFromAddress(null);
     setRoute(null);
     setError(null);
+    setAmountTooLow(false);
   }, []);
 
   return {
@@ -222,6 +249,10 @@ export function useLifiQuote() {
     loading,
     executing,
     error,
+    // True when the last fetchQuote failure looked like "amount too small
+    // for any available route" — see looksLikeAmountTooLow's comment for
+    // why this is a qualitative flag, not a precise minimum figure.
+    amountTooLow,
     getSupportedChains,
     fetchQuote,
     executeQuote,
