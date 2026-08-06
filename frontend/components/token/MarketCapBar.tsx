@@ -1,5 +1,5 @@
 import { GraduationCap } from "lucide-react";
-import { bondingPercent, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
+import { bondingPercent, tokensRemainingToGraduation, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
 
 export function MarketCapBar({
   marketCapUsd,
@@ -12,6 +12,7 @@ export function MarketCapBar({
 }) {
   const pct = ethCollected !== null ? bondingPercent(ethCollected) : 0;
   const graduated = ethCollected !== null && ethCollected >= GRADUATION_ETH_THRESHOLD;
+  const tokensRemaining = ethCollected !== null && !graduated ? tokensRemainingToGraduation(ethCollected) : 0;
 
   return (
     <div className="mb-6 rounded-panel border border-gold/28 bg-grad-panel p-4">
@@ -43,6 +44,11 @@ export function MarketCapBar({
         </span>
         {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
       </div>
+      {!graduated && tokensRemaining > 0 && (
+        <div className="text-xs text-muted mt-1 text-right">
+          {tokensRemaining.toLocaleString(undefined, { maximumFractionDigits: 0 })} {symbol} left to sell before graduation
+        </div>
+      )}
     </div>
   );
 }

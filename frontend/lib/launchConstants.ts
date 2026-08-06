@@ -20,14 +20,6 @@ export const GRADUATION_MARKET_CAP_ETH = 21;
 // single-trade wicks.
 export const DUST_TRADE_ETH_THRESHOLD = 0.00001;
 
-// Bonding % is defined directly off ETH collected, not tick position — this
-// guarantees it hits exactly 100% at GRADUATION_ETH_THRESHOLD by definition,
-// regardless of where the tick bounds happen to sit.
-export function bondingPercent(ethCollected: number): number {
-  const pct = (ethCollected / GRADUATION_ETH_THRESHOLD) * 100;
-  return Math.min(Math.max(pct, 0), 100);
-}
-
 export function initialMarketCapWeth(projectTokenIsToken0: boolean): number {
   const initialTick = projectTokenIsToken0 ? TICK_LOWER_BELOW : TICK_UPPER_ABOVE;
   return tickToPrice(initialTick, projectTokenIsToken0) * PROJECT_SUPPLY;
@@ -65,4 +57,31 @@ export function previewTokensOut(ethIn: number, projectTokenIsToken0: boolean): 
   const invSqrtPNew = 1 / sqrtPb + ethIn / L;
   const sqrtPNew = Math.max(1 / invSqrtPNew, sqrtPa);
   return L * (sqrtPb - sqrtPNew);
+}
+
+// Bonding % is defined off TOKENS SOLD, not raw ETH collected. The curve is
+// a concentrated-liquidity Uniswap V3 position, so it's convex: most of the
+// PROJECT_SUPPLY sells cheaply in the first ETH or two, then price rises
+// steeply for the last, thin slice near the tick boundary. A linear
+// ethCollected/GRADUATION_ETH_THRESHOLD version of this used to make a token
+// that's 76% sold-through (95% of the way to the ~80%-sold terminal point)
+// display as only 81% — technically consistent with ETH-in, but a worse
+// proxy for "how close is this to graduating" than tokens-sold is. Both
+// previewTokensOut branches are mirror images of each other (verified to
+// agree exactly), so which one we call here doesn't matter —
+// projectTokenIsToken0 isn't needed just for this ratio.
+const TERMINAL_TOKENS_SOLD = previewTokensOut(GRADUATION_ETH_THRESHOLD, true);
+
+export function bondingPercent(ethCollected: number): number {
+  const tokensSold = previewTokensOut(Math.min(ethCollected, GRADUATION_ETH_THRESHOLD), true);
+  const pct = (tokensSold / TERMINAL_TOKENS_SOLD) * 100;
+  return Math.min(Math.max(pct, 0), 100);
+}
+
+// Tokens still left to sell before the curve hits its graduation point (not
+// the same as "tokens left in PROJECT_SUPPLY" — ~20% of supply is never
+// sold on the curve at all, it seeds the post-graduation LP directly).
+export function tokensRemainingToGraduation(ethCollected: number): number {
+  const tokensSold = previewTokensOut(Math.min(ethCollected, GRADUATION_ETH_THRESHOLD), true);
+  return Math.max(0, TERMINAL_TOKENS_SOLD - tokensSold);
 }
