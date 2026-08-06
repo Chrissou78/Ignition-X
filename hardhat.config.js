@@ -91,5 +91,20 @@ export default defineConfig({
         },
       },
     },
+    // Was missing entirely — hardhat-verify has no idea chain 46630 exists
+    // without this, so `npx hardhat verify --network robinhoodTestnet`
+    // always fell through to Sourcify only ("network ... is not supported"
+    // from both Etherscan and Blockscout verifiers). URL matches
+    // indexer/src/config/chains.ts's own explorerUrl for this chain.
+    46630: {
+      name: "Robinhood Chain Testnet",
+      blockExplorers: {
+        blockscout: {
+          name: "Robinhood Chain Testnet Explorer",
+          url: "https://explorer.testnet.chain.robinhood.com",
+          apiUrl: "https://explorer.testnet.chain.robinhood.com/api",
+        },
+      },
+    },
   },
 });

@@ -26,5 +26,9 @@
     "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "swapRouter": "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
     "stakingPoolFactory": "0x6f889405e0865F47B6EC6782777B0C1d0bE5CCff"
+  },
+  "HoodXchangeNFTDeploy": {
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
   }
 }
