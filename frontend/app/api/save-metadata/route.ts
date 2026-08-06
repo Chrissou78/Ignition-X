@@ -45,6 +45,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
   }
 
+  // `chainId` here is the EVM chain id (e.g. 4663) — launch_metadata.chain_id
+  // is a FK to chains.id, the table's own internal row id (e.g. 2), a
+  // DIFFERENT number. This route always used the raw EVM chainId directly
+  // in the upsert below, which would violate that FK constraint on every
+  // call — it just never actually got called from anywhere in the UI until
+  // EditMetadataPanel, so the bug sat dormant. Every other caller of this
+  // pattern elsewhere in the app (e.g. lib/api.ts's saveLaunchMetadata)
+  // resolves this same way before ever touching launch_metadata.
+  const { data: chainRow } = await supabaseAdmin.from("chains").select("id").eq("slug", chainConfig.slug).single();
+  if (!chainRow) {
+    return NextResponse.json({ error: "Chain not found in database" }, { status: 500 });
+  }
+  const dbChainId = chainRow.id;
+
   const publicClient = createPublicClient({
     chain: toViemChain(chainConfig),
     transport: http(chainConfig.rpcUrl),
@@ -159,7 +173,7 @@ export async function POST(req: NextRequest) {
     .from("launch_metadata")
     .upsert(
       {
-        chain_id: chainId,
+        chain_id: dbChainId,
         // Must match launches.token_address exactly (case-sensitive FK) —
         // that column stores the checksummed address (via viem's
         // getAddress() in the indexer), so lowercasing — or trusting
