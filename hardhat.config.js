@@ -19,6 +19,14 @@ export default defineConfig({
             settings: {
               optimizer: { enabled: true, runs: 200 },
               viaIR: true,
+              // OpenZeppelin 5.6.1's Strings.sol (pulled in by ERC721Upgradeable,
+              // used by the new NFT launchpad contracts) now depends on
+              // Bytes.sol, which uses the `mcopy` opcode — only valid from the
+              // Cancun hardfork onward. Cancun activated on Ethereum mainnet in
+              // March 2024; any EVM chain deployed since then (including
+              // Robinhood Chain) should support it. This doesn't change any
+              // already-deployed bytecode, only future compiles/deploys.
+              evmVersion: "cancun",
             },
           },
           {
@@ -36,6 +44,14 @@ export default defineConfig({
             settings: {
               optimizer: { enabled: true, runs: 200 },
               viaIR: true,
+              // OpenZeppelin 5.6.1's Strings.sol (pulled in by ERC721Upgradeable,
+              // used by the new NFT launchpad contracts) now depends on
+              // Bytes.sol, which uses the `mcopy` opcode — only valid from the
+              // Cancun hardfork onward. Cancun activated on Ethereum mainnet in
+              // March 2024; any EVM chain deployed since then (including
+              // Robinhood Chain) should support it. This doesn't change any
+              // already-deployed bytecode, only future compiles/deploys.
+              evmVersion: "cancun",
             },
           },
           {

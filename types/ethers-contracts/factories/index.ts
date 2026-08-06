@@ -2,6 +2,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export * as feeLockerSol from './FeeLocker.sol/index.js';
+export * as launchNftSol from './LaunchNFT.sol/index.js';
 export * as liquidityFeeRouterSol from './LiquidityFeeRouter.sol/index.js';
 export * as platformFeeRouterV2Sol from './PlatformFeeRouterV2.sol/index.js';
 export * as stakingPoolSol from './StakingPool.sol/index.js';
@@ -10,5 +11,7 @@ export * as mocks from './mocks/index.js';
 export * as test from './test/index.js';
 export { DisperseFee__factory } from './DisperseFee__factory.js';
 export { LaunchFactory__factory } from './LaunchFactory__factory.js';
+export { LaunchNFTFactory__factory } from './LaunchNFTFactory__factory.js';
 export { LaunchToken__factory } from './LaunchToken__factory.js';
+export { NFTMarketplace__factory } from './NFTMarketplace__factory.js';
 export { StakingPoolFactory__factory } from './StakingPoolFactory__factory.js';
