@@ -19,6 +19,7 @@ const SECTIONS = [
   { id: "stake", label: "Staking & rewards" },
   { id: "leaderboard", label: "King of the Hood & leaderboard" },
   { id: "fees", label: "Where fees go" },
+  { id: "calculator", label: "Profit calculator" },
   { id: "rwa", label: "NFT/RWA" },
   { id: "faq", label: "FAQ" },
 ];
@@ -219,6 +220,16 @@ export default function DocsPage() {
                 Fee distribution isn&rsquo;t manual — anyone can trigger it early via the &ldquo;Claim fees now&rdquo; button on a
                 token&rsquo;s page (it&rsquo;s permissionless on-chain), or it happens automatically on a scheduled interval
                 either way.
+              </p>
+            </Section>
+
+            <Section id="calculator" title="Profit calculator">
+              <p className="text-muted">
+                Available on every chain&rsquo;s main page (&ldquo;Profit Calculator&rdquo; tile) — pick a token, enter an ETH
+                amount, and see the estimated tokens you&rsquo;d receive today plus a projected value at any market cap you
+                choose (defaults to that token&rsquo;s graduation market cap, but you can drag past it). Pre-graduation output
+                is exact bonding-curve math; everything else — future market cap, staking yield — is a projection, not a
+                promise. Purely informational, not financial advice.
               </p>
             </Section>
 

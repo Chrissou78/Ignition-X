@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2 } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -46,6 +46,9 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature?: st
   { icon: Landmark, title: "Cross-Chain Swap", desc: "Bridge and swap from any chain, straight into any token.", feature: "swap" },
   { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
   { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
+  // Not a real CHAIN_FEATURES entry (no subdomain) — same "board" treatment
+  // below, hardcoded to a plain chain-scoped path instead of featureHref.
+  { icon: Calculator, title: "Profit Calculator", desc: "Simulate your returns before you buy.", feature: "calculator" },
   { icon: Building2, title: "NFT/RWA", desc: "Tokenize real-world assets — coming soon." },
 ];
 
@@ -234,7 +237,12 @@ export default function ChainListingPage() {
                     </div>
                   );
                 }
-                const href = v.feature === "board" ? "#board" : featureHref(v.feature, chainConfig.slug, subdomain);
+                const href =
+                  v.feature === "board"
+                    ? "#board"
+                    : v.feature === "calculator"
+                    ? `/${chainConfig.slug}/calculator`
+                    : featureHref(v.feature, chainConfig.slug, subdomain);
                 return (
                   <a
                     key={v.title}
