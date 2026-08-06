@@ -25,6 +25,7 @@ import { ChartStatsRow } from "@/components/token/ChartStatsRow";
 import { TopHoldersMini } from "@/components/token/TopHoldersMini";
 import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
+import { EditMetadataPanel } from "@/components/token/EditMetadataPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -72,7 +73,7 @@ export default function TokenDetailPage() {
 
   const tokenAddress = params.address as `0x${string}`;
   const subdomain = useSubdomain();
-  const { data: token, isLoading, isError } = useToken(chainConfig, tokenAddress);
+  const { data: token, isLoading, isError, refetch: refetchToken } = useToken(chainConfig, tokenAddress);
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chainConfig.wethAddress);
 
@@ -240,6 +241,17 @@ export default function TokenDetailPage() {
               metadataLoading={infoLoading}
               dexPaid={dexPaid}
             />
+            {onChainInfo && (
+              <div className="mb-6 -mt-4">
+                <EditMetadataPanel
+                  chain={chainConfig}
+                  tokenAddress={token.token_address as `0x${string}`}
+                  deployer={onChainInfo.deployer as `0x${string}`}
+                  existing={token?.launch_metadata ?? null}
+                  onSaved={() => refetchToken()}
+                />
+              </div>
+            )}
             <MarketCapBar
               marketCapUsd={marketCapUsd}
               ethCollected={ethCollected}
