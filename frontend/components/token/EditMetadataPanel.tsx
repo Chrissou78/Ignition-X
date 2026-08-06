@@ -66,8 +66,36 @@ export function EditMetadataPanel({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  // Two ways in: the on-chain deployer (self-service, no extra signature
+  // needed just to SEE the button), or an ADMIN_WALLETS wallet — added so a
+  // launch's metadata can still be fixed if the deployer is unreachable.
+  // Whether a connected wallet is actually an admin can't be checked
+  // client-side (ADMIN_WALLETS is server-only), so a non-deployer instead
+  // gets a small "sign in as admin" affordance; the real check happens
+  // server-side in /api/save-metadata either way.
   const isDeployer = !!address && !!deployer && address.toLowerCase() === deployer.toLowerCase();
-  if (!isDeployer) return null;
+  const [adminAuth, setAdminAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
+  const [adminUnlocking, setAdminUnlocking] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const canEdit = isDeployer || !!adminAuth;
+
+  async function handleAdminUnlock() {
+    if (!address) return;
+    setAdminUnlocking(true);
+    setAdminError(null);
+    try {
+      const timestamp = Date.now();
+      const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
+      const signature = await signMessageAsync({ message });
+      setAdminAuth({ wallet: address, signature, timestamp });
+    } catch (err: any) {
+      setAdminError(err?.shortMessage ?? err?.message ?? "Failed to unlock");
+    } finally {
+      setAdminUnlocking(false);
+    }
+  }
+
+  if (!address) return null;
 
   async function handleSave() {
     setSaving(true);
@@ -80,33 +108,42 @@ export function EditMetadataPanel({
       let bannerUrl = existing?.banner_url ?? undefined;
       if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, tokenAddress, "banner");
 
-      const timestamp = Date.now();
-      // Must match /api/save-metadata's buildSignPayload exactly, or
-      // verifyMessage() will never recover the deployer's own address.
-      const message = `HoodXchange metadata update\nchainId:${chain.chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${timestamp}`;
-      const signature = await signMessageAsync({ message });
+      const payload: Record<string, unknown> = {
+        chainId: chain.chainId,
+        tokenAddress,
+        description: description || undefined,
+        logoUrl,
+        bannerUrl,
+        websiteUrl: website || undefined,
+        twitterUrl: twitter || undefined,
+        telegramUrl: telegram || undefined,
+        discordUrl: discord || undefined,
+        // Carried through unchanged — this panel doesn't offer a picker
+        // for these yet, and /api/save-metadata replaces the whole array
+        // on every call, so omitting it would silently wipe any custom
+        // social links already saved.
+        extraSocials: Array.isArray(existing?.extra_socials) ? existing.extra_socials : [],
+      };
+
+      if (isDeployer) {
+        const timestamp = Date.now();
+        // Must match /api/save-metadata's buildSignPayload exactly, or
+        // verifyMessage() will never recover the deployer's own address.
+        const message = `HoodXchange metadata update\nchainId:${chain.chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${timestamp}`;
+        payload.signature = await signMessageAsync({ message });
+        payload.timestamp = timestamp;
+      } else if (adminAuth) {
+        payload.adminWallet = adminAuth.wallet;
+        payload.adminSignature = adminAuth.signature;
+        payload.adminTimestamp = adminAuth.timestamp;
+      } else {
+        throw new Error("Not authorized to edit this token.");
+      }
 
       const res = await fetch("/api/save-metadata", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chainId: chain.chainId,
-          tokenAddress,
-          signature,
-          timestamp,
-          description: description || undefined,
-          logoUrl,
-          bannerUrl,
-          websiteUrl: website || undefined,
-          twitterUrl: twitter || undefined,
-          telegramUrl: telegram || undefined,
-          discordUrl: discord || undefined,
-          // Carried through unchanged — this panel doesn't offer a picker
-          // for these yet, and /api/save-metadata replaces the whole array
-          // on every call, so omitting it would silently wipe any custom
-          // social links already saved.
-          extraSocials: Array.isArray(existing?.extra_socials) ? existing.extra_socials : [],
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error ?? "Save failed");
@@ -124,13 +161,27 @@ export function EditMetadataPanel({
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted border border-line rounded-full px-3 py-1.5 hover:border-green hover:text-green transition-colors"
-      >
-        <Pencil size={12} /> Edit info
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => (canEdit ? setOpen(true) : undefined)}
+          disabled={!canEdit}
+          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted border border-line rounded-full px-3 py-1.5 hover:border-green hover:text-green transition-colors disabled:opacity-50 disabled:hover:border-line disabled:hover:text-muted disabled:cursor-not-allowed"
+        >
+          <Pencil size={12} /> Edit info
+        </button>
+        {!isDeployer && !adminAuth && (
+          <button
+            type="button"
+            onClick={handleAdminUnlock}
+            disabled={adminUnlocking}
+            className="text-[11px] text-muted hover:text-green underline"
+          >
+            {adminUnlocking ? "Confirm in wallet…" : "Sign in as admin"}
+          </button>
+        )}
+        {adminError && <span className="text-[11px] text-red-400">{adminError}</span>}
+      </div>
     );
   }
 

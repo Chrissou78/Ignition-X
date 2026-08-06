@@ -7,6 +7,7 @@ import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
 import { SOCIAL_PLATFORMS, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
 import { CUSTOM_SOCIAL_ICON_IDS } from "@/components/icons/CustomSocialIcons";
+import { verifyAdmin } from "@/lib/adminAuth";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
@@ -33,17 +34,10 @@ function buildSignPayload(chainId: number, tokenAddress: string, nonceTimestamp:
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { chainId, tokenAddress, signature, timestamp } = body;
+  const { chainId, tokenAddress, signature, timestamp, adminWallet, adminSignature, adminTimestamp } = body;
 
   if (!chainId || !tokenAddress || !isAddress(tokenAddress)) {
     return NextResponse.json({ error: "Invalid chainId/tokenAddress" }, { status: 400 });
-  }
-  if (!signature || typeof signature !== "string") {
-    return NextResponse.json({ error: "Missing signature" }, { status: 400 });
-  }
-  // Fenêtre de validité de 5 minutes pour éviter le replay d'une signature capturée.
-  if (!timestamp || Math.abs(Date.now() - Number(timestamp)) > 5 * 60 * 1000) {
-    return NextResponse.json({ error: "Signature expired" }, { status: 400 });
   }
 
   const chainConfig = getChainConfigByChainId(Number(chainId));
@@ -73,20 +67,45 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Token not found on-chain" }, { status: 404 });
   }
 
-  const message = buildSignPayload(chainId, tokenAddress, Number(timestamp));
-  let recovered: boolean;
-  try {
-    recovered = await verifyMessage({
-      address: onChainDeployer,
-      message,
-      signature: signature as `0x${string}`,
-    });
-  } catch {
-    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  // Two independent ways to prove you're allowed to edit this token's
+  // metadata: the on-chain deployer's own signature (self-service, the
+  // original path), OR an ADMIN_WALLETS signature via the same admin-access
+  // pattern used everywhere else in /admin (lib/adminAuth.ts) — added so an
+  // admin can fix a launch's metadata even when the original deployer
+  // wallet is unreachable/inactive, without needing their cooperation.
+  let authorized = false;
+  if (adminWallet && adminSignature && adminTimestamp) {
+    authorized = await verifyAdmin(adminWallet, adminSignature, adminTimestamp);
+    if (!authorized) {
+      return NextResponse.json({ error: "Invalid admin signature" }, { status: 403 });
+    }
+  } else {
+    if (!signature || typeof signature !== "string") {
+      return NextResponse.json({ error: "Missing signature" }, { status: 400 });
+    }
+    // Fenêtre de validité de 5 minutes pour éviter le replay d'une signature capturée.
+    if (!timestamp || Math.abs(Date.now() - Number(timestamp)) > 5 * 60 * 1000) {
+      return NextResponse.json({ error: "Signature expired" }, { status: 400 });
+    }
+    const message = buildSignPayload(chainId, tokenAddress, Number(timestamp));
+    let recovered: boolean;
+    try {
+      recovered = await verifyMessage({
+        address: onChainDeployer,
+        message,
+        signature: signature as `0x${string}`,
+      });
+    } catch {
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+    }
+    if (!recovered) {
+      return NextResponse.json({ error: "Signer is not the token deployer" }, { status: 403 });
+    }
+    authorized = true;
   }
 
-  if (!recovered) {
-    return NextResponse.json({ error: "Signer is not the token deployer" }, { status: 403 });
+  if (!authorized) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
   const description = typeof body.description === "string" ? body.description.slice(0, MAX_TEXT_LEN) : null;
