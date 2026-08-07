@@ -14,6 +14,12 @@ export interface ChainConfig {
   explorerUrl: string;
   confirmations: number;
   startBlock: bigint; // block the factory was deployed at — avoids scanning from genesis
+  // NFT launchpad + marketplace (Phase 2) — optional because only
+  // robinhood-testnet has these deployed so far; indexer.ts's NFT section
+  // is skipped entirely for any chain where these are undefined, same
+  // pattern as any other not-yet-deployed-on-this-chain contract.
+  nftFactoryAddress?: `0x${string}`;
+  nftMarketplaceAddress?: `0x${string}`;
 }
 
 export const chains: ChainConfig[] = [
@@ -58,5 +64,9 @@ export const chains: ChainConfig[] = [
     explorerUrl: "https://explorer.testnet.chain.robinhood.com",
     confirmations: 1,
     startBlock: 92309000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
+    // Phase 2 NFT launchpad — deployed via ignition/modules/DeployNFT.ts,
+    // testnet only for now (mainnet not deployed yet).
+    nftFactoryAddress: "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D",
+    nftMarketplaceAddress: "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
   },
 ];

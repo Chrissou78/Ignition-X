@@ -9,9 +9,14 @@ import {
   stakingPoolEventsAbi,
   erc20TransferEventAbi,
 } from "./abis/events.js";
+import {
+  nftFactoryEventsAbi,
+  nftCollectionEventsAbi,
+  nftMarketplaceEventsAbi,
+} from "./abis/nftEvents.js";
 import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
-import { verifyNewLaunch } from "./verifyContracts.js";
+import { verifyNewLaunch, verifyNewCollection } from "./verifyContracts.js";
 import { refreshDailyStats } from "./dailyStats.js";
 import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
@@ -532,7 +537,363 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
   }
 
-  // --- 6. Advance the checkpoint ---
+  // --- 6. NFT collections/mints/marketplace (Phase 2) ---
+  // Skipped entirely for a chain with no NFT contracts deployed yet
+  // (nftFactoryAddress undefined) — see config/chains.ts.
+  if (cfg.nftFactoryAddress) {
+    const collectionLaunchLogs = await client.getLogs({
+      address: cfg.nftFactoryAddress,
+      events: nftFactoryEventsAbi,
+      fromBlock,
+      toBlock,
+    });
+
+    const freshlyLaunchedCollections: { collectionAddress: string; name: string; symbol: string; maxSupply: string; mintPrice: string }[] = [];
+
+    for (const log of collectionLaunchLogs) {
+      if (log.eventName !== "CollectionLaunched") continue;
+      const { collection, creator, name, symbol, maxSupply, mintPrice } = log.args as any;
+      const collectionAddress = getAddress(collection);
+      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+      const { data: existing } = await supabase
+        .from("nft_collections")
+        .select("id")
+        .eq("chain_id", chainRow.id)
+        .eq("collection_address", collectionAddress)
+        .maybeSingle();
+
+      // baseURI/coverImage/description/royaltyBps aren't in the event itself
+      // — read the collection's own on-chain CollectionInfo struct, same
+      // "on-chain is the real source of truth" philosophy as LaunchToken's
+      // getTokenInfo() (see save-metadata's launch_metadata comment for the
+      // fungible-token equivalent of this same idea).
+      let info = { baseURI: "", coverImage: "", description: "", royaltyBps: 0n };
+      try {
+        info = (await client.readContract({
+          address: collectionAddress,
+          abi: [
+            {
+              type: "function",
+              name: "getCollectionInfo",
+              inputs: [],
+              stateMutability: "view",
+              outputs: [
+                {
+                  type: "tuple",
+                  components: [
+                    { name: "deployer", type: "address" },
+                    { name: "baseURI", type: "string" },
+                    { name: "coverImage", type: "string" },
+                    { name: "description", type: "string" },
+                    { name: "royaltyBps", type: "uint96" },
+                  ],
+                },
+              ],
+            },
+          ] as const,
+          functionName: "getCollectionInfo",
+        })) as any;
+      } catch (err) {
+        console.error(`[${cfg.slug}] failed to read getCollectionInfo for ${collectionAddress}:`, err);
+      }
+
+      const { error } = await supabase.from("nft_collections").upsert(
+        {
+          chain_id: chainRow.id,
+          collection_address: collectionAddress,
+          creator: getAddress(creator),
+          name,
+          symbol,
+          max_supply: (maxSupply as bigint).toString(),
+          mint_price: (mintPrice as bigint).toString(),
+          base_uri: info.baseURI || null,
+          cover_image_url: info.coverImage || null,
+          description: info.description || null,
+          royalty_bps: Number(info.royaltyBps ?? 0n),
+          tx_hash: log.transactionHash!,
+          block_number: Number(log.blockNumber!),
+          timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+        },
+        { onConflict: "chain_id,collection_address" }
+      );
+      if (error) console.error(`[${cfg.slug}] nft_collections upsert error:`, error);
+      else if (!existing) {
+        freshlyLaunchedCollections.push({
+          collectionAddress,
+          name,
+          symbol,
+          maxSupply: (maxSupply as bigint).toString(),
+          mintPrice: (mintPrice as bigint).toString(),
+        });
+      }
+    }
+
+    // Fire-and-forget, same reasoning as verifyNewLaunch above — Blockscout's
+    // EIP-1167 proxy detection should recognize each clone automatically
+    // once the LaunchNFT implementation is verified, but this confirms it
+    // and logs a clear warning if a given chain's explorer doesn't auto-detect.
+    for (const c of freshlyLaunchedCollections) {
+      verifyNewCollection(cfg, c).catch((err) => console.error(`[${cfg.slug}] verifyNewCollection failed:`, err));
+    }
+
+    const { data: knownCollections } = await supabase
+      .from("nft_collections")
+      .select("id, collection_address")
+      .eq("chain_id", chainRow.id);
+
+    if (knownCollections && knownCollections.length > 0) {
+      const collectionAddresses = knownCollections.map((c) => getAddress(c.collection_address) as `0x${string}`);
+      const collectionAddressToId = new Map(knownCollections.map((c) => [getAddress(c.collection_address), c.id]));
+
+      const nftLogs = await client.getLogs({
+        address: collectionAddresses,
+        events: nftCollectionEventsAbi,
+        fromBlock,
+        toBlock,
+      });
+
+      // Pass 1: Minted -> pricePaid, keyed by (collectionAddress, tokenId) —
+      // Transfer (which does the actual nft_tokens/nft_transfers writes
+      // below) has no price field at all; Minted is the only source for it.
+      const mintPriceByKey = new Map<string, bigint>();
+      for (const log of nftLogs) {
+        if (log.eventName !== "Minted") continue;
+        const { tokenId, pricePaid } = log.args as any;
+        mintPriceByKey.set(`${getAddress(log.address)}:${(tokenId as bigint).toString()}`, pricePaid as bigint);
+      }
+
+      // Pass 2: every Transfer (mint, marketplace sale, or a plain wallet
+      // transfer) — feeds full history (nft_transfers) and keeps current
+      // ownership (nft_tokens.owner) up to date, same "log every transfer"
+      // idempotent pattern as the fungible-token ERC20 Transfer handling
+      // in section 4 above.
+      for (const log of nftLogs) {
+        if (log.eventName !== "Transfer") continue;
+        const { from, to, tokenId } = log.args as any;
+        const collectionId = collectionAddressToId.get(getAddress(log.address));
+        if (!collectionId) continue;
+
+        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const toAddr = getAddress(to);
+        const fromAddr = getAddress(from);
+        const tokenIdStr = (tokenId as bigint).toString();
+
+        const { error: transferError } = await supabase.from("nft_transfers").upsert(
+          {
+            chain_id: chainRow.id,
+            collection_id: collectionId,
+            token_id: tokenIdStr,
+            from_address: fromAddr,
+            to_address: toAddr,
+            tx_hash: log.transactionHash!,
+            log_index: log.logIndex!,
+            block_number: Number(log.blockNumber!),
+            timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+          },
+          { onConflict: "tx_hash,log_index" }
+        );
+        if (transferError) console.error(`[${cfg.slug}] nft_transfers upsert error:`, transferError);
+
+        if (fromAddr === zeroAddress) {
+          // Mint — insert the token's permanent record. ignoreDuplicates so
+          // a later resale's Transfer (processed elsewhere in this same
+          // pass) never overwrites minted_by/minted_price, which describe
+          // the ORIGINAL mint only, not current ownership.
+          const mintPrice = mintPriceByKey.get(`${getAddress(log.address)}:${tokenIdStr}`) ?? 0n;
+          const { error: mintError } = await supabase.from("nft_tokens").upsert(
+            {
+              chain_id: chainRow.id,
+              collection_id: collectionId,
+              token_id: tokenIdStr,
+              owner: toAddr,
+              minted_by: toAddr,
+              minted_price: mintPrice.toString(),
+              minted_tx_hash: log.transactionHash!,
+              minted_block_number: Number(log.blockNumber!),
+              minted_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+            },
+            { onConflict: "chain_id,collection_id,token_id", ignoreDuplicates: true }
+          );
+          if (mintError) console.error(`[${cfg.slug}] nft_tokens insert error:`, mintError);
+        } else {
+          // Resale/plain transfer — just move current ownership forward.
+          const { error: ownerError } = await supabase
+            .from("nft_tokens")
+            .update({ owner: toAddr })
+            .eq("chain_id", chainRow.id)
+            .eq("collection_id", collectionId)
+            .eq("token_id", tokenIdStr);
+          if (ownerError) console.error(`[${cfg.slug}] nft_tokens owner update error:`, ownerError);
+        }
+      }
+
+      // --- Marketplace: listings/sales/offers, one fixed contract per chain ---
+      if (cfg.nftMarketplaceAddress) {
+        const marketLogs = await client.getLogs({
+          address: cfg.nftMarketplaceAddress,
+          events: nftMarketplaceEventsAbi,
+          fromBlock,
+          toBlock,
+        });
+
+        for (const log of marketLogs) {
+          const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+          if (log.eventName === "Listed") {
+            const { listingId, nftContract, tokenId, seller, price } = log.args as any;
+            const collectionId = collectionAddressToId.get(getAddress(nftContract));
+            if (!collectionId) continue;
+            const { error } = await supabase.from("nft_listings").upsert(
+              {
+                chain_id: chainRow.id,
+                listing_id: (listingId as bigint).toString(),
+                collection_id: collectionId,
+                token_id: (tokenId as bigint).toString(),
+                seller: getAddress(seller),
+                price: (price as bigint).toString(),
+                active: true,
+                tx_hash: log.transactionHash!,
+                block_number: Number(log.blockNumber!),
+                timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+              },
+              { onConflict: "chain_id,listing_id" }
+            );
+            if (error) console.error(`[${cfg.slug}] nft_listings upsert error:`, error);
+          }
+
+          if (log.eventName === "ListingCancelled") {
+            const { listingId } = log.args as any;
+            const { error } = await supabase
+              .from("nft_listings")
+              .update({ active: false })
+              .eq("chain_id", chainRow.id)
+              .eq("listing_id", (listingId as bigint).toString());
+            if (error) console.error(`[${cfg.slug}] nft_listings cancel error:`, error);
+          }
+
+          if (log.eventName === "Sold") {
+            const { listingId, buyer, price, royaltyPaid, platformFeePaid } = log.args as any;
+            const { data: listing } = await supabase
+              .from("nft_listings")
+              .select("collection_id, token_id, seller")
+              .eq("chain_id", chainRow.id)
+              .eq("listing_id", (listingId as bigint).toString())
+              .maybeSingle();
+            if (!listing) continue;
+
+            await supabase
+              .from("nft_listings")
+              .update({ active: false })
+              .eq("chain_id", chainRow.id)
+              .eq("listing_id", (listingId as bigint).toString());
+
+            const { error } = await supabase.from("nft_sales").upsert(
+              {
+                chain_id: chainRow.id,
+                listing_id: (listingId as bigint).toString(),
+                collection_id: listing.collection_id,
+                token_id: listing.token_id,
+                seller: listing.seller,
+                buyer: getAddress(buyer),
+                price: (price as bigint).toString(),
+                royalty_paid: (royaltyPaid as bigint).toString(),
+                platform_fee_paid: (platformFeePaid as bigint).toString(),
+                tx_hash: log.transactionHash!,
+                log_index: log.logIndex!,
+                block_number: Number(log.blockNumber!),
+                timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+              },
+              { onConflict: "tx_hash,log_index" }
+            );
+            if (error) console.error(`[${cfg.slug}] nft_sales upsert error:`, error);
+          }
+
+          if (log.eventName === "OfferMade") {
+            const { offerId, nftContract, tokenId, buyer, amount, expiresAt } = log.args as any;
+            const collectionId = collectionAddressToId.get(getAddress(nftContract));
+            if (!collectionId) continue;
+            const { error } = await supabase.from("nft_offers").upsert(
+              {
+                chain_id: chainRow.id,
+                offer_id: (offerId as bigint).toString(),
+                collection_id: collectionId,
+                token_id: (tokenId as bigint).toString(),
+                buyer: getAddress(buyer),
+                amount: (amount as bigint).toString(),
+                expires_at: new Date(Number(expiresAt as bigint) * 1000).toISOString(),
+                status: "open",
+                tx_hash: log.transactionHash!,
+                block_number: Number(log.blockNumber!),
+                timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+              },
+              { onConflict: "chain_id,offer_id" }
+            );
+            if (error) console.error(`[${cfg.slug}] nft_offers upsert error:`, error);
+          }
+
+          if (log.eventName === "OfferCancelled") {
+            const { offerId } = log.args as any;
+            const { error } = await supabase
+              .from("nft_offers")
+              .update({ status: "cancelled" })
+              .eq("chain_id", chainRow.id)
+              .eq("offer_id", (offerId as bigint).toString());
+            if (error) console.error(`[${cfg.slug}] nft_offers cancel error:`, error);
+          }
+
+          if (log.eventName === "OfferAccepted") {
+            const { offerId, seller, amount } = log.args as any;
+            const { data: offer } = await supabase
+              .from("nft_offers")
+              .select("collection_id, token_id, buyer")
+              .eq("chain_id", chainRow.id)
+              .eq("offer_id", (offerId as bigint).toString())
+              .maybeSingle();
+
+            await supabase
+              .from("nft_offers")
+              .update({ status: "accepted" })
+              .eq("chain_id", chainRow.id)
+              .eq("offer_id", (offerId as bigint).toString());
+
+            if (offer) {
+              // NOTE: OfferAccepted (unlike Sold) doesn't emit a royalty/
+              // platform-fee breakdown — the contract computes and pays them
+              // inline but never logs the split for this path. Recovering
+              // the exact bps-at-time-of-sale would need extra on-chain
+              // reads (collection royaltyInfo + the marketplace's
+              // platformFeeBps, which can itself change over time) for a
+              // number that's purely informational — left 0/0 with this
+              // note rather than adding that complexity for analytics-only
+              // data. price itself IS exact (straight from the event).
+              const { error } = await supabase.from("nft_sales").upsert(
+                {
+                  chain_id: chainRow.id,
+                  listing_id: null,
+                  collection_id: offer.collection_id,
+                  token_id: offer.token_id,
+                  seller: getAddress(seller),
+                  buyer: offer.buyer,
+                  price: (amount as bigint).toString(),
+                  royalty_paid: "0",
+                  platform_fee_paid: "0",
+                  tx_hash: log.transactionHash!,
+                  log_index: log.logIndex!,
+                  block_number: Number(log.blockNumber!),
+                  timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+                },
+                { onConflict: "tx_hash,log_index" }
+              );
+              if (error) console.error(`[${cfg.slug}] nft_sales (offer) upsert error:`, error);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // --- 7. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);

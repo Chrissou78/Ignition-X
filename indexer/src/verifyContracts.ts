@@ -235,3 +235,27 @@ export async function verifyNewLaunch(
     console.error(`[verify] StakingPool for ${launch.tokenAddress}: failed:`, err);
   }
 }
+
+// LaunchNFT collections are EIP-1167 minimal-proxy clones, not their own
+// compiled contract — there's no separate source to submit for a clone the
+// way LaunchToken/StakingPool above need. Blockscout auto-detects the EIP-
+// 1167 proxy pattern and shows the clone as "verified" (proxied to a
+// verified implementation) once LaunchNFT.sol's implementation contract
+// itself has been verified once — this just confirms that auto-detection
+// actually happened and logs a clear warning if a given chain's explorer
+// doesn't support it, rather than silently assuming success.
+export async function verifyNewCollection(
+  cfg: ChainConfig,
+  collection: { collectionAddress: string; name: string; symbol: string }
+) {
+  const explorerApiUrl = `${cfg.explorerUrl}/api`;
+  // Give Blockscout's indexer a moment to notice the freshly-deployed clone
+  // before asking whether it's been proxy-detected yet.
+  await new Promise((r) => setTimeout(r, 15_000));
+  const confirmed = await confirmVerified(explorerApiUrl, collection.collectionAddress);
+  console.log(
+    `[verify] LaunchNFT clone "${collection.name}" (${collection.symbol}) ${collection.collectionAddress}: ${
+      confirmed ? "verified (proxy-detected)" : "NOT auto-detected as verified yet"
+    }`
+  );
+}
