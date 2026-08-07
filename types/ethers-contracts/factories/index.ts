@@ -10,6 +10,7 @@ export * as interfaces from './interfaces/index.js';
 export * as mocks from './mocks/index.js';
 export * as test from './test/index.js';
 export { DisperseFee__factory } from './DisperseFee__factory.js';
+export { KYCVerifier__factory } from './KYCVerifier__factory.js';
 export { LaunchFactory__factory } from './LaunchFactory__factory.js';
 export { LaunchNFTFactory__factory } from './LaunchNFTFactory__factory.js';
 export { LaunchToken__factory } from './LaunchToken__factory.js';
