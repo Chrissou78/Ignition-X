@@ -20,6 +20,13 @@ export interface ChainConfig {
   // pattern as any other not-yet-deployed-on-this-chain contract.
   nftFactoryAddress?: `0x${string}`;
   nftMarketplaceAddress?: `0x${string}`;
+  // Music RWA (Phase 3) — optional, testnet only so far. Only the factory
+  // address is needed here: every campaign's token/sale/distributor
+  // contract is discovered dynamically from CampaignCreated, same pattern
+  // as NFT collections being discovered from CollectionLaunched.
+  // KYCVerifier itself needs no indexing (no on-chain events worth
+  // mirroring beyond what the frontend already writes to kyc_applications).
+  musicCampaignFactoryAddress?: `0x${string}`;
 }
 
 export const chains: ChainConfig[] = [
@@ -68,5 +75,7 @@ export const chains: ChainConfig[] = [
     // testnet only for now (mainnet not deployed yet).
     nftFactoryAddress: "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D",
     nftMarketplaceAddress: "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
+    // Phase 3 Music RWA — deployed via ignition/modules/DeployMusicRWA.ts.
+    musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
   },
 ];

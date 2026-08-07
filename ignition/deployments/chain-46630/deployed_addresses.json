@@ -8,5 +8,11 @@
   "StakingUpgrade#LaunchFactory": "0x8D2b7C51402ea42456a5bd3F8a0A78655aFb8698",
   "HoodXchangeNFTDeploy#LaunchNFT": "0x8279b93d9ff091C8309aC4b9efAC2AFC25a30eFD",
   "HoodXchangeNFTDeploy#NFTMarketplace": "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
-  "HoodXchangeNFTDeploy#LaunchNFTFactory": "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D"
+  "HoodXchangeNFTDeploy#LaunchNFTFactory": "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D",
+  "HoodXchangeMusicRWADeploy#MockUsdg": "0x2567bDdaaAEd2Ee4951b87665ae4967E6aBf5d30",
+  "HoodXchangeMusicRWADeploy#DividendDistributorFactory": "0x69b5BAaf8bE51a832b87dE716C03f332ba9206AD",
+  "HoodXchangeMusicRWADeploy#KYCVerifier": "0x1e5683Fd353d5F2cc4aDbDcdfFb67Ad89cA4A7AD",
+  "HoodXchangeMusicRWADeploy#MusicRevenueSaleFactory": "0x8B7A31c2094acc478564e07D8cff8741Df23626a",
+  "HoodXchangeMusicRWADeploy#RevenueShareTokenFactory": "0x9D7A65BFBDbc66903e4671384EAEBFFf4Eb5A633",
+  "HoodXchangeMusicRWADeploy#MusicCampaignFactory": "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF"
 }
