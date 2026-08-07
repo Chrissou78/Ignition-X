@@ -20,7 +20,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
-import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { AdminGate } from "@/components/AdminGate";
 
 const LEVEL_ARTIST = 2;
 
@@ -180,51 +180,6 @@ export default function CreateCampaignPage() {
     );
   }
 
-  if (!sender) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6 text-center">
-          <h1 className="font-display font-black uppercase text-3xl leading-[0.98]">Launch a campaign</h1>
-          <Panel>
-            <div className="flex flex-col items-center gap-3 py-2">
-              <p className="text-sm text-amber-400 text-center">Connect your wallet to continue.</p>
-              <ConnectWalletButton size="lg" />
-            </div>
-          </Panel>
-        </main>
-      </PageChrome>
-    );
-  }
-
-  if (kycLoading) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-lg mx-auto px-4 pt-28 pb-16"><p className="text-muted text-sm text-center">Checking KYC status…</p></main>
-      </PageChrome>
-    );
-  }
-
-  if (!approvedArtistApp) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6 text-center">
-          <h1 className="font-display font-black uppercase text-3xl leading-[0.98]">Launch a campaign</h1>
-          <Panel>
-            <p className="text-sm text-amber-400 text-center">
-              Launching a campaign requires an approved Artist-tier KYC application.
-            </p>
-            <div className="mt-3">
-              <Button href="/kyc">Complete KYC</Button>
-            </div>
-          </Panel>
-        </main>
-      </PageChrome>
-    );
-  }
-
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
@@ -238,84 +193,102 @@ export default function CreateCampaignPage() {
           </p>
         </div>
 
-        {step === "form" && (
-          <Panel className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-muted block mb-1">Campaign name</label>
-                <input value={name} onChange={(e) => setName(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
-              </div>
-              <div>
-                <label className="text-xs text-muted block mb-1">Symbol</label>
-                <input value={symbol} onChange={(e) => setSymbol(e.target.value)} maxLength={12} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-muted block mb-1">Total token supply</label>
-                <input type="text" inputMode="numeric" value={totalSupply} onChange={(e) => setTotalSupply(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
-              </div>
-              <div>
-                <label className="text-xs text-muted block mb-1">Revenue share % (of earnings)</label>
-                <input type="text" inputMode="decimal" value={revenueSharePct} onChange={(e) => setRevenueSharePct(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
-              </div>
-              <div>
-                <label className="text-xs text-muted block mb-1">Funding goal (USDG)</label>
-                <input type="text" inputMode="decimal" value={fundingGoalUsdg} onChange={(e) => setFundingGoalUsdg(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
-                {minFundingGoalQuery.isSuccess && (
-                  <p className="text-[11px] text-muted mt-1">Min {Number(minFundingGoal) / 10 ** usdgDecimals} USDG</p>
-                )}
-              </div>
-              <div>
-                <label className="text-xs text-muted block mb-1">Duration (days)</label>
-                <input type="text" inputMode="numeric" value={durationDays} onChange={(e) => setDurationDays(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
-                {minDurationQuery.isSuccess && maxDurationQuery.isSuccess && (
-                  <p className="text-[11px] text-muted mt-1">{minDurationDays.toString()}–{maxDurationDays.toString()} days</p>
-                )}
-              </div>
-            </div>
-
-            <div className="border-t border-line pt-3 text-xs text-muted space-y-1">
-              <div className="flex justify-between"><span>Platform fee on raised funds</span><span className="font-mono">{(Number(platformFeeBps) / 100).toFixed(2)}%</span></div>
-            </div>
-
-            {!nameValid && name.length > 0 && <p className="text-xs text-red-400">Name is required.</p>}
-            {!symbolValid && symbol.length > 0 && <p className="text-xs text-red-400">Symbol must be 1-12 characters.</p>}
-            {!fundingGoalValid && fundingGoalUsdg.length > 0 && <p className="text-xs text-red-400">Funding goal is below the platform minimum.</p>}
-            {!durationValid && durationDays.length > 0 && <p className="text-xs text-red-400">Duration is outside the allowed range.</p>}
-            {!revenueShareValid && revenueSharePct.length > 0 && <p className="text-xs text-red-400">Revenue share must be between 0.01% and 100%.</p>}
-
-            <Button onClick={() => setStep("agreement")} disabled={!formValid}>
-              Continue to agreement
-            </Button>
-          </Panel>
-        )}
-
-        {(step === "agreement" || step === "submitting") && (
-          <div className="space-y-4">
-            <AgreementSignPanel
-              chain={chainConfig}
-              campaignName={name.trim()}
-              revenueShareBps={revenueShareBps}
-              fundingGoalUsdg={fundingGoalNum}
-              durationDays={durationDaysNum}
-              platformFeeBps={Number(platformFeeBps)}
-              onSigned={handleAgreementSigned}
-            />
-
-            {createError && <p className="text-xs text-red-400 text-center">{createError}</p>}
-            {(step === "submitting" || isSubmitting || receipt.isLoading) && (
-              <p className="text-xs text-muted text-center">
-                {isSubmitting ? "Confirm in wallet…" : receipt.isLoading ? "Deploying campaign…" : "Waiting…"}
+        {/* Admin-gated during development — remove once Music RWA is ready for public launch. See components/AdminGate.tsx. */}
+        <AdminGate message="Music RWA is admin-only for now, while it's still in dev/test — sign to confirm access.">
+          {kycLoading ? (
+            <p className="text-muted text-sm text-center">Checking KYC status…</p>
+          ) : !approvedArtistApp ? (
+            <Panel>
+              <p className="text-sm text-amber-400 text-center">
+                Launching a campaign requires an approved Artist-tier KYC application.
               </p>
-            )}
+              <div className="mt-3">
+                <Button href="/kyc">Complete KYC</Button>
+              </div>
+            </Panel>
+          ) : (
+            <>
+              {step === "form" && (
+                <Panel className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-muted block mb-1">Campaign name</label>
+                      <input value={name} onChange={(e) => setName(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted block mb-1">Symbol</label>
+                      <input value={symbol} onChange={(e) => setSymbol(e.target.value)} maxLength={12} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
+                    </div>
+                  </div>
 
-            <Button onClick={() => setStep("form")} variant="ghost" disabled={isSubmitting || receipt.isLoading}>
-              Back to form
-            </Button>
-          </div>
-        )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-muted block mb-1">Total token supply</label>
+                      <input type="text" inputMode="numeric" value={totalSupply} onChange={(e) => setTotalSupply(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted block mb-1">Revenue share % (of earnings)</label>
+                      <input type="text" inputMode="decimal" value={revenueSharePct} onChange={(e) => setRevenueSharePct(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted block mb-1">Funding goal (USDG)</label>
+                      <input type="text" inputMode="decimal" value={fundingGoalUsdg} onChange={(e) => setFundingGoalUsdg(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
+                      {minFundingGoalQuery.isSuccess && (
+                        <p className="text-[11px] text-muted mt-1">Min {Number(minFundingGoal) / 10 ** usdgDecimals} USDG</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted block mb-1">Duration (days)</label>
+                      <input type="text" inputMode="numeric" value={durationDays} onChange={(e) => setDurationDays(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
+                      {minDurationQuery.isSuccess && maxDurationQuery.isSuccess && (
+                        <p className="text-[11px] text-muted mt-1">{minDurationDays.toString()}–{maxDurationDays.toString()} days</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-line pt-3 text-xs text-muted space-y-1">
+                    <div className="flex justify-between"><span>Platform fee on raised funds</span><span className="font-mono">{(Number(platformFeeBps) / 100).toFixed(2)}%</span></div>
+                  </div>
+
+                  {!nameValid && name.length > 0 && <p className="text-xs text-red-400">Name is required.</p>}
+                  {!symbolValid && symbol.length > 0 && <p className="text-xs text-red-400">Symbol must be 1-12 characters.</p>}
+                  {!fundingGoalValid && fundingGoalUsdg.length > 0 && <p className="text-xs text-red-400">Funding goal is below the platform minimum.</p>}
+                  {!durationValid && durationDays.length > 0 && <p className="text-xs text-red-400">Duration is outside the allowed range.</p>}
+                  {!revenueShareValid && revenueSharePct.length > 0 && <p className="text-xs text-red-400">Revenue share must be between 0.01% and 100%.</p>}
+
+                  <Button onClick={() => setStep("agreement")} disabled={!formValid}>
+                    Continue to agreement
+                  </Button>
+                </Panel>
+              )}
+
+              {(step === "agreement" || step === "submitting") && (
+                <div className="space-y-4">
+                  <AgreementSignPanel
+                    chain={chainConfig}
+                    campaignName={name.trim()}
+                    revenueShareBps={revenueShareBps}
+                    fundingGoalUsdg={fundingGoalNum}
+                    durationDays={durationDaysNum}
+                    platformFeeBps={Number(platformFeeBps)}
+                    onSigned={handleAgreementSigned}
+                  />
+
+                  {createError && <p className="text-xs text-red-400 text-center">{createError}</p>}
+                  {(step === "submitting" || isSubmitting || receipt.isLoading) && (
+                    <p className="text-xs text-muted text-center">
+                      {isSubmitting ? "Confirm in wallet…" : receipt.isLoading ? "Deploying campaign…" : "Waiting…"}
+                    </p>
+                  )}
+
+                  <Button onClick={() => setStep("form")} variant="ghost" disabled={isSubmitting || receipt.isLoading}>
+                    Back to form
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </AdminGate>
       </main>
     </PageChrome>
   );

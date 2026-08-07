@@ -21,6 +21,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { AdminGate } from "@/components/AdminGate";
 
 export default function NFTCollectionPage() {
   const params = useParams<{ chain: string; address: string }>();
@@ -101,126 +102,119 @@ export default function NFTCollectionPage() {
     }
   }
 
-  if (isLoading) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-4xl mx-auto px-4 pt-28 pb-16"><p className="text-muted text-sm">Loading…</p></main>
-      </PageChrome>
-    );
-  }
-
-  if (!collection) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-4xl mx-auto px-4 pt-28 pb-16 text-center"><p className="text-muted text-sm">Collection not found.</p></main>
-      </PageChrome>
-    );
-  }
-
-  const bannerUrl = collection.nft_collection_metadata?.banner_url;
+  const bannerUrl = collection?.nft_collection_metadata?.banner_url;
 
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-28 pb-16 space-y-6">
-        {bannerUrl && (
-          <div
-            className="h-40 rounded-panel border border-line bg-cover bg-center"
-            style={{ backgroundImage: `url(${withProtocol(bannerUrl)})` }}
-          />
-        )}
-
-        <div className="flex items-start gap-4">
-          <div className="w-20 h-20 shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
-            {collection.cover_image_url ? (
-              <Image src={collection.cover_image_url} alt={collection.symbol} width={80} height={80} className="object-cover w-full h-full" unoptimized />
-            ) : (
-              <span className="font-display font-black text-lg text-green">{collection.symbol.slice(0, 2)}</span>
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="font-display font-black uppercase text-2xl truncate">
-              {collection.name} <span className="text-muted font-mono text-base">${collection.symbol}</span>
-            </h1>
-            <p className="text-xs text-muted mt-1">
-              by {collection.creator.slice(0, 6)}…{collection.creator.slice(-4)} · {collectionAddress.slice(0, 6)}…{collectionAddress.slice(-4)}
-            </p>
-            {collection.description && <p className="text-sm text-cream/80 mt-2">{collection.description}</p>}
-            <div className="flex gap-3 mt-2 text-xs">
-              {collection.nft_collection_metadata?.website_url && (
-                <a href={withProtocol(collection.nft_collection_metadata.website_url)} target="_blank" rel="noreferrer" className="text-green hover:underline">Website</a>
-              )}
-              {collection.nft_collection_metadata?.twitter_url && (
-                <a href={withProtocol(collection.nft_collection_metadata.twitter_url)} target="_blank" rel="noreferrer" className="text-green hover:underline">X</a>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Panel className="sm:col-span-2">
-            <div className="grid grid-cols-3 gap-3 text-xs mb-3">
-              <Stat label="Minted" value={`${minted.toString()} / ${maxSupply.toString()}`} />
-              <Stat label="Mint price" value={`${formatEther(mintPrice)} ETH`} />
-              <Stat label="Royalty" value={`${(collection.royalty_bps / 100).toFixed(1)}%`} />
-            </div>
-            <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden mb-4">
-              <div
-                className="h-full bg-grad-green transition-[width] duration-700 ease-out"
-                style={{ width: `${maxSupply > 0n ? Math.min(100, Number((minted * 100n) / maxSupply)) : 0}%` }}
-              />
-            </div>
-
-            {soldOut ? (
-              <p className="text-sm text-gold font-bold text-center py-2">Sold out</p>
-            ) : !sender ? (
-              <p className="text-sm text-muted text-center py-2">Connect your wallet to mint.</p>
-            ) : walletCapReached ? (
-              <p className="text-sm text-muted text-center py-2">You&rsquo;ve reached the per-wallet mint cap for this collection.</p>
-            ) : (
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  min={1}
-                  value={quantity}
-                  onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
-                  className="w-20 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
-                />
-                <Button onClick={handleMint} disabled={isMinting || mintReceipt.isLoading}>
-                  {isMinting || mintReceipt.isLoading ? "Minting…" : `Mint for ${formatEther(mintPrice * BigInt(quantity))} ETH`}
-                </Button>
-              </div>
-            )}
-            {mintError && <p className="text-xs text-red-400 mt-2">{mintError}</p>}
-          </Panel>
-
-          <Panel>
-            <div className="text-xs text-muted mb-1">Contract</div>
-            <a
-              href={`${chainConfig.explorerUrl}/address/${collectionAddress}`}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs font-mono text-green hover:underline break-all"
-            >
-              {collectionAddress}
-            </a>
-          </Panel>
-        </div>
-
-        <div>
-          <h2 className="font-display font-bold uppercase text-lg mb-3">Tokens</h2>
-          {!tokens || tokens.length === 0 ? (
-            <p className="text-muted text-sm">No tokens minted yet.</p>
+        {/* Admin-gated during development — remove once the NFT launchpad is ready for public launch. See components/AdminGate.tsx. */}
+        <AdminGate message="The NFT launchpad is admin-only for now, while it's still in dev/test — sign to confirm access.">
+          {isLoading ? (
+            <p className="text-muted text-sm">Loading…</p>
+          ) : !collection ? (
+            <p className="text-muted text-sm text-center">Collection not found.</p>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-              {tokens.map((t) => (
-                <TokenThumb key={t.token_id} chain={chainConfig} collectionAddress={collectionAddress} collection={collection} token={t} subdomain={subdomain} />
-              ))}
-            </div>
+            <>
+              {bannerUrl && (
+                <div
+                  className="h-40 rounded-panel border border-line bg-cover bg-center"
+                  style={{ backgroundImage: `url(${withProtocol(bannerUrl)})` }}
+                />
+              )}
+
+              <div className="flex items-start gap-4">
+                <div className="w-20 h-20 shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
+                  {collection.cover_image_url ? (
+                    <Image src={collection.cover_image_url} alt={collection.symbol} width={80} height={80} className="object-cover w-full h-full" unoptimized />
+                  ) : (
+                    <span className="font-display font-black text-lg text-green">{collection.symbol.slice(0, 2)}</span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h1 className="font-display font-black uppercase text-2xl truncate">
+                    {collection.name} <span className="text-muted font-mono text-base">${collection.symbol}</span>
+                  </h1>
+                  <p className="text-xs text-muted mt-1">
+                    by {collection.creator.slice(0, 6)}…{collection.creator.slice(-4)} · {collectionAddress.slice(0, 6)}…{collectionAddress.slice(-4)}
+                  </p>
+                  {collection.description && <p className="text-sm text-cream/80 mt-2">{collection.description}</p>}
+                  <div className="flex gap-3 mt-2 text-xs">
+                    {collection.nft_collection_metadata?.website_url && (
+                      <a href={withProtocol(collection.nft_collection_metadata.website_url)} target="_blank" rel="noreferrer" className="text-green hover:underline">Website</a>
+                    )}
+                    {collection.nft_collection_metadata?.twitter_url && (
+                      <a href={withProtocol(collection.nft_collection_metadata.twitter_url)} target="_blank" rel="noreferrer" className="text-green hover:underline">X</a>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Panel className="sm:col-span-2">
+                  <div className="grid grid-cols-3 gap-3 text-xs mb-3">
+                    <Stat label="Minted" value={`${minted.toString()} / ${maxSupply.toString()}`} />
+                    <Stat label="Mint price" value={`${formatEther(mintPrice)} ETH`} />
+                    <Stat label="Royalty" value={`${(collection.royalty_bps / 100).toFixed(1)}%`} />
+                  </div>
+                  <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden mb-4">
+                    <div
+                      className="h-full bg-grad-green transition-[width] duration-700 ease-out"
+                      style={{ width: `${maxSupply > 0n ? Math.min(100, Number((minted * 100n) / maxSupply)) : 0}%` }}
+                    />
+                  </div>
+
+                  {soldOut ? (
+                    <p className="text-sm text-gold font-bold text-center py-2">Sold out</p>
+                  ) : !sender ? (
+                    <p className="text-sm text-muted text-center py-2">Connect your wallet to mint.</p>
+                  ) : walletCapReached ? (
+                    <p className="text-sm text-muted text-center py-2">You&rsquo;ve reached the per-wallet mint cap for this collection.</p>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="number"
+                        min={1}
+                        value={quantity}
+                        onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                        className="w-20 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                      />
+                      <Button onClick={handleMint} disabled={isMinting || mintReceipt.isLoading}>
+                        {isMinting || mintReceipt.isLoading ? "Minting…" : `Mint for ${formatEther(mintPrice * BigInt(quantity))} ETH`}
+                      </Button>
+                    </div>
+                  )}
+                  {mintError && <p className="text-xs text-red-400 mt-2">{mintError}</p>}
+                </Panel>
+
+                <Panel>
+                  <div className="text-xs text-muted mb-1">Contract</div>
+                  <a
+                    href={`${chainConfig.explorerUrl}/address/${collectionAddress}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-mono text-green hover:underline break-all"
+                  >
+                    {collectionAddress}
+                  </a>
+                </Panel>
+              </div>
+
+              <div>
+                <h2 className="font-display font-bold uppercase text-lg mb-3">Tokens</h2>
+                {!tokens || tokens.length === 0 ? (
+                  <p className="text-muted text-sm">No tokens minted yet.</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+                    {tokens.map((t) => (
+                      <TokenThumb key={t.token_id} chain={chainConfig} collectionAddress={collectionAddress} collection={collection} token={t} subdomain={subdomain} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
           )}
-        </div>
+        </AdminGate>
       </main>
     </PageChrome>
   );

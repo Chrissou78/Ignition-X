@@ -22,6 +22,7 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { AdminGate } from "@/components/AdminGate";
 
 const LEVEL_INVESTOR = 1;
 
@@ -128,109 +129,102 @@ export default function CampaignDetailPage() {
     hasClaimedTokensQuery.refetch();
   };
 
-  if (isLoading) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-4xl mx-auto px-4 pt-28 pb-16"><p className="text-muted text-sm">Loading…</p></main>
-      </PageChrome>
-    );
-  }
-
-  if (!campaign) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-4xl mx-auto px-4 pt-28 pb-16 text-center"><p className="text-muted text-sm">Campaign not found.</p></main>
-      </PageChrome>
-    );
-  }
-
-  const goal = BigInt(campaign.funding_goal);
+  const goal = campaign ? BigInt(campaign.funding_goal) : 0n;
   const pct = goal > 0n ? Math.min(100, Number((totalRaised * 10000n) / goal) / 100) : 0;
-  const deadlinePassed = new Date(campaign.deadline).getTime() <= Date.now();
-  const isArtist = Boolean(sender && campaign.artist.toLowerCase() === sender.toLowerCase());
+  const deadlinePassed = campaign ? new Date(campaign.deadline).getTime() <= Date.now() : false;
+  const isArtist = Boolean(sender && campaign && campaign.artist.toLowerCase() === sender.toLowerCase());
 
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-28 pb-16 space-y-6">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display font-black uppercase text-2xl truncate">
-              {campaign.name} <span className="text-muted font-mono text-base">${campaign.symbol}</span>
-            </h1>
-            <p className="text-xs text-muted mt-1">
-              by {campaign.artist.slice(0, 6)}…{campaign.artist.slice(-4)} · {tokenAddress.slice(0, 6)}…{tokenAddress.slice(-4)}
-            </p>
-          </div>
-          {saleState && (
-            <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full border shrink-0 ${STATE_CLASS[saleState]}`}>
-              {STATE_LABEL[saleState]}
-            </span>
+        {/* Admin-gated during development — remove once Music RWA is ready for public launch. See components/AdminGate.tsx. */}
+        <AdminGate message="Music RWA is admin-only for now, while it's still in dev/test — sign to confirm access.">
+          {isLoading ? (
+            <p className="text-muted text-sm">Loading…</p>
+          ) : !campaign ? (
+            <p className="text-muted text-sm text-center">Campaign not found.</p>
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h1 className="font-display font-black uppercase text-2xl truncate">
+                    {campaign.name} <span className="text-muted font-mono text-base">${campaign.symbol}</span>
+                  </h1>
+                  <p className="text-xs text-muted mt-1">
+                    by {campaign.artist.slice(0, 6)}…{campaign.artist.slice(-4)} · {tokenAddress.slice(0, 6)}…{tokenAddress.slice(-4)}
+                  </p>
+                </div>
+                {saleState && (
+                  <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full border shrink-0 ${STATE_CLASS[saleState]}`}>
+                    {STATE_LABEL[saleState]}
+                  </span>
+                )}
+              </div>
+
+              <Panel className="space-y-3">
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <Stat label="Revenue share" value={`${(campaign.revenue_share_bps / 100).toFixed(2)}%`} />
+                  <Stat label="Raised / goal" value={`${formatTokenAmount(totalRaised, usdgDecimals, 2)} / ${formatTokenAmount(goal, usdgDecimals, 2)} USDG`} />
+                  <Stat label="Deadline" value={new Date(campaign.deadline).toLocaleDateString()} />
+                </div>
+                <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
+                  <div className="h-full bg-grad-green transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="text-[11px] text-muted break-all">
+                  Agreement hash: <span className="font-mono">{campaign.agreement_doc_hash}</span>
+                  {/* TODO: the artist agreement PDF lives in a private Supabase Storage
+                      bucket keyed by (wallet, campaign name, timestamp) — see
+                      app/api/music-rwa/agreement/generate/route.ts. There's no lookup
+                      from a deployed campaign's token address back to that storage
+                      path/signed URL yet, so this page only shows the hash rather than
+                      a "view PDF" link. Add an artist_agreements lookup by
+                      (artist wallet, campaign name) + a signed-URL route if this is
+                      needed later. */}
+                </div>
+              </Panel>
+
+              {saleState === "active" && !deadlinePassed && saleAddress && (
+                <InvestPanel chainConfig={chainConfig} saleAddress={saleAddress} usdgDecimals={usdgDecimals} onInvested={refetchAll} />
+              )}
+
+              {sender && myContribution > 0n && saleAddress && saleState && (
+                <InvestorPositionPanel
+                  chainConfig={chainConfig}
+                  saleAddress={saleAddress}
+                  saleState={saleState}
+                  myContribution={myContribution}
+                  hasClaimedTokens={hasClaimedTokens}
+                  usdgDecimals={usdgDecimals}
+                  onChanged={refetchAll}
+                />
+              )}
+
+              {isArtist && saleAddress && distributorAddress && saleState && (
+                <ArtistPanel
+                  chainConfig={chainConfig}
+                  saleAddress={saleAddress}
+                  distributorAddress={distributorAddress}
+                  saleState={saleState}
+                  artistWithdrawn={artistWithdrawn}
+                  usdgDecimals={usdgDecimals}
+                  distributions={distributions ?? []}
+                  onChanged={refetchAll}
+                />
+              )}
+
+              {sender && distributorAddress && distributions && distributions.length > 0 && (
+                <DividendsPanel
+                  chainConfig={chainConfig}
+                  distributorAddress={distributorAddress}
+                  distributions={distributions}
+                  usdgDecimals={usdgDecimals}
+                  onClaimed={refetchAll}
+                />
+              )}
+            </>
           )}
-        </div>
-
-        <Panel className="space-y-3">
-          <div className="grid grid-cols-3 gap-3 text-xs">
-            <Stat label="Revenue share" value={`${(campaign.revenue_share_bps / 100).toFixed(2)}%`} />
-            <Stat label="Raised / goal" value={`${formatTokenAmount(totalRaised, usdgDecimals, 2)} / ${formatTokenAmount(goal, usdgDecimals, 2)} USDG`} />
-            <Stat label="Deadline" value={new Date(campaign.deadline).toLocaleDateString()} />
-          </div>
-          <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
-            <div className="h-full bg-grad-green transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
-          </div>
-          <div className="text-[11px] text-muted break-all">
-            Agreement hash: <span className="font-mono">{campaign.agreement_doc_hash}</span>
-            {/* TODO: the artist agreement PDF lives in a private Supabase Storage
-                bucket keyed by (wallet, campaign name, timestamp) — see
-                app/api/music-rwa/agreement/generate/route.ts. There's no lookup
-                from a deployed campaign's token address back to that storage
-                path/signed URL yet, so this page only shows the hash rather than
-                a "view PDF" link. Add an artist_agreements lookup by
-                (artist wallet, campaign name) + a signed-URL route if this is
-                needed later. */}
-          </div>
-        </Panel>
-
-        {saleState === "active" && !deadlinePassed && saleAddress && (
-          <InvestPanel chainConfig={chainConfig} saleAddress={saleAddress} usdgDecimals={usdgDecimals} onInvested={refetchAll} />
-        )}
-
-        {sender && myContribution > 0n && saleAddress && saleState && (
-          <InvestorPositionPanel
-            chainConfig={chainConfig}
-            saleAddress={saleAddress}
-            saleState={saleState}
-            myContribution={myContribution}
-            hasClaimedTokens={hasClaimedTokens}
-            usdgDecimals={usdgDecimals}
-            onChanged={refetchAll}
-          />
-        )}
-
-        {isArtist && saleAddress && distributorAddress && saleState && (
-          <ArtistPanel
-            chainConfig={chainConfig}
-            saleAddress={saleAddress}
-            distributorAddress={distributorAddress}
-            saleState={saleState}
-            artistWithdrawn={artistWithdrawn}
-            usdgDecimals={usdgDecimals}
-            distributions={distributions ?? []}
-            onChanged={refetchAll}
-          />
-        )}
-
-        {sender && distributorAddress && distributions && distributions.length > 0 && (
-          <DividendsPanel
-            chainConfig={chainConfig}
-            distributorAddress={distributorAddress}
-            distributions={distributions}
-            usdgDecimals={usdgDecimals}
-            onClaimed={refetchAll}
-          />
-        )}
+        </AdminGate>
       </main>
     </PageChrome>
   );

@@ -17,6 +17,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { AdminGate } from "@/components/AdminGate";
 
 export default function NFTTokenPage() {
   const params = useParams<{ chain: string; address: string; tokenId: string }>();
@@ -141,116 +142,116 @@ export default function NFTTokenPage() {
     );
   };
 
-  if (!collection) {
-    return (
-      <PageChrome>
-        <Nav activeChainSlug={chainConfig.slug} />
-        <main className="max-w-2xl mx-auto px-4 pt-28 pb-16"><p className="text-muted text-sm">Loading…</p></main>
-      </PageChrome>
-    );
-  }
-
-  const imageUrl = token?.image_url ?? collection.cover_image_url;
+  const imageUrl = token?.image_url ?? collection?.cover_image_url;
 
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-2xl mx-auto px-4 pt-28 pb-16 space-y-6">
-        <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">
-            {collection.name} <span className="font-mono">${collection.symbol}</span>
-          </div>
-          <h1 className="font-display font-black uppercase text-2xl">Token #{tokenId}</h1>
-        </div>
-
-        <div className="aspect-square max-w-sm mx-auto rounded-panel border border-line overflow-hidden bg-bg-2 grid place-items-center">
-          {imageUrl ? (
-            <Image src={imageUrl} alt={`#${tokenId}`} width={400} height={400} className="object-cover w-full h-full" unoptimized />
+        {/* Admin-gated during development — remove once the NFT launchpad is ready for public launch. See components/AdminGate.tsx. */}
+        <AdminGate message="The NFT launchpad is admin-only for now, while it's still in dev/test — sign to confirm access.">
+          {!collection ? (
+            <p className="text-muted text-sm text-center">Loading…</p>
           ) : (
-            <span className="text-muted text-sm">No image</span>
-          )}
-        </div>
-
-        <Panel className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div>
-              <div className="text-muted">Owner</div>
-              <div className="font-mono text-text">{owner ? `${owner.slice(0, 6)}…${owner.slice(-4)}` : "—"}</div>
-            </div>
-            {token && (
-              <div>
-                <div className="text-muted">Minted for</div>
-                <div className="font-mono text-text">{formatEther(BigInt(token.minted_price))} ETH</div>
+            <>
+              <div className="text-center">
+                <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">
+                  {collection.name} <span className="font-mono">${collection.symbol}</span>
+                </div>
+                <h1 className="font-display font-black uppercase text-2xl">Token #{tokenId}</h1>
               </div>
-            )}
-          </div>
 
-          {listing ? (
-            <div className="border-t border-line pt-3">
-              <div className="text-xs text-muted mb-1">Listed for</div>
-              <div className="font-mono text-lg font-bold text-gold mb-2">{formatEther(BigInt(listing.price))} ETH</div>
-              {isOwner ? (
-                <Button variant="ghost" onClick={handleCancelListing} disabled={isPending || receipt.isLoading}>
-                  {isPending || receipt.isLoading ? "Cancelling…" : "Cancel listing"}
-                </Button>
-              ) : (
-                <Button onClick={handleBuy} disabled={isPending || receipt.isLoading}>
-                  {isPending || receipt.isLoading ? "Buying…" : `Buy for ${formatEther(BigInt(listing.price))} ETH`}
-                </Button>
-              )}
-            </div>
-          ) : isOwner ? (
-            <div className="border-t border-line pt-3">
-              <label className="text-xs text-muted block mb-1">List for sale (ETH)</label>
-              <div className="flex gap-2">
-                <input
-                  type="text" inputMode="decimal" value={listPriceEth} onChange={(e) => setListPriceEth(e.target.value)}
-                  placeholder="0.1" className="flex-1 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
-                />
-                {isApproved ? (
-                  <Button onClick={handleList} disabled={isPending || receipt.isLoading}>
-                    {isPending || receipt.isLoading ? "Listing…" : "List"}
-                  </Button>
+              <div className="aspect-square max-w-sm mx-auto rounded-panel border border-line overflow-hidden bg-bg-2 grid place-items-center">
+                {imageUrl ? (
+                  <Image src={imageUrl} alt={`#${tokenId}`} width={400} height={400} className="object-cover w-full h-full" unoptimized />
                 ) : (
-                  <Button variant="ghost" onClick={handleApprove} disabled={isPending || receipt.isLoading}>
-                    {isPending || receipt.isLoading ? "Approving…" : "Approve marketplace"}
-                  </Button>
+                  <span className="text-muted text-sm">No image</span>
                 )}
               </div>
-            </div>
-          ) : (
-            <div className="border-t border-line pt-3">
-              <label className="text-xs text-muted block mb-1">Make an offer (ETH, expires in 7 days)</label>
-              <div className="flex gap-2">
-                <input
-                  type="text" inputMode="decimal" value={offerAmountEth} onChange={(e) => setOfferAmountEth(e.target.value)}
-                  placeholder="0.05" className="flex-1 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
-                />
-                <Button onClick={handleOffer} disabled={isPending || receipt.isLoading}>
-                  {isPending || receipt.isLoading ? "Sending…" : "Make offer"}
-                </Button>
-              </div>
-            </div>
-          )}
 
-          {actionError && <p className="text-xs text-red-400">{actionError}</p>}
-        </Panel>
-
-        <div>
-          <h2 className="font-display font-bold uppercase text-sm mb-2">Transfer history</h2>
-          {!history || history.length === 0 ? (
-            <p className="text-muted text-xs">No transfers yet.</p>
-          ) : (
-            <div className="space-y-1">
-              {history.map((h, i) => (
-                <div key={i} className="flex justify-between text-xs font-mono border-b border-line/50 py-1.5">
-                  <span>{h.from_address.slice(0, 6)}…{h.from_address.slice(-4)} → {h.to_address.slice(0, 6)}…{h.to_address.slice(-4)}</span>
-                  <span className="text-muted"><TimeAgo iso={h.timestamp} /> ago</span>
+              <Panel className="space-y-3">
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <div className="text-muted">Owner</div>
+                    <div className="font-mono text-text">{owner ? `${owner.slice(0, 6)}…${owner.slice(-4)}` : "—"}</div>
+                  </div>
+                  {token && (
+                    <div>
+                      <div className="text-muted">Minted for</div>
+                      <div className="font-mono text-text">{formatEther(BigInt(token.minted_price))} ETH</div>
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
+
+                {listing ? (
+                  <div className="border-t border-line pt-3">
+                    <div className="text-xs text-muted mb-1">Listed for</div>
+                    <div className="font-mono text-lg font-bold text-gold mb-2">{formatEther(BigInt(listing.price))} ETH</div>
+                    {isOwner ? (
+                      <Button variant="ghost" onClick={handleCancelListing} disabled={isPending || receipt.isLoading}>
+                        {isPending || receipt.isLoading ? "Cancelling…" : "Cancel listing"}
+                      </Button>
+                    ) : (
+                      <Button onClick={handleBuy} disabled={isPending || receipt.isLoading}>
+                        {isPending || receipt.isLoading ? "Buying…" : `Buy for ${formatEther(BigInt(listing.price))} ETH`}
+                      </Button>
+                    )}
+                  </div>
+                ) : isOwner ? (
+                  <div className="border-t border-line pt-3">
+                    <label className="text-xs text-muted block mb-1">List for sale (ETH)</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text" inputMode="decimal" value={listPriceEth} onChange={(e) => setListPriceEth(e.target.value)}
+                        placeholder="0.1" className="flex-1 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                      />
+                      {isApproved ? (
+                        <Button onClick={handleList} disabled={isPending || receipt.isLoading}>
+                          {isPending || receipt.isLoading ? "Listing…" : "List"}
+                        </Button>
+                      ) : (
+                        <Button variant="ghost" onClick={handleApprove} disabled={isPending || receipt.isLoading}>
+                          {isPending || receipt.isLoading ? "Approving…" : "Approve marketplace"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="border-t border-line pt-3">
+                    <label className="text-xs text-muted block mb-1">Make an offer (ETH, expires in 7 days)</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text" inputMode="decimal" value={offerAmountEth} onChange={(e) => setOfferAmountEth(e.target.value)}
+                        placeholder="0.05" className="flex-1 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                      />
+                      <Button onClick={handleOffer} disabled={isPending || receipt.isLoading}>
+                        {isPending || receipt.isLoading ? "Sending…" : "Make offer"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {actionError && <p className="text-xs text-red-400">{actionError}</p>}
+              </Panel>
+
+              <div>
+                <h2 className="font-display font-bold uppercase text-sm mb-2">Transfer history</h2>
+                {!history || history.length === 0 ? (
+                  <p className="text-muted text-xs">No transfers yet.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {history.map((h, i) => (
+                      <div key={i} className="flex justify-between text-xs font-mono border-b border-line/50 py-1.5">
+                        <span>{h.from_address.slice(0, 6)}…{h.from_address.slice(-4)} → {h.to_address.slice(0, 6)}…{h.to_address.slice(-4)}</span>
+                        <span className="text-muted"><TimeAgo iso={h.timestamp} /> ago</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
           )}
-        </div>
+        </AdminGate>
       </main>
     </PageChrome>
   );

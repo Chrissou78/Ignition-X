@@ -22,6 +22,7 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ImagePicker } from "@/components/ImagePicker";
+import { AdminGate } from "@/components/AdminGate";
 
 function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | undefined) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -219,6 +220,8 @@ export default function CreateNFTCollectionPage() {
           </p>
         </div>
 
+        {/* Admin-gated during development — remove once the NFT launchpad is ready for public launch. See components/AdminGate.tsx. */}
+        <AdminGate message="The NFT launchpad is admin-only for now, while it's still in dev/test — sign to confirm access.">
         <Panel className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -284,6 +287,7 @@ export default function CreateNFTCollectionPage() {
             {isPreparing ? "Uploading…" : isSubmitting || receipt.isLoading ? "Creating…" : "Create collection"}
           </Button>
         </Panel>
+        </AdminGate>
       </main>
     </PageChrome>
   );

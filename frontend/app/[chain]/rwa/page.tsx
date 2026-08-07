@@ -22,6 +22,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { AdminGate } from "@/components/AdminGate";
 
 const STATE_LABEL: Record<MusicCampaignRow["state"], string> = {
   active: "Active",
@@ -76,47 +77,50 @@ export default function RwaPage() {
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-28 pb-16 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Music RWA</div>
-            <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Campaigns</h1>
-            <p className="text-muted text-sm mt-2 max-w-lg">
-              Invest in a share of an artist&rsquo;s future music earnings, or launch your own revenue-share campaign.
+        {/* Admin-gated during development — remove once Music RWA is ready for public launch. See components/AdminGate.tsx. */}
+        <AdminGate message="Music RWA is admin-only for now, while it's still in dev/test — sign to confirm access.">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Music RWA</div>
+              <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Campaigns</h1>
+              <p className="text-muted text-sm mt-2 max-w-lg">
+                Invest in a share of an artist&rsquo;s future music earnings, or launch your own revenue-share campaign.
+              </p>
+            </div>
+            <Button href={`/${chainConfig.slug}/rwa/create`} variant="green">
+              <Plus size={16} /> Launch a campaign
+            </Button>
+          </div>
+
+          <input
+            type="text"
+            placeholder="Search name, ticker, or address…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full bg-transparent border border-line rounded-full px-4 py-2 text-sm"
+          />
+
+          {!chainConfig.musicCampaignFactoryAddress ? (
+            <p className="text-muted text-sm text-center py-12">The Music RWA platform isn&rsquo;t deployed on {chainConfig.name} yet.</p>
+          ) : isLoading ? (
+            <p className="text-muted text-sm">Loading campaigns…</p>
+          ) : filtered.length === 0 ? (
+            <p className="text-muted text-sm text-center py-12">
+              {search ? "No campaigns match your search." : "No campaigns launched yet — be the first."}
             </p>
-          </div>
-          <Button href={`/${chainConfig.slug}/rwa/create`} variant="green">
-            <Plus size={16} /> Launch a campaign
-          </Button>
-        </div>
-
-        <input
-          type="text"
-          placeholder="Search name, ticker, or address…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full bg-transparent border border-line rounded-full px-4 py-2 text-sm"
-        />
-
-        {!chainConfig.musicCampaignFactoryAddress ? (
-          <p className="text-muted text-sm text-center py-12">The Music RWA platform isn&rsquo;t deployed on {chainConfig.name} yet.</p>
-        ) : isLoading ? (
-          <p className="text-muted text-sm">Loading campaigns…</p>
-        ) : filtered.length === 0 ? (
-          <p className="text-muted text-sm text-center py-12">
-            {search ? "No campaigns match your search." : "No campaigns launched yet — be the first."}
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {filtered.map((c) => (
-              <CampaignCard
-                key={c.token_address}
-                campaign={c}
-                usdgDecimals={usdgDecimals}
-                href={musicCampaignHref(chainConfig.slug, c.token_address, subdomain)}
-              />
-            ))}
-          </div>
-        )}
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {filtered.map((c) => (
+                <CampaignCard
+                  key={c.token_address}
+                  campaign={c}
+                  usdgDecimals={usdgDecimals}
+                  href={musicCampaignHref(chainConfig.slug, c.token_address, subdomain)}
+                />
+              ))}
+            </div>
+          )}
+        </AdminGate>
       </main>
     </PageChrome>
   );
