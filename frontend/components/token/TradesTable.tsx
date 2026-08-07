@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, ChevronLeft, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
+import { ExternalLink, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ListFilter, X } from "lucide-react";
 import { useTradesHistory, TradeRow } from "@/hooks/useTradesHistory";
 import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
@@ -144,13 +144,25 @@ export function TradesTable({
           {sortedTrades.length.toLocaleString()} trade{sortedTrades.length === 1 ? "" : "s"}
         </span>
         <div className="flex items-center gap-3 flex-wrap">
-          <input
-            type="text"
-            value={walletFilter}
-            onChange={(e) => setWalletFilter(e.target.value)}
-            placeholder="Filter by wallet…"
-            className="text-xs bg-transparent border border-line rounded-md px-2 py-1 outline-none focus:border-green transition-colors w-36"
-          />
+          <div className="relative">
+            <input
+              type="text"
+              value={walletFilter}
+              onChange={(e) => setWalletFilter(e.target.value)}
+              placeholder="Filter by wallet…"
+              className="text-xs bg-transparent border border-line rounded-md pl-2 pr-6 py-1 outline-none focus:border-green transition-colors w-36"
+            />
+            {walletFilter && (
+              <button
+                type="button"
+                onClick={() => setWalletFilter("")}
+                title="Clear filter"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-red-400 transition-colors"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
           <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer select-none">
             <input
               type="checkbox"
@@ -201,6 +213,18 @@ export function TradesTable({
                 <span className="inline-flex items-center gap-1">
                   {shortAddr(t.wallet)}
                   {t.wallet && <CopyIconButton value={t.wallet} title="Copy wallet address" />}
+                  {t.wallet && (
+                    <button
+                      type="button"
+                      onClick={() => setWalletFilter(t.wallet!)}
+                      title="Filter trades by this wallet"
+                      className={`inline-flex items-center transition-colors ${
+                        walletNeedle === t.wallet.toLowerCase() ? "text-green" : "text-muted hover:text-green"
+                      }`}
+                    >
+                      <ListFilter size={11} />
+                    </button>
+                  )}
                 </span>
               )}
             </td>
