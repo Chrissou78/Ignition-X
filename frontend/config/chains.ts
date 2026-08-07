@@ -30,6 +30,10 @@ export interface ChainUiConfig {
   // resolving to "not paid".
   dexscreenerSlug?: string;
   // no viemChain field here — removed
+  // NFT launchpad + marketplace (Phase 2) — optional, only set on chains
+  // where these are actually deployed (robinhood-testnet only so far).
+  nftFactoryAddress?: `0x${string}`;
+  nftMarketplaceAddress?: `0x${string}`;
 }
 
 
@@ -89,6 +93,8 @@ export const chains: ChainUiConfig[] = [
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: true,
+    nftFactoryAddress: "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D",
+    nftMarketplaceAddress: "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
   },
 ];
 

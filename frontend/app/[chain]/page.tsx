@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator, Image as ImageIcon } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -49,7 +49,12 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature?: st
   // Not a real CHAIN_FEATURES entry (no subdomain) — same "board" treatment
   // below, hardcoded to a plain chain-scoped path instead of featureHref.
   { icon: Calculator, title: "Profit Calculator", desc: "Simulate your returns before you buy.", feature: "calculator" },
-  { icon: Building2, title: "NFT/RWA", desc: "Tokenize real-world assets — coming soon." },
+  // Split from the old single "NFT/RWA" tile now that the NFT launchpad
+  // (Phase 2) actually has a real destination — RWA (Phase 3) stays a
+  // separate, still-unbuilt tile rather than folding both under one link
+  // with stale/misleading copy.
+  { icon: ImageIcon, title: "NFT Launchpad", desc: "Mint fixed-price collections, resell on the marketplace.", feature: "nft" },
+  { icon: Building2, title: "RWA", desc: "Tokenize real-world assets — coming soon." },
 ];
 
 const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [

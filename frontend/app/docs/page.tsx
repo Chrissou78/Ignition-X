@@ -20,7 +20,8 @@ const SECTIONS = [
   { id: "leaderboard", label: "King of the Hood & leaderboard" },
   { id: "fees", label: "Where fees go" },
   { id: "calculator", label: "Profit calculator" },
-  { id: "rwa", label: "NFT/RWA" },
+  { id: "nft", label: "NFT Launchpad" },
+  { id: "rwa", label: "RWA" },
   { id: "faq", label: "FAQ" },
 ];
 
@@ -233,7 +234,17 @@ export default function DocsPage() {
               </p>
             </Section>
 
-            <Section id="rwa" title="NFT/RWA">
+            <Section id="nft" title="NFT Launchpad">
+              <p className="text-muted">
+                Create a collection with a fixed mint price and supply — buyers mint directly (no bonding curve, unlike
+                the token launchpad), then resell on the marketplace afterward with an optional creator royalty (up to
+                10%, paid automatically on marketplace sales — a plain wallet-to-wallet transfer outside the
+                marketplace can&rsquo;t be forced to pay it, a limitation of the royalty standard itself, not this
+                platform). Reachable via the &ldquo;NFT Launchpad&rdquo; tile on the main page.
+              </p>
+            </Section>
+
+            <Section id="rwa" title="RWA">
               <p className="text-muted">
                 Coming soon — tokenizing and trading real-world assets, including NFT-backed asset lines and
                 fractionalized ownership. In active development; this section will be filled in once it launches.

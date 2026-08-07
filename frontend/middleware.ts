@@ -13,6 +13,7 @@ const CHAIN_FEATURES: Record<string, string> = {
   stake: "stake",
   launch: "launch",
   rwa: "rwa",
+  nft: "nft",
 };
 
 const DEFAULT_CHAIN = "robinhood";

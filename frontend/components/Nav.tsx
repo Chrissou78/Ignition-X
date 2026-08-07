@@ -73,13 +73,17 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {subdomain !== "launch" && (
         <FeatureLink feature="launch" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Launch</FeatureLink>
       )}
-      {/* Admin-only for the moment, same as Launch above — the nav entry
-          itself stays visible to everyone (so it isn't a secret the page
-          exists), the actual gate is the signed-message check on the RWA
-          page itself. See app/[chain]/rwa/page.tsx. Last in the list per
-          explicit request. */}
+      {/* NFT launchpad (Phase 2) — real, un-gated feature now, split out
+          from the old combined "NFT/RWA" link. */}
+      {subdomain !== "nft" && (
+        <FeatureLink feature="nft" chainSlug={activeChainSlug} className="transition-colors hover:text-green">NFT</FeatureLink>
+      )}
+      {/* Admin-only for the moment — the nav entry itself stays visible to
+          everyone (so it isn't a secret the page exists), the actual gate
+          is the signed-message check on the RWA page itself. See
+          app/[chain]/rwa/page.tsx. Last in the list per explicit request. */}
       {subdomain !== "rwa" && (
-        <FeatureLink feature="rwa" chainSlug={activeChainSlug} className="transition-colors hover:text-green">NFT/RWA</FeatureLink>
+        <FeatureLink feature="rwa" chainSlug={activeChainSlug} className="transition-colors hover:text-green">RWA</FeatureLink>
       )}
       {/* Chain-agnostic — always the root domain's /docs, not a FeatureLink
           (there's no chainSlug-scoped or subdomain version of it). */}

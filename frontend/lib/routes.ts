@@ -1,4 +1,4 @@
-const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "launch", "rwa"];
+const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "launch", "rwa", "nft"];
 const ALL_SUBDOMAINS = [...CHAIN_FEATURES];
 const ROOT_DOMAIN = "hoodxchange.com";
 const DEFAULT_CHAIN = "robinhood";
@@ -59,4 +59,14 @@ export function launchProjectHref(slug: string, chainSlug: string, currentSubdom
   }
   const chainSegment = chainSlug === DEFAULT_CHAIN ? "" : `/${chainSlug}`;
   return `https://launch.${ROOT_DOMAIN}${chainSegment}/${slug}`;
+}
+
+// Same shape again, one level deeper still, for a single NFT collection's
+// detail page under the "nft" feature.
+export function nftCollectionHref(chainSlug: string, collectionAddress: string, currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+  const path = `/${chainSlug}/nft/collection/${collectionAddress}`;
+  if (isOnRootDomain) return path;
+  if (currentSubdomain === "nft") return `/${chainSlug}/collection/${collectionAddress}`;
+  return `https://nft.${ROOT_DOMAIN}${path}`;
 }
