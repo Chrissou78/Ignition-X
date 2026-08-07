@@ -14,6 +14,13 @@ import {
   nftCollectionEventsAbi,
   nftMarketplaceEventsAbi,
 } from "./abis/nftEvents.js";
+import {
+  musicCampaignFactoryEventsAbi,
+  musicRevenueSaleEventsAbi,
+  dividendDistributorEventsAbi,
+  musicRevenueSaleReadAbi,
+  revenueShareTokenReadAbi,
+} from "./abis/musicRwaEvents.js";
 import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
 import { verifyNewLaunch, verifyNewCollection } from "./verifyContracts.js";
@@ -893,7 +900,235 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
   }
 
-  // --- 7. Advance the checkpoint ---
+  // --- 8. Music RWA: campaigns, investments, distributions (Phase 3) ---
+  // Skipped entirely for a chain with no MusicCampaignFactory deployed yet
+  // (musicCampaignFactoryAddress undefined) — see config/chains.ts.
+  if (cfg.musicCampaignFactoryAddress) {
+    const campaignCreatedLogs = await client.getLogs({
+      address: cfg.musicCampaignFactoryAddress,
+      events: musicCampaignFactoryEventsAbi,
+      fromBlock,
+      toBlock,
+    });
+
+    for (const log of campaignCreatedLogs) {
+      if (log.eventName !== "CampaignCreated") continue;
+      const { artist, token, sale, distributor, name, revenueShareBps, agreementDocHash } = log.args as any;
+      const tokenAddress = getAddress(token);
+      const saleAddress = getAddress(sale);
+      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+      // symbol/totalSupplyForSale/fundingGoal/deadline/platformFeeBps aren't
+      // in the event itself — read them straight off the sale/token
+      // contracts, same "on-chain is the real source of truth" philosophy
+      // as nft_collections' getCollectionInfo() read in section 6 above.
+      let symbol = "";
+      let totalSupplyForSale = 0n;
+      let fundingGoal = 0n;
+      let deadline = 0n;
+      let platformFeeBps = 0;
+      try {
+        [totalSupplyForSale, fundingGoal, deadline, platformFeeBps] = await Promise.all([
+          client.readContract({ address: saleAddress, abi: musicRevenueSaleReadAbi, functionName: "totalSupplyForSale" }),
+          client.readContract({ address: saleAddress, abi: musicRevenueSaleReadAbi, functionName: "fundingGoal" }),
+          client.readContract({ address: saleAddress, abi: musicRevenueSaleReadAbi, functionName: "deadline" }),
+          client.readContract({ address: saleAddress, abi: musicRevenueSaleReadAbi, functionName: "platformFeeBps" }),
+        ]) as [bigint, bigint, bigint, number];
+        symbol = (await client.readContract({ address: tokenAddress, abi: revenueShareTokenReadAbi, functionName: "symbol" })) as string;
+      } catch (err) {
+        console.error(`[${cfg.slug}] failed to read campaign info for ${tokenAddress}:`, err);
+      }
+
+      const { error } = await supabase.from("music_campaigns").upsert(
+        {
+          chain_id: chainRow.id,
+          token_address: tokenAddress,
+          sale_address: saleAddress,
+          distributor_address: getAddress(distributor),
+          artist: getAddress(artist),
+          name,
+          symbol,
+          total_supply_for_sale: totalSupplyForSale.toString(),
+          funding_goal: fundingGoal.toString(),
+          deadline: new Date(Number(deadline) * 1000).toISOString(),
+          revenue_share_bps: Number(revenueShareBps as number),
+          platform_fee_bps: Number(platformFeeBps),
+          agreement_doc_hash: agreementDocHash as string,
+          tx_hash: log.transactionHash!,
+          block_number: Number(log.blockNumber!),
+          timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+        },
+        { onConflict: "chain_id,token_address" }
+      );
+      if (error) console.error(`[${cfg.slug}] music_campaigns upsert error:`, error);
+    }
+
+    const { data: knownCampaigns } = await supabase
+      .from("music_campaigns")
+      .select("id, sale_address, distributor_address")
+      .eq("chain_id", chainRow.id);
+
+    if (knownCampaigns && knownCampaigns.length > 0) {
+      const saleAddressToCampaignId = new Map(knownCampaigns.map((c) => [getAddress(c.sale_address), c.id]));
+      const distributorAddressToCampaignId = new Map(knownCampaigns.map((c) => [getAddress(c.distributor_address), c.id]));
+
+      // --- Sale events: invest/close/claim/refund/withdraw ---
+      const saleAddresses = knownCampaigns.map((c) => getAddress(c.sale_address) as `0x${string}`);
+      const saleLogs = await client.getLogs({
+        address: saleAddresses,
+        events: musicRevenueSaleEventsAbi,
+        fromBlock,
+        toBlock,
+      });
+
+      for (const log of saleLogs) {
+        const campaignId = saleAddressToCampaignId.get(getAddress(log.address));
+        if (!campaignId) continue;
+        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+        if (log.eventName === "Invested") {
+          const { investor, amountUsdg, tokenAllocation } = log.args as any;
+          const { error } = await supabase.rpc("apply_music_investment", {
+            p_chain_id: chainRow.id,
+            p_campaign_id: campaignId,
+            p_investor: getAddress(investor),
+            p_amount_usdg: (amountUsdg as bigint).toString(),
+            p_token_allocation: (tokenAllocation as bigint).toString(),
+            p_tx_hash: log.transactionHash!,
+            p_log_index: log.logIndex!,
+            p_block_number: Number(log.blockNumber!),
+            p_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+          });
+          if (error) console.error(`[${cfg.slug}] apply_music_investment error:`, error);
+        }
+
+        if (log.eventName === "SaleClosed") {
+          const { result, totalRaised } = log.args as any;
+          // State enum: 0=Active (never emitted here), 1=Funded, 2=Failed.
+          const state = Number(result) === 1 ? "funded" : "failed";
+          const { error } = await supabase
+            .from("music_campaigns")
+            .update({ state, total_raised: (totalRaised as bigint).toString() })
+            .eq("id", campaignId);
+          if (error) console.error(`[${cfg.slug}] music_campaigns state update error:`, error);
+        }
+
+        if (log.eventName === "TokensClaimed") {
+          const { investor, amount } = log.args as any;
+          const { error } = await supabase.from("music_investor_positions").upsert(
+            {
+              chain_id: chainRow.id,
+              campaign_id: campaignId,
+              investor: getAddress(investor).toLowerCase(),
+              tokens_claimed: true,
+              tokens_claimed_amount: (amount as bigint).toString(),
+              tokens_claim_tx_hash: log.transactionHash!,
+            },
+            { onConflict: "campaign_id,investor" }
+          );
+          if (error) console.error(`[${cfg.slug}] music_investor_positions tokens_claimed upsert error:`, error);
+        }
+
+        if (log.eventName === "RefundClaimed") {
+          const { investor, amount } = log.args as any;
+          const { error } = await supabase.from("music_investor_positions").upsert(
+            {
+              chain_id: chainRow.id,
+              campaign_id: campaignId,
+              investor: getAddress(investor).toLowerCase(),
+              refund_claimed: true,
+              refund_amount: (amount as bigint).toString(),
+              refund_tx_hash: log.transactionHash!,
+            },
+            { onConflict: "campaign_id,investor" }
+          );
+          if (error) console.error(`[${cfg.slug}] music_investor_positions refund_claimed upsert error:`, error);
+        }
+
+        if (log.eventName === "ArtistProceedsWithdrawn") {
+          const { error } = await supabase
+            .from("music_campaigns")
+            .update({ artist_withdrawn: true })
+            .eq("id", campaignId);
+          if (error) console.error(`[${cfg.slug}] music_campaigns artist_withdrawn update error:`, error);
+        }
+      }
+
+      // --- Distributor events: earnings deposits + pro-rata claims ---
+      const distributorAddresses = knownCampaigns.map((c) => getAddress(c.distributor_address) as `0x${string}`);
+      const distributorLogs = await client.getLogs({
+        address: distributorAddresses,
+        events: dividendDistributorEventsAbi,
+        fromBlock,
+        toBlock,
+      });
+
+      for (const log of distributorLogs) {
+        const campaignId = distributorAddressToCampaignId.get(getAddress(log.address));
+        if (!campaignId) continue;
+        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+        if (log.eventName === "DistributionCreated") {
+          const { distributionId, paymentToken, amount, snapshotId, description } = log.args as any;
+          const { error } = await supabase.from("music_distributions").upsert(
+            {
+              chain_id: chainRow.id,
+              campaign_id: campaignId,
+              distribution_id: (distributionId as bigint).toString(),
+              payment_token: getAddress(paymentToken),
+              total_amount: (amount as bigint).toString(),
+              snapshot_id: (snapshotId as bigint).toString(),
+              description: description as string,
+              tx_hash: log.transactionHash!,
+              block_number: Number(log.blockNumber!),
+              timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+            },
+            { onConflict: "campaign_id,distribution_id" }
+          );
+          if (error) console.error(`[${cfg.slug}] music_distributions upsert error:`, error);
+        }
+
+        if (log.eventName === "DividendClaimed") {
+          const { distributionId, investor, amount, fee } = log.args as any;
+          const { error } = await supabase.rpc("apply_dividend_claim", {
+            p_chain_id: chainRow.id,
+            p_campaign_id: campaignId,
+            p_distribution_id: (distributionId as bigint).toString(),
+            p_investor: getAddress(investor),
+            p_amount: (amount as bigint).toString(),
+            p_fee: (fee as bigint).toString(),
+            p_tx_hash: log.transactionHash!,
+            p_log_index: log.logIndex!,
+            p_block_number: Number(log.blockNumber!),
+            p_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+          });
+          if (error) console.error(`[${cfg.slug}] apply_dividend_claim error:`, error);
+        }
+
+        if (log.eventName === "UnclaimedReclaimed") {
+          const { distributionId } = log.args as any;
+          const { error } = await supabase
+            .from("music_distributions")
+            .update({ reclaimed: true })
+            .eq("campaign_id", campaignId)
+            .eq("distribution_id", (distributionId as bigint).toString());
+          if (error) console.error(`[${cfg.slug}] music_distributions reclaimed update error:`, error);
+        }
+
+        if (log.eventName === "DistributionCancelled") {
+          const { distributionId } = log.args as any;
+          const { error } = await supabase
+            .from("music_distributions")
+            .update({ cancelled: true })
+            .eq("campaign_id", campaignId)
+            .eq("distribution_id", (distributionId as bigint).toString());
+          if (error) console.error(`[${cfg.slug}] music_distributions cancelled update error:`, error);
+        }
+      }
+    }
+  }
+
+  // --- 9. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
