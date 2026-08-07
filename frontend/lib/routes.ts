@@ -70,3 +70,14 @@ export function nftCollectionHref(chainSlug: string, collectionAddress: string, 
   if (currentSubdomain === "nft") return `/${chainSlug}/collection/${collectionAddress}`;
   return `https://nft.${ROOT_DOMAIN}${path}`;
 }
+
+// Same shape again for a single Music RWA campaign's detail page under the
+// "rwa" feature — token address is the campaign's identity (see
+// indexer/migrations/2026-08-07-music-rwa.sql's comment on why).
+export function musicCampaignHref(chainSlug: string, tokenAddress: string, currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+  const path = `/${chainSlug}/rwa/campaign/${tokenAddress}`;
+  if (isOnRootDomain) return path;
+  if (currentSubdomain === "rwa") return `/${chainSlug}/campaign/${tokenAddress}`;
+  return `https://rwa.${ROOT_DOMAIN}${path}`;
+}

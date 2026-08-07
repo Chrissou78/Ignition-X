@@ -380,3 +380,112 @@ export const nftMarketplaceAbi = [
   { type: "error", name: "NotSeller", inputs: [] },
   { type: "error", name: "NotBuyer", inputs: [] },
 ] as const;
+
+// --- Music RWA (Phase 3.8) ---
+// MusicCampaignFactory.sol — deploys the token/sale/distributor trio for one
+// campaign; the binding artist-commitment signature is verified inside
+// createCampaign itself, so no separate ABI entry is needed for that check.
+export const musicCampaignFactoryAbi = [
+  {
+    type: "function", name: "createCampaign", stateMutability: "nonpayable",
+    inputs: [
+      { name: "name", type: "string" },
+      { name: "symbol", type: "string" },
+      { name: "totalSupply", type: "uint256" },
+      { name: "fundingGoal", type: "uint256" },
+      { name: "durationDays", type: "uint256" },
+      { name: "revenueShareBps", type: "uint16" },
+      { name: "agreementDocHash", type: "bytes32" },
+      { name: "commitmentTimestamp", type: "uint256" },
+      { name: "agreementSignature", type: "bytes" },
+    ],
+    outputs: [{ name: "token", type: "address" }, { name: "sale", type: "address" }, { name: "distributor", type: "address" }],
+  },
+  { type: "function", name: "getCampaignCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "minFundingGoal", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "minDurationDays", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "maxDurationDays", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "platformSaleFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  {
+    type: "event", name: "CampaignCreated",
+    inputs: [
+      { name: "campaign", type: "address", indexed: true },
+      { name: "artist", type: "address", indexed: true },
+      { name: "token", type: "address", indexed: false },
+      { name: "sale", type: "address", indexed: false },
+      { name: "distributor", type: "address", indexed: false },
+      { name: "name", type: "string", indexed: false },
+      { name: "revenueShareBps", type: "uint16", indexed: false },
+      { name: "agreementDocHash", type: "bytes32", indexed: false },
+    ],
+    anonymous: false,
+  },
+] as const;
+
+// MusicRevenueSale.sol — one per campaign, KYC-gated USDG-for-token sale.
+export const musicRevenueSaleAbi = [
+  {
+    type: "function", name: "invest", stateMutability: "nonpayable",
+    inputs: [
+      { name: "amountUsdg", type: "uint256" },
+      { name: "level", type: "uint8" },
+      { name: "countryCode", type: "uint16" },
+      { name: "expiry", type: "uint256" },
+      { name: "signature", type: "bytes" },
+    ],
+    outputs: [],
+  },
+  { type: "function", name: "closeSale", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "claimTokens", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "claimRefund", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "withdrawArtistProceeds", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "state", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
+  { type: "function", name: "totalRaised", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "fundingGoal", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "totalSupplyForSale", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "deadline", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "platformFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  { type: "function", name: "artist", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "contributions", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "hasClaimedTokens", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "artistWithdrawn", stateMutability: "view", inputs: [], outputs: [{ type: "bool" }] },
+  { type: "event", name: "Invested", inputs: [{ name: "investor", type: "address", indexed: true }, { name: "amountUsdg", type: "uint256", indexed: false }, { name: "tokenAllocation", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "SaleClosed", inputs: [{ name: "result", type: "uint8", indexed: false }, { name: "totalRaised", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "TokensClaimed", inputs: [{ name: "investor", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "RefundClaimed", inputs: [{ name: "investor", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "ArtistProceedsWithdrawn", inputs: [{ name: "amount", type: "uint256", indexed: false }], anonymous: false },
+] as const;
+
+// RevenueShareToken.sol — the campaign's KYC-gated ERC20; only the reads the
+// frontend actually needs beyond the generic erc20Abi above (which already
+// covers approve/allowance/balanceOf/decimals for USDG elsewhere).
+export const revenueShareTokenAbi = [
+  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "account", type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "symbol", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] },
+  { type: "function", name: "totalSupply", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+] as const;
+
+// DividendDistributor.sol — one per campaign's RevenueShareToken.
+export const dividendDistributorAbi = [
+  {
+    type: "function", name: "createDistributionWithSnapshot", stateMutability: "nonpayable",
+    inputs: [{ name: "paymentToken", type: "address" }, { name: "amount", type: "uint256" }, { name: "description", type: "string" }],
+    outputs: [{ name: "distributionId", type: "uint256" }, { name: "snapshotId", type: "uint256" }],
+  },
+  { type: "function", name: "claimDividend", stateMutability: "nonpayable", inputs: [{ name: "distributionId", type: "uint256" }], outputs: [] },
+  { type: "function", name: "batchClaimDividends", stateMutability: "nonpayable", inputs: [{ name: "distributionIds", type: "uint256[]" }], outputs: [] },
+  { type: "function", name: "getClaimableAmount", stateMutability: "view", inputs: [{ name: "distributionId", type: "uint256" }, { name: "investor", type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "getDistributionCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  {
+    type: "function", name: "distributions", stateMutability: "view",
+    inputs: [{ name: "", type: "uint256" }],
+    outputs: [
+      { name: "snapshotId", type: "uint256" }, { name: "snapshotBlock", type: "uint256" },
+      { name: "paymentToken", type: "address" }, { name: "totalAmount", type: "uint256" },
+      { name: "claimedAmount", type: "uint256" }, { name: "createdAt", type: "uint256" },
+      { name: "expiresAt", type: "uint256" }, { name: "reclaimed", type: "bool" }, { name: "description", type: "string" },
+    ],
+  },
+  { type: "event", name: "DistributionCreated", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "paymentToken", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "snapshotId", type: "uint256", indexed: false }, { name: "description", type: "string", indexed: false }], anonymous: false },
+  { type: "event", name: "DividendClaimed", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "investor", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "fee", type: "uint256", indexed: false }], anonymous: false },
+] as const;
