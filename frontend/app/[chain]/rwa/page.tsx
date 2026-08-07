@@ -11,7 +11,7 @@ import { useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { useReadContract } from "wagmi";
-import { getChainConfig } from "@/config/chains";
+import { getChainConfig, musicRwaPaymentTokenAddress } from "@/config/chains";
 import { erc20Abi } from "@/config/abis";
 import { useCampaignsWithStats } from "@/hooks/useCampaignsWithStats";
 import { MusicCampaignRow } from "@/lib/musicRwaApi";
@@ -54,12 +54,13 @@ export default function RwaPage() {
   const { campaigns, isLoading } = useCampaignsWithStats(chainConfig);
   const [search, setSearch] = useState("");
 
+  const paymentTokenAddress = musicRwaPaymentTokenAddress(chainConfig);
   const { data: usdgDecimalsData } = useReadContract({
-    address: chainConfig.usdgAddress,
+    address: paymentTokenAddress,
     abi: erc20Abi,
     functionName: "decimals",
     chainId: chainConfig.chainId,
-    query: { enabled: Boolean(chainConfig.usdgAddress) },
+    query: { enabled: Boolean(paymentTokenAddress) },
   });
   const usdgDecimals = usdgDecimalsData ?? 18;
 

@@ -35,9 +35,16 @@ export interface ChainUiConfig {
   nftFactoryAddress?: `0x${string}`;
   nftMarketplaceAddress?: `0x${string}`;
   // Music RWA (Phase 3) — optional until KYCVerifier/etc. are deployed on a
-  // given chain.
+  // given chain. usdgAddress is reserved for the REAL USDG token only (set
+  // on mainnet, where it's already live and used elsewhere as a swap-routing
+  // hub) — never point it at a mock. testnetMockUsdgAddress is the separate,
+  // clearly-named field for the plain MockERC20 deployed alongside the
+  // testnet Music RWA contracts purely for dev/testing (no peg to anything,
+  // public mint) — see musicRwaPaymentTokenAddress() below for the one place
+  // that's allowed to conflate the two.
   kycVerifierAddress?: `0x${string}`;
   usdgAddress?: `0x${string}`;
+  testnetMockUsdgAddress?: `0x${string}`;
   musicCampaignFactoryAddress?: `0x${string}`;
 }
 
@@ -103,17 +110,27 @@ export const chains: ChainUiConfig[] = [
     isTestnet: true,
     nftFactoryAddress: "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D",
     nftMarketplaceAddress: "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
-    // Music RWA (Phase 3). usdgAddress here is a plain MockERC20 (public
-    // mint, no peg to anything) deployed specifically for testing this
-    // flow — testnet has no real USDG. Same field name as mainnet's real
-    // USDG deliberately, so frontend code never needs an is-this-a-mock
-    // branch; only this comment (and the deploy record in
-    // ignition/deployments/chain-46630) says which one it is.
-    usdgAddress: "0x2567bDdaaAEd2Ee4951b87665ae4967E6aBf5d30",
+    // Music RWA (Phase 3). testnetMockUsdgAddress is a plain MockERC20
+    // (public mint, no peg to anything) deployed specifically for testing
+    // this flow — testnet has no real USDG, and usdgAddress itself stays
+    // unset here deliberately (that field means "the real USDG token", per
+    // its doc comment above; see musicRwaPaymentTokenAddress() for the one
+    // place code is allowed to fall back to this mock). Deploy record in
+    // ignition/deployments/chain-46630.
+    testnetMockUsdgAddress: "0x2567bDdaaAEd2Ee4951b87665ae4967E6aBf5d30",
     kycVerifierAddress: "0x1e5683Fd353d5F2cc4aDbDcdfFb67Ad89cA4A7AD",
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
   },
 ];
+
+// The one place allowed to conflate real USDG with the testnet mock — every
+// Music RWA page/hook that needs "the token MusicRevenueSale/
+// DividendDistributor actually deal in on this chain" should call this
+// instead of reading chain.usdgAddress directly, so that field stays
+// strictly "the real USDG token" per its own doc comment.
+export function musicRwaPaymentTokenAddress(chain: ChainUiConfig): `0x${string}` | undefined {
+  return chain.usdgAddress ?? chain.testnetMockUsdgAddress;
+}
 
 export function getChainConfig(slug: string | undefined): ChainUiConfig | undefined {
   return chains.find((c) => c.slug === slug);

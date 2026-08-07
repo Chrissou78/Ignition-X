@@ -13,7 +13,7 @@ import { parseUnits } from "viem";
 import { useAccount, useReadContract, useSignMessage, useWriteContract } from "wagmi";
 import { waitForTransactionReceipt } from "wagmi/actions";
 import { wagmiConfig } from "@/app/providers";
-import { getChainConfig } from "@/config/chains";
+import { getChainConfig, musicRwaPaymentTokenAddress } from "@/config/chains";
 import { erc20Abi, musicRevenueSaleAbi, dividendDistributorAbi } from "@/config/abis";
 import { getCampaign, getCampaignDistributions, MusicCampaignRow, MusicDistributionRow } from "@/lib/musicRwaApi";
 import { formatTokenAmount } from "@/lib/format";
@@ -82,6 +82,7 @@ export default function CampaignDetailPage() {
 
   const saleAddress = campaign?.sale_address as `0x${string}` | undefined;
   const distributorAddress = campaign?.distributor_address as `0x${string}` | undefined;
+  const paymentTokenAddress = musicRwaPaymentTokenAddress(chainConfig);
 
   // Live on-chain reads — the true source of truth for anything
   // time-sensitive, same "on-chain wins" philosophy as the NFT collection
@@ -104,8 +105,8 @@ export default function CampaignDetailPage() {
     chainId: chainConfig.chainId, query: { enabled: !!saleAddress && !!sender },
   });
   const usdgDecimalsQuery = useReadContract({
-    address: chainConfig.usdgAddress, abi: erc20Abi, functionName: "decimals", chainId: chainConfig.chainId,
-    query: { enabled: Boolean(chainConfig.usdgAddress) },
+    address: paymentTokenAddress, abi: erc20Abi, functionName: "decimals", chainId: chainConfig.chainId,
+    query: { enabled: Boolean(paymentTokenAddress) },
   });
 
   const usdgDecimals = usdgDecimalsQuery.data ?? 18;
@@ -257,6 +258,7 @@ function InvestPanel({
   const { address: sender } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const { loading: kycLoading, approvedApp } = useKycStatus(chainConfig.chainId, sender, LEVEL_INVESTOR);
+  const paymentTokenAddress = musicRwaPaymentTokenAddress(chainConfig);
 
   const [amount, setAmount] = useState("100");
   const [error, setError] = useState<string | null>(null);
@@ -267,9 +269,9 @@ function InvestPanel({
   }, [amount, usdgDecimals]);
 
   const { data: allowance, refetch: refetchAllowance } = useReadContract({
-    address: chainConfig.usdgAddress, abi: erc20Abi, functionName: "allowance",
-    args: sender && chainConfig.usdgAddress ? [sender, saleAddress] : undefined,
-    chainId: chainConfig.chainId, query: { enabled: !!sender && !!chainConfig.usdgAddress },
+    address: paymentTokenAddress, abi: erc20Abi, functionName: "allowance",
+    args: sender && paymentTokenAddress ? [sender, saleAddress] : undefined,
+    chainId: chainConfig.chainId, query: { enabled: !!sender && !!paymentTokenAddress },
   });
   const needsApproval = amountWei > 0n && (allowance ?? 0n) < amountWei;
 
@@ -277,11 +279,11 @@ function InvestPanel({
   const { writeContractAsync: writeInvest, isPending: isInvesting } = useWriteContract();
 
   async function handleApprove() {
-    if (!sender || !chainConfig.usdgAddress) return;
+    if (!sender || !paymentTokenAddress) return;
     setError(null);
     try {
       const hash = await writeApprove({
-        address: chainConfig.usdgAddress, abi: erc20Abi, functionName: "approve",
+        address: paymentTokenAddress, abi: erc20Abi, functionName: "approve",
         args: [saleAddress, amountWei], chainId: chainConfig.chainId,
       });
       await waitForTransactionReceipt(wagmiConfig, { hash, chainId: chainConfig.chainId });
@@ -445,6 +447,7 @@ function ArtistPanel({
   const { address: sender } = useAccount();
   const { writeContractAsync, isPending } = useWriteContract();
   const [error, setError] = useState<string | null>(null);
+  const paymentTokenAddress = musicRwaPaymentTokenAddress(chainConfig);
 
   const [depositAmount, setDepositAmount] = useState("");
   const [description, setDescription] = useState("");
@@ -455,9 +458,9 @@ function ArtistPanel({
   }, [depositAmount, usdgDecimals]);
 
   const { data: allowance, refetch: refetchAllowance } = useReadContract({
-    address: chainConfig.usdgAddress, abi: erc20Abi, functionName: "allowance",
-    args: sender && chainConfig.usdgAddress ? [sender, distributorAddress] : undefined,
-    chainId: chainConfig.chainId, query: { enabled: !!sender && !!chainConfig.usdgAddress },
+    address: paymentTokenAddress, abi: erc20Abi, functionName: "allowance",
+    args: sender && paymentTokenAddress ? [sender, distributorAddress] : undefined,
+    chainId: chainConfig.chainId, query: { enabled: !!sender && !!paymentTokenAddress },
   });
   const needsApproval = depositWei > 0n && (allowance ?? 0n) < depositWei;
 
@@ -473,11 +476,11 @@ function ArtistPanel({
   }
 
   async function handleApproveDeposit() {
-    if (!chainConfig.usdgAddress) return;
+    if (!paymentTokenAddress) return;
     setError(null);
     try {
       const hash = await writeContractAsync({
-        address: chainConfig.usdgAddress, abi: erc20Abi, functionName: "approve",
+        address: paymentTokenAddress, abi: erc20Abi, functionName: "approve",
         args: [distributorAddress, depositWei], chainId: chainConfig.chainId,
       });
       await waitForTransactionReceipt(wagmiConfig, { hash, chainId: chainConfig.chainId });
@@ -488,13 +491,13 @@ function ArtistPanel({
   }
 
   async function handleDeposit() {
-    if (!chainConfig.usdgAddress) return;
+    if (!paymentTokenAddress) return;
     setError(null);
     setDepositing(true);
     try {
       const hash = await writeContractAsync({
         address: distributorAddress, abi: dividendDistributorAbi, functionName: "createDistributionWithSnapshot",
-        args: [chainConfig.usdgAddress, depositWei, description.trim()], chainId: chainConfig.chainId,
+        args: [paymentTokenAddress, depositWei, description.trim()], chainId: chainConfig.chainId,
       });
       await waitForTransactionReceipt(wagmiConfig, { hash, chainId: chainConfig.chainId });
       setDepositAmount("");

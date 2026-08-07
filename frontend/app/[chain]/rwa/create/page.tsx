@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { parseUnits, decodeEventLog } from "viem";
 import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
-import { getChainConfig } from "@/config/chains";
+import { getChainConfig, musicRwaPaymentTokenAddress } from "@/config/chains";
 import { musicCampaignFactoryAbi, erc20Abi } from "@/config/abis";
 import { musicCampaignHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
@@ -87,9 +87,10 @@ export default function CreateCampaignPage() {
     address: chainConfig?.musicCampaignFactoryAddress, abi: musicCampaignFactoryAbi, functionName: "platformSaleFeeBps",
     chainId: chainConfig?.chainId, query: { enabled: Boolean(chainConfig?.musicCampaignFactoryAddress) },
   });
+  const paymentTokenAddress = chainConfig ? musicRwaPaymentTokenAddress(chainConfig) : undefined;
   const usdgDecimalsQuery = useReadContract({
-    address: chainConfig?.usdgAddress, abi: erc20Abi, functionName: "decimals",
-    chainId: chainConfig?.chainId, query: { enabled: Boolean(chainConfig?.usdgAddress) },
+    address: paymentTokenAddress, abi: erc20Abi, functionName: "decimals",
+    chainId: chainConfig?.chainId, query: { enabled: Boolean(paymentTokenAddress) },
   });
 
   const minFundingGoal = minFundingGoalQuery.data ?? 0n;
