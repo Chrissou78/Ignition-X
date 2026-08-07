@@ -14,6 +14,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { StakingPanel } from "@/components/stake/StakingPanel";
+import { CreatorServicesPanel } from "@/components/stake/CreatorServicesPanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 function ProfileRowSkeleton() {
@@ -51,6 +52,14 @@ export default function StakePage() {
         )}
         {isConnected && (
           <>
+            {/* Only shown to wallets that have actually launched something —
+                a non-creator has no project to order services for. */}
+            {!isLoading && created.length > 0 && (
+              <Reveal>
+                <CreatorServicesPanel />
+              </Reveal>
+            )}
+
             <Reveal>
               <h2 className="font-display font-bold uppercase tracking-wide text-xl mb-4">Projects you've created</h2>
               {isLoading && (
