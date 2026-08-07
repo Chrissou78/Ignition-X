@@ -29,6 +29,8 @@
     "@supabase/supabase-js": "^2.110.3",
     "@tanstack/react-query": "^5.101.2",
     "@tanstack/react-virtual": "^3.14.6",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@vladmandic/face-api": "^1.7.15",
     "@walletconnect/modal": "^2.7.0",
     "@walletconnect/sign-client": "^2.23.10",
     "@walletconnect/solana-adapter": "^0.0.9",
@@ -42,6 +44,7 @@
     "react-dom": "^19.2.7",
     "recharts": "^3.9.2",
     "stripe": "^22.4.0",
+    "tesseract.js": "^7.0.0",
     "viem": "^2.55.1",
     "wagmi": "^2.19.5",
     "zustand": "^5.0.14"

@@ -34,6 +34,11 @@ export interface ChainUiConfig {
   // where these are actually deployed (robinhood-testnet only so far).
   nftFactoryAddress?: `0x${string}`;
   nftMarketplaceAddress?: `0x${string}`;
+  // Music RWA (Phase 3) — optional until KYCVerifier/etc. are deployed on a
+  // given chain.
+  kycVerifierAddress?: `0x${string}`;
+  usdgAddress?: `0x${string}`;
+  musicCampaignFactoryAddress?: `0x${string}`;
 }
 
 
@@ -62,6 +67,9 @@ export const chains: ChainUiConfig[] = [
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     platformFeeRecipient: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
     isTestnet: false,
+    // Already live and used as a swap-routing hub (see [chain]/swap/page.tsx's
+    // HUB_TOKENS) — the Music RWA plan's chosen investment/payout currency.
+    usdgAddress: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
     // Dexscreener indexes this chain under its own slug "robinhood" —
     // confirmed directly against api.dexscreener.com. Without this set,
     // useDexPaid's `enabled` check never fires and every token on this

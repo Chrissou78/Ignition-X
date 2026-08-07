@@ -831,9 +831,182 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
   );
 }
 
+// ================= Folder 3: KYC review (Phase 3.4 of the Music RWA plan) =================
+
+interface AdminKycApplication {
+  id: number;
+  walletAddress: string;
+  level: number;
+  status: string;
+  autoApproved: boolean;
+  ocrConfidence: number | null;
+  countryCode: number | null;
+  rejectionReason: string | null;
+  onchainRegistered: boolean;
+  createdAt: string;
+  firstName: string | null;
+  lastName: string | null;
+  dateOfBirth: string | null;
+  email: string | null;
+  documents: { id: number; document_type: string; mime_type: string; uploaded_at: string }[];
+}
+
+const LEVEL_LABELS: Record<number, string> = { 1: "Investor", 2: "Artist" };
+
+function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: string; timestamp: number }; onError: (msg: string) => void }) {
+  const [applications, setApplications] = useState<AdminKycApplication[]>([]);
+  const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [selected, setSelected] = useState<AdminKycApplication | null>(null);
+  const [docUrls, setDocUrls] = useState<Record<number, string>>({});
+  const [rejectReason, setRejectReason] = useState("");
+  const [acting, setActing] = useState(false);
+
+  async function loadApplications() {
+    setLoading(true);
+    try {
+      const res = await apiPost<{ applications: AdminKycApplication[] }>("/api/admin/kyc/applications", { ...auth, status: statusFilter });
+      setApplications(res.applications);
+      setLoaded(true);
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to load KYC applications");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!loaded && !loading) loadApplications();
+
+  async function viewDocument(documentId: number) {
+    try {
+      const res = await apiPost<{ url: string }>("/api/admin/kyc/document", { ...auth, documentId });
+      setDocUrls((prev) => ({ ...prev, [documentId]: res.url }));
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to load document");
+    }
+  }
+
+  async function handleApprove(applicationId: number) {
+    setActing(true);
+    try {
+      await apiPost("/api/admin/kyc/approve", { ...auth, applicationId });
+      setSelected(null);
+      loadApplications();
+    } catch (err: any) {
+      onError(err?.message ?? "Approve failed");
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function handleReject(applicationId: number) {
+    setActing(true);
+    try {
+      await apiPost("/api/admin/kyc/reject", { ...auth, applicationId, reason: rejectReason });
+      setSelected(null);
+      setRejectReason("");
+      loadApplications();
+    } catch (err: any) {
+      onError(err?.message ?? "Reject failed");
+    } finally {
+      setActing(false);
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex gap-1.5">
+            {(["pending", "approved", "rejected", "all"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => { setStatusFilter(s); setLoaded(false); }}
+                className={`text-xs px-2.5 py-1 rounded-full border ${statusFilter === s ? "border-green text-green" : "border-line text-muted"}`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <button onClick={() => { setLoaded(false); }} className="text-xs text-green hover:underline">
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+        {applications.map((app) => (
+          <Panel key={app.id} className={`cursor-pointer ${selected?.id === app.id ? "border-green" : ""}`}>
+            <div onClick={() => setSelected(app)}>
+              <div className="flex justify-between items-baseline">
+                <span className="font-bold text-sm">{app.firstName} {app.lastName}</span>
+                <span className="text-[10px] uppercase text-muted">{LEVEL_LABELS[app.level]}</span>
+              </div>
+              <div className="text-[11px] text-muted font-mono">{short(app.walletAddress)}</div>
+              <div className="text-[11px] text-muted">
+                {app.status} {app.autoApproved && "(auto)"} {app.ocrConfidence !== null && `· OCR ${app.ocrConfidence}%`}
+              </div>
+            </div>
+          </Panel>
+        ))}
+        {applications.length === 0 && !loading && <p className="text-xs text-muted">No applications.</p>}
+      </div>
+
+      {selected && (
+        <Panel className="space-y-3">
+          <h3 className="font-bold text-sm">{selected.firstName} {selected.lastName}</h3>
+          <div className="text-xs text-muted space-y-1">
+            <div>Wallet: <span className="font-mono">{selected.walletAddress}</span></div>
+            <div>DOB: {selected.dateOfBirth}</div>
+            <div>Email: {selected.email}</div>
+            <div>Country code: {selected.countryCode}</div>
+            <div>Tier: {LEVEL_LABELS[selected.level]}</div>
+            <div>OCR confidence: {selected.ocrConfidence ?? "—"}%</div>
+          </div>
+
+          <div className="border-t border-line pt-2 space-y-1">
+            <p className="text-xs text-muted mb-1">Documents</p>
+            {selected.documents.map((doc) => (
+              <div key={doc.id} className="text-xs">
+                {docUrls[doc.id] ? (
+                  <a href={docUrls[doc.id]} target="_blank" rel="noreferrer" className="text-green hover:underline">
+                    {doc.document_type} ↗
+                  </a>
+                ) : (
+                  <button onClick={() => viewDocument(doc.id)} className="text-green hover:underline">
+                    View {doc.document_type}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {selected.status === "pending" && (
+            <div className="border-t border-line pt-2 space-y-2">
+              <Button onClick={() => handleApprove(selected.id)} disabled={acting}>
+                {acting ? "Working…" : "Approve"}
+              </Button>
+              <input
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Rejection reason"
+                className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-xs"
+              />
+              <Button variant="danger" onClick={() => handleReject(selected.id)} disabled={acting}>
+                Reject
+              </Button>
+            </div>
+          )}
+          {selected.status === "rejected" && selected.rejectionReason && (
+            <p className="text-xs text-red-400">Rejected: {selected.rejectionReason}</p>
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}
+
 // ================= Page shell =================
 
-type Folder = "projects" | "contracts";
+type Folder = "projects" | "contracts" | "kyc";
 
 export default function AdminPage() {
   const { address } = useAccount();
@@ -879,6 +1052,7 @@ export default function AdminPage() {
                 [
                   { key: "projects" as const, label: "📁 Projects" },
                   { key: "contracts" as const, label: "📁 Contracts & Fee Wallets" },
+                  { key: "kyc" as const, label: "📁 KYC" },
                 ]
               ).map((f) => (
                 <button
@@ -895,8 +1069,10 @@ export default function AdminPage() {
 
             {folder === "projects" ? (
               <ProjectsFolder auth={auth} onError={setError} />
-            ) : (
+            ) : folder === "contracts" ? (
               <ContractsFolder auth={auth} onError={setError} />
+            ) : (
+              <KYCFolder auth={auth} onError={setError} />
             )}
           </>
         )}
