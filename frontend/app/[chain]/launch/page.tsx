@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { formatEther, parseEther, decodeEventLog } from "viem";
 import {
@@ -23,6 +23,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
 import { LAUNCH_TIER_PRICING, type PaidTier } from "@/lib/launchPricing";
 import type { ProjectDraft } from "@/lib/projectDrafts";
+import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -262,28 +263,36 @@ function LaunchWizardInner() {
   // Launch Wizard is admin-only for the moment (explicit product decision,
   // not permanent) — same signed-message pattern as /admin, checked
   // server-side too (see app/api/launch-ai/draft/route.ts) since that's
-  // the real gate; this is just so non-admins see a clear message instead
-  // of a wizard that fails opaquely on its first API call.
+  // the real gate. Auto-authenticates a recognized admin wallet the moment
+  // it connects (checked client-side against NEXT_PUBLIC_ADMIN_WALLETS, a
+  // UX hint only — verifyAdmin() server-side on every draft API call
+  // remains the real boundary) so there's no button to notice and click;
+  // anyone else just sees a clear message instead of a wizard that fails
+  // opaquely on its first API call.
   const { signMessageAsync } = useSignMessage();
   const [adminAuth, setAdminAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
-  const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const attemptedFor = useRef<string | null>(null);
 
-  const handleUnlock = async () => {
-    if (!sender) return;
-    setUnlocking(true);
-    setUnlockError(null);
-    try {
-      const timestamp = Date.now();
-      const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
-      const signature = await signMessageAsync({ message });
-      setAdminAuth({ wallet: sender, signature, timestamp });
-    } catch (err: any) {
-      setUnlockError(err?.shortMessage ?? err?.message ?? "Failed to unlock");
-    } finally {
-      setUnlocking(false);
-    }
-  };
+  useEffect(() => {
+    if (!sender || !isPublicAdminWallet(sender)) return;
+    if (adminAuth?.wallet === sender) return;
+    if (attemptedFor.current === sender) return;
+    attemptedFor.current = sender;
+
+    (async () => {
+      setUnlockError(null);
+      try {
+        const timestamp = Date.now();
+        const message = buildAdminSignPayload(timestamp);
+        const signature = await signMessageAsync({ message });
+        setAdminAuth({ wallet: sender, signature, timestamp });
+      } catch (err: any) {
+        setUnlockError(err?.shortMessage ?? err?.message ?? "Failed to confirm access");
+        attemptedFor.current = null;
+      }
+    })();
+  }, [sender, adminAuth, signMessageAsync]);
 
   const [step, setStep] = useState<Step>("narrative");
   const [draft, setDraft] = useState<ProjectDraft | null>(null);
@@ -644,8 +653,9 @@ function LaunchWizardInner() {
         ) : !adminAuth ? (
           <Panel>
             <div className="flex flex-col items-center gap-3 py-2">
-              <p className="text-sm text-amber-400 text-center">The Launch Wizard is admin-only for now — sign to confirm access.</p>
-              <Button onClick={handleUnlock} disabled={unlocking}>{unlocking ? "Confirm in wallet…" : "Unlock"}</Button>
+              <p className="text-sm text-amber-400 text-center">
+                {isPublicAdminWallet(sender) ? "Confirming access…" : "The Launch Wizard is admin-only for now."}
+              </p>
               {unlockError && <p className="text-xs text-red-400">{unlockError}</p>}
             </div>
           </Panel>

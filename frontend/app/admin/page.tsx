@@ -6,12 +6,13 @@
 // (/admin and /admin/contracts) each requiring their own sign-in, which
 // read as "the new work didn't happen" when someone only ever checked one
 // of the two URLs. /admin/contracts now just redirects here.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi } from "@/config/abis";
+import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -1092,25 +1093,39 @@ export default function AdminPage() {
   const { signMessageAsync } = useSignMessage();
 
   const [auth, setAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
-  const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState<Folder>("projects");
+  // Guards against the effect below re-firing (e.g. a re-render while the
+  // signature prompt is open) and spawning a second concurrent sign attempt
+  // for the same wallet.
+  const attemptedFor = useRef<string | null>(null);
 
-  async function handleUnlock() {
-    if (!address) return;
-    setUnlocking(true);
-    setError(null);
-    try {
-      const timestamp = Date.now();
-      const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
-      const signature = await signMessageAsync({ message });
-      setAuth({ wallet: address, signature, timestamp });
-    } catch (err: any) {
-      setError(err?.shortMessage ?? err?.message ?? "Failed to unlock");
-    } finally {
-      setUnlocking(false);
-    }
-  }
+  // Auto-authenticates a recognized admin wallet (checked client-side
+  // against NEXT_PUBLIC_ADMIN_WALLETS, a UX hint only) the moment it
+  // connects — no "Unlock" button to notice and click. The real security
+  // boundary is unchanged: every folder's own API call still re-runs
+  // verifyAdmin() server-side against the private ADMIN_WALLETS var, so a
+  // spoofed client-side check here can never grant real access, only skip
+  // showing a button that would otherwise just fail server-side anyway.
+  useEffect(() => {
+    if (!address || !isPublicAdminWallet(address)) return;
+    if (auth?.wallet === address) return;
+    if (attemptedFor.current === address) return;
+    attemptedFor.current = address;
+
+    (async () => {
+      setError(null);
+      try {
+        const timestamp = Date.now();
+        const message = buildAdminSignPayload(timestamp);
+        const signature = await signMessageAsync({ message });
+        setAuth({ wallet: address, signature, timestamp });
+      } catch (err: any) {
+        setError(err?.shortMessage ?? err?.message ?? "Failed to confirm access");
+        attemptedFor.current = null; // let a retry (e.g. after a rejected signature) try again
+      }
+    })();
+  }, [address, auth, signMessageAsync]);
 
   return (
     <PageChrome>
@@ -1121,8 +1136,10 @@ export default function AdminPage() {
           <Panel><ConnectWalletButton size="lg" /></Panel>
         ) : !auth ? (
           <Panel>
-            <p className="text-sm text-muted mb-3">Sign a message to confirm this wallet has ops access.</p>
-            <Button onClick={handleUnlock} disabled={unlocking}>{unlocking ? "Confirm in wallet…" : "Unlock"}</Button>
+            <p className="text-sm text-muted mb-3">
+              {isPublicAdminWallet(address) ? "Confirming access…" : "This wallet doesn't have ops access."}
+            </p>
+            {error && <p className="text-xs text-red-400">{error}</p>}
           </Panel>
         ) : (
           <>
