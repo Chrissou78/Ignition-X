@@ -18,6 +18,7 @@ const SECTIONS = [
   { id: "disperse", label: "Disperse" },
   { id: "stake", label: "Staking & rewards" },
   { id: "leaderboard", label: "King of the Hood & leaderboard" },
+  { id: "rugged", label: "Rugged projects & CTOs" },
   { id: "fees", label: "Where fees go" },
   { id: "calculator", label: "Profit calculator" },
   { id: "nft", label: "NFT Launchpad" },
@@ -200,6 +201,33 @@ export default function DocsPage() {
                 volume, holders, and total burnt per project) and a <strong className="text-cream">Builders</strong>{" "}
                 ranking, which sums those same four metrics across every launch a given creator wallet has shipped
                 and ranks builders cumulatively.
+              </p>
+            </Section>
+
+            <Section id="rugged" title="Rugged projects & CTOs">
+              <p>
+                Liquidity itself can never be pulled — as covered in the FAQ below, every launch&rsquo;s LP position is
+                locked permanently, with no withdraw path at all. &ldquo;Rugged&rdquo; here means something different: the
+                platform team has looked into a project and determined the original team abandoned it — gone dark,
+                stopped engaging, or otherwise acted in bad faith — not a technical exploit of the launch mechanism
+                itself.
+              </p>
+              <p>
+                A project the team has flagged this way shows a{" "}
+                <strong className="text-cream">⚠️ Rugged</strong> badge on the{" "}
+                <strong className="text-cream">Leaderboard</strong> page, on both the project&rsquo;s own row (Projects tab)
+                and on its creator&rsquo;s row (Builders tab) — a wallet with even one flagged launch carries the badge
+                there too, since the point is warning people about the builder&rsquo;s track record, not just that one
+                token.
+              </p>
+              <p>
+                <strong className="text-cream">Community takeover (CTO):</strong> a flagged project isn&rsquo;t necessarily
+                dead — a new community-led team can pick it up. Since the original logo/description/socials were set
+                by the original deployer at launch (and, for the logo/description/socials, can otherwise only be
+                changed by that same deployer&rsquo;s wallet), the platform team can step in and update a rugged
+                project&rsquo;s logo, banner, and social links on its behalf, so a legitimate CTO effort has a real way to
+                re-establish its presence even though the original wallet is gone. Reach out to the team directly to
+                request one.
               </p>
             </Section>
 
