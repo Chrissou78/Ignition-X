@@ -27,6 +27,7 @@ import { verifyNewLaunch, verifyNewCollection } from "./verifyContracts.js";
 import { refreshDailyStats } from "./dailyStats.js";
 import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
+import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -46,6 +47,11 @@ const DAILY_STATS_INTERVAL_MS = 15 * 60 * 1000;
 // view this backs is the more actively-watched one, so staleness is more
 // noticeable there than on the monthly/all-time views daily_stats serves.
 const HOURLY_STATS_INTERVAL_MS = 3 * 60 * 1000;
+// Cheap when nothing's broken (one small query per chain, no RPC calls
+// unless it actually finds a row missing a logo) — frequent enough that a
+// failed save-metadata call self-heals within a few minutes instead of
+// sitting broken on the main page indefinitely.
+const LOGO_BACKFILL_INTERVAL_MS = 5 * 60 * 1000;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
   const { data: existing, error: selectError } = await supabase
@@ -1152,11 +1158,18 @@ function scheduleHourlyStats() {
   setInterval(tick, HOURLY_STATS_INTERVAL_MS);
 }
 
+function scheduleLogoBackfill() {
+  const tick = () => backfillMissingLogos().catch((err) => console.error("[backfillMissingLogos] run failed:", err));
+  tick();
+  setInterval(tick, LOGO_BACKFILL_INTERVAL_MS);
+}
+
 async function main() {
   console.log(`Starting indexer for ${chains.length} chain(s)...`);
   scheduleFeeClaimer();
   scheduleDailyStats();
   scheduleHourlyStats();
+  scheduleLogoBackfill();
   while (true) {
     await Promise.all(
       chains.map((cfg) =>
