@@ -256,6 +256,7 @@ export default function TokenDetailPage() {
               marketCapUsd={marketCapUsd}
               ethCollected={ethCollected}
               symbol={token.symbol}
+              graduated={token.graduated}
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">

@@ -58,7 +58,10 @@ export default function CalculatorPage() {
   const selected: EnrichedLaunch | undefined =
     sortedLaunches.find((l) => l.token_address === selectedAddress) ?? sortedLaunches[0];
 
-  const graduated = selected?.ethCollected !== null && (selected?.ethCollected ?? 0) >= GRADUATION_ETH_THRESHOLD;
+  // Sticky (see migrations/2026-08-08-sticky-graduation.sql) — never
+  // re-derived from the live, reversible ethCollected reading, same fix as
+  // MarketCapBar/useLaunchesWithStats' own status derivation.
+  const graduated = selected?.graduated ?? false;
   const currentPriceUsd = selected?.marketCapUsd != null ? selected.marketCapUsd / PROJECT_SUPPLY : null;
 
   // --- Entry amount ---

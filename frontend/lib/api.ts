@@ -15,6 +15,12 @@ export interface LaunchRow {
   tx_hash: string;
   block_number: string;
   timestamp: string;
+  // Sticky, indexer-tracked graduation status (see migrations/2026-08-08-
+  // sticky-graduation.sql) — once true, ALWAYS true, regardless of what
+  // the pool's current (reversible) WETH balance does afterward. Prefer
+  // this over re-deriving "graduated" from a live ethCollected reading.
+  graduated: boolean;
+  graduated_at: string | null;
 }
 
 export interface CreatorRankRow {

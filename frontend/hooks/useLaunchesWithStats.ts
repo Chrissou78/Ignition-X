@@ -10,7 +10,7 @@ import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useEthCollected } from "@/hooks/useEthCollected";
 import { useTrendingStats } from "@/hooks/useTrendingStats";
 import { useRecentBuyFlashes } from "@/hooks/useRecentBuyFlashes";
-import { bondingPercent, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
+import { bondingPercent } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
 
 export type LaunchStatus = "new" | "graduating" | "graduated" | null;
@@ -41,13 +41,12 @@ export interface EnrichedLaunch extends LaunchListRow {
   trendingScore: number;
 }
 
-// Status thresholds now reflect real net ETH contributed to the pool,
-// not bonding-curve tick position, per the actual product definitions:
-// new = launched in the last 24h, graduating = passed 2 ETH net
-// contribution, graduated = passed 4.2 ETH net contribution.
+// Status thresholds, per the actual product definitions: new = launched in
+// the last 24h, graduating = passed 2 ETH net contribution (still live/
+// reversible — see the status derivation below), graduated = sticky, tracked
+// server-side (launch.graduated), never re-derived from a live ETH reading.
 const NEW_THRESHOLD_HOURS = 24;
 const GRADUATING_ETH_THRESHOLD = 2;
-const GRADUATED_ETH_THRESHOLD = GRADUATION_ETH_THRESHOLD;
 const HOT_SWAP_THRESHOLD = 5;
 
 export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
@@ -128,7 +127,11 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
     const withRawStats = launches.map((launch) => {
       const mc: MarketCapInfo | undefined = marketCaps.get(launch.token_address.toLowerCase());
       const ethCollected = ethCollectedMap.get(launch.id) ?? null;
-      const bondingPct = ethCollected !== null ? bondingPercent(ethCollected) : 0;
+      // Pinned at 100 once sticky-graduated (see launch.graduated's own doc
+      // comment) — the live pool balance ethCollected reads from is
+      // reversible (net sells pull it back down), but the bonding curve
+      // itself is a one-way, permanent milestone once crossed.
+      const bondingPct = launch.graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
 
       const baselineTick = baselineQuery.data?.get(launch.id);
       let change24h: number | null = null;
@@ -141,8 +144,14 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       const lastActivityAt = lastActivityQuery.data?.get(launch.id) ?? launch.timestamp;
 
       const ageHours = (Date.now() - new Date(launch.timestamp).getTime()) / 3_600_000;
+      // "graduated" is sticky (launch.graduated, tracked server-side from
+      // full swap history — see migrations/2026-08-08-sticky-graduation.sql)
+      // and NEVER re-derived from the live, reversible ethCollected reading
+      // below — that was the actual bug: a token that crossed the threshold
+      // and later saw net sells could flip back to "graduating" or "new".
+      // "graduating"/"new" are fine to stay live; neither claims permanence.
       let status: LaunchStatus = null;
-      if (ethCollected !== null && ethCollected >= GRADUATED_ETH_THRESHOLD) status = "graduated";
+      if (launch.graduated) status = "graduated";
       else if (ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
       else if (ageHours <= NEW_THRESHOLD_HOURS) status = "new";
 

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createPublicClient, http, getAddress, zeroAddress } from "viem";
+import { createPublicClient, http, getAddress, zeroAddress, formatEther } from "viem";
 import { chains } from "./config/chains.js";
 import {
   factoryEventsAbi,
@@ -39,6 +39,11 @@ const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
 
 const POLL_INTERVAL_MS = 8000;
 const MAX_BLOCK_RANGE = 5000n;
+// Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD
+// exactly — used here only to detect the sticky "graduated" crossing (see
+// migrations/2026-08-08-sticky-graduation.sql), the frontend still owns the
+// canonical constant for its own live bonding-curve/market-cap math.
+const GRADUATION_ETH_THRESHOLD = 4.2;
 const FEE_CLAIM_INTERVAL_MS = 4 * 60 * 60 * 1000;
 // Frequent enough that "today" in the analytics modal never looks stale
 // for long, cheap enough (one small query pass per chain) not to matter.
@@ -365,6 +370,22 @@ async function indexChain(cfg: (typeof chains)[number]) {
           timestampMs: Number(block.timestamp) * 1000,
           isFeeLiquidation,
         });
+
+        // Sticky graduation tracking — see migrations/2026-08-08-sticky-
+        // graduation.sql's comment for why this can't just re-derive
+        // "graduated" from the pool's current (reversible) WETH balance the
+        // way hooks/useEthCollected.ts does. wethDelta is this swap's own
+        // net change to the pool's WETH side — positive on a buy, negative
+        // on a sell — same signed a0/a1 already used for candles above.
+        const wethDelta = projectTokenIsToken0 ? a1 : a0;
+        const { error: gradError } = await supabase.rpc("apply_graduation_tracking", {
+          p_launch_id: launchId,
+          p_weth_delta: formatEther(wethDelta),
+          p_threshold: GRADUATION_ETH_THRESHOLD,
+          p_tx_hash: log.transactionHash!,
+          p_log_index: log.logIndex!,
+        });
+        if (gradError) console.error(`[${cfg.slug}] apply_graduation_tracking error:`, gradError);
       }
     }
 
