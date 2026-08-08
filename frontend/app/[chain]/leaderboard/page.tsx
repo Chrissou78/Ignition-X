@@ -2,16 +2,38 @@
 "use client";
 import { useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
-import { Trophy, Medal, Flame, Droplet, Users, LineChart } from "lucide-react";
-import { getChainConfig } from "@/config/chains";
+import { useQuery } from "@tanstack/react-query";
+import { Trophy, Medal, Flame, Droplet, Users, LineChart, AlertTriangle } from "lucide-react";
+import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd } from "@/lib/format";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
+import { supabase } from "@/lib/supabase";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
 import { SkeletonRows } from "@/components/ui/Skeleton";
+
+// Admin-declared rug flags (see indexer/migrations/2026-08-08-rugged-launches.sql
+// and app/admin/page.tsx's Projects folder) — a map of launch_id -> reason,
+// used to badge both the flagged project's own row AND any builder row for
+// a wallet that has at least one flagged launch (derived below, not stored
+// as a separate builder-level fact).
+function useRuggedLaunchIds(chain: ChainUiConfig | undefined) {
+  const query = useQuery<Map<number, string | null>>({
+    queryKey: ["ruggedLaunches", chain?.slug],
+    enabled: !!chain,
+    queryFn: async () => {
+      const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain!.slug).single();
+      if (!chainRow) return new Map();
+      const { data, error } = await supabase.from("rugged_launches").select("launch_id, reason").eq("chain_id", chainRow.id);
+      if (error) throw error;
+      return new Map((data ?? []).map((r) => [r.launch_id, r.reason]));
+    },
+  });
+  return query.data ?? new Map<number, string | null>();
+}
 
 function shortenAddress(a: string) {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -28,6 +50,7 @@ interface BuilderRow {
   holderCount: number;
   totalBurned: number;
   builderScore: number;
+  hasRuggedLaunch: boolean;
 }
 
 // Same equal-weight normalization idea as each project's own trendingScore
@@ -35,7 +58,7 @@ interface BuilderRow {
 // totals instead of a single project's, so a builder with several
 // consistently-solid launches can outrank one with a single huge hit if
 // their overall footprint (summed volume, ATH, holders, burns) is bigger.
-function buildBuilderRows(launches: EnrichedLaunch[]): BuilderRow[] {
+function buildBuilderRows(launches: EnrichedLaunch[], ruggedIds: Map<number, string | null>): BuilderRow[] {
   const byCreator = new Map<string, EnrichedLaunch[]>();
   for (const l of launches) {
     const key = l.creator.toLowerCase();
@@ -51,6 +74,7 @@ function buildBuilderRows(launches: EnrichedLaunch[]): BuilderRow[] {
     athMcapEth: group.reduce((s, l) => s + l.athMcapEth, 0),
     holderCount: group.reduce((s, l) => s + l.holderCount, 0),
     totalBurned: group.reduce((s, l) => s + l.totalBurned, 0),
+    hasRuggedLaunch: group.some((l) => ruggedIds.has(l.id)),
   }));
 
   const maxVolume = Math.max(1, ...raw.map((r) => r.totalVolumeWeth));
@@ -72,12 +96,13 @@ export default function LeaderboardPage() {
   const chainConfig = getChainConfig(params.chain);
   const subdomain = useSubdomain();
   const { launches, isLoading, wethUsdPrice } = useLaunchesWithStats(chainConfig);
+  const ruggedIds = useRuggedLaunchIds(chainConfig);
 
   const [tab, setTab] = useState<"projects" | "builders">("projects");
   const [page, setPage] = useState(0);
 
   const rankedProjects = useMemo(() => [...launches].sort((a, b) => b.trendingScore - a.trendingScore), [launches]);
-  const builderRows = useMemo(() => buildBuilderRows(launches), [launches]);
+  const builderRows = useMemo(() => buildBuilderRows(launches, ruggedIds), [launches, ruggedIds]);
 
   const pageCount = Math.max(1, Math.ceil(rankedProjects.length / PROJECTS_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
@@ -157,6 +182,14 @@ export default function LeaderboardPage() {
                               <span className="font-bold text-cream">{l.name}</span>{" "}
                               <span className="font-mono text-xs text-muted">${l.symbol}</span>
                             </a>
+                            {ruggedIds.has(l.id) && (
+                              <span
+                                title={ruggedIds.get(l.id) ?? "Flagged as rugged"}
+                                className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-red-400 border border-red-400/40 bg-red-400/10 rounded-full px-1.5 py-0.5 align-middle"
+                              >
+                                <AlertTriangle size={10} /> Rugged
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-right font-mono text-gold-lite">{athUsd != null ? formatUsd(athUsd) : "—"}</td>
                           <td className="px-4 py-3 text-right font-mono text-cream">{volumeUsd != null ? formatUsd(volumeUsd) : "—"}</td>
@@ -234,7 +267,17 @@ export default function LeaderboardPage() {
                         <td className="px-4 py-3 text-muted">
                           {i < 3 ? <Medal size={16} className={MEDAL_COLORS[i]} /> : i + 1}
                         </td>
-                        <td className="px-4 py-3 font-mono text-xs text-cream">{shortenAddress(r.creator)}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-cream">
+                          {shortenAddress(r.creator)}
+                          {r.hasRuggedLaunch && (
+                            <span
+                              title="Has at least one launch flagged as rugged"
+                              className="ml-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-red-400 border border-red-400/40 bg-red-400/10 rounded-full px-1.5 py-0.5 align-middle"
+                            >
+                              <AlertTriangle size={10} /> Rugged
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-green-lite font-mono text-right">{r.launchCount}</td>
                         <td className="px-4 py-3 text-right font-mono text-gold-lite">{athUsd != null ? formatUsd(athUsd) : "—"}</td>
                         <td className="px-4 py-3 text-right font-mono text-cream">{volumeUsd != null ? formatUsd(volumeUsd) : "—"}</td>

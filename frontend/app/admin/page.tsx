@@ -53,6 +53,7 @@ interface AdminProject {
   timestamp: string;
   chains: { slug: string; name: string } | null;
   fee_locker_positions: { staking_pool_address: string | null } | null;
+  rugged_launches: { reason: string | null; flagged_by: string; flagged_at: string } | null;
 }
 
 interface FeeDiagnostic {
@@ -79,6 +80,8 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
   const [claiming, setClaiming] = useState(false);
   const [claimResult, setClaimResult] = useState<{ hash: string; status: string } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [ruggedReason, setRuggedReason] = useState("");
+  const [ruggingBusy, setRuggingBusy] = useState(false);
 
   async function loadProjects() {
     setLoadingList(true);
@@ -117,7 +120,38 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
     setSelected(project);
     setDiagnostic(null);
     setClaimResult(null);
+    setRuggedReason("");
     await loadDiagnostic(project);
+  }
+
+  async function handleFlagRug() {
+    if (!selected) return;
+    setRuggingBusy(true);
+    try {
+      await apiPost("/api/admin/projects/flag-rug", { ...auth, launchId: selected.id, reason: ruggedReason });
+      const flagged = { reason: ruggedReason.trim() || null, flagged_by: auth.wallet, flagged_at: new Date().toISOString() };
+      setSelected({ ...selected, rugged_launches: flagged });
+      setProjects((prev) => prev.map((p) => (p.id === selected.id ? { ...p, rugged_launches: flagged } : p)));
+      setRuggedReason("");
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to flag project");
+    } finally {
+      setRuggingBusy(false);
+    }
+  }
+
+  async function handleUnflagRug() {
+    if (!selected) return;
+    setRuggingBusy(true);
+    try {
+      await apiPost("/api/admin/projects/unflag-rug", { ...auth, launchId: selected.id });
+      setSelected({ ...selected, rugged_launches: null });
+      setProjects((prev) => prev.map((p) => (p.id === selected.id ? { ...p, rugged_launches: null } : p)));
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to unflag project");
+    } finally {
+      setRuggingBusy(false);
+    }
   }
 
   async function handleClaim() {
@@ -158,7 +192,14 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
               }`}
             >
               <div className="flex justify-between">
-                <span className="font-bold text-cream">{p.name} <span className="text-muted font-mono">${p.symbol}</span></span>
+                <span className="font-bold text-cream">
+                  {p.name} <span className="text-muted font-mono">${p.symbol}</span>
+                  {p.rugged_launches && (
+                    <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-red-400 border border-red-400/40 bg-red-400/10 rounded-full px-1.5 py-0.5 align-middle">
+                      Rugged
+                    </span>
+                  )}
+                </span>
                 <span className="text-xs text-muted">{p.chains?.name ?? "?"}</span>
               </div>
               <div className="text-xs font-mono text-muted truncate">{p.token_address}</div>
@@ -248,6 +289,44 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 })()}
               </div>
             )}
+
+            <div className="border-t border-line pt-3 space-y-2">
+              <div className="text-xs uppercase tracking-wide text-muted font-bold">Rug flag — shown publicly on the leaderboard</div>
+              {selected.rugged_launches ? (
+                <>
+                  <p className="text-xs text-red-400">
+                    Flagged {new Date(selected.rugged_launches.flagged_at).toLocaleString()} by {short(selected.rugged_launches.flagged_by)}
+                    {selected.rugged_launches.reason ? `: ${selected.rugged_launches.reason}` : ""}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleUnflagRug}
+                    disabled={ruggingBusy}
+                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-2 text-muted hover:border-green hover:text-green transition-colors disabled:opacity-50"
+                  >
+                    {ruggingBusy ? "Working…" : "Remove flag"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={ruggedReason}
+                    onChange={(e) => setRuggedReason(e.target.value)}
+                    placeholder="Reason (optional, shown publicly)"
+                    className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleFlagRug}
+                    disabled={ruggingBusy}
+                    className="text-xs font-bold uppercase tracking-wide border border-red-400/40 rounded-full px-3 py-2 text-red-400 hover:border-red-400 transition-colors disabled:opacity-50"
+                  >
+                    {ruggingBusy ? "Working…" : "Flag as rugged"}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
       </Panel>

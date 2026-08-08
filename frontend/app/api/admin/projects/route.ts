@@ -16,7 +16,9 @@ export async function POST(req: NextRequest) {
 
   const { data, error } = await supabaseAdmin
     .from("launches")
-    .select("id, token_address, position_id, pool_address, name, symbol, timestamp, chains(slug, name), fee_locker_positions(staking_pool_address)")
+    .select(
+      "id, token_address, position_id, pool_address, name, symbol, timestamp, chains(slug, name), fee_locker_positions(staking_pool_address), rugged_launches(reason, flagged_by, flagged_at)"
+    )
     .order("timestamp", { ascending: false })
     .limit(500);
 
