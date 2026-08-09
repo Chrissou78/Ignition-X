@@ -51,7 +51,7 @@ export default function NFTCollectionsPage() {
               <Button href={featureHref("nft", chainConfig.slug, subdomain) + "/marketplace"} variant="ghost">
                 Marketplace
               </Button>
-              <Button href={`/${chainConfig.slug}/nft/create`} variant="green">
+              <Button href={featureHref("nft", chainConfig.slug, subdomain) + "/create"} variant="green">
                 <Plus size={16} /> Create collection
               </Button>
             </div>

@@ -15,7 +15,7 @@ import { getChainConfig, musicRwaPaymentTokenAddress } from "@/config/chains";
 import { erc20Abi } from "@/config/abis";
 import { useCampaignsWithStats } from "@/hooks/useCampaignsWithStats";
 import { MusicCampaignRow } from "@/lib/musicRwaApi";
-import { musicCampaignHref } from "@/lib/routes";
+import { musicCampaignHref, featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { formatTokenAmount } from "@/lib/format";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -87,7 +87,7 @@ export default function RwaPage() {
                 Invest in a share of an artist&rsquo;s future music earnings, or launch your own revenue-share campaign.
               </p>
             </div>
-            <Button href={`/${chainConfig.slug}/rwa/create`} variant="green">
+            <Button href={featureHref("rwa", chainConfig.slug, subdomain) + "/create"} variant="green">
               <Plus size={16} /> Launch a campaign
             </Button>
           </div>
