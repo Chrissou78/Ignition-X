@@ -12,7 +12,6 @@ export const PROJECT_SUPPLY = 1_000_000_000;
 // tick bounds above are calibrated so this coincides with ~80% of
 // PROJECT_SUPPLY sold, leaving ~20% still in the LP past this point.
 export const GRADUATION_ETH_THRESHOLD = 4.2;
-export const GRADUATION_MARKET_CAP_ETH = 21;
 
 // Swaps moving less WETH than this are treated as dust (bot noise, dust
 // sweeps, rounding trades) on the price chart — real enough to index, too
@@ -71,6 +70,33 @@ export function previewTokensOut(ethIn: number, projectTokenIsToken0: boolean): 
 // agree exactly), so which one we call here doesn't matter —
 // projectTokenIsToken0 isn't needed just for this ratio.
 const TERMINAL_TOKENS_SOLD = previewTokensOut(GRADUATION_ETH_THRESHOLD, true);
+
+// Market cap in ETH terms at the exact point where 80% of PROJECT_SUPPLY has
+// left the curve — i.e. the SPOT price at that point (not the average price
+// paid to get there) times total supply. This used to be a hand-set
+// constant (21 ETH) that silently drifted out of sync after the tick bounds
+// above were last recalibrated: the curve is convex, so its actual spot
+// price at the 80%-sold mark runs noticeably higher than a naive
+// ethCollected-based estimate — confirmed live, the constant was
+// undercounting the real graduation market cap by about 20% (a token
+// graduating around $50K displayed as ~$40K). Derived directly from the
+// same tick math previewTokensOut uses so it can never drift again.
+function marketCapEthAtFractionSold(fraction: number): number {
+  const sqrtPrice = (tick: number) => Math.pow(1.0001, tick / 2);
+  const sqrtPa = sqrtPrice(TICK_LOWER_BELOW);
+  const sqrtPb = sqrtPrice(TICK_UPPER_BELOW);
+  const L = (PROJECT_SUPPLY * sqrtPa * sqrtPb) / (sqrtPb - sqrtPa);
+
+  // Invert previewTokensOut's tokensOut = L*(1/sqrtPa - 1/sqrtPNew) to solve
+  // for the sqrtP at which exactly `fraction` of PROJECT_SUPPLY has sold.
+  const targetSold = fraction * PROJECT_SUPPLY;
+  const invSqrtPNew = 1 / sqrtPa - targetSold / L;
+  const sqrtPNew = 1 / invSqrtPNew;
+
+  const spotPriceEth = sqrtPNew * sqrtPNew; // token1(ETH)-per-token0(project token), decimals equal
+  return spotPriceEth * PROJECT_SUPPLY;
+}
+export const GRADUATION_MARKET_CAP_ETH = marketCapEthAtFractionSold(0.8);
 
 export function bondingPercent(ethCollected: number): number {
   const tokensSold = previewTokensOut(Math.min(ethCollected, GRADUATION_ETH_THRESHOLD), true);
