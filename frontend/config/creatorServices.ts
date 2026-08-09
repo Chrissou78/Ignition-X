@@ -35,4 +35,11 @@ export const CREATOR_SERVICES: CreatorService[] = [
       note: "Manual for now — a crypto-transfer-only payment flow is coming.",
     },
   },
+  {
+    id: "trending-volume-bot",
+    name: "Trending & Volume Bot",
+    description: "Best-in-class automated trending and volume boosting for your token.",
+    price: "10% of deposit",
+    fulfillment: { type: "link", label: "Connect @hoodxbumpsbot", href: "https://t.me/hoodxbumpsbot" },
+  },
 ];
