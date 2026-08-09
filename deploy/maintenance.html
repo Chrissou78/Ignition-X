@@ -46,70 +46,14 @@
     margin: 0 0 8px;
   }
   .accent { color: #00c805; }
-  .countdown {
-    font-family: "SF Mono", "Roboto Mono", Consolas, monospace;
-    font-size: 40px;
-    font-weight: 800;
-    color: #00c805;
-    letter-spacing: 0.04em;
-    margin: 20px 0 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .countdown-label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: rgba(245, 242, 234, 0.45);
-    margin: 0 0 4px;
-  }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="spinner" aria-hidden="true"></div>
     <h1>Hood<span class="accent">X</span>change is briefly down for maintenance</h1>
-    <p>We're shipping an update — this only takes a few minutes.</p>
-    <div class="countdown-label">Estimated time remaining</div>
-    <div class="countdown" id="countdown">30:00</div>
-    <p id="countdown-note">No action needed on your end. This page refreshes itself automatically.</p>
+    <p>We're shipping an update — this should only take a few minutes.</p>
+    <p>Please check back shortly.</p>
   </div>
-  <script>
-    // Started-at persists in localStorage so the periodic auto-refresh
-    // below (or the visitor just hitting reload themselves) doesn't reset
-    // the clock back to 30:00 every time — it counts down from whenever
-    // maintenance mode actually started, not from each individual page load.
-    // Keyed by date too, so a stale value left over from a PREVIOUS
-    // maintenance window (days ago) doesn't make this immediately show 0:00.
-    const STORAGE_KEY = "hx_maintenance_started_at";
-    const DURATION_MS = 30 * 60 * 1000;
-
-    let startedAt = Number(localStorage.getItem(STORAGE_KEY));
-    const isStale = !startedAt || Date.now() - startedAt > DURATION_MS + 5 * 60 * 1000; // 5min grace past the estimate before treating it as a new window
-    if (isStale) {
-      startedAt = Date.now();
-      localStorage.setItem(STORAGE_KEY, String(startedAt));
-    }
-
-    const countdownEl = document.getElementById("countdown");
-    const noteEl = document.getElementById("countdown-note");
-
-    function render() {
-      const remainingMs = Math.max(0, DURATION_MS - (Date.now() - startedAt));
-      const totalSeconds = Math.floor(remainingMs / 1000);
-      const mm = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
-      const ss = String(totalSeconds % 60).padStart(2, "0");
-      countdownEl.textContent = `${mm}:${ss}`;
-      if (remainingMs === 0) {
-        countdownEl.textContent = "00:00";
-        noteEl.textContent = "Should be back any moment now — still refreshing automatically.";
-      }
-    }
-    render();
-    setInterval(render, 1000);
-
-    // Auto-refresh every 20s so anyone who lands here doesn't have to
-    // manually reload once maintenance mode is turned back off.
-    setTimeout(() => window.location.reload(), 20000);
-  </script>
 </body>
 </html>
