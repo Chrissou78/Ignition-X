@@ -14,6 +14,7 @@ import {
   nftCollectionEventsAbi,
   nftMarketplaceEventsAbi,
 } from "./abis/nftEvents.js";
+import { resolveNftTokenImages, invalidateCollectionMetadata } from "./nftMetadata.js";
 import {
   musicCampaignFactoryEventsAbi,
   musicRevenueSaleEventsAbi,
@@ -698,6 +699,26 @@ async function indexChain(cfg: (typeof chains)[number]) {
         mintPriceByKey.set(`${getAddress(log.address)}:${(tokenId as bigint).toString()}`, pricePaid as bigint);
       }
 
+      // A creator repointing baseURI (delayed reveal, or fixing a wrong or
+      // unpinned CID — see contracts/LaunchNFT.sol's setBaseURI) makes every
+      // already-resolved per-token image in that collection stale. Refresh
+      // the stored base_uri and put the whole collection back in the
+      // metadata resolver's queue.
+      for (const log of nftLogs) {
+        if (log.eventName !== "BaseURIUpdated") continue;
+        const collectionId = collectionAddressToId.get(getAddress(log.address));
+        if (!collectionId) continue;
+        const { newBaseURI } = log.args as any;
+
+        const { error: baseUriError } = await supabase
+          .from("nft_collections")
+          .update({ base_uri: (newBaseURI as string) || null })
+          .eq("id", collectionId);
+        if (baseUriError) console.error(`[${cfg.slug}] nft_collections base_uri update error:`, baseUriError);
+
+        await invalidateCollectionMetadata(cfg, collectionId, supabase);
+      }
+
       // Pass 2: every Transfer (mint, marketplace sale, or a plain wallet
       // transfer) — feeds full history (nft_transfers) and keeps current
       // ownership (nft_tokens.owner) up to date, same "log every transfer"
@@ -926,6 +947,13 @@ async function indexChain(cfg: (typeof chains)[number]) {
         }
       }
     }
+
+    // --- 7. Per-token NFT image resolution ---
+    // Bounded background pass, deliberately AFTER all event ingest above:
+    // resolving metadata means HTTP round-trips to an IPFS gateway that may
+    // be slow or serving an unpinned CID, and none of that may be allowed
+    // to stall the event loop everything else depends on. Never throws.
+    await resolveNftTokenImages(cfg, chainRow.id, client, supabase);
   }
 
   // --- 8. Music RWA: campaigns, investments, distributions (Phase 3) ---

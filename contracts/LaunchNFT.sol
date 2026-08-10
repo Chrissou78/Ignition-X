@@ -45,12 +45,23 @@ contract LaunchNFT is Initializable, ERC721Upgradeable, ERC721BurnableUpgradeabl
 
     NFTLauncherTypes.CollectionInfo private _info;
 
+    /// @notice Once true, baseURI can never change again — the creator's
+    ///         one-way commitment that the art/metadata is final. This is a
+    ///         STRONGER guarantee than an immutable-from-birth baseURI: it
+    ///         lets a wrong CID, a dead IPFS pin, or a pre-reveal
+    ///         placeholder be corrected first, then locked forever.
+    bool public metadataFrozen;
+
     event Minted(address indexed to, uint256 indexed tokenId, uint256 pricePaid);
+    event BaseURIUpdated(string newBaseURI);
+    event MetadataFrozen();
 
     error SoldOut();
     error WalletCapReached();
     error IncorrectPayment();
     error ZeroQuantity();
+    error NotDeployer();
+    error MetadataIsFrozen();
 
     /// @dev Runs once, in the implementation contract's own "constructor"
     ///      context (never in any clone's storage) — required by the
@@ -104,6 +115,32 @@ contract LaunchNFT is Initializable, ERC721Upgradeable, ERC721BurnableUpgradeabl
     function tokenURI(uint256 tokenId) public view override returns (string memory) {
         _requireOwned(tokenId);
         return string.concat(_info.baseURI, Strings.toString(tokenId), ".json");
+    }
+
+    /// @notice Repoints the collection's metadata directory — the standard
+    ///         delayed-reveal mechanic (mint against placeholder art, then
+    ///         switch to the real CID), and the only way to recover from a
+    ///         wrong CID or a dead IPFS pin. Creator-only, and permanently
+    ///         disabled once freezeMetadata() is called.
+    /// @dev Deliberately does NOT emit ERC-4906's MetadataUpdate — that
+    ///      interface isn't declared in supportsInterface, and claiming it
+    ///      via a bare event would be worse than not signalling at all.
+    ///      Indexers key off BaseURIUpdated (see indexer.ts's NFT section).
+    function setBaseURI(string calldata newBaseURI) external {
+        if (msg.sender != _info.deployer) revert NotDeployer();
+        if (metadataFrozen) revert MetadataIsFrozen();
+        _info.baseURI = newBaseURI;
+        emit BaseURIUpdated(newBaseURI);
+    }
+
+    /// @notice One-way. After this, setBaseURI reverts forever — the
+    ///         creator can prove to holders that the art can never be
+    ///         swapped out from under them.
+    function freezeMetadata() external {
+        if (msg.sender != _info.deployer) revert NotDeployer();
+        if (metadataFrozen) revert MetadataIsFrozen();
+        metadataFrozen = true;
+        emit MetadataFrozen();
     }
 
     function getCollectionInfo() external view returns (NFTLauncherTypes.CollectionInfo memory) {

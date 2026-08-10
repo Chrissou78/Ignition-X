@@ -302,3 +302,46 @@ describe("LaunchNFTFactory — name/symbol uniqueness key", function () {
     await factory.connect(other).createCollection("a", "bc", 10, 0, 0, emptyInfo());
   });
 });
+
+describe("LaunchNFT — metadata mutability", function () {
+  it("lets the creator repoint baseURI (delayed reveal), changing tokenURI", async function () {
+    const { factory, creator, buyer } = await loadFixture(deployFixture);
+    const { collection, mintPrice } = await createCollection(factory, creator);
+    await collection.connect(buyer).mint(1, { value: mintPrice });
+
+    expect(await collection.tokenURI(0)).to.equal("ipfs://collection/0.json");
+
+    await expect(collection.connect(creator).setBaseURI("ipfs://revealed/"))
+      .to.emit(collection, "BaseURIUpdated")
+      .withArgs("ipfs://revealed/");
+
+    expect(await collection.tokenURI(0)).to.equal("ipfs://revealed/0.json");
+  });
+
+  it("only the creator can repoint baseURI — not the platform admin, not a holder", async function () {
+    const { factory, admin, creator, buyer } = await loadFixture(deployFixture);
+    const { collection, mintPrice } = await createCollection(factory, creator);
+    await collection.connect(buyer).mint(1, { value: mintPrice });
+
+    await expect(collection.connect(buyer).setBaseURI("ipfs://evil/")).to.be.revertedWithCustomError(collection, "NotDeployer");
+    await expect(collection.connect(admin).setBaseURI("ipfs://evil/")).to.be.revertedWithCustomError(collection, "NotDeployer");
+  });
+
+  it("freezeMetadata permanently locks baseURI", async function () {
+    const { factory, creator } = await loadFixture(deployFixture);
+    const { collection } = await createCollection(factory, creator);
+
+    expect(await collection.metadataFrozen()).to.equal(false);
+    await expect(collection.connect(creator).freezeMetadata()).to.emit(collection, "MetadataFrozen");
+    expect(await collection.metadataFrozen()).to.equal(true);
+
+    await expect(collection.connect(creator).setBaseURI("ipfs://after/")).to.be.revertedWithCustomError(collection, "MetadataIsFrozen");
+    await expect(collection.connect(creator).freezeMetadata()).to.be.revertedWithCustomError(collection, "MetadataIsFrozen");
+  });
+
+  it("only the creator can freeze", async function () {
+    const { factory, admin, creator } = await loadFixture(deployFixture);
+    const { collection } = await createCollection(factory, creator);
+    await expect(collection.connect(admin).freezeMetadata()).to.be.revertedWithCustomError(collection, "NotDeployer");
+  });
+});

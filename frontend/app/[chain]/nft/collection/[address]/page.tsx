@@ -23,6 +23,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { AdminGate } from "@/components/AdminGate";
 import { RewardsPanel } from "@/components/nft/RewardsPanel";
+import { MetadataControls } from "@/components/nft/MetadataControls";
 
 export default function NFTCollectionPage() {
   const params = useParams<{ chain: string; address: string }>();
@@ -213,6 +214,17 @@ export default function NFTCollectionPage() {
                   </div>
                 )}
               </div>
+
+              <MetadataControls
+                chain={chainConfig}
+                collectionAddress={collectionAddress}
+                deployer={collection.creator}
+                currentBaseUri={collection.base_uri}
+                onChanged={() => {
+                  refetchCollection();
+                  refetchTokens();
+                }}
+              />
 
               {chainConfig.nftRevenueDistributorAddress && (
                 <div>

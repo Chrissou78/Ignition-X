@@ -39,6 +39,15 @@ export const nftCollectionEventsAbi = [
       { name: "tokenId", type: "uint256", indexed: true },
     ],
   },
+  // Emitted when a creator repoints the collection's metadata directory —
+  // a delayed reveal, or a fix for a wrong/dead CID. Every already-resolved
+  // per-token image in that collection becomes stale, so the indexer resets
+  // them for re-resolution (see indexer.ts's NFT section).
+  {
+    type: "event",
+    name: "BaseURIUpdated",
+    inputs: [{ name: "newBaseURI", type: "string", indexed: false }],
+  },
 ] as const;
 
 // NFTMarketplace.sol — one fixed contract per chain (never redeployed per
