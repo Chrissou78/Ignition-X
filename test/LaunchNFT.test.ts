@@ -292,3 +292,13 @@ describe("LaunchNFTFactory", function () {
     });
   });
 });
+
+describe("LaunchNFTFactory — name/symbol uniqueness key", function () {
+  it("does not let one name+symbol pair collide with a differently-split pair", async function () {
+    const { factory, creator, other } = await loadFixture(deployFixture);
+    // Under abi.encodePacked these two hash identically ("ab"+"c" == "a"+"bc");
+    // both must be independently creatable.
+    await factory.connect(creator).createCollection("ab", "c", 10, 0, 0, emptyInfo());
+    await factory.connect(other).createCollection("a", "bc", 10, 0, 0, emptyInfo());
+  });
+});

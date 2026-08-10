@@ -28,6 +28,14 @@ interface ILaunchNFT {
 ///      back to whoever deposited it, on cancel/expiry) — misconfiguring
 ///      the split (a wrong `totalSupply` reading, an odd token) only ever
 ///      misallocates the DEPOSITOR'S OWN money, never anyone else's.
+/// @dev Known, accepted limitation — BURNED tokens still count toward the
+///      split. LaunchNFT is ERC721Burnable and `totalMinted` is a
+///      monotonic counter that doesn't decrease on burn, so a collection
+///      with 10 minted / 3 burned splits 10 ways, and those 3 shares are
+///      simply unclaimable (ownerOf reverts) until the depositor reclaims
+///      them after expiry. Fixing it properly needs a live-supply counter
+///      on LaunchNFT itself; not worth changing the token contract for a
+///      case that costs nobody their principal.
 /// @dev Per-tokenId claim tracking, not per-holder-at-snapshot-time: a
 ///      distribution's share for a given tokenId can be claimed exactly
 ///      once, by whoever holds it WHEN they call claim() — not
@@ -77,6 +85,8 @@ contract NFTRevenueDistributor is Ownable2Step, ReentrancyGuard {
     error ZeroAmount();
     error ZeroAddress();
     error ZeroSupply();
+    error TokenIdOutOfRange();
+    error AmountTooSmall();
     error NotTokenOwner();
     error NotDepositor();
     error FeeTooHigh();
@@ -120,6 +130,12 @@ contract NFTRevenueDistributor is Ownable2Step, ReentrancyGuard {
             actualAmount = IERC20(paymentToken).balanceOf(address(this)) - before;
             if (actualAmount == 0) revert ZeroAmount();
         }
+
+        // Reject a round too small to give even 1 wei per token — every
+        // claim would burn that tokenId's slot for a zero payout, which
+        // reads as "already claimed" forever afterward. Better to fail
+        // loudly at deposit time than to silently void everyone's share.
+        if (actualAmount < totalSupply) revert AmountTooSmall();
 
         distributionId = distributions.length;
         distributions.push(
@@ -169,6 +185,15 @@ contract NFTRevenueDistributor is Ownable2Step, ReentrancyGuard {
         if (dist.reclaimed) revert AlreadyReclaimed();
         if (block.timestamp > dist.expiresAt) revert DistributionExpired();
         if (hasClaimed[distributionId][tokenId]) revert AlreadyClaimed();
+        // CRITICAL: bound the claimable id set to exactly the supply this
+        // distribution was split across. Without this, the number of
+        // claimable shares is unbounded while the escrowed amount is not —
+        // any tokenId minted AFTER creation (collections keep minting) would
+        // pay out a full extra share, and because every distribution's funds
+        // sit in this one contract balance, that surplus is drained straight
+        // out of OTHER distributions' escrow. Total payout is now provably
+        // capped at totalSupplyAtCreation * share <= totalAmount.
+        if (tokenId >= dist.totalSupplyAtCreation) revert TokenIdOutOfRange();
         if (IERC721(dist.collection).ownerOf(tokenId) != claimant) revert NotTokenOwner();
 
         uint256 share = dist.totalAmount / dist.totalSupplyAtCreation;
@@ -244,7 +269,7 @@ contract NFTRevenueDistributor is Ownable2Step, ReentrancyGuard {
         if (distributionId == 0 || distributionId >= distributions.length) return 0;
         Distribution storage dist = distributions[distributionId];
         if (dist.reclaimed || block.timestamp > dist.expiresAt || hasClaimed[distributionId][tokenId]) return 0;
-        if (dist.totalSupplyAtCreation == 0) return 0;
+        if (dist.totalSupplyAtCreation == 0 || tokenId >= dist.totalSupplyAtCreation) return 0;
 
         uint256 share = dist.totalAmount / dist.totalSupplyAtCreation;
         uint256 fee = (share * platformFeeBps) / BPS_DENOMINATOR;

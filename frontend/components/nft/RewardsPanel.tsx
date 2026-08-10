@@ -9,7 +9,7 @@
 // yet — distributions are read directly on-chain (getDistributionCount +
 // a batched distributions() read), which is fine at this feature's current
 // scale (one shared contract, few distributions per collection).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatUnits, parseUnits } from "viem";
 import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { ChainUiConfig } from "@/config/chains";
@@ -178,12 +178,14 @@ function DepositRewardForm({
     }
   }
 
-  if (receipt.isSuccess && hash) {
+  useEffect(() => {
+    if (!receipt.isSuccess || !hash) return;
     setHash(undefined);
     setAmountStr("");
     setDescription("");
     onDeposited();
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receipt.isSuccess]);
 
   if (!distributorAddress) return null;
 
@@ -325,9 +327,14 @@ function DistributionRow({
   const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
   const [error, setError] = useState<string | null>(null);
 
-  if (receipt.isSuccess && hash) {
-    claimableQuery.refetch();
-  }
+  // Must be an effect keyed on isSuccess, not a bare render-time call —
+  // `hash` here comes from useWriteContract's own `data` and is never
+  // cleared, so refetching inline would re-fire on every single render
+  // once a claim confirmed, in a permanent loop.
+  useEffect(() => {
+    if (receipt.isSuccess) claimableQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receipt.isSuccess]);
 
   async function handleClaim() {
     setError(null);

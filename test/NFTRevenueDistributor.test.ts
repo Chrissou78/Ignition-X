@@ -234,3 +234,63 @@ describe("NFTRevenueDistributor", function () {
     });
   });
 });
+
+// ---------------------------------------------------------------
+// Regression: cross-distribution drain via out-of-range tokenIds.
+// ---------------------------------------------------------------
+describe("NFTRevenueDistributor — tokenId bounds (CRITICAL regression)", function () {
+  it("cannot claim a tokenId minted AFTER the distribution was created, draining other distributions", async function () {
+    const [admin, platformRecipient, creator, holderA, holderB, holderC, sponsor] = await ethers.getSigners();
+
+    const LaunchNFT = await ethers.getContractFactory("LaunchNFT");
+    const implementation = await LaunchNFT.deploy();
+    const NFTFactory = await ethers.getContractFactory("LaunchNFTFactory");
+    const nftFactory = await NFTFactory.deploy(await implementation.getAddress(), admin.address, platformRecipient.address);
+    const Distributor = await ethers.getContractFactory("NFTRevenueDistributor");
+    const distributor = await Distributor.deploy(admin.address, platformRecipient.address);
+
+    const tx = await nftFactory.connect(creator).createCollection("Bound", "BND", 100, 0, 0, {
+      deployer: "0x0000000000000000000000000000000000000000",
+      baseURI: "ipfs://c/", coverImage: "ipfs://x.png", description: "d", royaltyBps: 0,
+    });
+    const rc = await tx.wait();
+    const ev = rc!.logs.map((l: any) => { try { return nftFactory.interface.parseLog(l); } catch { return null; } })
+      .find((e: any) => e?.name === "CollectionLaunched");
+    const collection = await ethers.getContractAt("LaunchNFT", ev!.args.collection as string);
+
+    // 3 tokens exist when distribution #1 is funded with 3 ETH -> share = 1 ETH.
+    await collection.connect(holderA).mint(1, { value: 0 });
+    await collection.connect(holderB).mint(1, { value: 0 });
+    await collection.connect(holderC).mint(1, { value: 0 });
+    await distributor.connect(sponsor).createDistribution(await collection.getAddress(), "0x0000000000000000000000000000000000000000", ethers.parseEther("3"), "round 1", { value: ethers.parseEther("3") });
+
+    // A SECOND, unrelated distribution parks more funds in the same contract.
+    await distributor.connect(sponsor).createDistribution(await collection.getAddress(), "0x0000000000000000000000000000000000000000", ethers.parseEther("30"), "round 2", { value: ethers.parseEther("30") });
+
+    // Collection keeps minting — tokenIds 3..9 did NOT exist for round 1.
+    await collection.connect(holderA).mint(7, { value: 0 });
+
+    // Round 1's three legitimate shares.
+    await distributor.connect(holderA).claim(1, 0);
+    await distributor.connect(holderB).claim(1, 1);
+    await distributor.connect(holderC).claim(1, 2);
+
+    // tokenId 3 was never part of round 1's 3-way split. Claiming it would
+    // pay a 4th full share out of a 3-share distribution — money that can
+    // only come from round 2's escrowed funds.
+    await expect(distributor.connect(holderA).claim(1, 3)).to.be.revertedWithCustomError(distributor, "TokenIdOutOfRange");
+
+    // Round 1 paid out exactly its 3 ETH, no more.
+    expect(await ethers.provider.getBalance(await distributor.getAddress())).to.equal(ethers.parseEther("30"));
+  });
+});
+
+describe("NFTRevenueDistributor — dust guard", function () {
+  it("rejects a round too small to pay even 1 wei per token", async function () {
+    const { collection, distributor, sponsor } = await loadFixture(deployFixture);
+    // 3 tokens minted; 2 wei can't split 3 ways.
+    await expect(
+      distributor.connect(sponsor).createDistribution(await collection.getAddress(), ZERO_ADDRESS, 2n, "dust", { value: 2n })
+    ).to.be.revertedWithCustomError(distributor, "AmountTooSmall");
+  });
+});

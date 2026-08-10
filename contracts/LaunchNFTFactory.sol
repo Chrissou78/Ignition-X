@@ -93,7 +93,7 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
         // whatever future block this tx actually mines in. name+symbol
         // uniqueness is already enforced by nameTaken above, so there's no
         // collision risk this salt needs to guard against either.
-        bytes32 salt = keccak256(abi.encodePacked(msg.sender, name, symbol));
+        bytes32 salt = _salt(msg.sender, name, symbol);
         collection = nftImplementation.cloneDeterministic(salt);
         LaunchNFT(collection).initialize(name, symbol, maxSupply, mintPrice, maxPerWallet, safeInfo);
 
@@ -137,7 +137,11 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
         if (block.timestamp < nextAvailable) revert CooldownActive(nextAvailable);
         lastLaunchAt[msg.sender] = block.timestamp;
 
-        bytes32 key = keccak256(abi.encodePacked(name, symbol));
+        // abi.encode, NOT encodePacked — packed-encoding two dynamic
+        // strings is ambiguous ("ab"+"c" and "a"+"bc" produce identical
+        // bytes), which would let one collection's name/symbol pair
+        // squat an unrelated pair's uniqueness slot and CREATE2 salt.
+        bytes32 key = keccak256(abi.encode(name, symbol));
         if (nameTaken[key]) revert NameTaken();
         nameTaken[key] = true;
     }
@@ -174,7 +178,13 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
     ///         salt-retry loop; here it's purely an external convenience view
     ///         since clones have no collision hazard to retry against).
     function predictCollectionAddress(address creator, string calldata name, string calldata symbol) external view returns (address) {
-        bytes32 salt = keccak256(abi.encodePacked(creator, name, symbol));
-        return nftImplementation.predictDeterministicAddress(salt, address(this));
+        return nftImplementation.predictDeterministicAddress(_salt(creator, name, symbol), address(this));
+    }
+
+    /// @dev Single source of truth for the CREATE2 salt, so createCollection
+    ///      and predictCollectionAddress can never drift apart. abi.encode
+    ///      for the same ambiguity reason as _enforceAntiSpam's nameTaken key.
+    function _salt(address creator, string calldata name, string calldata symbol) internal pure returns (bytes32) {
+        return keccak256(abi.encode(creator, name, symbol));
     }
 }

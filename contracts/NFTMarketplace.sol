@@ -65,6 +65,7 @@ contract NFTMarketplace is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     error FeeTooHigh();
     error TransferFailed();
     error InvalidExpiry();
+    error RoyaltyExceedsPrice();
 
     constructor(address _admin, address _platformRecipient) Ownable(_admin) {
         if (_platformRecipient == address(0)) revert ZeroAddress();
@@ -193,9 +194,22 @@ contract NFTMarketplace is Ownable2Step, ReentrancyGuard, IERC721Receiver {
         emit OfferAccepted(offerId, msg.sender, amount);
     }
 
+    /// @dev `list()` accepts ANY ERC-721, so royaltyInfo here is untrusted
+    ///      third-party code — a collection can report a royalty larger
+    ///      than the sale price itself. Left unchecked that underflows
+    ///      `price - royaltyAmt - platformCut` into a bare arithmetic
+    ///      panic; RoyaltyExceedsPrice says what actually went wrong.
+    ///      Deliberately reverts rather than silently capping the royalty:
+    ///      quietly underpaying a creator's stated royalty is worse than
+    ///      refusing the trade. LaunchNFT's own royalties are capped at
+    ///      MAX_ROYALTY_BPS (10%) at creation, so this only ever trips on
+    ///      externally-minted collections.
     function _royalty(address nftContract, uint256 tokenId, uint256 price) internal view returns (uint256, address) {
         try IERC2981(nftContract).royaltyInfo(tokenId, price) returns (address recipient, uint256 amount) {
             if (recipient == address(0)) return (0, address(0));
+            // Reverts from THIS block propagate normally — Solidity's catch
+            // only covers the external call itself, not the success body.
+            if (amount + (price * platformFeeBps) / BPS_DENOMINATOR > price) revert RoyaltyExceedsPrice();
             return (amount, recipient);
         } catch {
             return (0, address(0));
