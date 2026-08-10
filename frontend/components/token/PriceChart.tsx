@@ -15,10 +15,16 @@ import { Skeleton } from "@/components/ui/Skeleton";
 const SKELETON_BAR_HEIGHTS = [35, 55, 42, 68, 50, 74, 60, 45, 80, 58, 66, 40, 52, 70, 48, 62, 38, 56, 72, 44];
 
 export function PriceChart({
-  launchId, wethUsdPrice,
+  launchId, wethUsdPrice, graduated,
 }: {
   launchId: number;
   wethUsdPrice: number | undefined;
+  // Sticky, indexer-tracked (see migrations/2026-08-08-sticky-graduation.sql)
+  // — once graduated, the bonding curve is done, permanently, so the
+  // graduation reference line below has nothing left to mark. Optional so
+  // existing callers that haven't been updated yet still compile; treated
+  // as "not graduated" (i.e. still draws the line) when omitted.
+  graduated?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -99,14 +105,20 @@ export function PriceChart({
     // Graduation line — market cap (in $, live off the current ETH price)
     // at which the bonding curve completes and liquidity migrates to a
     // full Uniswap V3 pool. See launchConstants.ts for the threshold.
-    series.createPriceLine({
-      price: GRADUATION_MARKET_CAP_ETH * wethUsdPrice,
-      color: "#FF5A6E",
-      lineWidth: 2,
-      lineStyle: LineStyle.Dashed,
-      axisLabelVisible: true,
-      title: "Graduation",
-    });
+    // Once graduated, that migration already happened — permanently, same
+    // sticky reasoning as MarketCapBar's own graduated gate — so the line
+    // no longer marks anything upcoming and just gets in the way of a
+    // token that may have long since traded well past it either direction.
+    if (!graduated) {
+      series.createPriceLine({
+        price: GRADUATION_MARKET_CAP_ETH * wethUsdPrice,
+        color: "#FF5A6E",
+        lineWidth: 2,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "Graduation",
+      });
+    }
 
     chart.timeScale().fitContent();
 
@@ -117,7 +129,7 @@ export function PriceChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, wethUsdPrice]);
+  }, [candles, wethUsdPrice, graduated]);
 
   if (!wethUsdPrice || !candles) {
     return (

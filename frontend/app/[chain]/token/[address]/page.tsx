@@ -267,7 +267,7 @@ export default function TokenDetailPage() {
                   change24h={change24h}
                   volume24hUsd={volume24hUsd}
                 />
-                <PriceChart launchId={token.id} wethUsdPrice={wethUsdPrice} />
+                <PriceChart launchId={token.id} wethUsdPrice={wethUsdPrice} graduated={token.graduated} />
                 {/* Trades/Holders/Chat/Burns sit directly under the chart,
                     in the same column — mirrors the mockup's layout instead
                     of running full-width below the whole grid. */}
