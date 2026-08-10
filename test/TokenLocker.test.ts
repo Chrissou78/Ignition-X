@@ -30,6 +30,7 @@ async function deployFixture() {
 
   const TokenLocker = await ethers.getContractFactory("TokenLocker");
   const locker = await TokenLocker.deploy(owner.address, feeRecipient.address);
+  const LOCK_FEE = await locker.LOCK_FEE();
 
   await projectToken.mint(alice.address, ethers.parseEther("10000"));
   await projectToken.mint(bob.address, ethers.parseEther("10000"));
@@ -41,17 +42,63 @@ async function deployFixture() {
   await plainToken.mint(alice.address, ethers.parseEther("10000"));
   await plainToken.connect(alice).approve(await locker.getAddress(), ethers.MaxUint256);
 
-  return { owner, feeRecipient, feeder, alice, bob, projectToken, weth, plainToken, stakingPool, locker };
+  // A mock LP position NFT (mimics Uniswap V3's NonfungiblePositionManager)
+  // for the lockNFT()/unlockNFT()/collectNFTFees() tests.
+  const MockPositionManager = await ethers.getContractFactory("MockPositionManager");
+  const positionManager = await MockPositionManager.deploy();
+  const token0 = await MockERC20.deploy("Token0", "T0");
+  const token1 = await MockERC20.deploy("Token1", "T1");
+  await token0.mint(await positionManager.getAddress(), ethers.parseEther("1000"));
+  await token1.mint(await positionManager.getAddress(), ethers.parseEther("1000"));
+
+  return {
+    owner,
+    feeRecipient,
+    feeder,
+    alice,
+    bob,
+    projectToken,
+    weth,
+    plainToken,
+    stakingPool,
+    locker,
+    LOCK_FEE,
+    positionManager,
+    token0,
+    token1,
+  };
+}
+
+/// @dev Mints a fresh position NFT owned by `owner` on `positionManager`,
+///      returning its tokenId. Mirrors real-world flow closely enough for
+///      TokenLocker's tests (which never care about liquidity/fee math on
+///      the position side, only ownership + collect()).
+async function mintPosition(positionManager: any, token0: any, token1: any, owner: any) {
+  const tx = await positionManager.mint({
+    token0: await token0.getAddress(),
+    token1: await token1.getAddress(),
+    fee: 3000,
+    tickLower: 0,
+    tickUpper: 0,
+    amount0Desired: 0,
+    amount1Desired: 0,
+    amount0Min: 0,
+    amount1Min: 0,
+    recipient: owner.address,
+    deadline: ethers.MaxUint256,
+  });
+  await tx.wait();
+  return await positionManager.nextTokenId() - 1n;
 }
 
 describe("TokenLocker", function () {
   describe("plain hold (no staking pool)", function () {
     it("returns the exact principal at unlock, no fee, no rewards", async function () {
-      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
 
       const before = await plainToken.balanceOf(alice.address);
-      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress, { value: LOCK_FEE });
       expect(await plainToken.balanceOf(alice.address)).to.equal(before - ethers.parseEther("100"));
 
       await time.increaseTo(unlockTime + 1);
@@ -63,50 +110,72 @@ describe("TokenLocker", function () {
     });
 
     it("reverts unlock before unlockTime", async function () {
-      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
-      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress, { value: LOCK_FEE });
       await expect(locker.connect(alice).unlock(1)).to.be.revertedWithCustomError(locker, "StillLocked");
     });
 
     it("reverts if a non-owner tries to unlock", async function () {
-      const { alice, bob, plainToken, locker } = await loadFixture(deployFixture);
+      const { alice, bob, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
-      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress, { value: LOCK_FEE });
       await time.increaseTo(unlockTime + 1);
       await expect(locker.connect(bob).unlock(1)).to.be.revertedWithCustomError(locker, "NotLockOwner");
     });
 
     it("reverts double-unlock", async function () {
-      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
-      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress, { value: LOCK_FEE });
       await time.increaseTo(unlockTime + 1);
       await locker.connect(alice).unlock(1);
       await expect(locker.connect(alice).unlock(1)).to.be.revertedWithCustomError(locker, "AlreadyWithdrawn");
     });
 
     it("reverts a zero amount or a past unlock time", async function () {
-      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
       await expect(
-        locker.connect(alice).lock(await plainToken.getAddress(), 0, (await time.latest()) + 3600, ethers.ZeroAddress)
+        locker.connect(alice).lock(await plainToken.getAddress(), 0, (await time.latest()) + 3600, ethers.ZeroAddress, { value: LOCK_FEE })
       ).to.be.revertedWithCustomError(locker, "ZeroAmount");
       await expect(
-        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) - 1, ethers.ZeroAddress)
+        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) - 1, ethers.ZeroAddress, { value: LOCK_FEE })
       ).to.be.revertedWithCustomError(locker, "UnlockInPast");
+    });
+
+    it("reverts a lock with the wrong ETH fee attached", async function () {
+      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      await expect(
+        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) + 3600, ethers.ZeroAddress, {
+          value: ethers.parseEther("0.0005"),
+        })
+      ).to.be.revertedWithCustomError(locker, "IncorrectLockFee");
+      await expect(
+        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) + 3600, ethers.ZeroAddress)
+      ).to.be.revertedWithCustomError(locker, "IncorrectLockFee");
+    });
+
+    it("forwards the flat lock fee to feeRecipient", async function () {
+      const { alice, plainToken, locker, feeRecipient, LOCK_FEE } = await loadFixture(deployFixture);
+      const before = await ethers.provider.getBalance(feeRecipient.address);
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) + 3600, ethers.ZeroAddress, {
+        value: LOCK_FEE,
+      });
+      expect(await ethers.provider.getBalance(feeRecipient.address)).to.equal(before + LOCK_FEE);
     });
   });
 
   describe("staked lock — single locker", function () {
     it("stakes on lock() and pays back principal + 90% of rewards, 10% to feeRecipient", async function () {
-      const { alice, feeder, feeRecipient, projectToken, weth, stakingPool, locker } = await loadFixture(deployFixture);
+      const { alice, feeder, feeRecipient, projectToken, weth, stakingPool, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
 
       await locker.connect(alice).lock(
         await projectToken.getAddress(),
         ethers.parseEther("100"),
         unlockTime,
-        await stakingPool.getAddress()
+        await stakingPool.getAddress(),
+        { value: LOCK_FEE }
       );
       // alice is the locker contract's only staked position for this token —
       // confirm the underlying pool really did receive the stake.
@@ -144,23 +213,25 @@ describe("TokenLocker", function () {
     });
 
     it("reverts if the supplied staking pool doesn't actually stake this token", async function () {
-      const { alice, plainToken, stakingPool, locker } = await loadFixture(deployFixture);
+      const { alice, plainToken, stakingPool, locker, LOCK_FEE } = await loadFixture(deployFixture);
       await expect(
-        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) + 3600, await stakingPool.getAddress())
+        locker
+          .connect(alice)
+          .lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) + 3600, await stakingPool.getAddress(), { value: LOCK_FEE })
       ).to.be.revertedWithCustomError(locker, "StakingPoolTokenMismatch");
     });
   });
 
   describe("staked lock — two lockers sharing one aggregate position", function () {
     it("splits rewards proportionally by each lock's own amount, not evenly", async function () {
-      const { alice, bob, feeder, projectToken, weth, stakingPool, locker } = await loadFixture(deployFixture);
+      const { alice, bob, feeder, projectToken, weth, stakingPool, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
       const lockerAddr = await locker.getAddress();
 
       // alice locks 300 (75% of the pool), bob locks 100 (25%) — both before
       // any reward lands, so both start from the same zero checkpoint.
-      await locker.connect(alice).lock(await projectToken.getAddress(), ethers.parseEther("300"), unlockTime, await stakingPool.getAddress());
-      await locker.connect(bob).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress());
+      await locker.connect(alice).lock(await projectToken.getAddress(), ethers.parseEther("300"), unlockTime, await stakingPool.getAddress(), { value: LOCK_FEE });
+      await locker.connect(bob).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress(), { value: LOCK_FEE });
       expect((await stakingPool.userInfo(lockerAddr)).staked).to.equal(ethers.parseEther("400"));
 
       await stakingPool.connect(feeder).notifyReward(ethers.parseEther("8"), ethers.parseEther("400"));
@@ -189,20 +260,101 @@ describe("TokenLocker", function () {
     });
 
     it("a later lock on the same token doesn't retroactively dilute an earlier lock's already-accrued reward", async function () {
-      const { alice, bob, feeder, projectToken, stakingPool, locker } = await loadFixture(deployFixture);
+      const { alice, bob, feeder, projectToken, stakingPool, locker, LOCK_FEE } = await loadFixture(deployFixture);
       const unlockTime = (await time.latest()) + 3600;
 
-      await locker.connect(alice).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress());
+      await locker.connect(alice).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress(), { value: LOCK_FEE });
       await stakingPool.connect(feeder).notifyReward(ethers.parseEther("10"), 0); // alice alone earns all 10 WETH so far
 
       // bob joins AFTER that reward already landed — must not retroactively
       // claim a share of the reward that accrued before he ever locked.
-      await locker.connect(bob).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress());
+      await locker.connect(bob).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress(), { value: LOCK_FEE });
 
       const [aliceWethNet] = await locker.previewUnlock(1);
       const [bobWethNet] = await locker.previewUnlock(2);
       expect(aliceWethNet).to.equal(ethers.parseEther("9")); // 90% of the full 10 — none of it shared with bob
       expect(bobWethNet).to.equal(0);
+    });
+  });
+
+  describe("LP position NFT locks (e.g. Uniswap V3)", function () {
+    it("pulls the NFT in on lockNFT() and returns it at unlockNFT(), no rewards fee", async function () {
+      const { alice, locker, positionManager, token0, token1, LOCK_FEE } = await loadFixture(deployFixture);
+      const pmAddr = await positionManager.getAddress();
+      const tokenId = await mintPosition(positionManager, token0, token1, alice);
+      const unlockTime = (await time.latest()) + 3600;
+
+      await positionManager.connect(alice).approve(await locker.getAddress(), tokenId);
+      await locker.connect(alice).lockNFT(pmAddr, tokenId, unlockTime, { value: LOCK_FEE });
+      expect(await positionManager.ownerOf(tokenId)).to.equal(await locker.getAddress());
+
+      await time.increaseTo(unlockTime + 1);
+      await expect(locker.connect(alice).unlockNFT(1)).to.emit(locker, "NFTUnlocked").withArgs(1);
+      expect(await positionManager.ownerOf(tokenId)).to.equal(alice.address);
+    });
+
+    it("reverts unlockNFT before unlockTime, by a non-owner, or twice", async function () {
+      const { alice, bob, locker, positionManager, token0, token1, LOCK_FEE } = await loadFixture(deployFixture);
+      const pmAddr = await positionManager.getAddress();
+      const tokenId = await mintPosition(positionManager, token0, token1, alice);
+      const unlockTime = (await time.latest()) + 3600;
+
+      await positionManager.connect(alice).approve(await locker.getAddress(), tokenId);
+      await locker.connect(alice).lockNFT(pmAddr, tokenId, unlockTime, { value: LOCK_FEE });
+      await expect(locker.connect(alice).unlockNFT(1)).to.be.revertedWithCustomError(locker, "StillLocked");
+      await expect(locker.connect(bob).unlockNFT(1)).to.be.revertedWithCustomError(locker, "NotLockOwner");
+
+      await time.increaseTo(unlockTime + 1);
+      await locker.connect(alice).unlockNFT(1);
+      await expect(locker.connect(alice).unlockNFT(1)).to.be.revertedWithCustomError(locker, "AlreadyWithdrawn");
+    });
+
+    it("reverts a lockNFT with the wrong ETH fee attached", async function () {
+      const { alice, locker, positionManager, token0, token1 } = await loadFixture(deployFixture);
+      const pmAddr = await positionManager.getAddress();
+      const tokenId = await mintPosition(positionManager, token0, token1, alice);
+      await expect(locker.connect(alice).lockNFT(pmAddr, tokenId, (await time.latest()) + 3600)).to.be.revertedWithCustomError(
+        locker,
+        "IncorrectLockFee"
+      );
+    });
+
+    it("lets the owner collect the position's own trading fees at any time, without unlocking it", async function () {
+      const { alice, locker, positionManager, token0, token1, LOCK_FEE } = await loadFixture(deployFixture);
+      const pmAddr = await positionManager.getAddress();
+      const tokenId = await mintPosition(positionManager, token0, token1, alice);
+      const unlockTime = (await time.latest()) + 3600;
+
+      await positionManager.connect(alice).approve(await locker.getAddress(), tokenId);
+      await locker.connect(alice).lockNFT(pmAddr, tokenId, unlockTime, { value: LOCK_FEE });
+      await positionManager.setCollectable(tokenId, ethers.parseEther("5"), ethers.parseEther("3"));
+
+      const before0 = await token0.balanceOf(alice.address);
+      const before1 = await token1.balanceOf(alice.address);
+      await expect(locker.connect(alice).collectNFTFees(1, alice.address))
+        .to.emit(locker, "NFTFeesCollected")
+        .withArgs(1, alice.address, ethers.parseEther("5"), ethers.parseEther("3"));
+      expect(await token0.balanceOf(alice.address)).to.equal(before0 + ethers.parseEther("5"));
+      expect(await token1.balanceOf(alice.address)).to.equal(before1 + ethers.parseEther("3"));
+
+      // Position is still locked — collecting fees didn't release it early.
+      await expect(locker.connect(alice).unlockNFT(1)).to.be.revertedWithCustomError(locker, "StillLocked");
+    });
+
+    it("reverts collectNFTFees by a non-owner or on an unknown/withdrawn lock", async function () {
+      const { alice, bob, locker, positionManager, token0, token1, LOCK_FEE } = await loadFixture(deployFixture);
+      const pmAddr = await positionManager.getAddress();
+      const tokenId = await mintPosition(positionManager, token0, token1, alice);
+      const unlockTime = (await time.latest()) + 3600;
+
+      await positionManager.connect(alice).approve(await locker.getAddress(), tokenId);
+      await locker.connect(alice).lockNFT(pmAddr, tokenId, unlockTime, { value: LOCK_FEE });
+      await expect(locker.connect(bob).collectNFTFees(1, bob.address)).to.be.revertedWithCustomError(locker, "NotLockOwner");
+      await expect(locker.connect(alice).collectNFTFees(99, alice.address)).to.be.revertedWithCustomError(locker, "LockNotFound");
+
+      await time.increaseTo(unlockTime + 1);
+      await locker.connect(alice).unlockNFT(1);
+      await expect(locker.connect(alice).collectNFTFees(1, alice.address)).to.be.revertedWithCustomError(locker, "AlreadyWithdrawn");
     });
   });
 });

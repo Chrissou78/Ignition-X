@@ -82,6 +82,7 @@ export const chains: ChainConfig[] = [
     // Phase 3 Music RWA — deployed via ignition/modules/DeployMusicRWA.ts.
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
     // Token Locker — deployed via ignition/modules/DeployTokenLocker.ts.
-    tokenLockerAddress: "0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1",
+    // V2 — see frontend/config/chains.ts's comment on the same field.
+    tokenLockerAddress: "0x0446649e23f0D16d8EB28F3188992fC034AA9640",
   },
 ];

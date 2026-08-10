@@ -58,6 +58,24 @@ export async function getLocksForToken(chain: ChainUiConfig, tokenAddress: strin
   return data ?? [];
 }
 
+// Public transparency browse, unfiltered — the "All locks" section on
+// lock.hoodxchange.com. No wallet/owner needed; this is deliberately
+// readable by anyone (see the migration's public `grant select` — same
+// reasoning as getLocksForToken above, just without narrowing to one
+// token).
+export async function getRecentLocks(chain: ChainUiConfig, limit = 50): Promise<TokenLockRow[]> {
+  const chainId = await resolveChainId(chain.slug);
+  if (chainId === null) return [];
+  const { data, error } = await supabase
+    .from("token_locks")
+    .select("*")
+    .eq("chain_id", chainId)
+    .order("lock_timestamp", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data ?? [];
+}
+
 // Looks up a HoodXchange launch's own staking pool address (already
 // indexed at launch time — see fee_locker_positions.staking_pool_address),
 // so the create-lock form can auto-fill it instead of asking the user to

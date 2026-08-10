@@ -387,14 +387,25 @@ export const nftMarketplaceAbi = [
 // (address(0) = plain hold, no yield); when supplied it's verified
 // on-chain against `token`, not trusted blindly.
 export const tokenLockerAbi = [
-  { type: "function", name: "lock", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "amount", type: "uint256" }, { name: "unlockTime", type: "uint256" }, { name: "stakingPool", type: "address" }], outputs: [{ name: "lockId", type: "uint256" }] },
+  { type: "function", name: "lock", stateMutability: "payable", inputs: [{ name: "token", type: "address" }, { name: "amount", type: "uint256" }, { name: "unlockTime", type: "uint256" }, { name: "stakingPool", type: "address" }], outputs: [{ name: "lockId", type: "uint256" }] },
   { type: "function", name: "unlock", stateMutability: "nonpayable", inputs: [{ name: "lockId", type: "uint256" }], outputs: [] },
   { type: "function", name: "previewUnlock", stateMutability: "view", inputs: [{ name: "lockId", type: "uint256" }], outputs: [{ name: "wethNet", type: "uint256" }, { name: "tokenNet", type: "uint256" }, { name: "wethFee", type: "uint256" }, { name: "tokenFee", type: "uint256" }] },
   { type: "function", name: "locks", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ name: "token", type: "address" }, { name: "owner", type: "address" }, { name: "amount", type: "uint256" }, { name: "unlockTime", type: "uint256" }, { name: "wethPerTokenPaid", type: "uint256" }, { name: "tokenPerTokenPaid", type: "uint256" }, { name: "withdrawn", type: "bool" }] },
   { type: "function", name: "getLockCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "FEE_BPS", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  { type: "function", name: "LOCK_FEE", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  // LP position NFTs (e.g. Uniswap V3) — plain hold + fee collection, no
+  // StakingPool involvement. See contracts/TokenLocker.sol.
+  { type: "function", name: "lockNFT", stateMutability: "payable", inputs: [{ name: "positionManager", type: "address" }, { name: "tokenId", type: "uint256" }, { name: "unlockTime", type: "uint256" }], outputs: [{ name: "nftLockId", type: "uint256" }] },
+  { type: "function", name: "unlockNFT", stateMutability: "nonpayable", inputs: [{ name: "nftLockId", type: "uint256" }], outputs: [] },
+  { type: "function", name: "collectNFTFees", stateMutability: "nonpayable", inputs: [{ name: "nftLockId", type: "uint256" }, { name: "recipient", type: "address" }], outputs: [{ name: "amount0", type: "uint256" }, { name: "amount1", type: "uint256" }] },
+  { type: "function", name: "nftLocks", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ name: "positionManager", type: "address" }, { name: "tokenId", type: "uint256" }, { name: "owner", type: "address" }, { name: "unlockTime", type: "uint256" }, { name: "withdrawn", type: "bool" }] },
+  { type: "function", name: "getNFTLockCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "event", name: "Locked", inputs: [{ name: "lockId", type: "uint256", indexed: true }, { name: "token", type: "address", indexed: true }, { name: "owner", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "unlockTime", type: "uint256", indexed: false }, { name: "stakingPool", type: "address", indexed: false }], anonymous: false },
   { type: "event", name: "Unlocked", inputs: [{ name: "lockId", type: "uint256", indexed: true }, { name: "principal", type: "uint256", indexed: false }, { name: "wethReward", type: "uint256", indexed: false }, { name: "tokenReward", type: "uint256", indexed: false }, { name: "wethFee", type: "uint256", indexed: false }, { name: "tokenFee", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "NFTLocked", inputs: [{ name: "nftLockId", type: "uint256", indexed: true }, { name: "positionManager", type: "address", indexed: true }, { name: "tokenId", type: "uint256", indexed: true }, { name: "owner", type: "address", indexed: false }, { name: "unlockTime", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "NFTUnlocked", inputs: [{ name: "nftLockId", type: "uint256", indexed: true }], anonymous: false },
+  { type: "event", name: "NFTFeesCollected", inputs: [{ name: "nftLockId", type: "uint256", indexed: true }, { name: "recipient", type: "address", indexed: true }, { name: "amount0", type: "uint256", indexed: false }, { name: "amount1", type: "uint256", indexed: false }], anonymous: false },
   { type: "error", name: "ZeroAmount", inputs: [] },
   { type: "error", name: "ZeroAddress", inputs: [] },
   { type: "error", name: "UnlockInPast", inputs: [] },
@@ -403,6 +414,8 @@ export const tokenLockerAbi = [
   { type: "error", name: "StillLocked", inputs: [] },
   { type: "error", name: "AlreadyWithdrawn", inputs: [] },
   { type: "error", name: "LockNotFound", inputs: [] },
+  { type: "error", name: "IncorrectLockFee", inputs: [] },
+  { type: "error", name: "FeeTransferFailed", inputs: [] },
 ] as const;
 
 // --- Music RWA (Phase 3.8) ---

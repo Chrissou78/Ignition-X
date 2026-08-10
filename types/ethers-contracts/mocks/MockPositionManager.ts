@@ -18,23 +18,31 @@ export declare namespace MockPositionManager {
     }
 
   export interface MockPositionManagerInterface extends Interface {
-    getFunction(nameOrSignature: "collect" | "mint" | "nextTokenId" | "positions" | "positionsById" | "setCollectable" | "setPosition"): FunctionFragment;
+    getFunction(nameOrSignature: "approve" | "collect" | "getApproved" | "mint" | "nextTokenId" | "ownerOf" | "positions" | "positionsById" | "safeTransferFrom" | "setCollectable" | "setPosition"): FunctionFragment;
 
     
 
-    encodeFunctionData(functionFragment: 'collect', values: [MockPositionManager.CollectParamsStruct]): string;
+    encodeFunctionData(functionFragment: 'approve', values: [AddressLike, BigNumberish]): string;
+encodeFunctionData(functionFragment: 'collect', values: [MockPositionManager.CollectParamsStruct]): string;
+encodeFunctionData(functionFragment: 'getApproved', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'mint', values: [MockPositionManager.MintParamsStruct]): string;
 encodeFunctionData(functionFragment: 'nextTokenId', values?: undefined): string;
+encodeFunctionData(functionFragment: 'ownerOf', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'positions', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'positionsById', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'safeTransferFrom', values: [AddressLike, AddressLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setCollectable', values: [BigNumberish, BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'setPosition', values: [BigNumberish, AddressLike, AddressLike]): string;
 
-    decodeFunctionResult(functionFragment: 'collect', data: BytesLike): Result;
+    decodeFunctionResult(functionFragment: 'approve', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'collect', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'getApproved', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'mint', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'nextTokenId', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'ownerOf', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'positions', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'positionsById', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'safeTransferFrom', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setCollectable', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'setPosition', data: BytesLike): Result;
   }
@@ -75,10 +83,26 @@ decodeFunctionResult(functionFragment: 'setPosition', data: BytesLike): Result;
 
     
     
+    approve: TypedContractMethod<
+      [to: AddressLike, tokenId: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
+    
     collect: TypedContractMethod<
       [params: MockPositionManager.CollectParamsStruct, ],
       [[bigint, bigint] & {amount0: bigint, amount1: bigint }],
       'nonpayable'
+    >
+    
+
+    
+    getApproved: TypedContractMethod<
+      [arg0: BigNumberish, ],
+      [string],
+      'view'
     >
     
 
@@ -99,6 +123,14 @@ decodeFunctionResult(functionFragment: 'setPosition', data: BytesLike): Result;
     
 
     
+    ownerOf: TypedContractMethod<
+      [tokenId: BigNumberish, ],
+      [string],
+      'view'
+    >
+    
+
+    
     positions: TypedContractMethod<
       [tokenId: BigNumberish, ],
       [[bigint, string, string, string, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {nonce: bigint, operator: string, token0: string, token1: string, fee: bigint, tickLower: bigint, tickUpper: bigint, liquidity: bigint, feeGrowthInside0LastX128: bigint, feeGrowthInside1LastX128: bigint, tokensOwed0: bigint, tokensOwed1: bigint }],
@@ -111,6 +143,14 @@ decodeFunctionResult(functionFragment: 'setPosition', data: BytesLike): Result;
       [arg0: BigNumberish, ],
       [[string, string, bigint, bigint, string, bigint, bigint] & {token0: string, token1: string, fee: bigint, liquidity: bigint, owner: string, tokensOwed0: bigint, tokensOwed1: bigint }],
       'view'
+    >
+    
+
+    
+    safeTransferFrom: TypedContractMethod<
+      [from: AddressLike, to: AddressLike, tokenId: BigNumberish, ],
+      [void],
+      'nonpayable'
     >
     
 
@@ -133,10 +173,20 @@ decodeFunctionResult(functionFragment: 'setPosition', data: BytesLike): Result;
 
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
-    getFunction(nameOrSignature: 'collect'): TypedContractMethod<
+    getFunction(nameOrSignature: 'approve'): TypedContractMethod<
+      [to: AddressLike, tokenId: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'collect'): TypedContractMethod<
       [params: MockPositionManager.CollectParamsStruct, ],
       [[bigint, bigint] & {amount0: bigint, amount1: bigint }],
       'nonpayable'
+    >;
+getFunction(nameOrSignature: 'getApproved'): TypedContractMethod<
+      [arg0: BigNumberish, ],
+      [string],
+      'view'
     >;
 getFunction(nameOrSignature: 'mint'): TypedContractMethod<
       [params: MockPositionManager.MintParamsStruct, ],
@@ -148,6 +198,11 @@ getFunction(nameOrSignature: 'nextTokenId'): TypedContractMethod<
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'ownerOf'): TypedContractMethod<
+      [tokenId: BigNumberish, ],
+      [string],
+      'view'
+    >;
 getFunction(nameOrSignature: 'positions'): TypedContractMethod<
       [tokenId: BigNumberish, ],
       [[bigint, string, string, string, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {nonce: bigint, operator: string, token0: string, token1: string, fee: bigint, tickLower: bigint, tickUpper: bigint, liquidity: bigint, feeGrowthInside0LastX128: bigint, feeGrowthInside1LastX128: bigint, tokensOwed0: bigint, tokensOwed1: bigint }],
@@ -157,6 +212,11 @@ getFunction(nameOrSignature: 'positionsById'): TypedContractMethod<
       [arg0: BigNumberish, ],
       [[string, string, bigint, bigint, string, bigint, bigint] & {token0: string, token1: string, fee: bigint, liquidity: bigint, owner: string, tokensOwed0: bigint, tokensOwed1: bigint }],
       'view'
+    >;
+getFunction(nameOrSignature: 'safeTransferFrom'): TypedContractMethod<
+      [from: AddressLike, to: AddressLike, tokenId: BigNumberish, ],
+      [void],
+      'nonpayable'
     >;
 getFunction(nameOrSignature: 'setCollectable'): TypedContractMethod<
       [tokenId: BigNumberish, amount0: BigNumberish, amount1: BigNumberish, ],

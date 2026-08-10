@@ -15,5 +15,6 @@
   "HoodXchangeMusicRWADeploy#MusicRevenueSaleFactory": "0x8B7A31c2094acc478564e07D8cff8741Df23626a",
   "HoodXchangeMusicRWADeploy#RevenueShareTokenFactory": "0x9D7A65BFBDbc66903e4671384EAEBFFf4Eb5A633",
   "HoodXchangeMusicRWADeploy#MusicCampaignFactory": "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
-  "HoodXchangeTokenLockerDeploy#TokenLocker": "0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1"
+  "HoodXchangeTokenLockerDeploy#TokenLocker": "0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1",
+  "TokenLockerUpgradeV2#TokenLocker": "0x0446649e23f0D16d8EB28F3188992fC034AA9640"
 }

@@ -6,16 +6,22 @@ import type { TypedContractEvent, TypedDeferredTopicFilter, TypedEventLog, Typed
   
 
   export interface TokenLockerInterface extends Interface {
-    getFunction(nameOrSignature: "FEE_BPS" | "acceptOwnership" | "feeRecipient" | "getLockCount" | "lock" | "locks" | "owner" | "pendingOwner" | "previewUnlock" | "renounceOwnership" | "setFeeRecipient" | "tokenPools" | "transferOwnership" | "unlock"): FunctionFragment;
+    getFunction(nameOrSignature: "FEE_BPS" | "LOCK_FEE" | "acceptOwnership" | "collectNFTFees" | "feeRecipient" | "getLockCount" | "getNFTLockCount" | "lock" | "lockNFT" | "locks" | "nftLocks" | "onERC721Received" | "owner" | "pendingOwner" | "previewUnlock" | "renounceOwnership" | "setFeeRecipient" | "tokenPools" | "transferOwnership" | "unlock" | "unlockNFT"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "FeeRecipientUpdated" | "Locked" | "OwnershipTransferStarted" | "OwnershipTransferred" | "Unlocked"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "FeeRecipientUpdated" | "Locked" | "NFTFeesCollected" | "NFTLocked" | "NFTUnlocked" | "OwnershipTransferStarted" | "OwnershipTransferred" | "Unlocked"): EventFragment;
 
     encodeFunctionData(functionFragment: 'FEE_BPS', values?: undefined): string;
+encodeFunctionData(functionFragment: 'LOCK_FEE', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
+encodeFunctionData(functionFragment: 'collectNFTFees', values: [BigNumberish, AddressLike]): string;
 encodeFunctionData(functionFragment: 'feeRecipient', values?: undefined): string;
 encodeFunctionData(functionFragment: 'getLockCount', values?: undefined): string;
+encodeFunctionData(functionFragment: 'getNFTLockCount', values?: undefined): string;
 encodeFunctionData(functionFragment: 'lock', values: [AddressLike, BigNumberish, BigNumberish, AddressLike]): string;
+encodeFunctionData(functionFragment: 'lockNFT', values: [AddressLike, BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'locks', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'nftLocks', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'onERC721Received', values: [AddressLike, AddressLike, BigNumberish, BytesLike]): string;
 encodeFunctionData(functionFragment: 'owner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'pendingOwner', values?: undefined): string;
 encodeFunctionData(functionFragment: 'previewUnlock', values: [BigNumberish]): string;
@@ -24,13 +30,20 @@ encodeFunctionData(functionFragment: 'setFeeRecipient', values: [AddressLike]): 
 encodeFunctionData(functionFragment: 'tokenPools', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'transferOwnership', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'unlock', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'unlockNFT', values: [BigNumberish]): string;
 
     decodeFunctionResult(functionFragment: 'FEE_BPS', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'LOCK_FEE', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'acceptOwnership', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'collectNFTFees', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'feeRecipient', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'getLockCount', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'getNFTLockCount', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'lock', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'lockNFT', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'locks', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'nftLocks', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'onERC721Received', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'owner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'pendingOwner', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'previewUnlock', data: BytesLike): Result;
@@ -39,6 +52,7 @@ decodeFunctionResult(functionFragment: 'setFeeRecipient', data: BytesLike): Resu
 decodeFunctionResult(functionFragment: 'tokenPools', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'unlockNFT', data: BytesLike): Result;
   }
 
   
@@ -58,6 +72,42 @@ decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
       export type InputTuple = [lockId: BigNumberish, token: AddressLike, owner: AddressLike, amount: BigNumberish, unlockTime: BigNumberish, stakingPool: AddressLike];
       export type OutputTuple = [lockId: bigint, token: string, owner: string, amount: bigint, unlockTime: bigint, stakingPool: string];
       export interface OutputObject {lockId: bigint, token: string, owner: string, amount: bigint, unlockTime: bigint, stakingPool: string };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace NFTFeesCollectedEvent {
+      export type InputTuple = [nftLockId: BigNumberish, recipient: AddressLike, amount0: BigNumberish, amount1: BigNumberish];
+      export type OutputTuple = [nftLockId: bigint, recipient: string, amount0: bigint, amount1: bigint];
+      export interface OutputObject {nftLockId: bigint, recipient: string, amount0: bigint, amount1: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace NFTLockedEvent {
+      export type InputTuple = [nftLockId: BigNumberish, positionManager: AddressLike, tokenId: BigNumberish, owner: AddressLike, unlockTime: BigNumberish];
+      export type OutputTuple = [nftLockId: bigint, positionManager: string, tokenId: bigint, owner: string, unlockTime: bigint];
+      export interface OutputObject {nftLockId: bigint, positionManager: string, tokenId: bigint, owner: string, unlockTime: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace NFTUnlockedEvent {
+      export type InputTuple = [nftLockId: BigNumberish];
+      export type OutputTuple = [nftLockId: bigint];
+      export interface OutputObject {nftLockId: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -144,9 +194,25 @@ decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
     
 
     
+    LOCK_FEE: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     acceptOwnership: TypedContractMethod<
       [],
       [void],
+      'nonpayable'
+    >
+    
+
+    
+    collectNFTFees: TypedContractMethod<
+      [nftLockId: BigNumberish, recipient: AddressLike, ],
+      [[bigint, bigint] & {amount0: bigint, amount1: bigint }],
       'nonpayable'
     >
     
@@ -168,10 +234,26 @@ decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
     
 
     
+    getNFTLockCount: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     lock: TypedContractMethod<
       [token: AddressLike, amount: BigNumberish, unlockTime: BigNumberish, stakingPool: AddressLike, ],
       [bigint],
-      'nonpayable'
+      'payable'
+    >
+    
+
+    
+    lockNFT: TypedContractMethod<
+      [positionManager: AddressLike, tokenId: BigNumberish, unlockTime: BigNumberish, ],
+      [bigint],
+      'payable'
     >
     
 
@@ -179,6 +261,22 @@ decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
     locks: TypedContractMethod<
       [arg0: BigNumberish, ],
       [[string, string, bigint, bigint, bigint, bigint, boolean] & {token: string, owner: string, amount: bigint, unlockTime: bigint, wethPerTokenPaid: bigint, tokenPerTokenPaid: bigint, withdrawn: boolean }],
+      'view'
+    >
+    
+
+    
+    nftLocks: TypedContractMethod<
+      [arg0: BigNumberish, ],
+      [[string, bigint, string, bigint, boolean] & {positionManager: string, tokenId: bigint, owner: string, unlockTime: bigint, withdrawn: boolean }],
+      'view'
+    >
+    
+
+    
+    onERC721Received: TypedContractMethod<
+      [arg0: AddressLike, arg1: AddressLike, arg2: BigNumberish, arg3: BytesLike, ],
+      [string],
       'view'
     >
     
@@ -247,6 +345,14 @@ decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
     >
     
 
+    
+    unlockNFT: TypedContractMethod<
+      [nftLockId: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >
+    
+
 
     getFunction<T extends ContractMethod = ContractMethod>(key: string | FunctionFragment): T;
 
@@ -255,9 +361,19 @@ decodeFunctionResult(functionFragment: 'unlock', data: BytesLike): Result;
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'LOCK_FEE'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
 getFunction(nameOrSignature: 'acceptOwnership'): TypedContractMethod<
       [],
       [void],
+      'nonpayable'
+    >;
+getFunction(nameOrSignature: 'collectNFTFees'): TypedContractMethod<
+      [nftLockId: BigNumberish, recipient: AddressLike, ],
+      [[bigint, bigint] & {amount0: bigint, amount1: bigint }],
       'nonpayable'
     >;
 getFunction(nameOrSignature: 'feeRecipient'): TypedContractMethod<
@@ -270,14 +386,34 @@ getFunction(nameOrSignature: 'getLockCount'): TypedContractMethod<
       [bigint],
       'view'
     >;
+getFunction(nameOrSignature: 'getNFTLockCount'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
 getFunction(nameOrSignature: 'lock'): TypedContractMethod<
       [token: AddressLike, amount: BigNumberish, unlockTime: BigNumberish, stakingPool: AddressLike, ],
       [bigint],
-      'nonpayable'
+      'payable'
+    >;
+getFunction(nameOrSignature: 'lockNFT'): TypedContractMethod<
+      [positionManager: AddressLike, tokenId: BigNumberish, unlockTime: BigNumberish, ],
+      [bigint],
+      'payable'
     >;
 getFunction(nameOrSignature: 'locks'): TypedContractMethod<
       [arg0: BigNumberish, ],
       [[string, string, bigint, bigint, bigint, bigint, boolean] & {token: string, owner: string, amount: bigint, unlockTime: bigint, wethPerTokenPaid: bigint, tokenPerTokenPaid: bigint, withdrawn: boolean }],
+      'view'
+    >;
+getFunction(nameOrSignature: 'nftLocks'): TypedContractMethod<
+      [arg0: BigNumberish, ],
+      [[string, bigint, string, bigint, boolean] & {positionManager: string, tokenId: bigint, owner: string, unlockTime: bigint, withdrawn: boolean }],
+      'view'
+    >;
+getFunction(nameOrSignature: 'onERC721Received'): TypedContractMethod<
+      [arg0: AddressLike, arg1: AddressLike, arg2: BigNumberish, arg3: BytesLike, ],
+      [string],
       'view'
     >;
 getFunction(nameOrSignature: 'owner'): TypedContractMethod<
@@ -320,9 +456,17 @@ getFunction(nameOrSignature: 'unlock'): TypedContractMethod<
       [void],
       'nonpayable'
     >;
+getFunction(nameOrSignature: 'unlockNFT'): TypedContractMethod<
+      [nftLockId: BigNumberish, ],
+      [void],
+      'nonpayable'
+    >;
 
     getEvent(key: 'FeeRecipientUpdated'): TypedContractEvent<FeeRecipientUpdatedEvent.InputTuple, FeeRecipientUpdatedEvent.OutputTuple, FeeRecipientUpdatedEvent.OutputObject>;
 getEvent(key: 'Locked'): TypedContractEvent<LockedEvent.InputTuple, LockedEvent.OutputTuple, LockedEvent.OutputObject>;
+getEvent(key: 'NFTFeesCollected'): TypedContractEvent<NFTFeesCollectedEvent.InputTuple, NFTFeesCollectedEvent.OutputTuple, NFTFeesCollectedEvent.OutputObject>;
+getEvent(key: 'NFTLocked'): TypedContractEvent<NFTLockedEvent.InputTuple, NFTLockedEvent.OutputTuple, NFTLockedEvent.OutputObject>;
+getEvent(key: 'NFTUnlocked'): TypedContractEvent<NFTUnlockedEvent.InputTuple, NFTUnlockedEvent.OutputTuple, NFTUnlockedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
 getEvent(key: 'Unlocked'): TypedContractEvent<UnlockedEvent.InputTuple, UnlockedEvent.OutputTuple, UnlockedEvent.OutputObject>;
@@ -335,6 +479,18 @@ getEvent(key: 'Unlocked'): TypedContractEvent<UnlockedEvent.InputTuple, Unlocked
 
       'Locked(uint256,address,address,uint256,uint256,address)': TypedContractEvent<LockedEvent.InputTuple, LockedEvent.OutputTuple, LockedEvent.OutputObject>;
       Locked: TypedContractEvent<LockedEvent.InputTuple, LockedEvent.OutputTuple, LockedEvent.OutputObject>;
+    
+
+      'NFTFeesCollected(uint256,address,uint256,uint256)': TypedContractEvent<NFTFeesCollectedEvent.InputTuple, NFTFeesCollectedEvent.OutputTuple, NFTFeesCollectedEvent.OutputObject>;
+      NFTFeesCollected: TypedContractEvent<NFTFeesCollectedEvent.InputTuple, NFTFeesCollectedEvent.OutputTuple, NFTFeesCollectedEvent.OutputObject>;
+    
+
+      'NFTLocked(uint256,address,uint256,address,uint256)': TypedContractEvent<NFTLockedEvent.InputTuple, NFTLockedEvent.OutputTuple, NFTLockedEvent.OutputObject>;
+      NFTLocked: TypedContractEvent<NFTLockedEvent.InputTuple, NFTLockedEvent.OutputTuple, NFTLockedEvent.OutputObject>;
+    
+
+      'NFTUnlocked(uint256)': TypedContractEvent<NFTUnlockedEvent.InputTuple, NFTUnlockedEvent.OutputTuple, NFTUnlockedEvent.OutputObject>;
+      NFTUnlocked: TypedContractEvent<NFTUnlockedEvent.InputTuple, NFTUnlockedEvent.OutputTuple, NFTUnlockedEvent.OutputObject>;
     
 
       'OwnershipTransferStarted(address,address)': TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;

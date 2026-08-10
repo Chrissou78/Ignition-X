@@ -2,6 +2,7 @@
 pragma solidity 0.8.24;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
 
 /// @notice Mock NonfungiblePositionManager. Supports:
 ///         - mint()/positions()/collect(): used by LaunchFactory and
@@ -9,6 +10,10 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 ///         - setPosition()/setCollectable(): test-only setters used by
 ///           FeeLocker.test.ts to seed a position's token ordering and its
 ///           next collectible fee amounts without going through a real mint.
+///         - ownerOf()/safeTransferFrom(): minimal ERC-721 ownership +
+///           transfer, just enough for TokenLocker.test.ts to pull a
+///           position in/out via the same calls the real
+///           NonfungiblePositionManager exposes.
 contract MockPositionManager {
     struct MintParams {
         address token0;
@@ -76,6 +81,28 @@ contract MockPositionManager {
             tokensOwed0: 0,
             tokensOwed1: 0
         });
+    }
+
+    mapping(uint256 => address) public getApproved;
+
+    function ownerOf(uint256 tokenId) external view returns (address) {
+        return positionsById[tokenId].owner;
+    }
+
+    function approve(address to, uint256 tokenId) external {
+        require(positionsById[tokenId].owner == msg.sender, "not owner");
+        getApproved[tokenId] = to;
+    }
+
+    function safeTransferFrom(address from, address to, uint256 tokenId) external {
+        Position storage p = positionsById[tokenId];
+        require(p.owner == from, "not owner");
+        require(msg.sender == from || msg.sender == getApproved[tokenId], "not authorized");
+        getApproved[tokenId] = address(0);
+        p.owner = to;
+        if (to.code.length > 0) {
+            IERC721Receiver(to).onERC721Received(msg.sender, from, tokenId, "");
+        }
     }
 
     function positions(uint256 tokenId)

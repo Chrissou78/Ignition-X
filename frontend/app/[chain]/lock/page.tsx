@@ -15,7 +15,7 @@ import { formatUnits, parseUnits } from "viem";
 import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, tokenLockerAbi } from "@/config/abis";
-import { getLocksForOwner, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
+import { getLocksForOwner, getLocksForToken, getRecentLocks, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
 import { formatTokenAmount } from "@/lib/format";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -37,6 +37,15 @@ export default function LockPage() {
 
   const { address: sender } = useAccount();
   const lockerAddress = chainConfig.tokenLockerAddress;
+
+  const lockFeeQuery = useReadContract({
+    address: lockerAddress,
+    abi: tokenLockerAbi,
+    functionName: "LOCK_FEE",
+    chainId: chainConfig.chainId,
+    query: { enabled: Boolean(lockerAddress) },
+  });
+  const lockFee = (lockFeeQuery.data as bigint | undefined) ?? 0n;
 
   // --- Create-a-lock form ---
   const [tokenAddress, setTokenAddress] = useState("");
@@ -93,7 +102,7 @@ export default function LockPage() {
   const needsApproval = amount > 0n && !exceedsBalance && allowance < amount;
 
   const canSubmit =
-    Boolean(sender) && Boolean(lockerAddress) && tokenIsValidErc20 && amount > 0n && !exceedsBalance && !unlockInPast && !submittedHash;
+    Boolean(sender) && Boolean(lockerAddress) && lockFeeQuery.isSuccess && tokenIsValidErc20 && amount > 0n && !exceedsBalance && !unlockInPast && !submittedHash;
 
   const { writeContractAsync: writeApprove, isPending: isApproving } = useWriteContract();
   const { writeContractAsync: writeLock, isPending: isLocking } = useWriteContract();
@@ -120,6 +129,7 @@ export default function LockPage() {
         abi: tokenLockerAbi,
         functionName: "lock",
         args: [normalizedToken, amount, BigInt(unlockTimestamp), (detectedStakingPool as `0x${string}` | null) ?? "0x0000000000000000000000000000000000000000"],
+        value: lockFee,
         chainId: chainConfig!.chainId,
       });
       setSubmittedHash(hash);
@@ -143,6 +153,18 @@ export default function LockPage() {
     queryFn: () => getLocksForOwner(chainConfig, sender!),
     enabled: Boolean(sender),
     refetchInterval: 15000,
+  });
+
+  // --- Public "All locks" browse — no wallet needed. Lets anyone verify a
+  // project's tokens are actually locked, same transparency role the
+  // "LP Locked" badge plays for bonding-curve liquidity elsewhere.
+  const [browseTokenAddress, setBrowseTokenAddress] = useState("");
+  const browseTokenLooksValid = /^0x[a-fA-F0-9]{40}$/.test(browseTokenAddress.trim());
+  const allLocksQuery = useQuery({
+    queryKey: ["allTokenLocks", chainConfig.slug, browseTokenLooksValid ? browseTokenAddress.trim() : null],
+    queryFn: () =>
+      browseTokenLooksValid ? getLocksForToken(chainConfig, browseTokenAddress.trim()) : getRecentLocks(chainConfig),
+    refetchInterval: 30000,
   });
 
   if (!lockerAddress) {
@@ -245,7 +267,9 @@ export default function LockPage() {
                 </Button>
               ) : (
                 <Button variant="gold" onClick={handleLock} disabled={!canSubmit || isLocking || receipt.isLoading}>
-                  {isLocking || receipt.isLoading ? "Locking…" : "Create lock"}
+                  {isLocking || receipt.isLoading
+                    ? "Locking…"
+                    : `Create lock${lockFeeQuery.isSuccess ? ` (+${formatUnits(lockFee, 18)} ETH fee)` : ""}`}
                 </Button>
               )}
               {createError && <p className="text-xs text-red-400">{createError}</p>}
@@ -265,8 +289,71 @@ export default function LockPage() {
             </div>
           </>
         )}
+
+        {/* Public, no wallet required — verify any project's tokens are actually locked. */}
+        <div>
+          <h2 className="font-display font-bold uppercase text-lg mb-1">All locks</h2>
+          <p className="text-muted text-xs mb-3">
+            Public — anyone can check whether a token&rsquo;s allocation is actually locked. Search by token address,
+            or leave blank to see the most recent locks across every token.
+          </p>
+          <input
+            value={browseTokenAddress}
+            onChange={(e) => setBrowseTokenAddress(e.target.value)}
+            placeholder="Filter by token address (0x…) — optional"
+            className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono mb-3"
+          />
+          {browseTokenAddress.trim() && !browseTokenLooksValid && (
+            <p className="text-xs text-red-400 mb-3">Not a valid address — showing recent locks across all tokens instead.</p>
+          )}
+          {allLocksQuery.isLoading && <p className="text-muted text-sm">Loading…</p>}
+          {!allLocksQuery.isLoading && (allLocksQuery.data?.length ?? 0) === 0 && (
+            <p className="text-muted text-sm">No locks found.</p>
+          )}
+          <div className="space-y-3">
+            {(allLocksQuery.data ?? []).map((l) => (
+              <PublicLockRow key={l.id} chain={chainConfig!} lock={l} />
+            ))}
+          </div>
+        </div>
       </main>
     </PageChrome>
+  );
+}
+
+function PublicLockRow({ chain, lock }: { chain: NonNullable<ReturnType<typeof getChainConfig>>; lock: TokenLockRow }) {
+  const tokenInfo = useReadContracts({
+    contracts: [
+      { address: lock.token_address as `0x${string}`, abi: erc20Abi, functionName: "symbol", chainId: chain.chainId },
+      { address: lock.token_address as `0x${string}`, abi: erc20Abi, functionName: "decimals", chainId: chain.chainId },
+    ],
+  });
+  const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
+  const decimals = (tokenInfo.data?.[1]?.result as number | undefined) ?? 18;
+  const unlockDate = new Date(lock.unlock_time);
+  const isUnlockable = !lock.withdrawn && Date.now() >= unlockDate.getTime();
+
+  return (
+    <Panel className="space-y-1">
+      <div className="flex items-center justify-between">
+        <span className="font-bold">
+          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-green font-mono text-sm">${symbol}</span>
+        </span>
+        {lock.withdrawn ? (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">
+            <CheckCircle2 size={11} /> Withdrawn
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-gold border border-gold/40 bg-gold/10 rounded-full px-2 py-0.5">
+            <Clock size={11} /> {isUnlockable ? "Unlockable now" : `Unlocks ${unlockDate.toLocaleString()}`}
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-muted font-mono">
+        {lock.token_address.slice(0, 6)}…{lock.token_address.slice(-4)} · locked by {lock.owner.slice(0, 6)}…{lock.owner.slice(-4)}
+        {lock.staking_pool_address && " · staked for yield"}
+      </p>
+    </Panel>
   );
 }
 
