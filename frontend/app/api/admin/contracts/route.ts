@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createPublicClient, http, formatEther } from "viem";
 import { chains, toViemChain, type ChainUiConfig } from "@/config/chains";
-import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi } from "@/config/abis";
+import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi, tokenLockerAbi } from "@/config/abis";
 import { verifyAdmin } from "@/lib/adminAuth";
 
 // Read-only snapshot of every owner-controlled platform contract, across
@@ -160,6 +160,32 @@ async function snapshotChain(chainConfig: ChainUiConfig) {
       variables: {
         feeRecipient: feeRecipient ?? "?",
         swapFeeBps: swapFeeBps !== null ? `${swapFeeBps.toString()} bps` : "?",
+      },
+    });
+  }
+
+  // --- TokenLocker (only on chains it's actually deployed on) ---
+  if (chainConfig.tokenLockerAddress) {
+    const address = chainConfig.tokenLockerAddress;
+    const abi = tokenLockerAbi;
+    const [owner, pendingOwner, feeRecipient, feeBps, lockFee] = await Promise.all([
+      readOrNull(() => client.readContract({ address, abi, functionName: "owner" }) as Promise<string>),
+      readOrNull(() => client.readContract({ address, abi, functionName: "pendingOwner" }) as Promise<string>),
+      readOrNull(() => client.readContract({ address, abi, functionName: "feeRecipient" }) as Promise<string>),
+      readOrNull(() => client.readContract({ address, abi, functionName: "FEE_BPS" }) as Promise<number>),
+      readOrNull(() => client.readContract({ address, abi, functionName: "LOCK_FEE" }) as Promise<bigint>),
+    ]);
+    contracts.push({
+      key: "tokenLocker",
+      label: "TokenLocker",
+      address,
+      ownable: "two-step",
+      owner: owner ?? null,
+      pendingOwner: pendingOwner && pendingOwner !== "0x0000000000000000000000000000000000000000" ? pendingOwner : null,
+      variables: {
+        feeRecipient: feeRecipient ?? "?",
+        feeBps: feeBps !== null ? `${feeBps} bps (of rewards only, at unlock)` : "?",
+        lockFee: lockFee !== null ? `${formatEther(lockFee)} ETH (flat, per lock)` : "?",
       },
     });
   }

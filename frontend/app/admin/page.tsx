@@ -11,7 +11,7 @@ import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionRece
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
-import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi } from "@/config/abis";
+import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi, tokenLockerAbi } from "@/config/abis";
 import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
@@ -384,6 +384,7 @@ const ABI_BY_KEY: Record<string, any> = {
   disperseFee: disperseAbi,
   liquidityFeeRouter: liquidityFeeRouterAbi,
   platformFeeRouterV2: platformFeeRouterV2Abi,
+  tokenLocker: tokenLockerAbi,
 };
 
 type FieldKind = "eth" | "bps" | "raw" | "address" | "seconds";
@@ -408,6 +409,9 @@ const FIELD_SETTERS: Record<string, Record<string, { setter: string; kind: Field
   },
   feeLocker: {
     platformRecipient: { setter: "setPlatformRecipient", kind: "address" },
+  },
+  tokenLocker: {
+    feeRecipient: { setter: "setFeeRecipient", kind: "address" },
   },
 };
 

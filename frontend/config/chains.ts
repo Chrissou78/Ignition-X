@@ -84,6 +84,11 @@ export const chains: ChainUiConfig[] = [
     // useDexPaid's `enabled` check never fires and every token on this
     // chain reports as unpaid regardless of actual Dexscreener status.
     dexscreenerSlug: "robinhood",
+    // TokenLocker (lock.hoodxchange.com) V3 — deployed via
+    // ignition/modules/DeployTokenLockerV3.ts. See the testnet entry
+    // below for the audit-fix/version history; this is mainnet's first
+    // and only TokenLocker deployment, already on V3 from the start.
+    tokenLockerAddress: "0xae41A663ccD54e9b021084e8f407787c2A127968",
   },
 
   {

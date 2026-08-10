@@ -6,5 +6,6 @@
   "HoodXchangeDeploy#LaunchFactory": "0x1b28feDC889044fE937e3cbC02586D33bC6044Dd",
   "StakingUpgrade#StakingPoolFactory": "0x06D226d33549894E09c3b8D0124f0B7f444eC93f",
   "StakingUpgrade#LaunchFactory": "0x540c33Ed3C0d24EE7E64c3f69562706aa99ABa95",
-  "BondingCurveUpgrade#LaunchFactory": "0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A"
+  "BondingCurveUpgrade#LaunchFactory": "0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A",
+  "TokenLockerUpgradeV3#TokenLocker": "0xae41A663ccD54e9b021084e8f407787c2A127968"
 }

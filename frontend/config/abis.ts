@@ -394,6 +394,14 @@ export const tokenLockerAbi = [
   { type: "function", name: "getLockCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "FEE_BPS", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
   { type: "function", name: "LOCK_FEE", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  // Owner surface — Ownable2Step, same convention as feeLockerAbi/etc above.
+  { type: "function", name: "owner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "pendingOwner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "transferOwnership", stateMutability: "nonpayable", inputs: [{ name: "newOwner", type: "address" }], outputs: [] },
+  { type: "function", name: "acceptOwnership", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "renounceOwnership", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "feeRecipient", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "setFeeRecipient", stateMutability: "nonpayable", inputs: [{ name: "_feeRecipient", type: "address" }], outputs: [] },
   // LP position NFTs (e.g. Uniswap V3) — plain hold + fee collection, no
   // StakingPool involvement. See contracts/TokenLocker.sol.
   { type: "function", name: "lockNFT", stateMutability: "payable", inputs: [{ name: "positionManager", type: "address" }, { name: "tokenId", type: "uint256" }, { name: "unlockTime", type: "uint256" }], outputs: [{ name: "nftLockId", type: "uint256" }] },

@@ -59,6 +59,9 @@ export const chains: ChainConfig[] = [
     explorerUrl: "https://robinhoodchain.blockscout.com",
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
+    // TokenLocker (lock.hoodxchange.com) V3 — see frontend/config/chains.ts's
+    // comment on the same field. Mainnet's first and only deployment.
+    tokenLockerAddress: "0xae41A663ccD54e9b021084e8f407787c2A127968",
   },
   {
     slug: "robinhood-testnet",

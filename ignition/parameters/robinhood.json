@@ -26,5 +26,9 @@
     "platformRecipient": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
     "swapRouter": "0xCaf681a66D020601342297493863E78C959E5cb2",
     "stakingPoolFactory": "0x06D226d33549894E09c3b8D0124f0B7f444eC93f"
+  },
+  "TokenLockerUpgradeV3": {
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
   }
 }
