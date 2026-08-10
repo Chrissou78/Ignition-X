@@ -21,6 +21,7 @@ import {
   musicRevenueSaleReadAbi,
   revenueShareTokenReadAbi,
 } from "./abis/musicRwaEvents.js";
+import { tokenLockerEventsAbi } from "./abis/lockerEvents.js";
 import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
 import { verifyNewLaunch, verifyNewCollection } from "./verifyContracts.js";
@@ -1155,7 +1156,63 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
   }
 
-  // --- 9. Advance the checkpoint ---
+  // --- 9. Token Locker (lock.hoodxchange.com) ---
+  // Skipped entirely for a chain with no TokenLocker deployed yet
+  // (tokenLockerAddress undefined) — same not-yet-deployed-on-this-chain
+  // pattern as the NFT/Music RWA sections above.
+  if (cfg.tokenLockerAddress) {
+    const lockerLogs = await client.getLogs({
+      address: cfg.tokenLockerAddress,
+      events: tokenLockerEventsAbi,
+      fromBlock,
+      toBlock,
+    });
+
+    for (const log of lockerLogs) {
+      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+
+      if (log.eventName === "Locked") {
+        const { lockId, token, owner, amount, unlockTime, stakingPool } = log.args as any;
+        const { error } = await supabase.from("token_locks").upsert(
+          {
+            chain_id: chainRow.id,
+            lock_id: (lockId as bigint).toString(),
+            token_address: getAddress(token),
+            owner: getAddress(owner),
+            amount: (amount as bigint).toString(),
+            unlock_time: new Date(Number(unlockTime) * 1000).toISOString(),
+            staking_pool_address: getAddress(stakingPool) === zeroAddress ? null : getAddress(stakingPool),
+            lock_tx_hash: log.transactionHash!,
+            lock_block_number: Number(log.blockNumber!),
+            lock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+          },
+          { onConflict: "chain_id,lock_id" }
+        );
+        if (error) console.error(`[${cfg.slug}] token_locks upsert error:`, error);
+      }
+
+      if (log.eventName === "Unlocked") {
+        const { lockId, wethReward, tokenReward, wethFee, tokenFee } = log.args as any;
+        const { error } = await supabase
+          .from("token_locks")
+          .update({
+            withdrawn: true,
+            weth_reward: (wethReward as bigint).toString(),
+            token_reward: (tokenReward as bigint).toString(),
+            weth_fee: (wethFee as bigint).toString(),
+            token_fee: (tokenFee as bigint).toString(),
+            unlock_tx_hash: log.transactionHash!,
+            unlock_block_number: Number(log.blockNumber!),
+            unlock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+          })
+          .eq("chain_id", chainRow.id)
+          .eq("lock_id", (lockId as bigint).toString());
+        if (error) console.error(`[${cfg.slug}] token_locks unlock update error:`, error);
+      }
+    }
+  }
+
+  // --- 10. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);

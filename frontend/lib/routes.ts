@@ -1,4 +1,4 @@
-const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "launch", "rwa", "nft"];
+const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "launch", "rwa", "nft", "lock"];
 const ALL_SUBDOMAINS = [...CHAIN_FEATURES];
 const ROOT_DOMAIN = "hoodxchange.com";
 const DEFAULT_CHAIN = "robinhood";

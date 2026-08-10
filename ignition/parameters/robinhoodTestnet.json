@@ -31,6 +31,10 @@
     "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
   },
+  "HoodXchangeTokenLockerDeploy": {
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
+  },
   "HoodXchangeMusicRWADeploy": {
     "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",

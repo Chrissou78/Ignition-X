@@ -46,6 +46,8 @@ export interface ChainUiConfig {
   usdgAddress?: `0x${string}`;
   testnetMockUsdgAddress?: `0x${string}`;
   musicCampaignFactoryAddress?: `0x${string}`;
+  // Token Locker (lock.hoodxchange.com) — one fixed contract per chain.
+  tokenLockerAddress?: `0x${string}`;
 }
 
 
@@ -120,6 +122,8 @@ export const chains: ChainUiConfig[] = [
     testnetMockUsdgAddress: "0x2567bDdaaAEd2Ee4951b87665ae4967E6aBf5d30",
     kycVerifierAddress: "0x1e5683Fd353d5F2cc4aDbDcdfFb67Ad89cA4A7AD",
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
+    // Token Locker — deployed via ignition/modules/DeployTokenLocker.ts.
+    tokenLockerAddress: "0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1",
   },
 ];
 

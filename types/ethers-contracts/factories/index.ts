@@ -6,6 +6,7 @@ export * as launchNftSol from './LaunchNFT.sol/index.js';
 export * as liquidityFeeRouterSol from './LiquidityFeeRouter.sol/index.js';
 export * as platformFeeRouterV2Sol from './PlatformFeeRouterV2.sol/index.js';
 export * as stakingPoolSol from './StakingPool.sol/index.js';
+export * as tokenLockerSol from './TokenLocker.sol/index.js';
 export * as interfaces from './interfaces/index.js';
 export * as mocks from './mocks/index.js';
 export * as test from './test/index.js';

@@ -1,0 +1,208 @@
+import { expect } from "chai";
+import { network } from "hardhat";
+
+const { ethers, networkHelpers } = await network.create();
+const { loadFixture, time } = networkHelpers;
+
+async function deployFixture() {
+  const [owner, feeRecipient, feeder, alice, bob] = await ethers.getSigners();
+
+  const MockERC20 = await ethers.getContractFactory("MockERC20");
+  const projectToken = await MockERC20.deploy("Project", "PRJ");
+  const weth = await MockERC20.deploy("Wrapped Ether", "WETH");
+
+  const MockPool = await ethers.getContractFactory("MockUniswapV3Pool");
+  const uniPool = await MockPool.deploy(0); // tick unused by TokenLocker's own tests
+
+  const StakingPool = await ethers.getContractFactory("StakingPool");
+  const stakingPool = await StakingPool.deploy(
+    await projectToken.getAddress(),
+    await weth.getAddress(),
+    await uniPool.getAddress(),
+    owner.address, // treasury — irrelevant here, no bonus conversions in these tests
+    owner.address
+  );
+  await stakingPool.connect(owner).setFeeder(feeder.address, true);
+  await projectToken.mint(feeder.address, ethers.parseEther("1000000"));
+  await weth.mint(feeder.address, ethers.parseEther("1000000"));
+  await projectToken.connect(feeder).approve(await stakingPool.getAddress(), ethers.MaxUint256);
+  await weth.connect(feeder).approve(await stakingPool.getAddress(), ethers.MaxUint256);
+
+  const TokenLocker = await ethers.getContractFactory("TokenLocker");
+  const locker = await TokenLocker.deploy(owner.address, feeRecipient.address);
+
+  await projectToken.mint(alice.address, ethers.parseEther("10000"));
+  await projectToken.mint(bob.address, ethers.parseEther("10000"));
+  await projectToken.connect(alice).approve(await locker.getAddress(), ethers.MaxUint256);
+  await projectToken.connect(bob).approve(await locker.getAddress(), ethers.MaxUint256);
+
+  // A second, unrelated token with no staking pool at all — the plain-hold path.
+  const plainToken = await MockERC20.deploy("Plain", "PLN");
+  await plainToken.mint(alice.address, ethers.parseEther("10000"));
+  await plainToken.connect(alice).approve(await locker.getAddress(), ethers.MaxUint256);
+
+  return { owner, feeRecipient, feeder, alice, bob, projectToken, weth, plainToken, stakingPool, locker };
+}
+
+describe("TokenLocker", function () {
+  describe("plain hold (no staking pool)", function () {
+    it("returns the exact principal at unlock, no fee, no rewards", async function () {
+      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+
+      const before = await plainToken.balanceOf(alice.address);
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      expect(await plainToken.balanceOf(alice.address)).to.equal(before - ethers.parseEther("100"));
+
+      await time.increaseTo(unlockTime + 1);
+      await expect(locker.connect(alice).unlock(1))
+        .to.emit(locker, "Unlocked")
+        .withArgs(1, ethers.parseEther("100"), 0, 0, 0, 0);
+
+      expect(await plainToken.balanceOf(alice.address)).to.equal(before);
+    });
+
+    it("reverts unlock before unlockTime", async function () {
+      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await expect(locker.connect(alice).unlock(1)).to.be.revertedWithCustomError(locker, "StillLocked");
+    });
+
+    it("reverts if a non-owner tries to unlock", async function () {
+      const { alice, bob, plainToken, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await time.increaseTo(unlockTime + 1);
+      await expect(locker.connect(bob).unlock(1)).to.be.revertedWithCustomError(locker, "NotLockOwner");
+    });
+
+    it("reverts double-unlock", async function () {
+      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+      await locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress);
+      await time.increaseTo(unlockTime + 1);
+      await locker.connect(alice).unlock(1);
+      await expect(locker.connect(alice).unlock(1)).to.be.revertedWithCustomError(locker, "AlreadyWithdrawn");
+    });
+
+    it("reverts a zero amount or a past unlock time", async function () {
+      const { alice, plainToken, locker } = await loadFixture(deployFixture);
+      await expect(
+        locker.connect(alice).lock(await plainToken.getAddress(), 0, (await time.latest()) + 3600, ethers.ZeroAddress)
+      ).to.be.revertedWithCustomError(locker, "ZeroAmount");
+      await expect(
+        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) - 1, ethers.ZeroAddress)
+      ).to.be.revertedWithCustomError(locker, "UnlockInPast");
+    });
+  });
+
+  describe("staked lock — single locker", function () {
+    it("stakes on lock() and pays back principal + 90% of rewards, 10% to feeRecipient", async function () {
+      const { alice, feeder, feeRecipient, projectToken, weth, stakingPool, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+
+      await locker.connect(alice).lock(
+        await projectToken.getAddress(),
+        ethers.parseEther("100"),
+        unlockTime,
+        await stakingPool.getAddress()
+      );
+      // alice is the locker contract's only staked position for this token —
+      // confirm the underlying pool really did receive the stake.
+      expect((await stakingPool.userInfo(await locker.getAddress())).staked).to.equal(ethers.parseEther("100"));
+
+      // StakingPool splits an incoming token reward 50/50 between staker
+      // rewards and the bonus reserve by default (stakerShareBps=5000) —
+      // only the staker-reward half (100 of the 200) is ever claimable as
+      // "rewards" here; the other half never reaches this locker at all.
+      await stakingPool.connect(feeder).notifyReward(ethers.parseEther("10"), ethers.parseEther("200"));
+
+      const [wethNetPreview, tokenNetPreview, wethFeePreview, tokenFeePreview] = await locker.previewUnlock(1);
+      expect(wethNetPreview).to.equal(ethers.parseEther("9")); // 90% of 10
+      expect(wethFeePreview).to.equal(ethers.parseEther("1")); // 10% of 10
+      expect(tokenNetPreview).to.equal(ethers.parseEther("90")); // 90% of the 100 staker-reward half
+      expect(tokenFeePreview).to.equal(ethers.parseEther("10")); // 10% of that same 100
+
+      await time.increaseTo(unlockTime + 1);
+
+      const aliceTokenBefore = await projectToken.balanceOf(alice.address);
+      const aliceWethBefore = await weth.balanceOf(alice.address);
+
+      await expect(locker.connect(alice).unlock(1))
+        .to.emit(locker, "Unlocked")
+        .withArgs(1, ethers.parseEther("100"), ethers.parseEther("9"), ethers.parseEther("90"), ethers.parseEther("1"), ethers.parseEther("10"));
+
+      expect(await projectToken.balanceOf(alice.address)).to.equal(aliceTokenBefore + ethers.parseEther("100") + ethers.parseEther("90"));
+      expect(await weth.balanceOf(alice.address)).to.equal(aliceWethBefore + ethers.parseEther("9"));
+
+      expect(await weth.balanceOf(feeRecipient.address)).to.equal(ethers.parseEther("1"));
+      expect(await projectToken.balanceOf(feeRecipient.address)).to.equal(ethers.parseEther("10"));
+
+      // Nothing left staked on the locker's behalf.
+      expect((await stakingPool.userInfo(await locker.getAddress())).staked).to.equal(0);
+    });
+
+    it("reverts if the supplied staking pool doesn't actually stake this token", async function () {
+      const { alice, plainToken, stakingPool, locker } = await loadFixture(deployFixture);
+      await expect(
+        locker.connect(alice).lock(await plainToken.getAddress(), ethers.parseEther("1"), (await time.latest()) + 3600, await stakingPool.getAddress())
+      ).to.be.revertedWithCustomError(locker, "StakingPoolTokenMismatch");
+    });
+  });
+
+  describe("staked lock — two lockers sharing one aggregate position", function () {
+    it("splits rewards proportionally by each lock's own amount, not evenly", async function () {
+      const { alice, bob, feeder, projectToken, weth, stakingPool, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+      const lockerAddr = await locker.getAddress();
+
+      // alice locks 300 (75% of the pool), bob locks 100 (25%) — both before
+      // any reward lands, so both start from the same zero checkpoint.
+      await locker.connect(alice).lock(await projectToken.getAddress(), ethers.parseEther("300"), unlockTime, await stakingPool.getAddress());
+      await locker.connect(bob).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress());
+      expect((await stakingPool.userInfo(lockerAddr)).staked).to.equal(ethers.parseEther("400"));
+
+      await stakingPool.connect(feeder).notifyReward(ethers.parseEther("8"), ethers.parseEther("400"));
+
+      const [aliceWethNet] = await locker.previewUnlock(1);
+      const [bobWethNet] = await locker.previewUnlock(2);
+      expect(aliceWethNet).to.equal(ethers.parseEther("5.4")); // 75% of 8, minus 10% fee = 6 * 0.9
+      expect(bobWethNet).to.equal(ethers.parseEther("1.8")); // 25% of 8, minus 10% fee = 2 * 0.9
+
+      await time.increaseTo(unlockTime + 1);
+      await locker.connect(alice).unlock(1);
+
+      // bob's lock is untouched by alice's unlock — still correctly
+      // attributed against the checkpoint from when HE locked, not
+      // diluted or double-counted by alice leaving.
+      const [bobWethNetAfter] = await locker.previewUnlock(2);
+      expect(bobWethNetAfter).to.equal(ethers.parseEther("1.8"));
+
+      await locker.connect(bob).unlock(2);
+      expect(await weth.balanceOf(bob.address)).to.equal(ethers.parseEther("1.8"));
+      // notifyReward(_, 400) -> only the 200 staker-reward half is
+      // claimable; bob's 25% share of that is 50, minus the 10% fee = 45.
+      expect(await projectToken.balanceOf(bob.address)).to.equal(
+        ethers.parseEther("10000") - ethers.parseEther("100") + ethers.parseEther("100") + ethers.parseEther("45")
+      );
+    });
+
+    it("a later lock on the same token doesn't retroactively dilute an earlier lock's already-accrued reward", async function () {
+      const { alice, bob, feeder, projectToken, stakingPool, locker } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+
+      await locker.connect(alice).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress());
+      await stakingPool.connect(feeder).notifyReward(ethers.parseEther("10"), 0); // alice alone earns all 10 WETH so far
+
+      // bob joins AFTER that reward already landed — must not retroactively
+      // claim a share of the reward that accrued before he ever locked.
+      await locker.connect(bob).lock(await projectToken.getAddress(), ethers.parseEther("100"), unlockTime, await stakingPool.getAddress());
+
+      const [aliceWethNet] = await locker.previewUnlock(1);
+      const [bobWethNet] = await locker.previewUnlock(2);
+      expect(aliceWethNet).to.equal(ethers.parseEther("9")); // 90% of the full 10 — none of it shared with bob
+      expect(bobWethNet).to.equal(0);
+    });
+  });
+});

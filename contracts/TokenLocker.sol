@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.24;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+interface IStakingPool {
+    function stakingToken() external view returns (IERC20);
+    function weth() external view returns (IERC20);
+    function stake(uint256 amount) external;
+    function unstake(uint256 amount) external;
+    function claim() external;
+    function pendingRewards(address account) external view returns (uint256 wethAmt, uint256 tokenAmt);
+}
+
+/// @title TokenLocker
+/// @notice lock.hoodxchange.com's backing contract — locks any ERC-20 token
+///         for a chosen duration. If the caller supplies a matching
+///         StakingPool (verified against the token, not trusted blindly —
+///         see `lock()`), the locked balance is staked there for the
+///         duration and the yield is shared with the locker, same as a
+///         normal staker would earn; a lock with no staking pool just holds
+///         the balance (works for any token, not only HoodXchange launches).
+/// @dev The staking pool address is supplied by the caller rather than
+///      auto-discovered, because each launched token's pool lives in
+///      whichever LaunchFactory *generation* launched it (there have been
+///      several — StakingUpgrade, BondingCurveUpgrade, etc. — each with its
+///      own separate on-chain storage), so there is no single factory this
+///      contract could always ask. The frontend already has this mapping
+///      via the indexer (fee_locker_positions.staking_pool_address); this
+///      contract just verifies whatever it's given actually stakes the
+///      right token before using it.
+/// @dev Multiple locks on the same token share ONE aggregate position in
+///      that token's StakingPool (StakingPool only knows "this locker
+///      contract staked X", not which lock any of it belongs to) — reward
+///      attribution per lock is done with the exact same reward-per-token
+///      checkpoint accounting StakingPool itself uses internally, scoped
+///      per token here instead of per staker.
+contract TokenLocker is Ownable2Step, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    uint256 private constant PRECISION = 1e18;
+    uint16 private constant BPS_DENOMINATOR = 10000;
+    uint16 public constant FEE_BPS = 1000; // 10% of REWARDS ONLY at unlock — principal is never touched
+
+    address public feeRecipient;
+
+    struct TokenPool {
+        IStakingPool stakingPool; // zero if this token has never been staked here (plain hold)
+        uint256 totalLocked; // sum of every active (not yet withdrawn) lock's amount, for this token
+        uint256 wethPerTokenStored;
+        uint256 tokenPerTokenStored;
+    }
+    mapping(address => TokenPool) public tokenPools;
+
+    struct Lock {
+        address token;
+        address owner;
+        uint256 amount;
+        uint256 unlockTime;
+        uint256 wethPerTokenPaid;
+        uint256 tokenPerTokenPaid;
+        bool withdrawn;
+    }
+    Lock[] public locks; // index 0 unused, ids start at 1
+
+    event Locked(uint256 indexed lockId, address indexed token, address indexed owner, uint256 amount, uint256 unlockTime, address stakingPool);
+    event Unlocked(uint256 indexed lockId, uint256 principal, uint256 wethReward, uint256 tokenReward, uint256 wethFee, uint256 tokenFee);
+    event FeeRecipientUpdated(address indexed newRecipient);
+
+    error ZeroAmount();
+    error ZeroAddress();
+    error UnlockInPast();
+    error StakingPoolTokenMismatch();
+    error NotLockOwner();
+    error StillLocked();
+    error AlreadyWithdrawn();
+    error LockNotFound();
+
+    constructor(address _admin, address _feeRecipient) Ownable(_admin) {
+        if (_feeRecipient == address(0)) revert ZeroAddress();
+        feeRecipient = _feeRecipient;
+        locks.push(); // burn index 0 so lockId is 1-indexed, same convention as DividendDistributor's distributions
+    }
+
+    /// @notice Locks `amount` of `token` until `unlockTime`. Pass
+    ///         `stakingPool` as address(0) to just hold the balance; pass a
+    ///         real StakingPool to also stake it for yield over the lock's
+    ///         duration — it MUST report `stakingToken() == token`, checked
+    ///         on-chain, not assumed from what the frontend claims.
+    function lock(address token, uint256 amount, uint256 unlockTime, address stakingPool) external nonReentrant returns (uint256 lockId) {
+        if (token == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        if (unlockTime <= block.timestamp) revert UnlockInPast();
+
+        TokenPool storage pool = tokenPools[token];
+
+        // First lock on this token wires the staking pool (and it's
+        // immutable for this token afterward — every lock on the same
+        // token shares the same aggregate staked position, so a later lock
+        // can't retroactively add/change/remove staking for earlier ones).
+        if (address(pool.stakingPool) == address(0) && stakingPool != address(0)) {
+            if (address(IStakingPool(stakingPool).stakingToken()) != token) revert StakingPoolTokenMismatch();
+            pool.stakingPool = IStakingPool(stakingPool);
+        }
+
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+
+        _harvest(token, pool);
+
+        if (address(pool.stakingPool) != address(0)) {
+            IERC20(token).forceApprove(address(pool.stakingPool), amount);
+            pool.stakingPool.stake(amount);
+        }
+
+        lockId = locks.length;
+        locks.push(
+            Lock({
+                token: token,
+                owner: msg.sender,
+                amount: amount,
+                unlockTime: unlockTime,
+                wethPerTokenPaid: pool.wethPerTokenStored,
+                tokenPerTokenPaid: pool.tokenPerTokenStored,
+                withdrawn: false
+            })
+        );
+        pool.totalLocked += amount;
+
+        emit Locked(lockId, token, msg.sender, amount, unlockTime, address(pool.stakingPool));
+    }
+
+    /// @notice After unlockTime, returns the full principal plus 90% of
+    ///         whatever yield this lock earned (0 if the lock was never
+    ///         staked) to the lock's owner; 10% of the yield only — never
+    ///         the principal — goes to feeRecipient.
+    function unlock(uint256 lockId) external nonReentrant {
+        if (lockId == 0 || lockId >= locks.length) revert LockNotFound();
+        Lock storage l = locks[lockId];
+        if (l.owner != msg.sender) revert NotLockOwner();
+        if (l.withdrawn) revert AlreadyWithdrawn();
+        if (block.timestamp < l.unlockTime) revert StillLocked();
+
+        TokenPool storage pool = tokenPools[l.token];
+        _harvest(l.token, pool);
+
+        uint256 wethEarned = ((pool.wethPerTokenStored - l.wethPerTokenPaid) * l.amount) / PRECISION;
+        uint256 tokenEarned = ((pool.tokenPerTokenStored - l.tokenPerTokenPaid) * l.amount) / PRECISION;
+
+        l.withdrawn = true;
+        pool.totalLocked -= l.amount;
+
+        if (address(pool.stakingPool) != address(0)) {
+            pool.stakingPool.unstake(l.amount);
+        }
+
+        uint256 wethFee = (wethEarned * FEE_BPS) / BPS_DENOMINATOR;
+        uint256 tokenFee = (tokenEarned * FEE_BPS) / BPS_DENOMINATOR;
+        uint256 wethNet = wethEarned - wethFee;
+        uint256 tokenNet = tokenEarned - tokenFee;
+
+        if (address(pool.stakingPool) != address(0) && wethNet + wethFee > 0) {
+            IERC20 wethToken = pool.stakingPool.weth();
+            if (wethFee > 0) wethToken.safeTransfer(feeRecipient, wethFee);
+            if (wethNet > 0) wethToken.safeTransfer(l.owner, wethNet);
+        }
+
+        // Principal + net token-side reward travel together — same token.
+        if (tokenFee > 0) IERC20(l.token).safeTransfer(feeRecipient, tokenFee);
+        IERC20(l.token).safeTransfer(l.owner, l.amount + tokenNet);
+
+        emit Unlocked(lockId, l.amount, wethNet, tokenNet, wethFee, tokenFee);
+    }
+
+    /// @dev Pulls whatever's currently claimable from the underlying
+    ///      StakingPool (if any) and folds it into this token's
+    ///      reward-per-token accumulators — the exact same math
+    ///      StakingPool.notifyReward uses internally, just scoped to this
+    ///      token's aggregate locked amount instead of a global stake.
+    ///      Called before every balance-changing operation (new lock,
+    ///      unlock) so no lock can be created or settled against stale
+    ///      numbers.
+    function _harvest(address token, TokenPool storage pool) internal {
+        if (address(pool.stakingPool) == address(0) || pool.totalLocked == 0) return;
+
+        (uint256 pendingWeth, uint256 pendingToken) = pool.stakingPool.pendingRewards(address(this));
+        if (pendingWeth == 0 && pendingToken == 0) return;
+
+        IERC20 wethToken = pool.stakingPool.weth();
+        uint256 wethBefore = wethToken.balanceOf(address(this));
+        uint256 tokenBefore = IERC20(token).balanceOf(address(this));
+
+        pool.stakingPool.claim();
+
+        uint256 wethReceived = wethToken.balanceOf(address(this)) - wethBefore;
+        uint256 tokenReceived = IERC20(token).balanceOf(address(this)) - tokenBefore;
+
+        if (wethReceived > 0) pool.wethPerTokenStored += (wethReceived * PRECISION) / pool.totalLocked;
+        if (tokenReceived > 0) pool.tokenPerTokenStored += (tokenReceived * PRECISION) / pool.totalLocked;
+    }
+
+    // ---------------------------------------------------------------
+    // Views
+    // ---------------------------------------------------------------
+
+    function getLockCount() external view returns (uint256) {
+        return locks.length == 0 ? 0 : locks.length - 1;
+    }
+
+    /// @notice Read-only preview of what unlock() would pay out right now
+    ///         (as of the last harvest — may understate slightly if the
+    ///         underlying pool has unharvested rewards this call doesn't
+    ///         simulate claiming). Reverts on an unknown lockId.
+    function previewUnlock(uint256 lockId) external view returns (uint256 wethNet, uint256 tokenNet, uint256 wethFee, uint256 tokenFee) {
+        if (lockId == 0 || lockId >= locks.length) revert LockNotFound();
+        Lock storage l = locks[lockId];
+        TokenPool storage pool = tokenPools[l.token];
+
+        uint256 wethPerToken = pool.wethPerTokenStored;
+        uint256 tokenPerToken = pool.tokenPerTokenStored;
+        if (address(pool.stakingPool) != address(0) && pool.totalLocked > 0) {
+            (uint256 pendingWeth, uint256 pendingToken) = pool.stakingPool.pendingRewards(address(this));
+            wethPerToken += (pendingWeth * PRECISION) / pool.totalLocked;
+            tokenPerToken += (pendingToken * PRECISION) / pool.totalLocked;
+        }
+
+        uint256 wethEarned = ((wethPerToken - l.wethPerTokenPaid) * l.amount) / PRECISION;
+        uint256 tokenEarned = ((tokenPerToken - l.tokenPerTokenPaid) * l.amount) / PRECISION;
+        wethFee = (wethEarned * FEE_BPS) / BPS_DENOMINATOR;
+        tokenFee = (tokenEarned * FEE_BPS) / BPS_DENOMINATOR;
+        wethNet = wethEarned - wethFee;
+        tokenNet = tokenEarned - tokenFee;
+    }
+
+    // ---------------------------------------------------------------
+    // Admin
+    // ---------------------------------------------------------------
+
+    function setFeeRecipient(address _feeRecipient) external onlyOwner {
+        if (_feeRecipient == address(0)) revert ZeroAddress();
+        feeRecipient = _feeRecipient;
+        emit FeeRecipientUpdated(_feeRecipient);
+    }
+}

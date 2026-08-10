@@ -1,0 +1,80 @@
+// frontend/lib/tokenLockerApi.ts — lock.hoodxchange.com's off-chain data
+// layer, mirroring nftApi.ts/musicRwaApi.ts's conventions against
+// public.token_locks (see indexer/migrations/2026-08-10-token-locker.sql).
+import { ChainUiConfig } from "@/config/chains";
+import { supabase } from "@/lib/supabase";
+
+export interface TokenLockRow {
+  id: number;
+  chain_id: number;
+  lock_id: string;
+  token_address: string;
+  owner: string;
+  amount: string;
+  unlock_time: string;
+  staking_pool_address: string | null;
+  withdrawn: boolean;
+  weth_reward: string;
+  token_reward: string;
+  weth_fee: string;
+  token_fee: string;
+  lock_tx_hash: string;
+  lock_timestamp: string;
+  unlock_tx_hash: string | null;
+  unlock_timestamp: string | null;
+}
+
+async function resolveChainId(chainSlug: string): Promise<number | null> {
+  const { data } = await supabase.from("chains").select("id").eq("slug", chainSlug).single();
+  return data?.id ?? null;
+}
+
+export async function getLocksForOwner(chain: ChainUiConfig, owner: string): Promise<TokenLockRow[]> {
+  const chainId = await resolveChainId(chain.slug);
+  if (chainId === null) return [];
+  const { data, error } = await supabase
+    .from("token_locks")
+    .select("*")
+    .eq("chain_id", chainId)
+    .ilike("owner", owner)
+    .order("lock_timestamp", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+// Public transparency browse — anyone can check whether a given token's
+// team allocation is actually locked, same role the "LP Locked" badge
+// plays for the bonding curve's own liquidity.
+export async function getLocksForToken(chain: ChainUiConfig, tokenAddress: string): Promise<TokenLockRow[]> {
+  const chainId = await resolveChainId(chain.slug);
+  if (chainId === null) return [];
+  const { data, error } = await supabase
+    .from("token_locks")
+    .select("*")
+    .eq("chain_id", chainId)
+    .ilike("token_address", tokenAddress)
+    .order("lock_timestamp", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+// Looks up a HoodXchange launch's own staking pool address (already
+// indexed at launch time — see fee_locker_positions.staking_pool_address),
+// so the create-lock form can auto-fill it instead of asking the user to
+// paste a pool address themselves. Returns null for anything that isn't a
+// launch this platform knows about — the lock form falls back to "plain
+// hold" for those, exactly like TokenLocker.sol itself does for
+// stakingPool = address(0).
+export async function getStakingPoolForToken(chain: ChainUiConfig, tokenAddress: string): Promise<string | null> {
+  const chainId = await resolveChainId(chain.slug);
+  if (chainId === null) return null;
+  const { data, error } = await supabase
+    .from("launches")
+    .select("fee_locker_positions(staking_pool_address)")
+    .eq("chain_id", chainId)
+    .ilike("token_address", tokenAddress)
+    .maybeSingle();
+  if (error) throw error;
+  const positions = (data as any)?.fee_locker_positions;
+  return positions?.staking_pool_address ?? null;
+}

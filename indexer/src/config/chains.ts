@@ -27,6 +27,10 @@ export interface ChainConfig {
   // KYCVerifier itself needs no indexing (no on-chain events worth
   // mirroring beyond what the frontend already writes to kyc_applications).
   musicCampaignFactoryAddress?: `0x${string}`;
+  // Token Locker (lock.hoodxchange.com) — deployed via
+  // ignition/modules/DeployTokenLocker.ts. One fixed contract per chain,
+  // never redeployed per lock, same pattern as nftMarketplaceAddress.
+  tokenLockerAddress?: `0x${string}`;
 }
 
 export const chains: ChainConfig[] = [
@@ -77,5 +81,7 @@ export const chains: ChainConfig[] = [
     nftMarketplaceAddress: "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
     // Phase 3 Music RWA — deployed via ignition/modules/DeployMusicRWA.ts.
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
+    // Token Locker — deployed via ignition/modules/DeployTokenLocker.ts.
+    tokenLockerAddress: "0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1",
   },
 ];
