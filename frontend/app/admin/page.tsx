@@ -55,6 +55,7 @@ interface AdminProject {
   chains: { slug: string; name: string } | null;
   fee_locker_positions: { staking_pool_address: string | null } | null;
   rugged_launches: { reason: string | null; flagged_by: string; flagged_at: string } | null;
+  hidden_launches: { hidden_by: string; hidden_at: string } | null;
 }
 
 interface FeeDiagnostic {
@@ -83,6 +84,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
   const [loaded, setLoaded] = useState(false);
   const [ruggedReason, setRuggedReason] = useState("");
   const [ruggingBusy, setRuggingBusy] = useState(false);
+  const [hidingBusy, setHidingBusy] = useState(false);
 
   async function loadProjects() {
     setLoadingList(true);
@@ -155,6 +157,35 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
     }
   }
 
+  async function handleHide() {
+    if (!selected) return;
+    setHidingBusy(true);
+    try {
+      await apiPost("/api/admin/projects/hide", { ...auth, launchId: selected.id });
+      const hidden = { hidden_by: auth.wallet, hidden_at: new Date().toISOString() };
+      setSelected({ ...selected, hidden_launches: hidden });
+      setProjects((prev) => prev.map((p) => (p.id === selected.id ? { ...p, hidden_launches: hidden } : p)));
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to hide project");
+    } finally {
+      setHidingBusy(false);
+    }
+  }
+
+  async function handleUnhide() {
+    if (!selected) return;
+    setHidingBusy(true);
+    try {
+      await apiPost("/api/admin/projects/unhide", { ...auth, launchId: selected.id });
+      setSelected({ ...selected, hidden_launches: null });
+      setProjects((prev) => prev.map((p) => (p.id === selected.id ? { ...p, hidden_launches: null } : p)));
+    } catch (err: any) {
+      onError(err?.message ?? "Failed to unhide project");
+    } finally {
+      setHidingBusy(false);
+    }
+  }
+
   async function handleClaim() {
     if (!selected) return;
     setClaiming(true);
@@ -198,6 +229,11 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                   {p.rugged_launches && (
                     <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-red-400 border border-red-400/40 bg-red-400/10 rounded-full px-1.5 py-0.5 align-middle">
                       Rugged
+                    </span>
+                  )}
+                  {p.hidden_launches && (
+                    <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-1.5 py-0.5 align-middle">
+                      Hidden
                     </span>
                   )}
                 </span>
@@ -324,6 +360,42 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                     className="text-xs font-bold uppercase tracking-wide border border-red-400/40 rounded-full px-3 py-2 text-red-400 hover:border-red-400 transition-colors disabled:opacity-50"
                   >
                     {ruggingBusy ? "Working…" : "Flag as rugged"}
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="border-t border-line pt-3 space-y-2">
+              <div className="text-xs uppercase tracking-wide text-muted font-bold">Visibility — hides from every public listing</div>
+              {selected.hidden_launches ? (
+                <>
+                  <p className="text-xs text-muted">
+                    Hidden {new Date(selected.hidden_launches.hidden_at).toLocaleString()} by {short(selected.hidden_launches.hidden_by)}.
+                    Doesn&rsquo;t appear on the main page, leaderboard, or anywhere else that lists launches — still fully live
+                    on-chain, and reachable directly by address.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleUnhide}
+                    disabled={hidingBusy}
+                    className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green hover:border-green transition-colors disabled:opacity-50"
+                  >
+                    {hidingBusy ? "Working…" : "Unhide"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted">
+                    Removes this project from the main page, leaderboard, and the token-locker dropdowns — reversible any time.
+                    Doesn&rsquo;t touch on-chain state or indexed history.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleHide}
+                    disabled={hidingBusy}
+                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-2 text-muted hover:border-amber-400 hover:text-amber-400 transition-colors disabled:opacity-50"
+                  >
+                    {hidingBusy ? "Working…" : "Hide from public listings"}
                   </button>
                 </>
               )}

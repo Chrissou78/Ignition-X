@@ -211,15 +211,23 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
     chainId = chainRow.id;
   }
 
-  const { data: launches, error } = await supabase
+  // hidden_launches(launch_id) embedded purely to filter below — an
+  // admin-hidden launch (see indexer/migrations/2026-08-10-hidden-launches.sql)
+  // never appears in any public listing that goes through this function
+  // (main page, leaderboard, the token-locker dropdowns, etc.), without
+  // being deleted or losing its indexed history. The admin's own project
+  // list (/api/admin/projects) is a separate query that intentionally
+  // shows everything, hidden or not, so it can be un-hidden.
+  const { data: rawLaunches, error } = await supabase
     .from("launches")
-    .select("*, fee_locker_positions ( staking_pool_address )")
+    .select("*, fee_locker_positions ( staking_pool_address ), hidden_launches ( launch_id )")
     .eq("chain_id", chainId)
     .order("timestamp", { ascending: false })
     .limit(limit);
 
   if (error) throw error;
-  if (!launches || launches.length === 0) return [];
+  const launches = (rawLaunches ?? []).filter((l) => !l.hidden_launches);
+  if (launches.length === 0) return [];
 
   // Must match launches.token_address's exact case (checksummed, not
   // lowercased) — launch_metadata.token_address is stored in that same
