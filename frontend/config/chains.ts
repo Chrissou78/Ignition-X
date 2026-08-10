@@ -115,8 +115,17 @@ export const chains: ChainUiConfig[] = [
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: true,
-    nftFactoryAddress: "0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D",
-    nftMarketplaceAddress: "0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161",
+    // V2 (security/functional audit fixes — see contracts/LaunchNFTFactory.sol
+    // and NFTMarketplace.sol's own comments on createCollection's fee
+    // forwarding, receiveMintProceeds' registration check, and
+    // cancelListing's current-owner allowance). Deployed via
+    // ignition/modules/DeployNFTV2.ts. V1
+    // (factory 0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D, marketplace
+    // 0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161) is superseded — never
+    // createCollection/list/buy against either again. The LaunchNFT clone
+    // implementation itself is untouched and still the same address.
+    nftFactoryAddress: "0x6E121546D99ECcC619D7263874f87f6414035edB",
+    nftMarketplaceAddress: "0xA6CF790F29Ab9eE8dFb852C1e882Fc2ee33704dc",
     // Music RWA (Phase 3). testnetMockUsdgAddress is a plain MockERC20
     // (public mint, no peg to anything) deployed specifically for testing
     // this flow — testnet has no real USDG, and usdgAddress itself stays

@@ -125,10 +125,37 @@ describe("NFTMarketplace", function () {
       ).to.be.revertedWithCustomError(marketplace, "NotApproved");
     });
 
-    it("only the seller can cancel their own listing", async function () {
-      const { seller, buyer, collection, marketplace } = await loadFixture(deployFixture);
+    it("only the seller or the token's current owner can cancel a listing", async function () {
+      const { seller, buyer, other, collection, marketplace } = await loadFixture(deployFixture);
       await marketplace.connect(seller).list(await collection.getAddress(), 0, ethers.parseEther("1"));
+      // buyer here is neither the original lister nor the current owner (seller still holds it) — rejected.
       await expect(marketplace.connect(buyer).cancelListing(1)).to.be.revertedWithCustomError(marketplace, "NotSeller");
+      void other;
+    });
+
+    it("lets the CURRENT owner clear a stale listing after an off-marketplace transfer, even though they never listed it", async function () {
+      const { seller, buyer, other, collection, marketplace } = await loadFixture(deployFixture);
+      const collectionAddr = await collection.getAddress();
+      await marketplace.connect(seller).list(collectionAddr, 0, ethers.parseEther("1"));
+
+      // Seller gifts the NFT directly (not through the marketplace) —
+      // buy() would now correctly reject this stale listing, but before
+      // this fix only `seller` (who no longer owns it) could ever cancel
+      // it, permanently blocking `buyer` (the real new owner) from
+      // listing the same token.
+      await collection.connect(seller).transferFrom(seller.address, buyer.address, 0);
+
+      // An unrelated third party still can't touch it.
+      await expect(marketplace.connect(other).cancelListing(1)).to.be.revertedWithCustomError(marketplace, "NotSeller");
+
+      // The actual current owner can clear it themselves.
+      await expect(marketplace.connect(buyer).cancelListing(1)).to.emit(marketplace, "ListingCancelled").withArgs(1);
+
+      // ...and can now list it for real, which was impossible while the stale slot was occupied.
+      await collection.connect(buyer).setApprovalForAll(await marketplace.getAddress(), true);
+      await expect(marketplace.connect(buyer).list(collectionAddr, 0, ethers.parseEther("2")))
+        .to.emit(marketplace, "Listed")
+        .withArgs(2, collectionAddr, 0, buyer.address, ethers.parseEther("2"));
     });
   });
 

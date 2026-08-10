@@ -94,9 +94,19 @@ contract NFTMarketplace is Ownable2Step, ReentrancyGuard, IERC721Receiver {
         emit Listed(listingId, nftContract, tokenId, msg.sender, price);
     }
 
+    /// @notice Callable by the original lister, OR by whoever currently
+    ///         holds the NFT — a listing left active after the token
+    ///         changed hands off-marketplace (gift, another platform, a
+    ///         direct wallet transfer) would otherwise stay stuck forever:
+    ///         buy() already correctly rejects it (live ownerOf check), but
+    ///         only the old seller could ever clear activeListingOf's slot,
+    ///         permanently blocking the NEW owner from ever listing that
+    ///         same token. Letting the current owner clear it too fixes
+    ///         that without weakening anything — they can't touch anyone
+    ///         else's listing, only one for a token they actually hold.
     function cancelListing(uint256 listingId) external {
         Listing storage l = listings[listingId];
-        if (l.seller != msg.sender) revert NotSeller();
+        if (l.seller != msg.sender && IERC721(l.nftContract).ownerOf(l.tokenId) != msg.sender) revert NotSeller();
         l.active = false;
         delete activeListingOf[_key(l.nftContract, l.tokenId)];
         emit ListingCancelled(listingId);

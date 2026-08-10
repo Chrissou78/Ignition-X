@@ -238,6 +238,42 @@ describe("LaunchNFTFactory", function () {
     });
   });
 
+  describe("createCollection — creation fee", function () {
+    it("forwards a nonzero creation fee straight to platformRecipient, nothing stuck in the factory", async function () {
+      const { factory, admin, platformRecipient, creator } = await loadFixture(deployFixture);
+      const fee = ethers.parseEther("0.05");
+      await factory.connect(admin).setCollectionCreationFee(fee);
+
+      const recipientBefore = await ethers.provider.getBalance(platformRecipient.address);
+      await factory.connect(creator).createCollection("Fee", "FEE", 10, 0, 0, emptyInfo(), { value: fee });
+
+      expect(await ethers.provider.getBalance(platformRecipient.address)).to.equal(recipientBefore + fee);
+      expect(await ethers.provider.getBalance(await factory.getAddress())).to.equal(0);
+    });
+
+    it("forwards an overpaid creation fee in full too — no leftover balance", async function () {
+      const { factory, admin, platformRecipient, creator } = await loadFixture(deployFixture);
+      const fee = ethers.parseEther("0.05");
+      const overpay = ethers.parseEther("0.08");
+      await factory.connect(admin).setCollectionCreationFee(fee);
+
+      const recipientBefore = await ethers.provider.getBalance(platformRecipient.address);
+      await factory.connect(creator).createCollection("Over", "OVR", 10, 0, 0, emptyInfo(), { value: overpay });
+
+      expect(await ethers.provider.getBalance(platformRecipient.address)).to.equal(recipientBefore + overpay);
+      expect(await ethers.provider.getBalance(await factory.getAddress())).to.equal(0);
+    });
+  });
+
+  describe("receiveMintProceeds", function () {
+    it("reverts a direct call from an address that isn't a registered collection", async function () {
+      const { factory, other } = await loadFixture(deployFixture);
+      await expect(
+        factory.connect(other).receiveMintProceeds(other.address, { value: ethers.parseEther("1") })
+      ).to.be.revertedWithCustomError(factory, "NotACollection");
+    });
+  });
+
   describe("admin", function () {
     it("only the owner can change the platform recipient", async function () {
       const { factory, creator, other } = await loadFixture(deployFixture);

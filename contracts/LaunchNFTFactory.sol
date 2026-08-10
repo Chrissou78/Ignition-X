@@ -42,6 +42,7 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
     );
     event MintProceedsForwarded(address indexed collection, address indexed to, uint256 amount);
     event PlatformMintFeeForwarded(address indexed collection, uint256 amount);
+    event CreationFeeForwarded(address indexed payer, uint256 amount);
 
     error InsufficientValue();
     error RoyaltyTooHigh();
@@ -71,6 +72,15 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
         if (msg.value < collectionCreationFee) revert InsufficientValue();
         if (info.royaltyBps > MAX_ROYALTY_BPS) revert RoyaltyTooHigh();
 
+        // Forwarded immediately, same as receiveMintProceeds — this contract
+        // never custodies ETH between transactions, so there's no balance
+        // that could ever get stuck here needing a separate rescue function.
+        if (msg.value > 0) {
+            (bool sent, ) = payable(platformRecipient).call{value: msg.value}("");
+            if (!sent) revert TransferFailed();
+            emit CreationFeeForwarded(msg.sender, msg.value);
+        }
+
         NFTLauncherTypes.CollectionInfo memory safeInfo = info;
         safeInfo.deployer = msg.sender; // server-side overwrite, never trust the client — same fix as LaunchFactory.createToken
 
@@ -98,6 +108,13 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
     ///         no per-collection staking pool for a non-fungible asset.
     function receiveMintProceeds(address collection) external payable {
         if (msg.sender != collection) revert NotACollection();
+        // Beyond "the caller IS the address it claims to be" above, this
+        // also has to actually be a collection THIS factory created —
+        // otherwise a stray or direct call here (bypassing LaunchNFT.mint's
+        // normal path) would look up an unregistered collection's proceeds
+        // recipient as address(0) and silently burn the creator-cut portion
+        // there instead of reverting.
+        if (collectionMintProceedsRecipient[collection] == address(0)) revert NotACollection();
         uint256 platformCut = (msg.value * platformMintFeeBps) / 10000;
         uint256 creatorCut = msg.value - platformCut;
 

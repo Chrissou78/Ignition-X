@@ -15,7 +15,7 @@ export declare namespace NFTLauncherTypes {
   export interface LaunchNFTFactoryInterface extends Interface {
     getFunction(nameOrSignature: "MAX_ROYALTY_BPS" | "acceptOwnership" | "collectionCreationFee" | "collectionMintProceedsRecipient" | "createCollection" | "lastLaunchAt" | "launchCooldown" | "minWalletBalance" | "nameTaken" | "nftImplementation" | "owner" | "pendingOwner" | "platformMintFeeBps" | "platformRecipient" | "predictCollectionAddress" | "receiveMintProceeds" | "renounceOwnership" | "setCollectionCreationFee" | "setLaunchCooldown" | "setMinWalletBalance" | "setPlatformMintFeeBps" | "setPlatformRecipient" | "transferOwnership"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "CollectionLaunched" | "MintProceedsForwarded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "PlatformMintFeeForwarded"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "CollectionLaunched" | "CreationFeeForwarded" | "MintProceedsForwarded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "PlatformMintFeeForwarded"): EventFragment;
 
     encodeFunctionData(functionFragment: 'MAX_ROYALTY_BPS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
@@ -71,6 +71,18 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
       export type InputTuple = [collection: AddressLike, creator: AddressLike, name: string, symbol: string, maxSupply: BigNumberish, mintPrice: BigNumberish];
       export type OutputTuple = [collection: string, creator: string, name: string, symbol: string, maxSupply: bigint, mintPrice: bigint];
       export interface OutputObject {collection: string, creator: string, name: string, symbol: string, maxSupply: bigint, mintPrice: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace CreationFeeForwardedEvent {
+      export type InputTuple = [payer: AddressLike, amount: BigNumberish];
+      export type OutputTuple = [payer: string, amount: bigint];
+      export interface OutputObject {payer: string, amount: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -464,6 +476,7 @@ getFunction(nameOrSignature: 'transferOwnership'): TypedContractMethod<
     >;
 
     getEvent(key: 'CollectionLaunched'): TypedContractEvent<CollectionLaunchedEvent.InputTuple, CollectionLaunchedEvent.OutputTuple, CollectionLaunchedEvent.OutputObject>;
+getEvent(key: 'CreationFeeForwarded'): TypedContractEvent<CreationFeeForwardedEvent.InputTuple, CreationFeeForwardedEvent.OutputTuple, CreationFeeForwardedEvent.OutputObject>;
 getEvent(key: 'MintProceedsForwarded'): TypedContractEvent<MintProceedsForwardedEvent.InputTuple, MintProceedsForwardedEvent.OutputTuple, MintProceedsForwardedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferred'): TypedContractEvent<OwnershipTransferredEvent.InputTuple, OwnershipTransferredEvent.OutputTuple, OwnershipTransferredEvent.OutputObject>;
@@ -473,6 +486,10 @@ getEvent(key: 'PlatformMintFeeForwarded'): TypedContractEvent<PlatformMintFeeFor
       
       'CollectionLaunched(address,address,string,string,uint256,uint256)': TypedContractEvent<CollectionLaunchedEvent.InputTuple, CollectionLaunchedEvent.OutputTuple, CollectionLaunchedEvent.OutputObject>;
       CollectionLaunched: TypedContractEvent<CollectionLaunchedEvent.InputTuple, CollectionLaunchedEvent.OutputTuple, CollectionLaunchedEvent.OutputObject>;
+    
+
+      'CreationFeeForwarded(address,uint256)': TypedContractEvent<CreationFeeForwardedEvent.InputTuple, CreationFeeForwardedEvent.OutputTuple, CreationFeeForwardedEvent.OutputObject>;
+      CreationFeeForwarded: TypedContractEvent<CreationFeeForwardedEvent.InputTuple, CreationFeeForwardedEvent.OutputTuple, CreationFeeForwardedEvent.OutputObject>;
     
 
       'MintProceedsForwarded(address,address,uint256)': TypedContractEvent<MintProceedsForwardedEvent.InputTuple, MintProceedsForwardedEvent.OutputTuple, MintProceedsForwardedEvent.OutputObject>;

@@ -31,6 +31,11 @@
     "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
   },
+  "HoodXchangeNFTUpgradeV2": {
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "nftImplementation": "0x8279b93d9ff091C8309aC4b9efAC2AFC25a30eFD"
+  },
   "HoodXchangeTokenLockerDeploy": {
     "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
