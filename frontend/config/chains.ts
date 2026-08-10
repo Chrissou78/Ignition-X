@@ -150,11 +150,15 @@ export const chains: ChainUiConfig[] = [
     // so a misbehaving staking pool can never block unlock() from
     // returning principal. Also corrects feeRecipient to the real
     // platform fee wallet. Deployed via
-    // ignition/modules/DeployTokenLockerV3.ts. V1
-    // (0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1) and V2
-    // (0x0446649e23f0D16d8EB28F3188992fC034AA9640) are both superseded —
-    // never lock() a token against either again.
-    tokenLockerAddress: "0x5a7bFfEAEF9f2B9b326020636c4d2Fb3AFAb192F",
+    // ignition/modules/DeployTokenLockerV3.ts.
+    // V4 adds vesting schedules (lockVesting: N equal tranches in one tx for
+    // one flat fee) and is the address below. V1
+    // (0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1), V2
+    // (0x0446649e23f0D16d8EB28F3188992fC034AA9640) and V3
+    // (0x5a7bFfEAEF9f2B9b326020636c4d2Fb3AFAb192F) are all superseded —
+    // never lock() a token against any of them again. Safe to supersede
+    // outright: all three held zero locks when V4 was deployed.
+    tokenLockerAddress: "0x7113FEb02445C09ec532A5638c6A08D0c16A0cA9",
   },
 ];
 

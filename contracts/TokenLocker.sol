@@ -87,6 +87,16 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     }
     Lock[] public locks; // index 0 unused, ids start at 1
 
+    /// @notice Bounded so a schedule can never be created with so many
+    ///         tranches that the creating transaction exceeds the block gas
+    ///         limit (which would just waste the caller's gas), and so
+    ///         getScheduleLockIds stays cheap to read.
+    uint256 public constant MAX_TRANCHES = 60;
+
+    uint256 public nextScheduleId = 1; // 0 is reserved for "not part of a schedule"
+    mapping(uint256 => uint256) public lockScheduleId; // lockId => scheduleId (0 = standalone lock)
+    mapping(uint256 => uint256[]) private _scheduleLockIds; // scheduleId => its tranche lockIds, in maturity order
+
     /// @dev LP position NFTs (e.g. Uniswap V3) never route through
     ///      StakingPool at all — they're just held for the duration and
     ///      returned, same as a plain-hold ERC-20 lock. The owner can still
@@ -107,6 +117,7 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     event NFTUnlocked(uint256 indexed nftLockId);
     event NFTFeesCollected(uint256 indexed nftLockId, address indexed recipient, uint256 amount0, uint256 amount1);
     event FeeRecipientUpdated(address indexed newRecipient);
+    event VestingScheduleCreated(uint256 indexed scheduleId, address indexed token, address indexed owner, uint256 totalAmount, uint256 tranches, uint256 firstUnlockTime, uint256 interval);
 
     error ZeroAmount();
     error ZeroAddress();
@@ -118,6 +129,10 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     error LockNotFound();
     error IncorrectLockFee();
     error FeeTransferFailed();
+    error InvalidTrancheCount();
+    error ZeroInterval();
+    error AmountTooSmall();
+    error ScheduleNotFound();
 
     constructor(address _admin, address _feeRecipient) Ownable(_admin) {
         if (_feeRecipient == address(0)) revert ZeroAddress();
@@ -148,27 +163,94 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
         _collectLockFee();
 
         TokenPool storage pool = tokenPools[token];
+        _wireStakingPool(token, pool, stakingPool);
 
-        // First lock on this token wires the staking pool (and it's
-        // immutable for this token afterward — every lock on the same
-        // token shares the same aggregate staked position, so a later lock
-        // can't retroactively add/change/remove staking for earlier ones).
+        uint256 received = _pullAndStake(token, pool, amount);
+        lockId = _recordLock(token, received, unlockTime, pool, 0);
+    }
+
+    /// @notice Locks `totalAmount` as a VESTING SCHEDULE: `tranches` equal
+    ///         parts, the first unlocking at `firstUnlockTime` and each
+    ///         subsequent one `interval` seconds later (e.g. 10 tranches,
+    ///         30 days apart = 10% released per month). Each tranche is an
+    ///         ordinary lock under the hood — identical accounting, and
+    ///         each is unlocked individually via unlock() as it matures.
+    /// @dev Built as N real sub-locks rather than one lock with a release
+    ///      curve, deliberately: partial release would mean a lock's
+    ///      `amount` shrinking over time, which the per-token reward
+    ///      checkpoint math (wethPerTokenPaid / pool.totalLocked) is not
+    ///      built for. It's also the economically correct model — a
+    ///      later tranche genuinely stays staked longer, so it genuinely
+    ///      earns more yield than an earlier one.
+    /// @dev The flat LOCK_FEE is charged ONCE for the whole schedule, not
+    ///      per tranche — vesting is the behaviour worth encouraging over
+    ///      a single cliff, so it shouldn't cost 10x to do the right thing.
+    function lockVesting(
+        address token,
+        uint256 totalAmount,
+        uint256 firstUnlockTime,
+        uint256 interval,
+        uint256 tranches,
+        address stakingPool
+    ) external payable nonReentrant returns (uint256 scheduleId) {
+        if (token == address(0)) revert ZeroAddress();
+        if (totalAmount == 0) revert ZeroAmount();
+        if (tranches == 0 || tranches > MAX_TRANCHES) revert InvalidTrancheCount();
+        // A multi-tranche schedule with no spacing is just a single lock
+        // wearing a disguise — reject it rather than silently creating N
+        // locks that all mature in the same second.
+        if (tranches > 1 && interval == 0) revert ZeroInterval();
+        if (firstUnlockTime <= block.timestamp) revert UnlockInPast();
+        _collectLockFee();
+
+        TokenPool storage pool = tokenPools[token];
+        _wireStakingPool(token, pool, stakingPool);
+
+        // Pull and stake the full amount ONCE, then split what actually
+        // arrived — cheaper than N transfers, and (for a fee-on-transfer
+        // token) taxed once rather than once per tranche.
+        uint256 received = _pullAndStake(token, pool, totalAmount);
+        if (received < tranches) revert AmountTooSmall(); // every tranche needs at least 1 wei
+
+        scheduleId = nextScheduleId++;
+        uint256 perTranche = received / tranches;
+        uint256 distributed;
+        for (uint256 i = 0; i < tranches; i++) {
+            // The final tranche absorbs the integer-division remainder, so
+            // the parts sum to exactly `received`. Without this, dust would
+            // be staked and counted in pool.totalLocked while belonging to
+            // no lock at all — permanently unwithdrawable.
+            uint256 amt = i == tranches - 1 ? received - distributed : perTranche;
+            distributed += amt;
+            uint256 lockId = _recordLock(token, amt, firstUnlockTime + i * interval, pool, scheduleId);
+            _scheduleLockIds[scheduleId].push(lockId);
+        }
+
+        emit VestingScheduleCreated(scheduleId, token, msg.sender, received, tranches, firstUnlockTime, interval);
+    }
+
+    /// @dev First lock on a token wires its staking pool, and it's immutable
+    ///      for that token afterward — every lock on the same token shares
+    ///      one aggregate staked position, so a later lock can't
+    ///      retroactively add/change/remove staking for earlier ones.
+    function _wireStakingPool(address token, TokenPool storage pool, address stakingPool) internal {
         if (address(pool.stakingPool) == address(0) && stakingPool != address(0)) {
             if (address(IStakingPool(stakingPool).stakingToken()) != token) revert StakingPoolTokenMismatch();
             pool.stakingPool = IStakingPool(stakingPool);
         }
+    }
 
-        // Measure what actually landed here rather than trusting `amount`
-        // verbatim — a fee-on-transfer/deflationary token can deliver less
-        // than requested, and recording the untaxed amount as this lock's
-        // principal would silently overstate `pool.totalLocked` against
-        // this contract's real balance, eventually leaving a LATER unlock
-        // unable to pay out its full principal. Recording the real delta
-        // keeps every lock's principal always fully backed by an actual
-        // balance, for any ERC-20 this contract accepts.
+    /// @dev Measures what actually landed here rather than trusting `amount`
+    ///      verbatim — a fee-on-transfer/deflationary token can deliver less
+    ///      than requested, and recording the untaxed amount as principal
+    ///      would silently overstate `pool.totalLocked` against this
+    ///      contract's real balance, eventually leaving a LATER unlock
+    ///      unable to pay out in full. Harvests before staking so no lock is
+    ///      created against stale reward numbers.
+    function _pullAndStake(address token, TokenPool storage pool, uint256 amount) internal returns (uint256 received) {
         uint256 balBefore = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
-        uint256 received = IERC20(token).balanceOf(address(this)) - balBefore;
+        received = IERC20(token).balanceOf(address(this)) - balBefore;
         if (received == 0) revert ZeroAmount();
 
         _harvest(token, pool);
@@ -177,22 +259,34 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
             IERC20(token).forceApprove(address(pool.stakingPool), received);
             pool.stakingPool.stake(received);
         }
+    }
 
+    /// @dev Appends one lock and books its share into pool.totalLocked.
+    ///      Checkpoints at the pool's CURRENT reward-per-token values, so a
+    ///      brand-new lock never claims yield that accrued before it existed.
+    function _recordLock(
+        address token,
+        uint256 amount,
+        uint256 unlockTime,
+        TokenPool storage pool,
+        uint256 scheduleId
+    ) internal returns (uint256 lockId) {
         lockId = locks.length;
         locks.push(
             Lock({
                 token: token,
                 owner: msg.sender,
-                amount: received,
+                amount: amount,
                 unlockTime: unlockTime,
                 wethPerTokenPaid: pool.wethPerTokenStored,
                 tokenPerTokenPaid: pool.tokenPerTokenStored,
                 withdrawn: false
             })
         );
-        pool.totalLocked += received;
+        pool.totalLocked += amount;
+        if (scheduleId != 0) lockScheduleId[lockId] = scheduleId;
 
-        emit Locked(lockId, token, msg.sender, received, unlockTime, address(pool.stakingPool));
+        emit Locked(lockId, token, msg.sender, amount, unlockTime, address(pool.stakingPool));
     }
 
     /// @notice After unlockTime, returns the full principal plus 90% of
@@ -364,6 +458,35 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
 
     function getNFTLockCount() external view returns (uint256) {
         return nftLocks.length == 0 ? 0 : nftLocks.length - 1;
+    }
+
+    /// @notice Every tranche lockId in a vesting schedule, in maturity order.
+    function getScheduleLockIds(uint256 scheduleId) external view returns (uint256[] memory) {
+        if (scheduleId == 0 || scheduleId >= nextScheduleId) revert ScheduleNotFound();
+        return _scheduleLockIds[scheduleId];
+    }
+
+    /// @notice Rolled-up progress for a vesting schedule — what's still
+    ///         locked, what has already been withdrawn, and when the next
+    ///         tranche matures (0 if every tranche is already withdrawn).
+    function getScheduleSummary(uint256 scheduleId)
+        external
+        view
+        returns (address token, address owner, uint256 totalAmount, uint256 withdrawnAmount, uint256 tranches, uint256 nextUnlockTime)
+    {
+        if (scheduleId == 0 || scheduleId >= nextScheduleId) revert ScheduleNotFound();
+        uint256[] storage ids = _scheduleLockIds[scheduleId];
+        tranches = ids.length;
+        for (uint256 i = 0; i < ids.length; i++) {
+            Lock storage l = locks[ids[i]];
+            if (i == 0) {
+                token = l.token;
+                owner = l.owner;
+            }
+            totalAmount += l.amount;
+            if (l.withdrawn) withdrawnAmount += l.amount;
+            else if (nextUnlockTime == 0 || l.unlockTime < nextUnlockTime) nextUnlockTime = l.unlockTime;
+        }
     }
 
     /// @notice Read-only preview of what unlock() would pay out right now

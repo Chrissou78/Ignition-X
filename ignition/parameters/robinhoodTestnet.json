@@ -57,5 +57,9 @@
     "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "trustedSigner": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     "deployMockUsdg": true
+  },
+  "TokenLockerUpgradeV4": {
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
   }
 }

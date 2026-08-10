@@ -22,6 +22,10 @@ export interface TokenLockRow {
   lock_timestamp: string;
   unlock_tx_hash: string | null;
   unlock_timestamp: string | null;
+  // Set only for tranches created by lockVesting() — null for an ordinary
+  // single-cliff lock. schedule_index is 0-based ("part 3 of 10" = index 2).
+  schedule_id: string | null;
+  schedule_index: number | null;
 }
 
 async function resolveChainId(chainSlug: string): Promise<number | null> {

@@ -439,6 +439,19 @@ export const tokenLockerAbi = [
   { type: "function", name: "getLockCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "FEE_BPS", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
   { type: "function", name: "LOCK_FEE", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  // Vesting schedules — N equal tranches maturing `interval` apart, created
+  // in one tx for one flat LOCK_FEE. Each tranche is an ordinary lock
+  // underneath, unlocked individually via unlock() as it matures.
+  { type: "function", name: "lockVesting", stateMutability: "payable", inputs: [{ name: "token", type: "address" }, { name: "totalAmount", type: "uint256" }, { name: "firstUnlockTime", type: "uint256" }, { name: "interval", type: "uint256" }, { name: "tranches", type: "uint256" }, { name: "stakingPool", type: "address" }], outputs: [{ name: "scheduleId", type: "uint256" }] },
+  { type: "function", name: "getScheduleLockIds", stateMutability: "view", inputs: [{ name: "scheduleId", type: "uint256" }], outputs: [{ type: "uint256[]" }] },
+  { type: "function", name: "getScheduleSummary", stateMutability: "view", inputs: [{ name: "scheduleId", type: "uint256" }], outputs: [{ name: "token", type: "address" }, { name: "owner", type: "address" }, { name: "totalAmount", type: "uint256" }, { name: "withdrawnAmount", type: "uint256" }, { name: "tranches", type: "uint256" }, { name: "nextUnlockTime", type: "uint256" }] },
+  { type: "function", name: "lockScheduleId", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "MAX_TRANCHES", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "event", name: "VestingScheduleCreated", inputs: [{ name: "scheduleId", type: "uint256", indexed: true }, { name: "token", type: "address", indexed: true }, { name: "owner", type: "address", indexed: true }, { name: "totalAmount", type: "uint256", indexed: false }, { name: "tranches", type: "uint256", indexed: false }, { name: "firstUnlockTime", type: "uint256", indexed: false }, { name: "interval", type: "uint256", indexed: false }], anonymous: false },
+  { type: "error", name: "InvalidTrancheCount", inputs: [] },
+  { type: "error", name: "ZeroInterval", inputs: [] },
+  { type: "error", name: "AmountTooSmall", inputs: [] },
+  { type: "error", name: "ScheduleNotFound", inputs: [] },
   // Owner surface — Ownable2Step, same convention as feeLockerAbi/etc above.
   { type: "function", name: "owner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "pendingOwner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },

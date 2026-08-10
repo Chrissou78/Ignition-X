@@ -411,4 +411,114 @@ describe("TokenLocker", function () {
       expect(await feeToken.balanceOf(await locker.getAddress())).to.equal(0);
     });
   });
+
+  describe("vesting schedules (lockVesting)", function () {
+    it("splits into equal tranches maturing one interval apart, each unlockable in turn", async function () {
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const start = (await time.latest()) + 3600;
+      const MONTH = 30 * 24 * 3600;
+
+      await expect(
+        locker.connect(alice).lockVesting(await plainToken.getAddress(), ethers.parseEther("100"), start, MONTH, 10, ethers.ZeroAddress, { value: LOCK_FEE })
+      ).to.emit(locker, "VestingScheduleCreated").withArgs(1, await plainToken.getAddress(), alice.address, ethers.parseEther("100"), 10, start, MONTH);
+
+      const ids = await locker.getScheduleLockIds(1);
+      expect(ids.length).to.equal(10);
+
+      await expect(locker.connect(alice).unlock(ids[0])).to.be.revertedWithCustomError(locker, "StillLocked");
+
+      await time.increaseTo(start + 1);
+      const before = await plainToken.balanceOf(alice.address);
+      await locker.connect(alice).unlock(ids[0]);
+      expect(await plainToken.balanceOf(alice.address)).to.equal(before + ethers.parseEther("10"));
+      await expect(locker.connect(alice).unlock(ids[1])).to.be.revertedWithCustomError(locker, "StillLocked");
+
+      await time.increaseTo(start + MONTH * 10);
+      for (let i = 1; i < 10; i++) await locker.connect(alice).unlock(ids[i]);
+      expect(await plainToken.balanceOf(alice.address)).to.equal(before + ethers.parseEther("100"));
+      expect(await plainToken.balanceOf(await locker.getAddress())).to.equal(0);
+    });
+
+    it("charges the flat lock fee ONCE for the whole schedule, not per tranche", async function () {
+      const { alice, plainToken, locker, feeRecipient, LOCK_FEE } = await loadFixture(deployFixture);
+      const recipientBefore = await ethers.provider.getBalance(feeRecipient.address);
+      await locker.connect(alice).lockVesting(await plainToken.getAddress(), ethers.parseEther("100"), (await time.latest()) + 3600, 86400, 10, ethers.ZeroAddress, { value: LOCK_FEE });
+      expect(await ethers.provider.getBalance(feeRecipient.address)).to.equal(recipientBefore + LOCK_FEE);
+    });
+
+    it("puts the integer-division remainder in the LAST tranche so nothing is stranded", async function () {
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const start = (await time.latest()) + 100;
+      await locker.connect(alice).lockVesting(await plainToken.getAddress(), 100n, start, 60, 3, ethers.ZeroAddress, { value: LOCK_FEE });
+      const ids = await locker.getScheduleLockIds(1);
+
+      expect((await locker.locks(ids[0])).amount).to.equal(33n);
+      expect((await locker.locks(ids[1])).amount).to.equal(33n);
+      expect((await locker.locks(ids[2])).amount).to.equal(34n);
+
+      await time.increaseTo(start + 300);
+      const before = await plainToken.balanceOf(alice.address);
+      for (const id of ids) await locker.connect(alice).unlock(id);
+      expect(await plainToken.balanceOf(alice.address)).to.equal(before + 100n);
+      expect(await plainToken.balanceOf(await locker.getAddress())).to.equal(0);
+    });
+
+    it("reports rolled-up schedule progress", async function () {
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const start = (await time.latest()) + 100;
+      await locker.connect(alice).lockVesting(await plainToken.getAddress(), ethers.parseEther("90"), start, 60, 3, ethers.ZeroAddress, { value: LOCK_FEE });
+      const ids = await locker.getScheduleLockIds(1);
+
+      let s = await locker.getScheduleSummary(1);
+      expect(s.totalAmount).to.equal(ethers.parseEther("90"));
+      expect(s.withdrawnAmount).to.equal(0);
+      expect(s.tranches).to.equal(3);
+      expect(s.nextUnlockTime).to.equal(start);
+
+      await time.increaseTo(start + 1);
+      await locker.connect(alice).unlock(ids[0]);
+      s = await locker.getScheduleSummary(1);
+      expect(s.withdrawnAmount).to.equal(ethers.parseEther("30"));
+      expect(s.nextUnlockTime).to.equal(start + 60);
+    });
+
+    it("a later tranche earns MORE staking yield than an earlier one, since it stays staked longer", async function () {
+      const { alice, feeder, projectToken, weth, stakingPool, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const start = (await time.latest()) + 100;
+      await locker.connect(alice).lockVesting(await projectToken.getAddress(), ethers.parseEther("200"), start, 1000, 2, await stakingPool.getAddress(), { value: LOCK_FEE });
+      const ids = await locker.getScheduleLockIds(1);
+
+      await stakingPool.connect(feeder).notifyReward(ethers.parseEther("10"), 0);
+      await time.increaseTo(start + 1);
+      await locker.connect(alice).unlock(ids[0]);
+      expect(await weth.balanceOf(alice.address)).to.equal(ethers.parseEther("4.5"));
+
+      await stakingPool.connect(feeder).notifyReward(ethers.parseEther("10"), 0);
+      await time.increaseTo(start + 1000 + 1);
+      await locker.connect(alice).unlock(ids[1]);
+      expect(await weth.balanceOf(alice.address)).to.equal(ethers.parseEther("4.5") + ethers.parseEther("13.5"));
+    });
+
+    it("rejects a bad tranche count, zero interval on a multi-tranche schedule, or an amount too small to split", async function () {
+      const { alice, plainToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const t = await plainToken.getAddress();
+      const start = (await time.latest()) + 100;
+
+      await expect(locker.connect(alice).lockVesting(t, 100n, start, 60, 0, ethers.ZeroAddress, { value: LOCK_FEE }))
+        .to.be.revertedWithCustomError(locker, "InvalidTrancheCount");
+      await expect(locker.connect(alice).lockVesting(t, 100n, start, 60, 61, ethers.ZeroAddress, { value: LOCK_FEE }))
+        .to.be.revertedWithCustomError(locker, "InvalidTrancheCount");
+      await expect(locker.connect(alice).lockVesting(t, 100n, start, 0, 5, ethers.ZeroAddress, { value: LOCK_FEE }))
+        .to.be.revertedWithCustomError(locker, "ZeroInterval");
+      await expect(locker.connect(alice).lockVesting(t, 5n, start, 60, 10, ethers.ZeroAddress, { value: LOCK_FEE }))
+        .to.be.revertedWithCustomError(locker, "AmountTooSmall");
+      await locker.connect(alice).lockVesting(t, 100n, start, 0, 1, ethers.ZeroAddress, { value: LOCK_FEE });
+    });
+
+    it("reverts schedule views for an unknown scheduleId", async function () {
+      const { locker } = await loadFixture(deployFixture);
+      await expect(locker.getScheduleLockIds(1)).to.be.revertedWithCustomError(locker, "ScheduleNotFound");
+      await expect(locker.getScheduleSummary(99)).to.be.revertedWithCustomError(locker, "ScheduleNotFound");
+    });
+  });
 });

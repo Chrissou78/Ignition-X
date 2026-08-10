@@ -22,7 +22,7 @@ import {
   musicRevenueSaleReadAbi,
   revenueShareTokenReadAbi,
 } from "./abis/musicRwaEvents.js";
-import { tokenLockerEventsAbi } from "./abis/lockerEvents.js";
+import { tokenLockerEventsAbi, tokenLockerVestingEventsAbi } from "./abis/lockerEvents.js";
 import { supabase } from "./lib/supabase.js";
 import { runFeeClaimer } from "./feeClaimer.js";
 import { verifyNewLaunch, verifyNewCollection } from "./verifyContracts.js";
@@ -1195,6 +1195,44 @@ async function indexChain(cfg: (typeof chains)[number]) {
       fromBlock,
       toBlock,
     });
+
+    // Vesting schedules — handled BEFORE the per-lock Locked events below so
+    // that... actually order doesn't matter here: the Locked upsert keys on
+    // (chain_id, lock_id) and this only writes schedule_id/schedule_index on
+    // those same rows, so whichever lands first, the other fills in its own
+    // columns. Resolved via the contract's own getScheduleLockIds rather than
+    // inferring tranche ids from log ordering.
+    const vestingLogs = await client.getLogs({
+      address: cfg.tokenLockerAddress,
+      events: tokenLockerVestingEventsAbi,
+      fromBlock,
+      toBlock,
+    });
+
+    for (const log of vestingLogs) {
+      const { scheduleId } = log.args as any;
+      try {
+        const lockIds = (await client.readContract({
+          address: cfg.tokenLockerAddress,
+          abi: [
+            { type: "function", name: "getScheduleLockIds", stateMutability: "view", inputs: [{ name: "scheduleId", type: "uint256" }], outputs: [{ type: "uint256[]" }] },
+          ] as const,
+          functionName: "getScheduleLockIds",
+          args: [scheduleId as bigint],
+        })) as readonly bigint[];
+
+        for (let i = 0; i < lockIds.length; i++) {
+          const { error } = await supabase
+            .from("token_locks")
+            .update({ schedule_id: (scheduleId as bigint).toString(), schedule_index: i })
+            .eq("chain_id", chainRow.id)
+            .eq("lock_id", lockIds[i].toString());
+          if (error) console.error(`[${cfg.slug}] token_locks schedule tag error:`, error);
+        }
+      } catch (err) {
+        console.error(`[${cfg.slug}] failed to resolve vesting schedule ${scheduleId}:`, err);
+      }
+    }
 
     for (const log of lockerLogs) {
       const block = await client.getBlock({ blockNumber: log.blockNumber! });
