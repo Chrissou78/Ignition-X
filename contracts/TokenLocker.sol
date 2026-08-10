@@ -158,13 +158,24 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
             pool.stakingPool = IStakingPool(stakingPool);
         }
 
+        // Measure what actually landed here rather than trusting `amount`
+        // verbatim — a fee-on-transfer/deflationary token can deliver less
+        // than requested, and recording the untaxed amount as this lock's
+        // principal would silently overstate `pool.totalLocked` against
+        // this contract's real balance, eventually leaving a LATER unlock
+        // unable to pay out its full principal. Recording the real delta
+        // keeps every lock's principal always fully backed by an actual
+        // balance, for any ERC-20 this contract accepts.
+        uint256 balBefore = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = IERC20(token).balanceOf(address(this)) - balBefore;
+        if (received == 0) revert ZeroAmount();
 
         _harvest(token, pool);
 
         if (address(pool.stakingPool) != address(0)) {
-            IERC20(token).forceApprove(address(pool.stakingPool), amount);
-            pool.stakingPool.stake(amount);
+            IERC20(token).forceApprove(address(pool.stakingPool), received);
+            pool.stakingPool.stake(received);
         }
 
         lockId = locks.length;
@@ -172,16 +183,16 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
             Lock({
                 token: token,
                 owner: msg.sender,
-                amount: amount,
+                amount: received,
                 unlockTime: unlockTime,
                 wethPerTokenPaid: pool.wethPerTokenStored,
                 tokenPerTokenPaid: pool.tokenPerTokenStored,
                 withdrawn: false
             })
         );
-        pool.totalLocked += amount;
+        pool.totalLocked += received;
 
-        emit Locked(lockId, token, msg.sender, amount, unlockTime, address(pool.stakingPool));
+        emit Locked(lockId, token, msg.sender, received, unlockTime, address(pool.stakingPool));
     }
 
     /// @notice After unlockTime, returns the full principal plus 90% of
@@ -309,23 +320,38 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     ///      Called before every balance-changing operation (new lock,
     ///      unlock) so no lock can be created or settled against stale
     ///      numbers.
+    /// @dev Both external calls into the staking pool are wrapped in
+    ///      try/catch deliberately: a harvest is a nice-to-have (it only
+    ///      settles yield), never a precondition for `unlock()` returning
+    ///      principal. If the underlying pool ever reverts here for any
+    ///      reason, this just skips that round's harvest instead of
+    ///      blocking every lock on this token from being unlocked at all.
     function _harvest(address token, TokenPool storage pool) internal {
         if (address(pool.stakingPool) == address(0) || pool.totalLocked == 0) return;
 
-        (uint256 pendingWeth, uint256 pendingToken) = pool.stakingPool.pendingRewards(address(this));
+        uint256 pendingWeth;
+        uint256 pendingToken;
+        try pool.stakingPool.pendingRewards(address(this)) returns (uint256 w, uint256 t) {
+            pendingWeth = w;
+            pendingToken = t;
+        } catch {
+            return;
+        }
         if (pendingWeth == 0 && pendingToken == 0) return;
 
         IERC20 wethToken = pool.stakingPool.weth();
         uint256 wethBefore = wethToken.balanceOf(address(this));
         uint256 tokenBefore = IERC20(token).balanceOf(address(this));
 
-        pool.stakingPool.claim();
+        try pool.stakingPool.claim() {
+            uint256 wethReceived = wethToken.balanceOf(address(this)) - wethBefore;
+            uint256 tokenReceived = IERC20(token).balanceOf(address(this)) - tokenBefore;
 
-        uint256 wethReceived = wethToken.balanceOf(address(this)) - wethBefore;
-        uint256 tokenReceived = IERC20(token).balanceOf(address(this)) - tokenBefore;
-
-        if (wethReceived > 0) pool.wethPerTokenStored += (wethReceived * PRECISION) / pool.totalLocked;
-        if (tokenReceived > 0) pool.tokenPerTokenStored += (tokenReceived * PRECISION) / pool.totalLocked;
+            if (wethReceived > 0) pool.wethPerTokenStored += (wethReceived * PRECISION) / pool.totalLocked;
+            if (tokenReceived > 0) pool.tokenPerTokenStored += (tokenReceived * PRECISION) / pool.totalLocked;
+        } catch {
+            // Skip this round's harvest — see dev note above.
+        }
     }
 
     // ---------------------------------------------------------------

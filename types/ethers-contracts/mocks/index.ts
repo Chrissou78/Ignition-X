@@ -4,6 +4,7 @@
 import type * as mockFeeLockerSol from './MockFeeLocker.sol/index.js';
 export type { mockFeeLockerSol };
 export type { MockERC20 } from './MockERC20.js';
+export type { MockFeeOnTransferERC20 } from './MockFeeOnTransferERC20.js';
 export type { MockPositionManager } from './MockPositionManager.js';
 export type { MockSwapRouter02 } from './MockSwapRouter02.js';
 export type { MockUniswapV3Factory } from './MockUniswapV3Factory.js';

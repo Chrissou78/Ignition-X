@@ -15,6 +15,7 @@ import { formatUnits, parseUnits } from "viem";
 import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, tokenLockerAbi } from "@/config/abis";
+import { getLaunches } from "@/lib/api";
 import { getLocksForOwner, getLocksForToken, getRecentLocks, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
 import { formatTokenAmount } from "@/lib/format";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -46,6 +47,17 @@ export default function LockPage() {
     query: { enabled: Boolean(lockerAddress) },
   });
   const lockFee = (lockFeeQuery.data as bigint | undefined) ?? 0n;
+
+  // Launched tokens already on this chain's launchpad — offered as an
+  // easy-access dropdown wherever a token address is needed (create-lock
+  // form, public search). Anything not in this list can still be locked
+  // or searched by pasting its contract address directly.
+  const launchesQuery = useQuery({
+    queryKey: ["launchesForLockDropdown", chainConfig.slug],
+    queryFn: () => getLaunches(chainConfig, 200),
+    staleTime: 60_000,
+  });
+  const launchOptions = (launchesQuery.data ?? []).map((l) => ({ address: l.token_address, label: `${l.name} ($${l.symbol})` }));
 
   // --- Create-a-lock form ---
   const [tokenAddress, setTokenAddress] = useState("");
@@ -207,10 +219,26 @@ export default function LockPage() {
               <h2 className="font-display font-bold uppercase text-lg">Create a lock</h2>
               <div>
                 <label className="text-xs text-muted block mb-1">Token address</label>
+                {launchOptions.length > 0 && (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) setTokenAddress(e.target.value);
+                    }}
+                    className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm mb-2"
+                  >
+                    <option value="">— Choose a launched token —</option>
+                    {launchOptions.map((o) => (
+                      <option key={o.address} value={o.address}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   value={tokenAddress}
                   onChange={(e) => setTokenAddress(e.target.value)}
-                  placeholder="0x…"
+                  placeholder="…or paste any other token's contract address (0x…)"
                   className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
                 />
                 {tokenAddress.trim() && !tokenLooksValid && <p className="text-xs text-red-400 mt-1">Not a valid address.</p>}
@@ -297,10 +325,26 @@ export default function LockPage() {
             Public — anyone can check whether a token&rsquo;s allocation is actually locked. Search by token address,
             or leave blank to see the most recent locks across every token.
           </p>
+          {launchOptions.length > 0 && (
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) setBrowseTokenAddress(e.target.value);
+              }}
+              className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm mb-2"
+            >
+              <option value="">— Choose a launched token —</option>
+              {launchOptions.map((o) => (
+                <option key={o.address} value={o.address}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )}
           <input
             value={browseTokenAddress}
             onChange={(e) => setBrowseTokenAddress(e.target.value)}
-            placeholder="Filter by token address (0x…) — optional"
+            placeholder="…or paste any other token's contract address (0x…) — optional"
             className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono mb-3"
           />
           {browseTokenAddress.trim() && !browseTokenLooksValid && (

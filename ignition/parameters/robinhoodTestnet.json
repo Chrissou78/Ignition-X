@@ -37,7 +37,11 @@
   },
   "TokenLockerUpgradeV2": {
     "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
-    "platformRecipient": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
+    "platformRecipient": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
+  },
+  "TokenLockerUpgradeV3": {
+    "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+    "platformRecipient": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
   },
   "HoodXchangeMusicRWADeploy": {
     "admin": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",

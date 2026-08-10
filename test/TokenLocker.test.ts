@@ -51,6 +51,14 @@ async function deployFixture() {
   await token0.mint(await positionManager.getAddress(), ethers.parseEther("1000"));
   await token1.mint(await positionManager.getAddress(), ethers.parseEther("1000"));
 
+  // A deflationary/fee-on-transfer token — every transfer delivers less
+  // than requested. Exercises TokenLocker's balance-delta capture in
+  // lock() (see the audit note in contracts/TokenLocker.sol).
+  const MockFeeOnTransferERC20 = await ethers.getContractFactory("MockFeeOnTransferERC20");
+  const feeToken = await MockFeeOnTransferERC20.deploy("Fee-on-transfer", "FOT", 500); // 5% tax
+  await feeToken.mint(alice.address, ethers.parseEther("10000"));
+  await feeToken.connect(alice).approve(await locker.getAddress(), ethers.MaxUint256);
+
   return {
     owner,
     feeRecipient,
@@ -66,6 +74,7 @@ async function deployFixture() {
     positionManager,
     token0,
     token1,
+    feeToken,
   };
 }
 
@@ -355,6 +364,51 @@ describe("TokenLocker", function () {
       await time.increaseTo(unlockTime + 1);
       await locker.connect(alice).unlockNFT(1);
       await expect(locker.connect(alice).collectNFTFees(1, alice.address)).to.be.revertedWithCustomError(locker, "AlreadyWithdrawn");
+    });
+  });
+
+  describe("fee-on-transfer / deflationary tokens", function () {
+    it("records the actual amount received, not the requested amount, so unlock() never overpays", async function () {
+      const { alice, feeToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+      const requested = ethers.parseEther("100");
+      const expectedReceived = (requested * 9500n) / 10000n; // 5% tax
+
+      await expect(locker.connect(alice).lock(await feeToken.getAddress(), requested, unlockTime, ethers.ZeroAddress, { value: LOCK_FEE }))
+        .to.emit(locker, "Locked")
+        .withArgs(1, await feeToken.getAddress(), alice.address, expectedReceived, unlockTime, ethers.ZeroAddress);
+
+      // The contract's real balance exactly matches what it recorded as
+      // this lock's principal — no phantom shortfall waiting to bite a
+      // later unlock.
+      expect(await feeToken.balanceOf(await locker.getAddress())).to.equal(expectedReceived);
+
+      await time.increaseTo(unlockTime + 1);
+      const before = await feeToken.balanceOf(alice.address);
+      await locker.connect(alice).unlock(1);
+      // alice receives back only what was actually locked (itself taxed
+      // again on the way out) — never a promise the contract can't back.
+      const afterTaxReturn = (expectedReceived * 9500n) / 10000n;
+      expect(await feeToken.balanceOf(alice.address)).to.equal(before + afterTaxReturn);
+      expect(await feeToken.balanceOf(await locker.getAddress())).to.equal(0);
+    });
+
+    it("two lockers on the same fee-on-transfer token can both fully unlock, in either order", async function () {
+      const { alice, bob, feeToken, locker, LOCK_FEE } = await loadFixture(deployFixture);
+      const unlockTime = (await time.latest()) + 3600;
+      await feeToken.mint(bob.address, ethers.parseEther("10000"));
+      await feeToken.connect(bob).approve(await locker.getAddress(), ethers.MaxUint256);
+
+      await locker.connect(alice).lock(await feeToken.getAddress(), ethers.parseEther("100"), unlockTime, ethers.ZeroAddress, { value: LOCK_FEE });
+      await locker.connect(bob).lock(await feeToken.getAddress(), ethers.parseEther("50"), unlockTime, ethers.ZeroAddress, { value: LOCK_FEE });
+
+      await time.increaseTo(unlockTime + 1);
+      // Both unlocks must succeed — if lock() had recorded the untaxed
+      // requested amounts, the contract's real balance would run out
+      // before the second unlock could pay in full.
+      await locker.connect(bob).unlock(2);
+      await locker.connect(alice).unlock(1);
+      expect(await feeToken.balanceOf(await locker.getAddress())).to.equal(0);
     });
   });
 });

@@ -3,6 +3,7 @@
 /* eslint-disable */
 export * as mockFeeLockerSol from './MockFeeLocker.sol/index.js';
 export { MockERC20__factory } from './MockERC20__factory.js';
+export { MockFeeOnTransferERC20__factory } from './MockFeeOnTransferERC20__factory.js';
 export { MockPositionManager__factory } from './MockPositionManager__factory.js';
 export { MockSwapRouter02__factory } from './MockSwapRouter02__factory.js';
 export { MockUniswapV3Factory__factory } from './MockUniswapV3Factory__factory.js';

@@ -123,11 +123,19 @@ export const chains: ChainUiConfig[] = [
     kycVerifierAddress: "0x1e5683Fd353d5F2cc4aDbDcdfFb67Ad89cA4A7AD",
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
     // Token Locker — deployed via ignition/modules/DeployTokenLocker.ts.
-    // V2 (bytecode change: LP-position-NFT locking + flat 0.001 ETH lock
-    // fee) — deployed via ignition/modules/DeployTokenLockerV2.ts. The V1
-    // address (0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1) is superseded,
-    // never lock() a token against it again.
-    tokenLockerAddress: "0x0446649e23f0D16d8EB28F3188992fC034AA9640",
+    // V3 (audit hardening on top of V2's LP-NFT locking + flat 0.001 ETH
+    // lock fee): lock() now records the actual amount received rather than
+    // the requested amount — fixes a fee-on-transfer/deflationary-token
+    // principal mismatch that could leave a later unlock() unable to pay
+    // out in full — and _harvest()'s external calls are try/catch-wrapped
+    // so a misbehaving staking pool can never block unlock() from
+    // returning principal. Also corrects feeRecipient to the real
+    // platform fee wallet. Deployed via
+    // ignition/modules/DeployTokenLockerV3.ts. V1
+    // (0x1f565aCa7fFF7254922b94A7A842D54bB5B4D2f1) and V2
+    // (0x0446649e23f0D16d8EB28F3188992fC034AA9640) are both superseded —
+    // never lock() a token against either again.
+    tokenLockerAddress: "0x5a7bFfEAEF9f2B9b326020636c4d2Fb3AFAb192F",
   },
 ];
 
