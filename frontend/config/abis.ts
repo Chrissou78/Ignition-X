@@ -381,6 +381,42 @@ export const nftMarketplaceAbi = [
   { type: "error", name: "NotBuyer", inputs: [] },
 ] as const;
 
+// --- NFT reward distribution (contracts/NFTRevenueDistributor.sol) ---
+// One shared contract for every collection — anyone can deposit a reward
+// round (native ETH via paymentToken=zeroAddress, or any ERC-20) for a
+// collection's holders, split equally across every minted tokenId, each
+// claimable exactly once by whoever holds that tokenId when they call
+// claim(). See the contract's own doc comment for why unclaimed shares
+// travel with the NFT rather than being pinned to whoever held it at
+// distribution-creation time.
+export const nftRevenueDistributorAbi = [
+  { type: "function", name: "createDistribution", stateMutability: "payable", inputs: [{ name: "collection", type: "address" }, { name: "paymentToken", type: "address" }, { name: "amount", type: "uint256" }, { name: "description", type: "string" }], outputs: [{ name: "distributionId", type: "uint256" }] },
+  { type: "function", name: "claim", stateMutability: "nonpayable", inputs: [{ name: "distributionId", type: "uint256" }, { name: "tokenId", type: "uint256" }], outputs: [] },
+  { type: "function", name: "batchClaim", stateMutability: "nonpayable", inputs: [{ name: "distributionId", type: "uint256" }, { name: "tokenIds", type: "uint256[]" }], outputs: [] },
+  { type: "function", name: "reclaimUnclaimed", stateMutability: "nonpayable", inputs: [{ name: "distributionId", type: "uint256" }], outputs: [] },
+  { type: "function", name: "distributions", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ name: "collection", type: "address" }, { name: "paymentToken", type: "address" }, { name: "depositor", type: "address" }, { name: "totalAmount", type: "uint256" }, { name: "totalSupplyAtCreation", type: "uint256" }, { name: "claimedAmount", type: "uint256" }, { name: "createdAt", type: "uint256" }, { name: "expiresAt", type: "uint256" }, { name: "reclaimed", type: "bool" }, { name: "description", type: "string" }] },
+  { type: "function", name: "hasClaimed", stateMutability: "view", inputs: [{ name: "", type: "uint256" }, { name: "", type: "uint256" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "getDistributionCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "getClaimableAmount", stateMutability: "view", inputs: [{ name: "distributionId", type: "uint256" }, { name: "tokenId", type: "uint256" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "platformFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  { type: "event", name: "DistributionCreated", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "collection", type: "address", indexed: true }, { name: "paymentToken", type: "address", indexed: true }, { name: "depositor", type: "address", indexed: false }, { name: "amount", type: "uint256", indexed: false }, { name: "totalSupplyAtCreation", type: "uint256", indexed: false }, { name: "description", type: "string", indexed: false }], anonymous: false },
+  { type: "event", name: "RewardClaimed", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "tokenId", type: "uint256", indexed: true }, { name: "claimant", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "fee", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "UnclaimedReclaimed", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "amount", type: "uint256", indexed: false }], anonymous: false },
+  { type: "event", name: "DistributionCancelled", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "amountReturned", type: "uint256", indexed: false }], anonymous: false },
+  { type: "error", name: "DistributionNotFound", inputs: [] },
+  { type: "error", name: "AlreadyClaimed", inputs: [] },
+  { type: "error", name: "DistributionExpired", inputs: [] },
+  { type: "error", name: "DistributionNotExpired", inputs: [] },
+  { type: "error", name: "AlreadyReclaimed", inputs: [] },
+  { type: "error", name: "ZeroAmount", inputs: [] },
+  { type: "error", name: "ZeroAddress", inputs: [] },
+  { type: "error", name: "ZeroSupply", inputs: [] },
+  { type: "error", name: "NotTokenOwner", inputs: [] },
+  { type: "error", name: "NotDepositor", inputs: [] },
+  { type: "error", name: "FeeTooHigh", inputs: [] },
+  { type: "error", name: "IncorrectPayment", inputs: [] },
+] as const;
+
 // --- Token Locker (lock.hoodxchange.com) ---
 // One fixed contract per chain, never redeployed per lock — see
 // contracts/TokenLocker.sol. `lock`'s `stakingPool` arg is optional

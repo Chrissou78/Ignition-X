@@ -20,6 +20,7 @@ export interface ChainConfig {
   // pattern as any other not-yet-deployed-on-this-chain contract.
   nftFactoryAddress?: `0x${string}`;
   nftMarketplaceAddress?: `0x${string}`;
+  nftRevenueDistributorAddress?: `0x${string}`;
   // Music RWA (Phase 3) — optional, testnet only so far. Only the factory
   // address is needed here: every campaign's token/sale/distributor
   // contract is discovered dynamically from CampaignCreated, same pattern
@@ -83,6 +84,7 @@ export const chains: ChainConfig[] = [
     // V2 — see frontend/config/chains.ts's comment on the same fields.
     nftFactoryAddress: "0x6E121546D99ECcC619D7263874f87f6414035edB",
     nftMarketplaceAddress: "0xA6CF790F29Ab9eE8dFb852C1e882Fc2ee33704dc",
+    nftRevenueDistributorAddress: "0x253E6C31c93Fb5Fa2C58B4680be03af5B50bF501",
     // Phase 3 Music RWA — deployed via ignition/modules/DeployMusicRWA.ts.
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
     // Token Locker — deployed via ignition/modules/DeployTokenLocker.ts.

@@ -34,6 +34,10 @@ export interface ChainUiConfig {
   // where these are actually deployed (robinhood-testnet only so far).
   nftFactoryAddress?: `0x${string}`;
   nftMarketplaceAddress?: `0x${string}`;
+  // Reward distribution for NFT holders — one shared contract, any
+  // collection, any ERC-20 (or native ETH) as the reward. See
+  // contracts/NFTRevenueDistributor.sol.
+  nftRevenueDistributorAddress?: `0x${string}`;
   // Music RWA (Phase 3) — optional until KYCVerifier/etc. are deployed on a
   // given chain. usdgAddress is reserved for the REAL USDG token only (set
   // on mainnet, where it's already live and used elsewhere as a swap-routing
@@ -126,6 +130,7 @@ export const chains: ChainUiConfig[] = [
     // implementation itself is untouched and still the same address.
     nftFactoryAddress: "0x6E121546D99ECcC619D7263874f87f6414035edB",
     nftMarketplaceAddress: "0xA6CF790F29Ab9eE8dFb852C1e882Fc2ee33704dc",
+    nftRevenueDistributorAddress: "0x253E6C31c93Fb5Fa2C58B4680be03af5B50bF501",
     // Music RWA (Phase 3). testnetMockUsdgAddress is a plain MockERC20
     // (public mint, no peg to anything) deployed specifically for testing
     // this flow — testnet has no real USDG, and usdgAddress itself stays

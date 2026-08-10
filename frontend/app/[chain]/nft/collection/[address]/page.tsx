@@ -22,6 +22,7 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { AdminGate } from "@/components/AdminGate";
+import { RewardsPanel } from "@/components/nft/RewardsPanel";
 
 export default function NFTCollectionPage() {
   const params = useParams<{ chain: string; address: string }>();
@@ -212,6 +213,19 @@ export default function NFTCollectionPage() {
                   </div>
                 )}
               </div>
+
+              {chainConfig.nftRevenueDistributorAddress && (
+                <div>
+                  <h2 className="font-display font-bold uppercase text-lg mb-3">Rewards</h2>
+                  <RewardsPanel
+                    chain={chainConfig}
+                    collectionAddress={collectionAddress}
+                    ownedTokenIds={
+                      sender ? (tokens ?? []).filter((t) => t.owner.toLowerCase() === sender.toLowerCase()).map((t) => t.token_id) : []
+                    }
+                  />
+                </div>
+              )}
             </>
           )}
         </AdminGate>

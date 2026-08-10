@@ -4,6 +4,7 @@
 export * as feeLockerSol from './FeeLocker.sol/index.js';
 export * as launchNftSol from './LaunchNFT.sol/index.js';
 export * as liquidityFeeRouterSol from './LiquidityFeeRouter.sol/index.js';
+export * as nftRevenueDistributorSol from './NFTRevenueDistributor.sol/index.js';
 export * as platformFeeRouterV2Sol from './PlatformFeeRouterV2.sol/index.js';
 export * as stakingPoolSol from './StakingPool.sol/index.js';
 export * as tokenLockerSol from './TokenLocker.sol/index.js';
