@@ -23,6 +23,7 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { NFTLockPanel } from "@/components/lock/NFTLockPanel";
 
 function nowLocalDatetimeString(hoursAhead: number): string {
   const d = new Date(Date.now() + hoursAhead * 3600_000);
@@ -70,6 +71,10 @@ export default function LockPage() {
   // tranches maturing `intervalDays` apart, created in a single tx for one
   // flat fee via lockVesting(). `unlockAt` doubles as the FIRST tranche's
   // date in vesting mode.
+  // Tokens vs LP position NFTs — TokenLocker handles both, this just picks
+  // which form to show.
+  const [lockKind, setLockKind] = useState<"token" | "lp">("token");
+
   const [vesting, setVesting] = useState(false);
   const [tranches, setTranches] = useState(10);
   const [intervalDays, setIntervalDays] = useState(30);
@@ -233,6 +238,27 @@ export default function LockPage() {
           </Panel>
         ) : (
           <>
+            <div className="flex gap-2 text-sm">
+              <button
+                type="button"
+                onClick={() => setLockKind("token")}
+                className={`px-3 py-1.5 rounded-full border font-bold ${lockKind === "token" ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream"}`}
+              >
+                Tokens
+              </button>
+              <button
+                type="button"
+                onClick={() => setLockKind("lp")}
+                className={`px-3 py-1.5 rounded-full border font-bold ${lockKind === "lp" ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream"}`}
+              >
+                LP positions
+              </button>
+            </div>
+
+            {lockKind === "lp" && <NFTLockPanel chain={chainConfig} lockerAddress={lockerAddress} lockFee={lockFee} />}
+
+            {lockKind === "token" && (
+            <>
             <Panel className="space-y-4">
               <h2 className="font-display font-bold uppercase text-lg">Create a lock</h2>
               <div>
@@ -412,6 +438,8 @@ export default function LockPage() {
                 )}
               </div>
             </div>
+            </>
+            )}
           </>
         )}
 
