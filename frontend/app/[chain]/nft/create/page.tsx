@@ -22,6 +22,8 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ImagePicker } from "@/components/ImagePicker";
+import { ExtraSocialsEditor, cleanExtraSocials } from "@/components/ExtraSocialsEditor";
+import type { ExtraSocial } from "@/lib/socialPlatforms";
 import { AdminGate } from "@/components/AdminGate";
 
 function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | undefined) {
@@ -54,6 +56,9 @@ export default function CreateNFTCollectionPage() {
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [discord, setDiscord] = useState("");
+  // Same free-form socials the token create page offers — previously the
+  // NFT form only had hardcoded website/twitter/discord slots.
+  const [extraSocials, setExtraSocials] = useState<ExtraSocial[]>([]);
 
   // Per-token artwork. Until now baseURI was hardcoded to "" here, so
   // tokenURI came back as a bare "0.json" — a relative URI with no host —
@@ -148,6 +153,7 @@ export default function CreateNFTCollectionPage() {
             websiteUrl: website,
             twitterUrl: twitter,
             discordUrl: discord,
+            extraSocials: cleanExtraSocials(extraSocials),
           });
         } catch (err) {
           console.error("NFT collection metadata cache save failed:", err);
@@ -394,6 +400,8 @@ export default function CreateNFTCollectionPage() {
               <label className="text-xs text-muted block mb-1">X (Twitter)</label>
               <input value={twitter} onChange={(e) => setTwitter(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
             </div>
+
+          <ExtraSocialsEditor rows={extraSocials} onChange={setExtraSocials} />
           </div>
 
           <div className="border-t border-line pt-3 text-xs text-muted space-y-1">

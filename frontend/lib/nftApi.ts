@@ -208,6 +208,7 @@ export interface SaveCollectionMetadataInput {
   websiteUrl?: string;
   twitterUrl?: string;
   discordUrl?: string;
+  extraSocials?: unknown[];
   telegramUrl?: string;
 }
 

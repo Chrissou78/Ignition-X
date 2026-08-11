@@ -4,6 +4,7 @@
 // chains.id from slug (never the raw EVM chain id — the FK gotcha this
 // codebase has hit before), upserts the off-chain metadata cache.
 import { NextRequest, NextResponse } from "next/server";
+import { validateExtraSocials } from "@/lib/extraSocialsValidation";
 import { createClient } from "@supabase/supabase-js";
 import { createPublicClient, http, verifyMessage, isAddress } from "viem";
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
@@ -107,6 +108,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Same hardened validation the token route uses — extra_socials is a
+  // free-form JSONB column rendered as real links, so it needs the
+  // platform whitelist and isSafeUrl check, not just a shape check.
+  const extra = validateExtraSocials(body.extraSocials);
+  if (!extra.ok) return NextResponse.json({ error: extra.error }, { status: 400 });
+
   const { error } = await supabaseAdmin.from("nft_collection_metadata").upsert(
     {
       chain_id: dbChainId,
@@ -116,6 +123,7 @@ export async function POST(req: NextRequest) {
       twitter_url: urls.twitterUrl || null,
       discord_url: urls.discordUrl || null,
       telegram_url: urls.telegramUrl || null,
+      extra_socials: extra.value,
     },
     { onConflict: "chain_id,collection_address" }
   );
