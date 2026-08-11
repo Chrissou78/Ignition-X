@@ -3,6 +3,7 @@ import { useEffect, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatEther } from "viem";
 import { supabase } from "@/lib/supabase";
+import { compareTradesDesc } from "@/lib/tradeOrder";
 
 export type TradeType = "buy" | "sell" | "burn";
 
@@ -14,6 +15,11 @@ export interface TradeRow {
   source?: "spontaneous" | "auto_claim"; // only set for burns
   txHash: string;
   timestamp: string;
+  // The chain's own ordering key. `timestamp` is a BLOCK timestamp — whole
+  // seconds, and this chain mines several blocks per second — so it cannot
+  // order trades on its own. See lib/tradeOrder.ts.
+  blockNumber: string | null;
+  logIndex: number | null;
 }
 
 // PostgREST's own per-request row cap (Supabase's default db-max-rows).
@@ -31,8 +37,8 @@ const FETCH_CAP = 200_000;
 // one page of the visible table right away.
 const FIRST_PAGE_SIZE = 200;
 
-type SwapDbRow = { wallet: string | null; amount0: string; amount1: string; tx_hash: string; timestamp: string; is_fee_liquidation?: boolean };
-type BurnDbRow = { burner: string; amount: string; source: "spontaneous" | "auto_claim"; tx_hash: string; timestamp: string };
+type SwapDbRow = { wallet: string | null; amount0: string; amount1: string; tx_hash: string; timestamp: string; block_number: string | null; log_index: number | null; is_fee_liquidation?: boolean };
+type BurnDbRow = { burner: string; amount: string; source: "spontaneous" | "auto_claim"; tx_hash: string; timestamp: string; block_number: string | null; log_index: number | null };
 
 function mapSwapRow(s: SwapDbRow, projectTokenIsToken0: boolean): TradeRow | null {
   if (!s.wallet) return null;
@@ -47,6 +53,8 @@ function mapSwapRow(s: SwapDbRow, projectTokenIsToken0: boolean): TradeRow | nul
     ethAmount: Number(formatEther(wethAmountRaw < 0n ? -wethAmountRaw : wethAmountRaw)),
     txHash: s.tx_hash,
     timestamp: s.timestamp,
+    blockNumber: s.block_number ?? null,
+    logIndex: s.log_index ?? null,
   };
 }
 
@@ -59,15 +67,23 @@ function mapBurnRow(b: BurnDbRow): TradeRow {
     source: b.source,
     txHash: b.tx_hash,
     timestamp: b.timestamp,
+    blockNumber: b.block_number ?? null,
+    logIndex: b.log_index ?? null,
   };
 }
 
+// Newest first by (block number, log index) — NOT by timestamp, which ties
+// constantly at this chain's block rate. See lib/tradeOrder.ts for the
+// measurements behind that.
 function sortByTimeDesc(rows: TradeRow[]): TradeRow[] {
-  return [...rows].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  return [...rows].sort(compareTradesDesc);
 }
 
+// (tx_hash, log_index) is the natural key of a log on any chain — the same
+// pair the indexer upserts on. It used to include the timestamp, which made
+// the key depend on how a given transport happened to format a date.
 function rowKey(r: TradeRow): string {
-  return `${r.type}-${r.txHash}-${r.wallet}-${r.timestamp}`;
+  return `${r.type}-${r.txHash}-${r.logIndex ?? r.wallet}`;
 }
 
 // Union of this fetch's own rows and whatever's currently cached (which may
@@ -86,12 +102,15 @@ function mergeRows(fetched: TradeRow[], cached: TradeRow[] | undefined): TradeRo
 async function fetchSwapsPage(launchId: number, from: number, to: number): Promise<SwapDbRow[]> {
   const { data, error } = await supabase
     .from("swaps")
-    .select("wallet, amount0, amount1, tx_hash, timestamp")
+    .select("wallet, amount0, amount1, tx_hash, timestamp, block_number, log_index")
     .eq("launch_id", launchId)
     // Router-internal fee liquidations aren't trades — they're the platform
     // selling its in-kind fee cut for WETH, same tx as a real swap.
     .eq("is_fee_liquidation", false)
-    .order("timestamp", { ascending: false })
+    // Paging MUST use the same total order the table renders in, or a row
+    // can sit on two pages (or none) as the pages are stitched together.
+    .order("block_number", { ascending: false })
+    .order("log_index", { ascending: false })
     .range(from, to);
   if (error) throw error;
   return (data ?? []) as SwapDbRow[];
@@ -100,9 +119,10 @@ async function fetchSwapsPage(launchId: number, from: number, to: number): Promi
 async function fetchBurnsPage(launchId: number, from: number, to: number): Promise<BurnDbRow[]> {
   const { data, error } = await supabase
     .from("token_burns")
-    .select("burner, amount, source, tx_hash, timestamp")
+    .select("burner, amount, source, tx_hash, timestamp, block_number, log_index")
     .eq("launch_id", launchId)
-    .order("timestamp", { ascending: false })
+    .order("block_number", { ascending: false })
+    .order("log_index", { ascending: false })
     .range(from, to);
   if (error) throw error;
   return (data ?? []) as BurnDbRow[];

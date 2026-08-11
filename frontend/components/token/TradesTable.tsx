@@ -8,6 +8,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { CopyIconButton } from "@/components/CopyableAddress";
+import { tradeOrderValue } from "@/lib/tradeOrder";
 
 // Implied per-token price at the moment of this trade — derived from the
 // row's own amounts (ethAmount / tokenAmount), not a separate fetch. Burns
@@ -40,7 +41,9 @@ function sortValue(t: TradeRow, key: SortKey): string | number {
     case "tokenAmount": return t.tokenAmount;
     case "price": return tradePriceEth(t) ?? -1;
     case "ethAmount": return t.ethAmount ?? -1;
-    case "timestamp": return new Date(t.timestamp).getTime();
+    // Block number + log index, not the timestamp — two trades one block
+    // apart routinely share a timestamp. See lib/tradeOrder.ts.
+    case "timestamp": return tradeOrderValue(t);
   }
 }
 
@@ -315,11 +318,15 @@ export function TradesTable({
               })()}
             </td>
             <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
-            <td className="py-2 text-right text-muted text-xs whitespace-nowrap" title={new Date(t.timestamp).toLocaleString()}>
+            <td className="py-2 text-right text-muted text-xs whitespace-nowrap" title={`${new Date(t.timestamp).toLocaleString()} · block ${t.blockNumber ?? "?"}`}>
               {/* Date AND time — a bare time is ambiguous the moment the
-                  list spans more than one day, which it almost always does. */}
+                  list spans more than one day, which it almost always does.
+                  Seconds included: without them two trades a block apart look
+                  identically timed, which reads as a sorting bug. */}
               {new Date(t.timestamp).toLocaleDateString(undefined, { day: "2-digit", month: "short" })}{" "}
-              <span className="text-cream/70">{new Date(t.timestamp).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>
+              <span className="text-cream/70">
+                {new Date(t.timestamp).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              </span>
             </td>
             <td className="py-2 text-right">
               <a
