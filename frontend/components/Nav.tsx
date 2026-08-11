@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useAccount, useChainId, useSwitchChain } from "wagmi";
 import { getChainConfig } from "@/config/chains";
@@ -19,6 +20,8 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const lastSynced = useRef<string | null>(null);
   const subdomain = useSubdomain();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
 
   // Every launchpad page is bound to one chain, so the wallet is pulled back
   // to that chain rather than the page following the wallet — otherwise a
@@ -45,7 +48,27 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
     switchChain?.({ chainId: target.chainId });
   }, [chainId, isConnected, activeChainSlug, pathname, subdomain, switchChain]);
 
-  useEffect(() => { setMobileOpen(false); }, [pathname]);
+  useEffect(() => { setMobileOpen(false); setToolsOpen(false); }, [pathname]);
+
+  // Click-driven rather than hover-driven on purpose: a hover-open menu
+  // combined with a click-toggle button cancels itself out (hover opens,
+  // the click then closes), and hover doesn't exist on touch at all. So
+  // the dropdown needs the usual click-outside / Escape dismissal instead.
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) setToolsOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolsOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [toolsOpen]);
 
   const activeChain = getChainConfig(activeChainSlug);
 
@@ -53,17 +76,24 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   // nav entry would either be a no-op or (for chain-scoped features) point
   // at a path that doesn't exist, since the subdomain itself implies the
   // feature instead of it being a path segment.
-  const navLinks = (
+  // Grouped under a "Tools" dropdown rather than sitting flat in the bar:
+  // the utility pages (swap/disperse/locker/pool) had grown to the point of
+  // crowding out the launchpad's own links, and the Locker had no entry at
+  // all. Order per request: Swap, Disperse, Locker, Pool.
+  const TOOLS: { feature: string; label: string }[] = [
+    { feature: "swap", label: "Swap" },
+    { feature: "disperse", label: "Disperse" },
+    { feature: "lock", label: "Locker" },
+    { feature: "pool", label: "Pool" },
+  ];
+
+  // Same "skip the page we're already on" rule as the flat links below —
+  // its own entry would be a no-op, or point at a path that doesn't exist
+  // (the subdomain already implies the feature).
+  const visibleTools = TOOLS.filter((t) => subdomain !== t.feature);
+
+  const mainLinks = (
     <>
-      {subdomain !== "swap" && (
-        <FeatureLink feature="swap" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Swap</FeatureLink>
-      )}
-      {subdomain !== "pool" && (
-        <FeatureLink feature="pool" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Pool</FeatureLink>
-      )}
-      {subdomain !== "disperse" && (
-        <FeatureLink feature="disperse" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Disperse</FeatureLink>
-      )}
       {subdomain !== "leaderboard" && (
         <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
       )}
@@ -114,7 +144,36 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </a>
 
         <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
-          {navLinks}
+          {visibleTools.length > 0 && (
+            <div className="relative" ref={toolsRef}>
+              <button
+                type="button"
+                onClick={() => setToolsOpen((v) => !v)}
+                aria-expanded={toolsOpen}
+                className={`inline-flex items-center gap-1 transition-colors hover:text-green ${toolsOpen ? "text-green" : ""}`}
+              >
+                Tools
+                <ChevronDown size={14} className={`transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
+              </button>
+                      {toolsOpen && (
+                <div className="absolute left-0 top-full pt-2">
+                  <div className="min-w-[9rem] rounded-panel border border-line bg-panel shadow-panel py-1.5">
+                    {visibleTools.map((t) => (
+                      <FeatureLink
+                        key={t.feature}
+                        feature={t.feature}
+                        chainSlug={activeChainSlug}
+                        className="block px-3 py-1.5 transition-colors hover:text-green hover:bg-raise/40"
+                      >
+                        {t.label}
+                      </FeatureLink>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {mainLinks}
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
@@ -138,7 +197,21 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
       {mobileOpen && (
         <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
-          {navLinks}
+          {/* Deliberately flat rather than a nested collapsible — on a phone
+              an extra tap to reach Swap is worse than a slightly longer list.
+              The heading keeps the same grouping legible. */}
+          {visibleTools.length > 0 && (
+            <>
+              <span className="text-[10px] uppercase tracking-[0.2em] text-muted/60">Tools</span>
+              {visibleTools.map((t) => (
+                <FeatureLink key={t.feature} feature={t.feature} chainSlug={activeChainSlug} className="pl-3 transition-colors hover:text-green">
+                  {t.label}
+                </FeatureLink>
+              ))}
+              <span className="border-t border-line -mx-2" />
+            </>
+          )}
+          {mainLinks}
         </nav>
       )}
     </header>
