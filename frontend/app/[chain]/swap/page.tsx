@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Script from "next/script";
 import { useTelegramWebApp } from "@/lib/telegram";
 import { ArrowUpDown } from "lucide-react";
-import { useAccount, useDisconnect, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useBalance, useDisconnect, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
@@ -21,6 +21,7 @@ import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useLifiQuote } from "@/hooks/useLifiQuote";
 import { useLifiTokenList, balanceKey } from "@/hooks/useLifiTokenList";
+import { checkSecondHop, describeSecondHopBlock } from "@/lib/secondHopGuard";
 import { loadPendingRoute, clearPendingRoute } from "@/lib/lifiRoutePersistence";
 import { findRoute } from "@/lib/findRoute";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
@@ -119,6 +120,12 @@ export default function SwapPage() {
   // both the "Step 1 of 2" framing above and the Swap button highlight
   // below so it's obvious another confirmation is still needed.
   const [awaitingSecondHop, setAwaitingSecondHop] = useState(false);
+  // The address leg 1's bridged ETH was actually delivered to. Leg 2 is an
+  // ordinary same-chain swap signed by whatever wallet is connected when the
+  // user clicks — which is NOT necessarily this one. Holding onto it is what
+  // lets checkSecondHop refuse to spend a different wallet's own ETH. See
+  // lib/secondHopGuard.ts for the full failure mode.
+  const [secondHopRecipient, setSecondHopRecipient] = useState<string | null>(null);
   const [tab, setTab] = useState<"swap" | "buy">("swap");
 
   function handleContinueToSwapFromBuy(purchasedChainId: number) {
@@ -128,6 +135,7 @@ export default function SwapPage() {
     lifiQuote.reset();
     setBridgeNotice(null);
     setAwaitingSecondHop(false);
+    setSecondHopRecipient(null);
   }
 
   useEffect(() => {
@@ -297,6 +305,7 @@ export default function SwapPage() {
 
     setBridgeNotice(null);
     setAwaitingSecondHop(false);
+    setSecondHopRecipient(null);
     try {
       await lifiQuote.fetchQuote({
         fromChainId,
@@ -317,6 +326,7 @@ export default function SwapPage() {
     if (!lifiQuote.quote || !chainConfig || !crossChainFromAddress) return;
     setBridgeNotice(null);
     setAwaitingSecondHop(false);
+    setSecondHopRecipient(null);
     try {
       const result = await lifiQuote.executeQuote(lifiQuote.quote, crossChainFromAddress, (r) => {
         const last = r.steps[r.steps.length - 1];
@@ -344,6 +354,8 @@ export default function SwapPage() {
           setFromChainId(chainConfig.chainId);
           setToChainId(chainConfig.chainId);
           setBridgeNotice(`Bridge complete — continue below to swap into ${tokenOut!.symbol}.`);
+          // Bind leg 2 to the wallet that actually received the bridged ETH.
+          setSecondHopRecipient(lifiQuote.quoteToAddress ?? crossChainToAddress ?? null);
           setAwaitingSecondHop(true);
         } else {
           setBridgeNotice("Swap complete — ETH has landed in your wallet.");
@@ -375,6 +387,7 @@ export default function SwapPage() {
     if (!chainConfig || !pendingResumeRoute || !nativeEntry) return;
     setBridgeNotice(null);
     setAwaitingSecondHop(false);
+    setSecondHopRecipient(null);
     try {
       const result = await lifiQuote.resumeQuote(pendingResumeRoute, (r) => {
         const last = r.steps[r.steps.length - 1];
@@ -822,6 +835,11 @@ export default function SwapPage() {
 
   const handleSwap = () => {
     if (!chainConfig || !tokenIn || !tokenOut || !routerV2 || !route) return;
+    // Defense in depth: the button is already disabled for this case, but a
+    // disabled button is presentation, not enforcement. Spending the wrong
+    // wallet's ETH is unrecoverable, so it gets checked at the point of
+    // action too. See lib/secondHopGuard.ts.
+    if (!secondHopBlock.ok) return;
 
     if (isEthIn) {
       if (isMultihop) {
@@ -917,6 +935,7 @@ export default function SwapPage() {
     lifiQuote.reset();
     setBridgeNotice(null);
     setAwaitingSecondHop(false);
+    setSecondHopRecipient(null);
   };
 
   const fromSideReady = fromIsHere ? !!tokenIn : !!ccTokenIn;
@@ -938,6 +957,27 @@ export default function SwapPage() {
   // against the actual cross-chain "You pay" token's balance.
   const { balances: ccFromBalances } = useLifiTokenList(fromChainId, crossChainFromAddress, ccTokenIn);
   const ccTokenInBalance = ccTokenIn ? ccFromBalances[balanceKey(ccTokenIn.address)] ?? 0n : 0n;
+
+  // --- Second-leg safety (see lib/secondHopGuard.ts) ---
+  // On a two-transaction cross-chain route, leg 1 bridges into native ETH at
+  // `secondHopRecipient` and leg 2 swaps that ETH locally. Leg 2 is signed by
+  // whatever wallet is connected NOW, so without this it could spend a
+  // different wallet's own ETH while the bridged funds sat untouched. The
+  // balance half only applies while the input really is the bridged native
+  // ETH — if the user has since switched the "You pay" token, parsedAmountIn
+  // no longer denominates ETH and comparing it to an ETH balance is meaningless.
+  const { data: nativeBalance } = useBalance({
+    address,
+    chainId: chainConfig?.chainId,
+    query: { enabled: Boolean(address && chainConfig && secondHopRecipient) },
+  });
+  const secondHopBlock = checkSecondHop(
+    secondHopRecipient,
+    address,
+    tokenIn?.isNative ? parsedAmountIn : 0n,
+    nativeBalance?.value ?? 0n
+  );
+  const secondHopMessage = describeSecondHopBlock(secondHopBlock);
   const setCcPercentAmount = (pct: number) => {
     if (!ccTokenIn || ccTokenInBalance === 0n) return;
     let amount = (ccTokenInBalance * BigInt(pct)) / 100n;
@@ -1077,7 +1117,8 @@ export default function SwapPage() {
                 setCcTokenIn(null);
                 lifiQuote.reset();
                 setBridgeNotice(null);
-    setAwaitingSecondHop(false);
+                setAwaitingSecondHop(false);
+                setSecondHopRecipient(null);
                 setCcAmountIn("");
               }}
             />
@@ -1243,7 +1284,8 @@ export default function SwapPage() {
                 setCcTokenOut(null);
                 lifiQuote.reset();
                 setBridgeNotice(null);
-    setAwaitingSecondHop(false);
+                setAwaitingSecondHop(false);
+                setSecondHopRecipient(null);
               }}
             />
           </div>
@@ -1453,13 +1495,22 @@ export default function SwapPage() {
             </div>
           ) : (
             <div>
-              {awaitingSecondHop && !isPending && !isConfirming && (
-                <p className="text-xs text-amber-400 font-bold mb-2 text-center animate-pulse">
-                  ⚠ Action required — confirm this second transaction to finish your swap
-                </p>
+              {/* A blocked second leg is a fund-safety stop, not a nudge — it
+                  replaces the "confirm this" prompt entirely rather than
+                  sitting alongside it. */}
+              {secondHopMessage ? (
+                <p className="text-xs text-red-400 font-bold mb-2 text-center">⚠ {secondHopMessage}</p>
+              ) : (
+                awaitingSecondHop &&
+                !isPending &&
+                !isConfirming && (
+                  <p className="text-xs text-amber-400 font-bold mb-2 text-center animate-pulse">
+                    ⚠ Action required — confirm this second transaction to finish your swap
+                  </p>
+                )
               )}
-              <div className={awaitingSecondHop && !isPending && !isConfirming ? "rounded-full ring-2 ring-amber-400 animate-pulse" : ""}>
-                <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming}>
+              <div className={awaitingSecondHop && !secondHopMessage && !isPending && !isConfirming ? "rounded-full ring-2 ring-amber-400 animate-pulse" : ""}>
+                <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
                   {isPending || isConfirming ? "Swapping..." : awaitingSecondHop ? "Confirm swap 2 of 2" : "Swap"}
                 </Button>
               </div>

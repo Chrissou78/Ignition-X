@@ -82,6 +82,15 @@ export function useLifiQuote() {
   // address before calling executeQuote — see swap/page.tsx's
   // handleCrossChainSwap.
   const [quoteFromAddress, setQuoteFromAddress] = useState<string | null>(null);
+  // The DESTINATION address this quote was built for — i.e. where the
+  // bridged funds will actually land. The mirror image of quoteFromAddress
+  // above, and just as load-bearing: on a two-transaction route (bridge into
+  // native ETH, then a local swap into a project token) the second
+  // transaction is signed by whatever wallet is connected AT CLICK TIME,
+  // which is not necessarily the wallet that received the bridged funds.
+  // Without this, leg 2 would spend the newly-connected wallet's own ETH
+  // while the bridged ETH sat untouched elsewhere. See lib/secondHopGuard.ts.
+  const [quoteToAddress, setQuoteToAddress] = useState<string | null>(null);
   // Only set when `quote` came from the getRoutes fallback below — the real
   // (possibly multi-step) Route it was derived from, already Route-shaped
   // and directly executable, unlike a single quote step which still needs
@@ -114,6 +123,7 @@ export function useLifiQuote() {
       });
       setQuote(step);
       setQuoteFromAddress(p.fromAddress);
+      setQuoteToAddress(p.toAddress ?? p.fromAddress); // LI.FI defaults toAddress to fromAddress server-side
       return step;
     } catch (e: any) {
       try {
@@ -133,12 +143,14 @@ export function useLifiQuote() {
         setQuote(displayStep);
         setQuoteRoute(best);
         setQuoteFromAddress(p.fromAddress);
+        setQuoteToAddress(p.toAddress ?? p.fromAddress);
         return displayStep;
       } catch (routesErr: any) {
         const msg = e?.message ?? "Failed to fetch cross-chain quote";
         setError(msg);
         setQuote(null);
         setQuoteFromAddress(null);
+        setQuoteToAddress(null);
         // getRoutes' error is the one more likely to carry the full
         // unavailableRoutes detail (that's the /routes endpoint's actual
         // response shape) — check both, since either could have it.
@@ -239,6 +251,7 @@ export function useLifiQuote() {
   return {
     quote,
     quoteFromAddress,
+    quoteToAddress,
     route,
     // Route.containsSwitchChain is LI.FI's own flag for exactly this case —
     // a bridge (e.g. Mayan, only reachable via the getRoutes fallback above)
