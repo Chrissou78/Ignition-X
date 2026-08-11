@@ -278,6 +278,7 @@ export default function TokenDetailPage() {
                     tokenAddress={tokenAddress}
                     symbol={token.symbol}
                     projectTokenIsToken0={projectTokenIsToken0}
+                    wethUsdPrice={wethUsdPrice}
                   />
                 </div>
               </div>

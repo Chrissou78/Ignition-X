@@ -61,7 +61,28 @@ export function PriceChart({
       grid: { vertLines: { color: "rgba(102,169,131,0.08)" }, horzLines: { color: "rgba(102,169,131,0.08)" } },
       width: containerRef.current.clientWidth,
       height: 320,
-      timeScale: { timeVisible: true, secondsVisible: false },
+      // lightweight-charts renders timestamps in UTC by default, while the
+      // trades table right below it prints local time — so the same trade
+      // appeared at two different clock times depending on where you looked.
+      // Both formatters below re-render the same UTC timestamps in the
+      // viewer's own timezone, matching the table. Deliberately formatters
+      // rather than shifting the data: the underlying series stays true UTC,
+      // so nothing downstream (candles, crosshair values) has to know.
+      timeScale: {
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (time: number) =>
+          new Date(time * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+      },
+      localization: {
+        timeFormatter: (time: number) =>
+          new Date(time * 1000).toLocaleString(undefined, {
+            day: "2-digit",
+            month: "short",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+      },
     });
     chartRef.current = chart;
 

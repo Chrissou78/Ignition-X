@@ -68,16 +68,53 @@ function SortableHeader({
   );
 }
 
+function PnlCell({
+  label, eth, usd, tone, signed,
+}: {
+  label: string;
+  eth: number;
+  usd?: number;
+  tone: string;
+  signed?: boolean;
+}) {
+  // Sign is rendered explicitly and the magnitude taken as absolute, so a
+  // negative net reads "-$500" rather than "$-500" (or, worse, losing the
+  // minus entirely) and the ETH line never doubles it up as "--0.5".
+  const sign = signed ? (eth > 0 ? "+" : eth < 0 ? "-" : "") : "";
+  const abs = Math.abs(eth);
+  return (
+    <div>
+      <div className="text-[10px] text-muted">{label}</div>
+      <div className={`font-mono font-bold ${tone}`}>
+        {usd !== undefined
+          ? `${sign}$${(abs * usd).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+          : `${sign}${abs.toFixed(4)} ETH`}
+      </div>
+      {usd !== undefined && (
+        <div className="text-[10px] text-muted font-mono">
+          {sign}
+          {abs.toFixed(4)} ETH
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TradesTable({
   chain,
   launchId,
   projectTokenIsToken0,
   symbol,
+  wethUsdPrice,
 }: {
   chain: ChainUiConfig;
   launchId: number;
   projectTokenIsToken0: boolean;
   symbol: string;
+  // Only used to price the per-wallet PnL summary below. Undefined until
+  // the ETH/USD rate loads, in which case the summary shows ETH only
+  // rather than blocking on it.
+  wethUsdPrice?: number;
 }) {
   const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
   const [hideMicro, setHideMicro] = useState(true);
@@ -133,6 +170,30 @@ export function TradesTable({
     ? trades.length - trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD).length
     : 0;
 
+  // Per-wallet PnL, shown only while a wallet filter is active. Deliberately
+  // computed off `sortedTrades` — the exact rows the table is showing — so
+  // the numbers always reconcile with what's on screen, including the
+  // hide-micro-trades toggle. Burns carry no ETH leg (ethAmount === null)
+  // and are skipped: they move tokens without money changing hands.
+  //
+  // NOT a cost-basis PnL: it's cash in vs cash out on THIS pair only. A
+  // wallet still holding tokens shows a negative net, which is correct for
+  // "money spent vs money taken back out" and is what the label says.
+  const walletPnl = useMemo(() => {
+    if (!walletNeedle) return null;
+    let ethIn = 0; // ETH the wallet SPENT buying
+    let ethOut = 0; // ETH the wallet RECEIVED selling
+    let buys = 0;
+    let sells = 0;
+    for (const t of sortedTrades) {
+      if (t.ethAmount === null) continue;
+      if (t.type === "buy") { ethIn += t.ethAmount; buys++; }
+      else if (t.type === "sell") { ethOut += t.ethAmount; sells++; }
+    }
+    if (buys === 0 && sells === 0) return null;
+    return { ethIn, ethOut, net: ethOut - ethIn, buys, sells };
+  }, [sortedTrades, walletNeedle]);
+
   const pageCount = Math.max(1, Math.ceil(sortedTrades.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const visibleTrades = sortedTrades.slice(currentPage * PAGE_SIZE, currentPage * PAGE_SIZE + PAGE_SIZE);
@@ -174,6 +235,24 @@ export function TradesTable({
           </label>
         </div>
       </div>
+
+      {walletPnl && (
+        <div className="mb-3 rounded-panel border border-line bg-grad-panel p-3">
+          <div className="text-[10px] uppercase tracking-wide text-muted font-bold mb-2">
+            This wallet on ${symbol} · {walletPnl.buys} buy{walletPnl.buys === 1 ? "" : "s"} ·{" "}
+            {walletPnl.sells} sell{walletPnl.sells === 1 ? "" : "s"}
+          </div>
+          <div className="grid grid-cols-3 gap-3 text-sm">
+            <PnlCell label="In (bought)" eth={walletPnl.ethIn} usd={wethUsdPrice} tone="text-down" />
+            <PnlCell label="Out (sold)" eth={walletPnl.ethOut} usd={wethUsdPrice} tone="text-green" />
+            <PnlCell label="Net" eth={walletPnl.net} usd={wethUsdPrice} tone={walletPnl.net >= 0 ? "text-green" : "text-down"} signed />
+          </div>
+          <p className="text-[10px] text-muted mt-2">
+            Cash in vs cash out on this pair only — not a cost-basis PnL. Still holding tokens? The net stays
+            negative until they&rsquo;re sold.
+          </p>
+        </div>
+      )}
       <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-muted text-xs border-b border-line">
@@ -236,7 +315,12 @@ export function TradesTable({
               })()}
             </td>
             <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
-            <td className="py-2 text-right text-muted text-xs">{new Date(t.timestamp).toLocaleTimeString()}</td>
+            <td className="py-2 text-right text-muted text-xs whitespace-nowrap" title={new Date(t.timestamp).toLocaleString()}>
+              {/* Date AND time — a bare time is ambiguous the moment the
+                  list spans more than one day, which it almost always does. */}
+              {new Date(t.timestamp).toLocaleDateString(undefined, { day: "2-digit", month: "short" })}{" "}
+              <span className="text-cream/70">{new Date(t.timestamp).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>
+            </td>
             <td className="py-2 text-right">
               <a
                 href={`${chain.explorerUrl}/tx/${t.txHash}`}
