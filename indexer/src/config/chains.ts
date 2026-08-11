@@ -66,7 +66,7 @@ export const chains: ChainConfig[] = [
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
     // TokenLocker (lock.hoodxchange.com) V3 — see frontend/config/chains.ts's
     // comment on the same field. Mainnet's first and only deployment.
-    tokenLockerAddress: "0xae41A663ccD54e9b021084e8f407787c2A127968",
+    tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
   },
   {
     slug: "robinhood-testnet",
@@ -93,6 +93,6 @@ export const chains: ChainConfig[] = [
     musicCampaignFactoryAddress: "0xF3525Dca5b6f55E1a54d77a9a083506f4e4A71CF",
     // Token Locker — deployed via ignition/modules/DeployTokenLocker.ts.
     // V4 (adds vesting schedules) — see frontend/config/chains.ts.
-    tokenLockerAddress: "0x7113FEb02445C09ec532A5638c6A08D0c16A0cA9",
+    tokenLockerAddress: "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9",
   },
 ];

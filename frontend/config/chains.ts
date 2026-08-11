@@ -100,7 +100,7 @@ export const chains: ChainUiConfig[] = [
     // ignition/modules/DeployTokenLockerV3.ts. See the testnet entry
     // below for the audit-fix/version history; this is mainnet's first
     // and only TokenLocker deployment, already on V3 from the start.
-    tokenLockerAddress: "0xae41A663ccD54e9b021084e8f407787c2A127968",
+    tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
   },
 
   {
@@ -166,7 +166,7 @@ export const chains: ChainUiConfig[] = [
     // (0x5a7bFfEAEF9f2B9b326020636c4d2Fb3AFAb192F) are all superseded —
     // never lock() a token against any of them again. Safe to supersede
     // outright: all three held zero locks when V4 was deployed.
-    tokenLockerAddress: "0x7113FEb02445C09ec532A5638c6A08D0c16A0cA9",
+    tokenLockerAddress: "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9",
   },
 ];
 

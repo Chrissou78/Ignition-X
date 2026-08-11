@@ -33,6 +33,29 @@ interface IPositionManager {
     function collect(CollectParams calldata params) external returns (uint256 amount0, uint256 amount1);
 
     function safeTransferFrom(address from, address to, uint256 tokenId) external;
+
+    /// @dev Only token0/token1 are used — the rest of Uniswap V3's tuple is
+    ///      ignored, but the full shape must be declared for the call to
+    ///      decode. Needed because collect() now lands the fees HERE first
+    ///      so the platform cut can be split off, which means this contract
+    ///      has to know which two ERC-20s it just received.
+    function positions(uint256 tokenId)
+        external
+        view
+        returns (
+            uint96 nonce,
+            address operator,
+            address token0,
+            address token1,
+            uint24 fee,
+            int24 tickLower,
+            int24 tickUpper,
+            uint128 liquidity,
+            uint256 feeGrowthInside0LastX128,
+            uint256 feeGrowthInside1LastX128,
+            uint128 tokensOwed0,
+            uint128 tokensOwed1
+        );
 }
 
 /// @title TokenLocker
@@ -116,6 +139,7 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     event NFTLocked(uint256 indexed nftLockId, address indexed positionManager, uint256 indexed tokenId, address owner, uint256 unlockTime);
     event NFTUnlocked(uint256 indexed nftLockId);
     event NFTFeesCollected(uint256 indexed nftLockId, address indexed recipient, uint256 amount0, uint256 amount1);
+    event RewardsClaimed(uint256 indexed lockId, uint256 wethReward, uint256 tokenReward, uint256 wethFee, uint256 tokenFee);
     event FeeRecipientUpdated(address indexed newRecipient);
     event VestingScheduleCreated(uint256 indexed scheduleId, address indexed token, address indexed owner, uint256 totalAmount, uint256 tranches, uint256 firstUnlockTime, uint256 interval);
 
@@ -133,6 +157,7 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
     error ZeroInterval();
     error AmountTooSmall();
     error ScheduleNotFound();
+    error NothingToClaim();
 
     constructor(address _admin, address _feeRecipient) Ownable(_admin) {
         if (_feeRecipient == address(0)) revert ZeroAddress();
@@ -331,6 +356,54 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
         emit Unlocked(lockId, l.amount, wethNet, tokenNet, wethFee, tokenFee);
     }
 
+    /// @notice Takes this lock's accrued staking rewards WITHOUT unlocking —
+    ///         the principal stays locked and staked. 10% of the rewards goes
+    ///         to feeRecipient, exactly as at unlock: every reward withdrawal
+    ///         pays the fee, whenever it happens.
+    /// @dev Before this existed, unlock() was the only payout path, so a
+    ///      12-month lock meant 12 months before touching a single wei of
+    ///      yield even though it had already accrued.
+    /// @dev The checkpoint advance below is what makes this safe to call
+    ///      repeatedly: it moves this lock's paid-markers up to the pool's
+    ///      current stored values, so the rewards just paid out can never be
+    ///      claimed a second time here OR again at unlock(). unlock() then
+    ///      naturally only pays whatever accrued since the last claim.
+    function claimRewards(uint256 lockId) external nonReentrant {
+        if (lockId == 0 || lockId >= locks.length) revert LockNotFound();
+        Lock storage l = locks[lockId];
+        if (l.owner != msg.sender) revert NotLockOwner();
+        if (l.withdrawn) revert AlreadyWithdrawn();
+
+        TokenPool storage pool = tokenPools[l.token];
+        _harvest(l.token, pool);
+
+        uint256 wethEarned = ((pool.wethPerTokenStored - l.wethPerTokenPaid) * l.amount) / PRECISION;
+        uint256 tokenEarned = ((pool.tokenPerTokenStored - l.tokenPerTokenPaid) * l.amount) / PRECISION;
+        if (wethEarned == 0 && tokenEarned == 0) revert NothingToClaim();
+
+        // CEI — settle the checkpoints before any transfer goes out.
+        l.wethPerTokenPaid = pool.wethPerTokenStored;
+        l.tokenPerTokenPaid = pool.tokenPerTokenStored;
+
+        uint256 wethFee = (wethEarned * FEE_BPS) / BPS_DENOMINATOR;
+        uint256 tokenFee = (tokenEarned * FEE_BPS) / BPS_DENOMINATOR;
+        uint256 wethNet = wethEarned - wethFee;
+        uint256 tokenNet = tokenEarned - tokenFee;
+
+        if (address(pool.stakingPool) != address(0) && wethEarned > 0) {
+            IERC20 wethToken = pool.stakingPool.weth();
+            if (wethFee > 0) wethToken.safeTransfer(feeRecipient, wethFee);
+            if (wethNet > 0) wethToken.safeTransfer(l.owner, wethNet);
+        }
+        // Token-side rewards are paid from harvested balance sitting in this
+        // contract, NOT from the staked principal — _harvest claims rewards
+        // here without staking them, so principal is never drawn on.
+        if (tokenFee > 0) IERC20(l.token).safeTransfer(feeRecipient, tokenFee);
+        if (tokenNet > 0) IERC20(l.token).safeTransfer(l.owner, tokenNet);
+
+        emit RewardsClaimed(lockId, wethNet, tokenNet, wethFee, tokenFee);
+    }
+
     // ---------------------------------------------------------------
     // LP position NFTs (e.g. Uniswap V3) — plain hold + fee collection,
     // no StakingPool involvement at all.
@@ -367,18 +440,41 @@ contract TokenLocker is Ownable2Step, ReentrancyGuard, IERC721Receiver {
         if (l.withdrawn) revert AlreadyWithdrawn();
         if (recipient == address(0)) revert ZeroAddress();
 
-        (amount0, amount1) = IPositionManager(l.positionManager).collect(
-            IPositionManager.CollectParams({tokenId: l.tokenId, recipient: recipient, amount0Max: type(uint128).max, amount1Max: type(uint128).max})
+        (, , address token0, address token1, , , , , , , , ) = IPositionManager(l.positionManager).positions(l.tokenId);
+
+        // Collect to THIS contract rather than straight to the recipient, so
+        // the platform cut can be split off — every reward withdrawal pays
+        // FEE_BPS, and LP trading fees are no exception. Balance deltas
+        // rather than collect()'s return values: a fee-on-transfer token in
+        // the pair would deliver less than reported, and paying out the
+        // reported figure would overdraw the contract.
+        uint256 before0 = IERC20(token0).balanceOf(address(this));
+        uint256 before1 = IERC20(token1).balanceOf(address(this));
+
+        IPositionManager(l.positionManager).collect(
+            IPositionManager.CollectParams({tokenId: l.tokenId, recipient: address(this), amount0Max: type(uint128).max, amount1Max: type(uint128).max})
         );
+
+        uint256 got0 = IERC20(token0).balanceOf(address(this)) - before0;
+        uint256 got1 = IERC20(token1).balanceOf(address(this)) - before1;
+
+        uint256 fee0 = (got0 * FEE_BPS) / BPS_DENOMINATOR;
+        uint256 fee1 = (got1 * FEE_BPS) / BPS_DENOMINATOR;
+        amount0 = got0 - fee0;
+        amount1 = got1 - fee1;
+
+        if (fee0 > 0) IERC20(token0).safeTransfer(feeRecipient, fee0);
+        if (fee1 > 0) IERC20(token1).safeTransfer(feeRecipient, fee1);
+        if (amount0 > 0) IERC20(token0).safeTransfer(recipient, amount0);
+        if (amount1 > 0) IERC20(token1).safeTransfer(recipient, amount1);
 
         emit NFTFeesCollected(nftLockId, recipient, amount0, amount1);
     }
 
     /// @notice After unlockTime, returns the LP position NFT itself to its
-    ///         owner. No platform fee here — unlike ERC-20 locks, this
-    ///         contract never custodies or harvests the position's yield on
-    ///         the owner's behalf (see `collectNFTFees`), so there's no
-    ///         reward stream for a fee to apply to.
+    ///         owner. No fee on the position itself — it's principal, and
+    ///         principal is never touched. The 10% applies only to the
+    ///         REWARDS side, taken in collectNFTFees.
     function unlockNFT(uint256 nftLockId) external nonReentrant {
         NFTLock storage l = _getNFTLock(nftLockId);
         if (l.owner != msg.sender) revert NotLockOwner();

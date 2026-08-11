@@ -638,6 +638,15 @@ function LockRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt.isSuccess]);
 
+  async function handleClaim() {
+    setError(null);
+    try {
+      await writeContractAsync({ address: lockerAddress, abi: tokenLockerAbi, functionName: "claimRewards", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
+    } catch (err: any) {
+      setError(err?.shortMessage ?? "Claim failed");
+    }
+  }
+
   async function handleUnlock() {
     setError(null);
     try {
@@ -681,9 +690,19 @@ function LockRow({
         </p>
       )}
       {!lock.withdrawn && (
-        <Button variant="ghost" onClick={handleUnlock} disabled={!isUnlockable || isPending || receipt.isLoading}>
-          {isPending || receipt.isLoading ? "Unlocking…" : "Unlock"}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="ghost" onClick={handleUnlock} disabled={!isUnlockable || isPending || receipt.isLoading}>
+            {isPending || receipt.isLoading ? "Unlocking…" : "Unlock"}
+          </Button>
+          {/* Rewards can be taken WITHOUT unlocking — the principal stays
+              locked and staked. Only offered when there's actually something
+              to claim, since claimRewards reverts on zero. */}
+          {lock.staking_pool_address && (wethNet > 0n || tokenNet > 0n) && (
+            <Button variant="ghost" onClick={handleClaim} disabled={isPending || receipt.isLoading}>
+              {isPending || receipt.isLoading ? "Claiming…" : "Claim rewards"}
+            </Button>
+          )}
+        </div>
       )}
       {error && <p className="text-xs text-red-400">{error}</p>}
     </Wrapper>

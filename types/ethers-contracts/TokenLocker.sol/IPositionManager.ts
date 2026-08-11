@@ -13,14 +13,16 @@ export declare namespace IPositionManager {
     }
 
   export interface IPositionManagerInterface extends Interface {
-    getFunction(nameOrSignature: "collect" | "safeTransferFrom"): FunctionFragment;
+    getFunction(nameOrSignature: "collect" | "positions" | "safeTransferFrom"): FunctionFragment;
 
     
 
     encodeFunctionData(functionFragment: 'collect', values: [IPositionManager.CollectParamsStruct]): string;
+encodeFunctionData(functionFragment: 'positions', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'safeTransferFrom', values: [AddressLike, AddressLike, BigNumberish]): string;
 
     decodeFunctionResult(functionFragment: 'collect', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'positions', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'safeTransferFrom', data: BytesLike): Result;
   }
 
@@ -68,6 +70,14 @@ decodeFunctionResult(functionFragment: 'safeTransferFrom', data: BytesLike): Res
     
 
     
+    positions: TypedContractMethod<
+      [tokenId: BigNumberish, ],
+      [[bigint, string, string, string, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {nonce: bigint, operator: string, token0: string, token1: string, fee: bigint, tickLower: bigint, tickUpper: bigint, liquidity: bigint, feeGrowthInside0LastX128: bigint, feeGrowthInside1LastX128: bigint, tokensOwed0: bigint, tokensOwed1: bigint }],
+      'view'
+    >
+    
+
+    
     safeTransferFrom: TypedContractMethod<
       [from: AddressLike, to: AddressLike, tokenId: BigNumberish, ],
       [void],
@@ -82,6 +92,11 @@ decodeFunctionResult(functionFragment: 'safeTransferFrom', data: BytesLike): Res
       [params: IPositionManager.CollectParamsStruct, ],
       [[bigint, bigint] & {amount0: bigint, amount1: bigint }],
       'nonpayable'
+    >;
+getFunction(nameOrSignature: 'positions'): TypedContractMethod<
+      [tokenId: BigNumberish, ],
+      [[bigint, string, string, string, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint] & {nonce: bigint, operator: string, token0: string, token1: string, fee: bigint, tickLower: bigint, tickUpper: bigint, liquidity: bigint, feeGrowthInside0LastX128: bigint, feeGrowthInside1LastX128: bigint, tokensOwed0: bigint, tokensOwed1: bigint }],
+      'view'
     >;
 getFunction(nameOrSignature: 'safeTransferFrom'): TypedContractMethod<
       [from: AddressLike, to: AddressLike, tokenId: BigNumberish, ],

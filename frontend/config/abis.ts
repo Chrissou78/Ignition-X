@@ -434,6 +434,9 @@ export const nftRevenueDistributorAbi = [
 export const tokenLockerAbi = [
   { type: "function", name: "lock", stateMutability: "payable", inputs: [{ name: "token", type: "address" }, { name: "amount", type: "uint256" }, { name: "unlockTime", type: "uint256" }, { name: "stakingPool", type: "address" }], outputs: [{ name: "lockId", type: "uint256" }] },
   { type: "function", name: "unlock", stateMutability: "nonpayable", inputs: [{ name: "lockId", type: "uint256" }], outputs: [] },
+  // Mid-lock reward withdrawal — principal stays locked and staked, 10% of
+  // the rewards taken exactly as at unlock. See contracts/TokenLocker.sol.
+  { type: "function", name: "claimRewards", stateMutability: "nonpayable", inputs: [{ name: "lockId", type: "uint256" }], outputs: [] },
   { type: "function", name: "previewUnlock", stateMutability: "view", inputs: [{ name: "lockId", type: "uint256" }], outputs: [{ name: "wethNet", type: "uint256" }, { name: "tokenNet", type: "uint256" }, { name: "wethFee", type: "uint256" }, { name: "tokenFee", type: "uint256" }] },
   { type: "function", name: "locks", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ name: "token", type: "address" }, { name: "owner", type: "address" }, { name: "amount", type: "uint256" }, { name: "unlockTime", type: "uint256" }, { name: "wethPerTokenPaid", type: "uint256" }, { name: "tokenPerTokenPaid", type: "uint256" }, { name: "withdrawn", type: "bool" }] },
   { type: "function", name: "getLockCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
@@ -447,11 +450,13 @@ export const tokenLockerAbi = [
   { type: "function", name: "getScheduleSummary", stateMutability: "view", inputs: [{ name: "scheduleId", type: "uint256" }], outputs: [{ name: "token", type: "address" }, { name: "owner", type: "address" }, { name: "totalAmount", type: "uint256" }, { name: "withdrawnAmount", type: "uint256" }, { name: "tranches", type: "uint256" }, { name: "nextUnlockTime", type: "uint256" }] },
   { type: "function", name: "lockScheduleId", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ type: "uint256" }] },
   { type: "function", name: "MAX_TRANCHES", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "event", name: "RewardsClaimed", inputs: [{ name: "lockId", type: "uint256", indexed: true }, { name: "wethReward", type: "uint256", indexed: false }, { name: "tokenReward", type: "uint256", indexed: false }, { name: "wethFee", type: "uint256", indexed: false }, { name: "tokenFee", type: "uint256", indexed: false }], anonymous: false },
   { type: "event", name: "VestingScheduleCreated", inputs: [{ name: "scheduleId", type: "uint256", indexed: true }, { name: "token", type: "address", indexed: true }, { name: "owner", type: "address", indexed: true }, { name: "totalAmount", type: "uint256", indexed: false }, { name: "tranches", type: "uint256", indexed: false }, { name: "firstUnlockTime", type: "uint256", indexed: false }, { name: "interval", type: "uint256", indexed: false }], anonymous: false },
   { type: "error", name: "InvalidTrancheCount", inputs: [] },
   { type: "error", name: "ZeroInterval", inputs: [] },
   { type: "error", name: "AmountTooSmall", inputs: [] },
   { type: "error", name: "ScheduleNotFound", inputs: [] },
+  { type: "error", name: "NothingToClaim", inputs: [] },
   // Owner surface — Ownable2Step, same convention as feeLockerAbi/etc above.
   { type: "function", name: "owner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "pendingOwner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
