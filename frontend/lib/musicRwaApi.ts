@@ -91,7 +91,10 @@ export async function getCampaigns(chain: ChainUiConfig, limit = 100): Promise<M
     .from("music_campaigns")
     .select("*")
     .eq("chain_id", chainId)
-    .order("timestamp", { ascending: false })
+    // Chain order — one row per campaign-creation transaction, so the row
+    // id breaks a same-block tie. See lib/chainOrder.ts.
+    .order("block_number", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
 
   if (error) throw error;
@@ -130,7 +133,10 @@ export async function getCampaignInvestments(campaignId: number, limit = 200): P
     .from("music_investments")
     .select("*")
     .eq("campaign_id", campaignId)
-    .order("timestamp", { ascending: false })
+    // Several investments can land in one block on a busy sale — see
+    // lib/chainOrder.ts.
+    .order("block_number", { ascending: false })
+    .order("log_index", { ascending: false })
     .limit(limit);
 
   if (error) throw error;

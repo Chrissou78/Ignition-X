@@ -41,7 +41,10 @@ export async function getLocksForOwner(chain: ChainUiConfig, owner: string): Pro
     .select("*")
     .eq("chain_id", chainId)
     .ilike("owner", owner)
-    .order("lock_timestamp", { ascending: false });
+    // Chain order — token_locks is one row per lock transaction, so the row
+    // id breaks a same-block tie. See lib/chainOrder.ts.
+    .order("lock_block_number", { ascending: false })
+    .order("id", { ascending: false });
   if (error) throw error;
   return data ?? [];
 }
@@ -57,7 +60,10 @@ export async function getLocksForToken(chain: ChainUiConfig, tokenAddress: strin
     .select("*")
     .eq("chain_id", chainId)
     .ilike("token_address", tokenAddress)
-    .order("lock_timestamp", { ascending: false });
+    // Chain order — token_locks is one row per lock transaction, so the row
+    // id breaks a same-block tie. See lib/chainOrder.ts.
+    .order("lock_block_number", { ascending: false })
+    .order("id", { ascending: false });
   if (error) throw error;
   return data ?? [];
 }
@@ -74,7 +80,10 @@ export async function getRecentLocks(chain: ChainUiConfig, limit = 50): Promise<
     .from("token_locks")
     .select("*")
     .eq("chain_id", chainId)
-    .order("lock_timestamp", { ascending: false })
+    // Chain order — token_locks is one row per lock transaction, so the row
+    // id breaks a same-block tie. See lib/chainOrder.ts.
+    .order("lock_block_number", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
   if (error) throw error;
   return data ?? [];

@@ -1,6 +1,6 @@
-// Run: npx tsx lib/tradeOrder.test.mts
+// Run: npx tsx lib/chainOrder.test.mts
 // No frontend test framework in this repo, so this is a standalone script.
-import { compareTradesDesc, compareTradesAsc, tradeOrderValue, OrderedTrade } from "./tradeOrder.js";
+import { compareTradesDesc, compareTradesAsc, tradeOrderValue, compareChainRowsDesc, OrderedTrade, ChainRow } from "./chainOrder.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, extra = "") {
@@ -100,5 +100,39 @@ console.log("\ntradeOrderValue stays monotonic with the comparator");
     tradeOrderValue(t("100", 99_999, "x")) < tradeOrderValue(t("101", 0, "x")));
 }
 
-console.log(failures === 0 ? "\nAll trade-order checks passed." : `\n${failures} check(s) FAILED.`);
+console.log("\ncompareChainRowsDesc — raw DB rows from every event table");
+{
+  const row = (block_number: string | null, log_index: number | null, id: number | null, timestamp: string): ChainRow =>
+    ({ block_number, log_index, id, timestamp });
+
+  // nft_transfers / music_investments shape: block + log index.
+  const a = row("500", 3, 10, "2026-08-11T10:00:00+00:00");
+  const b = row("500", 9, 11, "2026-08-11T10:00:00+00:00");
+  check("log index wins inside one block", [a, b].sort(compareChainRowsDesc)[0] === b);
+
+  // launches / nft_listings / token_locks shape: block, no log index.
+  const c = { block_number: "700", id: 4, timestamp: "2026-08-11T10:00:00+00:00" };
+  const d = { block_number: "700", id: 9, timestamp: "2026-08-11T10:00:00+00:00" };
+  check("row id breaks a tie when there is no log index", [c, d].sort(compareChainRowsDesc)[0] === d);
+
+  const older = { block_number: "699", id: 99, timestamp: "2026-08-11T10:00:00+00:00" };
+  check("a later block still beats a higher id", [older, c].sort(compareChainRowsDesc)[0] === c);
+
+  // Rows selected before block_number was requested.
+  const noBlockOld = { timestamp: "2026-08-11T09:00:00+00:00", id: 2 };
+  const noBlockNew = { timestamp: "2026-08-11T11:00:00+00:00", id: 1 };
+  check("falls back to timestamp with no block numbers", [noBlockOld, noBlockNew].sort(compareChainRowsDesc)[0] === noBlockNew);
+  check("falls back to id when timestamps tie too",
+    [{ timestamp: "2026-08-11T09:00:00+00:00", id: 2 }, { timestamp: "2026-08-11T09:00:00+00:00", id: 7 }]
+      .sort(compareChainRowsDesc)[0].id === 7);
+
+  check("blocks past 2^53 stay distinct here too",
+    [row("9007199254740992", 0, 1, "x"), row("9007199254740993", 0, 2, "x")].sort(compareChainRowsDesc)[0].block_number === "9007199254740993");
+  check("garbage block number doesn't throw", (() => {
+    try { compareChainRowsDesc({ block_number: "oops" }, { block_number: "500" }); return true; } catch { return false; }
+  })());
+  check("two identical rows compare equal", compareChainRowsDesc(a, { ...a }) === 0);
+}
+
+console.log(failures === 0 ? "\nAll chain-order checks passed." : `\n${failures} check(s) FAILED.`);
 process.exit(failures === 0 ? 0 : 1);

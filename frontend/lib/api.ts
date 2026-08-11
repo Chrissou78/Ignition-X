@@ -159,7 +159,11 @@ export async function getSwapHistory(
     .select("timestamp, sqrt_price_x96")
     .eq("pool_address", poolAddress.toLowerCase())
     .gte("timestamp", since)
-    .order("timestamp", { ascending: true });
+    // Chain order, not timestamp order — see lib/chainOrder.ts. A price
+    // series is only meaningful if consecutive points really are
+    // consecutive trades.
+    .order("block_number", { ascending: true })
+    .order("log_index", { ascending: true });
 
   if (error) throw error;
 
@@ -222,7 +226,11 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
     .from("launches")
     .select("*, fee_locker_positions ( staking_pool_address ), hidden_launches ( launch_id )")
     .eq("chain_id", chainId)
-    .order("timestamp", { ascending: false })
+    // Newest first by chain order. launches has no log_index (one row per
+    // launch transaction), so the row id is the tiebreaker — see
+    // lib/chainOrder.ts.
+    .order("block_number", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
 
   if (error) throw error;

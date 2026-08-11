@@ -1,6 +1,8 @@
-// lib/tradeOrder.ts
+// lib/chainOrder.ts
 //
-// One place that decides what "newest first" means for a trade list.
+// One place that decides what "newest first" means for ANY list of
+// on-chain events — trades, burns, NFT transfers, listings, launches,
+// campaign investments.
 //
 // It can't be the timestamp. `swaps.timestamp` / `token_burns.timestamp`
 // are BLOCK timestamps, whole seconds, and this chain produces several
@@ -12,8 +14,14 @@
 // than one that actually happened after it.
 //
 // The real order is the chain's own: block number first, then log index
-// within the block. Both are indexed columns on both tables; nothing was
-// missing, they simply weren't being read.
+// within the block. Both are indexed columns on every event table here;
+// nothing was missing, they simply weren't being read.
+//
+// Tables written one-row-per-transaction (launches, nft_collections,
+// nft_listings, token_locks) have a block number but no log index. Their
+// tiebreaker is the row id — the indexer inserts in log order within a
+// block, so id preserves that, and it is at minimum DETERMINISTIC, which
+// a tied timestamp is not.
 export interface OrderedTrade {
   blockNumber: string | number | bigint | null;
   logIndex: number | null;
@@ -56,6 +64,53 @@ export function compareTradesDesc(a: OrderedTrade, b: OrderedTrade): number {
  *  wallet's trades in the order they happened). */
 export function compareTradesAsc(a: OrderedTrade, b: OrderedTrade): number {
   return -compareTradesDesc(a, b);
+}
+
+/** Raw database row, snake_case, as PostgREST returns it. Every field is
+ *  optional so one comparator can serve tables that carry different
+ *  subsets (no log_index, no id, and so on). */
+export interface ChainRow {
+  block_number?: string | number | null;
+  log_index?: string | number | null;
+  id?: string | number | null;
+  timestamp?: string | null;
+}
+
+function toBig(v: string | number | null | undefined): bigint | null {
+  if (v === null || v === undefined || v === "") return null;
+  try {
+    return BigInt(v);
+  } catch {
+    return null;
+  }
+}
+
+/** Newest first for a raw event row: block number, then log index, then row
+ *  id, falling back to the timestamp only when there is no block number to
+ *  compare (a row selected before these columns were requested). */
+export function compareChainRowsDesc(a: ChainRow, b: ChainRow): number {
+  const ab = toBig(a.block_number);
+  const bb = toBig(b.block_number);
+
+  if (ab !== null && bb !== null) {
+    if (ab !== bb) return ab > bb ? -1 : 1;
+    const al = toBig(a.log_index);
+    const bl = toBig(b.log_index);
+    if (al !== null && bl !== null && al !== bl) return bl > al ? 1 : -1;
+    const ai = toBig(a.id);
+    const bi = toBig(b.id);
+    if (ai !== null && bi !== null && ai !== bi) return bi > ai ? 1 : -1;
+    return 0;
+  }
+
+  const at = a.timestamp ? new Date(a.timestamp).getTime() : NaN;
+  const bt = b.timestamp ? new Date(b.timestamp).getTime() : NaN;
+  if (!Number.isNaN(at) && !Number.isNaN(bt) && at !== bt) return bt - at;
+
+  const ai = toBig(a.id);
+  const bi = toBig(b.id);
+  if (ai !== null && bi !== null && ai !== bi) return bi > ai ? 1 : -1;
+  return 0;
 }
 
 /** Sort key for a table column, monotonic with compareTradesAsc — block

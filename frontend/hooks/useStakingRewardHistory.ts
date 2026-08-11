@@ -28,7 +28,9 @@ export function useStakingRewardHistory(launchId: number | undefined, tokenDecim
         .select("weth_amount, token_to_rewards, timestamp")
         .eq("launch_id", launchId as number)
         .gte("timestamp", since)
-        .order("timestamp", { ascending: true });
+        // Oldest first in true chain order — see lib/chainOrder.ts.
+        .order("block_number", { ascending: true })
+        .order("log_index", { ascending: true });
       if (error) throw error;
       if (!data || data.length === 0) return null;
 

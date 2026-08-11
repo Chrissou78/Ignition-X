@@ -8,7 +8,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { CopyIconButton } from "@/components/CopyableAddress";
-import { tradeOrderValue } from "@/lib/tradeOrder";
+import { tradeOrderValue } from "@/lib/chainOrder";
 
 // Implied per-token price at the moment of this trade — derived from the
 // row's own amounts (ethAmount / tokenAmount), not a separate fetch. Burns
@@ -42,7 +42,7 @@ function sortValue(t: TradeRow, key: SortKey): string | number {
     case "price": return tradePriceEth(t) ?? -1;
     case "ethAmount": return t.ethAmount ?? -1;
     // Block number + log index, not the timestamp — two trades one block
-    // apart routinely share a timestamp. See lib/tradeOrder.ts.
+    // apart routinely share a timestamp. See lib/chainOrder.ts.
     case "timestamp": return tradeOrderValue(t);
   }
 }

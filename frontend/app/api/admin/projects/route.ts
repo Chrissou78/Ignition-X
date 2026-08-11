@@ -19,7 +19,9 @@ export async function POST(req: NextRequest) {
     .select(
       "id, token_address, position_id, pool_address, name, symbol, timestamp, chains(slug, name), fee_locker_positions(staking_pool_address), rugged_launches(reason, flagged_by, flagged_at), hidden_launches(hidden_by, hidden_at)"
     )
-    .order("timestamp", { ascending: false })
+    // Chain order, matching the public launches list — see lib/chainOrder.ts.
+    .order("block_number", { ascending: false })
+    .order("id", { ascending: false })
     .limit(500);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

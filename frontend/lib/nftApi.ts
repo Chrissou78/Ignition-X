@@ -56,7 +56,10 @@ export async function getNftCollections(chain: ChainUiConfig, limit = 100): Prom
     .from("nft_collections")
     .select("*, nft_collection_metadata (banner_url, website_url, twitter_url, discord_url, telegram_url, extra_socials)")
     .eq("chain_id", chainId)
-    .order("timestamp", { ascending: false })
+    // Chain order — nft_collections is one row per creation transaction, so
+    // the row id breaks a same-block tie. See lib/chainOrder.ts.
+    .order("block_number", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
 
   if (error) throw error;
@@ -142,6 +145,9 @@ export interface NftListingRow {
   seller: string;
   price: string;
   timestamp: string;
+  // Chain ordering key — see lib/chainOrder.ts. nft_listings has no
+  // log_index (one row per listing transaction), so `id` is the tiebreaker.
+  block_number: string;
 }
 
 export interface MarketplaceListingRow {
@@ -151,6 +157,10 @@ export interface MarketplaceListingRow {
   seller: string;
   price: string;
   timestamp: string;
+  // Chain ordering key — the marketplace page's "newest" sort runs
+  // client-side over these rows, so it needs this, not the timestamp.
+  // See lib/chainOrder.ts.
+  block_number: string;
   nft_collections: { collection_address: string; name: string; symbol: string; cover_image_url: string | null } | null;
 }
 
@@ -162,10 +172,13 @@ export async function getAllActiveListings(chain: ChainUiConfig, limit = 200): P
 
   const { data, error } = await supabase
     .from("nft_listings")
-    .select("id, listing_id, token_id, seller, price, timestamp, nft_collections!inner (collection_address, name, symbol, cover_image_url)")
+    .select("id, listing_id, token_id, seller, price, timestamp, block_number, nft_collections!inner (collection_address, name, symbol, cover_image_url)")
     .eq("chain_id", chainId)
     .eq("active", true)
-    .order("timestamp", { ascending: false })
+    // See lib/chainOrder.ts — block_number is also selected so the
+    // marketplace page's client-side "newest" sort can use it.
+    .order("block_number", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
 
   if (error) throw error;
@@ -175,7 +188,7 @@ export async function getAllActiveListings(chain: ChainUiConfig, limit = 200): P
 export async function getActiveListingsForCollection(collectionId: number): Promise<NftListingRow[]> {
   const { data, error } = await supabase
     .from("nft_listings")
-    .select("id, listing_id, token_id, seller, price, timestamp")
+    .select("id, listing_id, token_id, seller, price, timestamp, block_number")
     .eq("collection_id", collectionId)
     .eq("active", true)
     .order("price", { ascending: true });
@@ -188,15 +201,22 @@ export interface NftTransferRow {
   to_address: string;
   tx_hash: string;
   timestamp: string;
+  // Chain ordering key — see lib/chainOrder.ts.
+  block_number: string;
+  log_index: string;
 }
 
 export async function getNftTransferHistory(collectionId: number, tokenId: string): Promise<NftTransferRow[]> {
   const { data, error } = await supabase
     .from("nft_transfers")
-    .select("from_address, to_address, tx_hash, timestamp")
+    .select("from_address, to_address, tx_hash, timestamp, block_number, log_index")
     .eq("collection_id", collectionId)
     .eq("token_id", tokenId)
-    .order("timestamp", { ascending: false });
+    // A token's transfer history is exactly the case where two events can
+    // share a block — a mint and an immediate transfer, or a marketplace
+    // sale's two legs. See lib/chainOrder.ts.
+    .order("block_number", { ascending: false })
+    .order("log_index", { ascending: false });
   if (error) throw error;
   return data ?? [];
 }

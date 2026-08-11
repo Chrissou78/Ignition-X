@@ -13,6 +13,7 @@ import { KingOfTheHood, KingOfTheHoodSkeleton } from "@/components/KingOfTheHood
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
 import { RewardsGrid } from "@/components/RewardsGrid";
+import { compareChainRowsDesc } from "@/lib/chainOrder";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
@@ -131,7 +132,8 @@ export default function ChainListingPage() {
     } else if (filter !== "trending") {
       list = [...list].sort((a, b) => {
         if (sort === "mc") return (b.marketCapUsd ?? 0) - (a.marketCapUsd ?? 0);
-        if (sort === "age") return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+        // Chain order, not timestamp order — see lib/chainOrder.ts.
+        if (sort === "age") return compareChainRowsDesc(a, b);
         if (sort === "bonding") return b.bondingPct - a.bondingPct;
         if (sort === "change") return (b.change24h ?? -Infinity) - (a.change24h ?? -Infinity);
         return 0;

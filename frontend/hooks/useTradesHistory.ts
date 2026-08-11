@@ -3,7 +3,7 @@ import { useEffect, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatEther } from "viem";
 import { supabase } from "@/lib/supabase";
-import { compareTradesDesc } from "@/lib/tradeOrder";
+import { compareTradesDesc } from "@/lib/chainOrder";
 
 export type TradeType = "buy" | "sell" | "burn";
 
@@ -17,7 +17,7 @@ export interface TradeRow {
   timestamp: string;
   // The chain's own ordering key. `timestamp` is a BLOCK timestamp — whole
   // seconds, and this chain mines several blocks per second — so it cannot
-  // order trades on its own. See lib/tradeOrder.ts.
+  // order trades on its own. See lib/chainOrder.ts.
   blockNumber: string | null;
   logIndex: number | null;
 }
@@ -73,7 +73,7 @@ function mapBurnRow(b: BurnDbRow): TradeRow {
 }
 
 // Newest first by (block number, log index) — NOT by timestamp, which ties
-// constantly at this chain's block rate. See lib/tradeOrder.ts for the
+// constantly at this chain's block rate. See lib/chainOrder.ts for the
 // measurements behind that.
 function sortByTimeDesc(rows: TradeRow[]): TradeRow[] {
   return [...rows].sort(compareTradesDesc);

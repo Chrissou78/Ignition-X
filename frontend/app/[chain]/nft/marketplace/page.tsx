@@ -12,6 +12,7 @@ import { getChainConfig } from "@/config/chains";
 import { getAllActiveListings } from "@/lib/nftApi";
 import { nftCollectionHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
+import { compareChainRowsDesc } from "@/lib/chainOrder";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { AdminGate } from "@/components/AdminGate";
@@ -37,7 +38,8 @@ export default function NFTMarketplacePage() {
     const rows = [...listings];
     if (sort === "price-asc") rows.sort((a, b) => (BigInt(a.price) < BigInt(b.price) ? -1 : 1));
     else if (sort === "price-desc") rows.sort((a, b) => (BigInt(a.price) > BigInt(b.price) ? -1 : 1));
-    else rows.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    // Chain order, not timestamp order — see lib/chainOrder.ts.
+    else rows.sort(compareChainRowsDesc);
     return rows;
   }, [listings, sort]);
 
