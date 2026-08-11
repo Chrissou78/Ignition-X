@@ -55,6 +55,16 @@ export default function CreateNFTCollectionPage() {
   const [twitter, setTwitter] = useState("");
   const [discord, setDiscord] = useState("");
 
+  // Per-token artwork. Until now baseURI was hardcoded to "" here, so
+  // tokenURI came back as a bare "0.json" — a relative URI with no host —
+  // and per-token art never resolved for ANY collection made in this form.
+  // Two ways in: upload the images and we build + pin the metadata folder,
+  // or paste a baseURI you already pinned yourself.
+  const [artMode, setArtMode] = useState<"upload" | "cid">("upload");
+  const [artFiles, setArtFiles] = useState<File[]>([]);
+  const [manualBaseUri, setManualBaseUri] = useState("");
+  const [uploadedBaseUri, setUploadedBaseUri] = useState<string | null>(null);
+
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
@@ -169,11 +179,43 @@ export default function CreateNFTCollectionPage() {
       setIsPreparing(false);
     }
 
+    // Resolve the metadata directory BEFORE the tx — baseURI is part of the
+    // on-chain CollectionInfo struct, same as the cover image above.
+    let baseURI = "";
+    if (artMode === "cid") {
+      baseURI = manualBaseUri.trim();
+    } else if (artFiles.length > 0) {
+      // Reuse a previous successful upload rather than re-pinning (and
+      // re-paying for) the same files if an earlier attempt failed at the
+      // transaction step rather than the upload step.
+      if (uploadedBaseUri) {
+        baseURI = uploadedBaseUri;
+      } else {
+        setIsPreparing(true);
+        try {
+          const fd = new FormData();
+          for (const f of artFiles) fd.append("files", f);
+          fd.append("name", name.trim());
+          fd.append("description", description.trim());
+          const res = await fetch("/api/nft/upload-collection", { method: "POST", body: fd });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error ?? "Artwork upload failed");
+          baseURI = data.baseURI as string;
+          setUploadedBaseUri(baseURI);
+        } catch (e: any) {
+          setIsPreparing(false);
+          setPrepError(e?.message ?? "Artwork upload failed — please retry before creating.");
+          return;
+        }
+        setIsPreparing(false);
+      }
+    }
+
     // Field order MUST exactly match NFTLauncherTypes.CollectionInfo as
     // declared in LaunchNFT.sol.
     const info = {
       deployer: sender,
-      baseURI: "",
+      baseURI,
       coverImage: coverUrl,
       description: description.trim(),
       royaltyBps: BigInt(royaltyBps),
@@ -236,6 +278,88 @@ export default function CreateNFTCollectionPage() {
 
           <ImagePicker label="Cover art (square)" file={coverFile} onChange={setCoverFile} aspect="w-24 h-24 rounded-lg mx-auto" aspectRatio={1} ratioLabel="1:1 (square)" />
           <ImagePicker label="Banner (wide, optional)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-24 rounded-lg" aspectRatio={3} ratioLabel="3:1 (wide)" />
+
+          {/* Per-token artwork — distinct from the cover/banner above, which
+              are collection branding. This is what each individual NFT
+              actually looks like. */}
+          <div className="border-t border-line pt-4 space-y-3">
+            <div>
+              <label className="text-sm text-muted block mb-1">NFT artwork</label>
+              <p className="text-xs text-muted">
+                The image for each individual NFT — separate from the cover art above. Upload them in mint order:
+                the first image becomes #0, the second #1, and so on.
+              </p>
+            </div>
+
+            <div className="flex gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setArtMode("upload")}
+                className={`px-2.5 py-1 rounded-full border ${artMode === "upload" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+              >
+                Upload images
+              </button>
+              <button
+                type="button"
+                onClick={() => setArtMode("cid")}
+                className={`px-2.5 py-1 rounded-full border ${artMode === "cid" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+              >
+                I already have a CID
+              </button>
+            </div>
+
+            {artMode === "upload" ? (
+              <>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  onChange={(e) => {
+                    setArtFiles(Array.from(e.target.files ?? []));
+                    // Any change to the file set invalidates a previous pin.
+                    setUploadedBaseUri(null);
+                  }}
+                  className="w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border file:border-line file:bg-transparent file:text-cream file:text-xs"
+                />
+                {artFiles.length > 0 && (
+                  <p className="text-xs text-muted">
+                    <span className="text-cream">{artFiles.length}</span> image{artFiles.length === 1 ? "" : "s"} selected
+                    {maxSupplyNum > 0 && artFiles.length !== maxSupplyNum && (
+                      <span className="text-amber-400">
+                        {" "}— max supply is {maxSupplyNum}, so{" "}
+                        {artFiles.length < maxSupplyNum
+                          ? `mints past #${artFiles.length - 1} would have no artwork.`
+                          : `images past #${maxSupplyNum - 1} can never be minted.`}
+                      </span>
+                    )}
+                    {uploadedBaseUri && <span className="text-green-lite"> — uploaded ✓</span>}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted">
+                  We pin the images and generate the matching metadata for you. Up to 200 images here — for a bigger
+                  set, pin the folder yourself and use the CID option.
+                </p>
+              </>
+            ) : (
+              <>
+                <input
+                  value={manualBaseUri}
+                  onChange={(e) => setManualBaseUri(e.target.value)}
+                  placeholder="ipfs://<cid>/"
+                  className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                />
+                <p className="text-[11px] text-muted">
+                  Must be a folder containing <span className="font-mono">0.json</span>,{" "}
+                  <span className="font-mono">1.json</span>… — each with its own <span className="font-mono">image</span>{" "}
+                  field. Include the trailing slash.
+                </p>
+              </>
+            )}
+            <p className="text-[11px] text-muted">
+              Not sure yet? You can leave this empty and set it later from the collection page — useful for a delayed
+              reveal, and the only way to fix a wrong CID.
+            </p>
+          </div>
 
           <div>
             <label className="text-xs text-muted block mb-1">Description</label>
