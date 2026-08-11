@@ -6,6 +6,11 @@ const { loadFixture } = networkHelpers;
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
+// LaunchNFT.MintMode
+const ORDERED = 0;
+const RANDOM = 1;
+const PREMINT = 2;
+
 function emptyInfo(overrides: Partial<{ baseURI: string; coverImage: string; description: string; royaltyBps: number }> = {}) {
   return {
     deployer: ZERO_ADDRESS, // overwritten by the factory
@@ -31,16 +36,17 @@ async function deployFixture() {
 async function createCollection(
   factory: any,
   creator: any,
-  overrides: Partial<{ maxSupply: number; mintPrice: bigint; maxPerWallet: number; royaltyBps: number }> = {}
+  overrides: Partial<{ maxSupply: number; mintPrice: bigint; maxPerWallet: number; royaltyBps: number; mintMode: number; name: string }> = {}
 ) {
   const maxSupply = overrides.maxSupply ?? 10;
   const mintPrice = overrides.mintPrice ?? ethers.parseEther("0.01");
   const maxPerWallet = overrides.maxPerWallet ?? 0;
   const info = emptyInfo({ royaltyBps: overrides.royaltyBps });
+  const name = overrides.name ?? "Test Collection";
 
   const tx = await factory
     .connect(creator)
-    .createCollection("Test Collection", "TEST", maxSupply, mintPrice, maxPerWallet, info);
+    .createCollection(name, "TEST", maxSupply, mintPrice, maxPerWallet, info, overrides.mintMode ?? ORDERED);
   const receipt = await tx.wait();
 
   const event = receipt!.logs
@@ -63,7 +69,7 @@ describe("LaunchNFT", function () {
     it("reverts if initialize() is called directly on the implementation contract", async function () {
       const { implementation, creator } = await loadFixture(deployFixture);
       await expect(
-        implementation.initialize("X", "X", 10, 0, 0, emptyInfo())
+        implementation.initialize("X", "X", 10, 0, 0, emptyInfo(), ORDERED)
       ).to.be.revertedWithCustomError(implementation, "InvalidInitialization");
     });
 
@@ -71,7 +77,7 @@ describe("LaunchNFT", function () {
       const { factory, creator } = await loadFixture(deployFixture);
       const { collection } = await createCollection(factory, creator);
       await expect(
-        collection.initialize("X", "X", 10, 0, 0, emptyInfo())
+        collection.initialize("X", "X", 10, 0, 0, emptyInfo(), ORDERED)
       ).to.be.revertedWithCustomError(collection, "InvalidInitialization");
     });
   });
@@ -193,6 +199,108 @@ describe("LaunchNFT", function () {
       expect(await collection.supportsInterface("0x2a55205a")).to.equal(true);
     });
   });
+
+  describe("mint modes", function () {
+    it("Ordered hands out ids 0,1,2… in mint order", async function () {
+      const { factory, creator, buyer } = await loadFixture(deployFixture);
+      const { collection, mintPrice } = await createCollection(factory, creator, { maxSupply: 4, mintMode: ORDERED });
+      await collection.connect(buyer).mint(3, { value: mintPrice * 3n });
+      expect(await collection.ownerOf(0)).to.equal(buyer.address);
+      expect(await collection.ownerOf(1)).to.equal(buyer.address);
+      expect(await collection.ownerOf(2)).to.equal(buyer.address);
+      await expect(collection.ownerOf(3)).to.be.revertedWithCustomError(collection, "ERC721NonexistentToken");
+    });
+
+    it("Random hands out every id in range exactly once, never duplicating or exceeding maxSupply", async function () {
+      const { factory, creator, buyer } = await loadFixture(deployFixture);
+      const maxSupply = 12;
+      const { collection, mintPrice } = await createCollection(factory, creator, { maxSupply, mintMode: RANDOM });
+
+      // Mint the whole supply in several transactions, so the lazy id pool is
+      // exercised across separate calls (each with a different prevrandao) and
+      // not just within one loop.
+      for (let i = 0; i < 4; i++) {
+        await collection.connect(buyer).mint(3, { value: mintPrice * 3n });
+      }
+      expect(await collection.totalMinted()).to.equal(maxSupply);
+
+      // Every id 0..maxSupply-1 must exist exactly once. ownerOf reverting on
+      // ANY of them would mean the pool handed the same id out twice (leaving
+      // another one unminted) — the failure mode a naive swap-remove has.
+      const owners: string[] = [];
+      for (let id = 0; id < maxSupply; id++) {
+        owners.push(await collection.ownerOf(id));
+      }
+      expect(owners.every((o) => o === buyer.address)).to.equal(true);
+      expect(await collection.balanceOf(buyer.address)).to.equal(maxSupply);
+
+      // Sold out afterwards, same as Ordered.
+      await expect(
+        collection.connect(buyer).mint(1, { value: mintPrice })
+      ).to.be.revertedWithCustomError(collection, "SoldOut");
+    });
+
+    it("Random actually shuffles — a full-supply draw is not the ordered sequence", async function () {
+      const { factory, creator, buyer } = await loadFixture(deployFixture);
+      // 25 ids: the odds of a genuine shuffle coming out perfectly ordered are
+      // 1/25! — so if this ever fails, the pool isn't shuffling at all.
+      const { collection, mintPrice } = await createCollection(factory, creator, { maxSupply: 25, mintMode: RANDOM });
+      const ids: bigint[] = [];
+      for (let i = 0; i < 25; i++) {
+        const rc = await (await collection.connect(buyer).mint(1, { value: mintPrice })).wait();
+        const ev = rc!.logs
+          .map((l: any) => { try { return collection.interface.parseLog(l); } catch { return null; } })
+          .find((e: any) => e?.name === "Minted");
+        ids.push(ev!.args.tokenId as bigint);
+      }
+      const ordered = ids.every((id, i) => id === BigInt(i));
+      expect(ordered).to.equal(false);
+    });
+
+    it("Premint blocks the public mint entirely", async function () {
+      const { factory, creator, buyer } = await loadFixture(deployFixture);
+      const { collection, mintPrice } = await createCollection(factory, creator, { maxSupply: 5, mintMode: PREMINT });
+      await expect(
+        collection.connect(buyer).mint(1, { value: mintPrice })
+      ).to.be.revertedWithCustomError(collection, "MintNotPublic");
+    });
+
+    it("Premint mints free, sequentially, to the creator only — across multiple batches", async function () {
+      const { factory, creator, buyer } = await loadFixture(deployFixture);
+      const { collection } = await createCollection(factory, creator, { maxSupply: 5, mintMode: PREMINT });
+
+      await expect(collection.connect(buyer).premint(1)).to.be.revertedWithCustomError(collection, "NotDeployer");
+
+      await collection.connect(creator).premint(2);
+      await collection.connect(creator).premint(3);
+      expect(await collection.totalMinted()).to.equal(5);
+      expect(await collection.balanceOf(creator.address)).to.equal(5);
+      for (let id = 0; id < 5; id++) {
+        expect(await collection.ownerOf(id)).to.equal(creator.address);
+      }
+      await expect(collection.connect(creator).premint(1)).to.be.revertedWithCustomError(collection, "SoldOut");
+    });
+
+    it("premint is rejected on a non-Premint collection", async function () {
+      const { factory, creator } = await loadFixture(deployFixture);
+      const { collection } = await createCollection(factory, creator, { mintMode: ORDERED });
+      await expect(collection.connect(creator).premint(1)).to.be.revertedWithCustomError(collection, "PremintOnly");
+    });
+
+    it("records the mode on-chain and reports it in CollectionMintMode", async function () {
+      const { factory, creator } = await loadFixture(deployFixture);
+      const tx = await factory
+        .connect(creator)
+        .createCollection("Modes", "MODE", 10, 0, 0, emptyInfo(), RANDOM);
+      const rc = await tx.wait();
+      const ev = rc!.logs
+        .map((l: any) => { try { return factory.interface.parseLog(l); } catch { return null; } })
+        .find((e: any) => e?.name === "CollectionMintMode");
+      expect(ev!.args.mintMode).to.equal(RANDOM);
+      const collection = await ethers.getContractAt("LaunchNFT", ev!.args.collection as string);
+      expect(await collection.mintMode()).to.equal(RANDOM);
+    });
+  });
 });
 
 describe("LaunchNFTFactory", function () {
@@ -200,30 +308,30 @@ describe("LaunchNFTFactory", function () {
     it("rejects a royalty above MAX_ROYALTY_BPS", async function () {
       const { factory, creator } = await loadFixture(deployFixture);
       await expect(
-        factory.connect(creator).createCollection("X", "X", 10, 0, 0, emptyInfo({ royaltyBps: 1001 }))
+        factory.connect(creator).createCollection("X", "X", 10, 0, 0, emptyInfo({ royaltyBps: 1001 }), ORDERED)
       ).to.be.revertedWithCustomError(factory, "RoyaltyTooHigh");
     });
 
     it("rejects a duplicate name+symbol combination", async function () {
       const { factory, creator, other } = await loadFixture(deployFixture);
-      await factory.connect(creator).createCollection("Same", "SYM", 10, 0, 0, emptyInfo());
+      await factory.connect(creator).createCollection("Same", "SYM", 10, 0, 0, emptyInfo(), ORDERED);
       await expect(
-        factory.connect(other).createCollection("Same", "SYM", 10, 0, 0, emptyInfo())
+        factory.connect(other).createCollection("Same", "SYM", 10, 0, 0, emptyInfo(), ORDERED)
       ).to.be.revertedWithCustomError(factory, "NameTaken");
     });
 
     it("enforces the launch cooldown per wallet", async function () {
       const { factory, creator } = await loadFixture(deployFixture);
-      await factory.connect(creator).createCollection("A", "A", 10, 0, 0, emptyInfo());
+      await factory.connect(creator).createCollection("A", "A", 10, 0, 0, emptyInfo(), ORDERED);
       await expect(
-        factory.connect(creator).createCollection("B", "B", 10, 0, 0, emptyInfo())
+        factory.connect(creator).createCollection("B", "B", 10, 0, 0, emptyInfo(), ORDERED)
       ).to.be.revertedWithCustomError(factory, "CooldownActive");
     });
 
     it("predicts the same address createCollection later deploys to", async function () {
       const { factory, creator } = await loadFixture(deployFixture);
       const predicted = await factory.predictCollectionAddress(creator.address, "Pred", "PRD");
-      const tx = await factory.connect(creator).createCollection("Pred", "PRD", 10, 0, 0, emptyInfo());
+      const tx = await factory.connect(creator).createCollection("Pred", "PRD", 10, 0, 0, emptyInfo(), ORDERED);
       const receipt = await tx.wait();
       const event = receipt!.logs
         .map((log: any) => {
@@ -245,7 +353,7 @@ describe("LaunchNFTFactory", function () {
       await factory.connect(admin).setCollectionCreationFee(fee);
 
       const recipientBefore = await ethers.provider.getBalance(platformRecipient.address);
-      await factory.connect(creator).createCollection("Fee", "FEE", 10, 0, 0, emptyInfo(), { value: fee });
+      await factory.connect(creator).createCollection("Fee", "FEE", 10, 0, 0, emptyInfo(), ORDERED, { value: fee });
 
       expect(await ethers.provider.getBalance(platformRecipient.address)).to.equal(recipientBefore + fee);
       expect(await ethers.provider.getBalance(await factory.getAddress())).to.equal(0);
@@ -258,7 +366,7 @@ describe("LaunchNFTFactory", function () {
       await factory.connect(admin).setCollectionCreationFee(fee);
 
       const recipientBefore = await ethers.provider.getBalance(platformRecipient.address);
-      await factory.connect(creator).createCollection("Over", "OVR", 10, 0, 0, emptyInfo(), { value: overpay });
+      await factory.connect(creator).createCollection("Over", "OVR", 10, 0, 0, emptyInfo(), ORDERED, { value: overpay });
 
       expect(await ethers.provider.getBalance(platformRecipient.address)).to.equal(recipientBefore + overpay);
       expect(await ethers.provider.getBalance(await factory.getAddress())).to.equal(0);
@@ -298,8 +406,8 @@ describe("LaunchNFTFactory — name/symbol uniqueness key", function () {
     const { factory, creator, other } = await loadFixture(deployFixture);
     // Under abi.encodePacked these two hash identically ("ab"+"c" == "a"+"bc");
     // both must be independently creatable.
-    await factory.connect(creator).createCollection("ab", "c", 10, 0, 0, emptyInfo());
-    await factory.connect(other).createCollection("a", "bc", 10, 0, 0, emptyInfo());
+    await factory.connect(creator).createCollection("ab", "c", 10, 0, 0, emptyInfo(), ORDERED);
+    await factory.connect(other).createCollection("a", "bc", 10, 0, 0, emptyInfo(), ORDERED);
   });
 });
 

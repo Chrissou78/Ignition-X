@@ -13,7 +13,7 @@ export declare namespace NFTLauncherTypes {
     }
 
   export interface LaunchNFTInterface extends Interface {
-    getFunction(nameOrSignature: "approve" | "balanceOf" | "burn" | "deployer" | "factory" | "freezeMetadata" | "getApproved" | "getCollectionInfo" | "initialize" | "isApprovedForAll" | "maxPerWallet" | "maxSupply" | "metadataFrozen" | "mint" | "mintPrice" | "mintedBy" | "name" | "ownerOf" | "royaltyInfo" | "safeTransferFrom(address,address,uint256)" | "safeTransferFrom(address,address,uint256,bytes)" | "setApprovalForAll" | "setBaseURI" | "supportsInterface" | "symbol" | "tokenURI" | "totalMinted" | "transferFrom"): FunctionFragment;
+    getFunction(nameOrSignature: "approve" | "balanceOf" | "burn" | "deployer" | "factory" | "freezeMetadata" | "getApproved" | "getCollectionInfo" | "initialize" | "isApprovedForAll" | "maxPerWallet" | "maxSupply" | "metadataFrozen" | "mint" | "mintMode" | "mintPrice" | "mintedBy" | "name" | "ownerOf" | "premint" | "royaltyInfo" | "safeTransferFrom(address,address,uint256)" | "safeTransferFrom(address,address,uint256,bytes)" | "setApprovalForAll" | "setBaseURI" | "supportsInterface" | "symbol" | "tokenURI" | "totalMinted" | "transferFrom"): FunctionFragment;
 
     getEvent(nameOrSignatureOrTopic: "Approval" | "ApprovalForAll" | "BaseURIUpdated" | "Initialized" | "MetadataFrozen" | "Minted" | "Transfer"): EventFragment;
 
@@ -25,16 +25,18 @@ encodeFunctionData(functionFragment: 'factory', values?: undefined): string;
 encodeFunctionData(functionFragment: 'freezeMetadata', values?: undefined): string;
 encodeFunctionData(functionFragment: 'getApproved', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'getCollectionInfo', values?: undefined): string;
-encodeFunctionData(functionFragment: 'initialize', values: [string, string, BigNumberish, BigNumberish, BigNumberish, NFTLauncherTypes.CollectionInfoStruct]): string;
+encodeFunctionData(functionFragment: 'initialize', values: [string, string, BigNumberish, BigNumberish, BigNumberish, NFTLauncherTypes.CollectionInfoStruct, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'isApprovedForAll', values: [AddressLike, AddressLike]): string;
 encodeFunctionData(functionFragment: 'maxPerWallet', values?: undefined): string;
 encodeFunctionData(functionFragment: 'maxSupply', values?: undefined): string;
 encodeFunctionData(functionFragment: 'metadataFrozen', values?: undefined): string;
 encodeFunctionData(functionFragment: 'mint', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'mintMode', values?: undefined): string;
 encodeFunctionData(functionFragment: 'mintPrice', values?: undefined): string;
 encodeFunctionData(functionFragment: 'mintedBy', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'name', values?: undefined): string;
 encodeFunctionData(functionFragment: 'ownerOf', values: [BigNumberish]): string;
+encodeFunctionData(functionFragment: 'premint', values: [BigNumberish]): string;
 encodeFunctionData(functionFragment: 'royaltyInfo', values: [BigNumberish, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'safeTransferFrom(address,address,uint256)', values: [AddressLike, AddressLike, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'safeTransferFrom(address,address,uint256,bytes)', values: [AddressLike, AddressLike, BigNumberish, BytesLike]): string;
@@ -60,10 +62,12 @@ decodeFunctionResult(functionFragment: 'maxPerWallet', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'maxSupply', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'metadataFrozen', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'mint', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'mintMode', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'mintPrice', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'mintedBy', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'name', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'ownerOf', data: BytesLike): Result;
+decodeFunctionResult(functionFragment: 'premint', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'royaltyInfo', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'safeTransferFrom(address,address,uint256)', data: BytesLike): Result;
 decodeFunctionResult(functionFragment: 'safeTransferFrom(address,address,uint256,bytes)', data: BytesLike): Result;
@@ -260,7 +264,7 @@ decodeFunctionResult(functionFragment: 'transferFrom', data: BytesLike): Result;
 
     
     initialize: TypedContractMethod<
-      [name_: string, symbol_: string, maxSupply_: BigNumberish, mintPrice_: BigNumberish, maxPerWallet_: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, ],
+      [name_: string, symbol_: string, maxSupply_: BigNumberish, mintPrice_: BigNumberish, maxPerWallet_: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, mintMode_: BigNumberish, ],
       [void],
       'nonpayable'
     >
@@ -307,6 +311,14 @@ decodeFunctionResult(functionFragment: 'transferFrom', data: BytesLike): Result;
     
 
     
+    mintMode: TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >
+    
+
+    
     mintPrice: TypedContractMethod<
       [],
       [bigint],
@@ -335,6 +347,14 @@ decodeFunctionResult(functionFragment: 'transferFrom', data: BytesLike): Result;
       [tokenId: BigNumberish, ],
       [string],
       'view'
+    >
+    
+
+    
+    premint: TypedContractMethod<
+      [quantity: BigNumberish, ],
+      [void],
+      'nonpayable'
     >
     
 
@@ -462,7 +482,7 @@ getFunction(nameOrSignature: 'getCollectionInfo'): TypedContractMethod<
       'view'
     >;
 getFunction(nameOrSignature: 'initialize'): TypedContractMethod<
-      [name_: string, symbol_: string, maxSupply_: BigNumberish, mintPrice_: BigNumberish, maxPerWallet_: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, ],
+      [name_: string, symbol_: string, maxSupply_: BigNumberish, mintPrice_: BigNumberish, maxPerWallet_: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, mintMode_: BigNumberish, ],
       [void],
       'nonpayable'
     >;
@@ -491,6 +511,11 @@ getFunction(nameOrSignature: 'mint'): TypedContractMethod<
       [void],
       'payable'
     >;
+getFunction(nameOrSignature: 'mintMode'): TypedContractMethod<
+      [],
+      [bigint],
+      'view'
+    >;
 getFunction(nameOrSignature: 'mintPrice'): TypedContractMethod<
       [],
       [bigint],
@@ -510,6 +535,11 @@ getFunction(nameOrSignature: 'ownerOf'): TypedContractMethod<
       [tokenId: BigNumberish, ],
       [string],
       'view'
+    >;
+getFunction(nameOrSignature: 'premint'): TypedContractMethod<
+      [quantity: BigNumberish, ],
+      [void],
+      'nonpayable'
     >;
 getFunction(nameOrSignature: 'royaltyInfo'): TypedContractMethod<
       [arg0: BigNumberish, salePrice: BigNumberish, ],

@@ -40,6 +40,9 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
         uint256 maxSupply,
         uint256 mintPrice
     );
+    // Separate from CollectionLaunched so the existing event's signature (and
+    // therefore every indexer already decoding it) stays untouched.
+    event CollectionMintMode(address indexed collection, uint8 mintMode);
     event MintProceedsForwarded(address indexed collection, address indexed to, uint256 amount);
     event PlatformMintFeeForwarded(address indexed collection, uint256 amount);
     event CreationFeeForwarded(address indexed payer, uint256 amount);
@@ -66,7 +69,8 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
         uint256 maxSupply,
         uint256 mintPrice,
         uint256 maxPerWallet,
-        NFTLauncherTypes.CollectionInfo calldata info
+        NFTLauncherTypes.CollectionInfo calldata info,
+        LaunchNFT.MintMode mintMode
     ) external payable nonReentrant returns (address collection) {
         _enforceAntiSpam(name, symbol);
         if (msg.value < collectionCreationFee) revert InsufficientValue();
@@ -95,10 +99,11 @@ contract LaunchNFTFactory is Ownable2Step, ReentrancyGuard {
         // collision risk this salt needs to guard against either.
         bytes32 salt = _salt(msg.sender, name, symbol);
         collection = nftImplementation.cloneDeterministic(salt);
-        LaunchNFT(collection).initialize(name, symbol, maxSupply, mintPrice, maxPerWallet, safeInfo);
+        LaunchNFT(collection).initialize(name, symbol, maxSupply, mintPrice, maxPerWallet, safeInfo, mintMode);
 
         collectionMintProceedsRecipient[collection] = msg.sender;
         emit CollectionLaunched(collection, msg.sender, name, symbol, maxSupply, mintPrice);
+        emit CollectionMintMode(collection, uint8(mintMode));
     }
 
     /// @notice Called by a LaunchNFT clone's mint() to forward ETH — takes

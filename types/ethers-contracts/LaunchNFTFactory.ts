@@ -15,13 +15,13 @@ export declare namespace NFTLauncherTypes {
   export interface LaunchNFTFactoryInterface extends Interface {
     getFunction(nameOrSignature: "MAX_ROYALTY_BPS" | "acceptOwnership" | "collectionCreationFee" | "collectionMintProceedsRecipient" | "createCollection" | "lastLaunchAt" | "launchCooldown" | "minWalletBalance" | "nameTaken" | "nftImplementation" | "owner" | "pendingOwner" | "platformMintFeeBps" | "platformRecipient" | "predictCollectionAddress" | "receiveMintProceeds" | "renounceOwnership" | "setCollectionCreationFee" | "setLaunchCooldown" | "setMinWalletBalance" | "setPlatformMintFeeBps" | "setPlatformRecipient" | "transferOwnership"): FunctionFragment;
 
-    getEvent(nameOrSignatureOrTopic: "CollectionLaunched" | "CreationFeeForwarded" | "MintProceedsForwarded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "PlatformMintFeeForwarded"): EventFragment;
+    getEvent(nameOrSignatureOrTopic: "CollectionLaunched" | "CollectionMintMode" | "CreationFeeForwarded" | "MintProceedsForwarded" | "OwnershipTransferStarted" | "OwnershipTransferred" | "PlatformMintFeeForwarded"): EventFragment;
 
     encodeFunctionData(functionFragment: 'MAX_ROYALTY_BPS', values?: undefined): string;
 encodeFunctionData(functionFragment: 'acceptOwnership', values?: undefined): string;
 encodeFunctionData(functionFragment: 'collectionCreationFee', values?: undefined): string;
 encodeFunctionData(functionFragment: 'collectionMintProceedsRecipient', values: [AddressLike]): string;
-encodeFunctionData(functionFragment: 'createCollection', values: [string, string, BigNumberish, BigNumberish, BigNumberish, NFTLauncherTypes.CollectionInfoStruct]): string;
+encodeFunctionData(functionFragment: 'createCollection', values: [string, string, BigNumberish, BigNumberish, BigNumberish, NFTLauncherTypes.CollectionInfoStruct, BigNumberish]): string;
 encodeFunctionData(functionFragment: 'lastLaunchAt', values: [AddressLike]): string;
 encodeFunctionData(functionFragment: 'launchCooldown', values?: undefined): string;
 encodeFunctionData(functionFragment: 'minWalletBalance', values?: undefined): string;
@@ -71,6 +71,18 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
       export type InputTuple = [collection: AddressLike, creator: AddressLike, name: string, symbol: string, maxSupply: BigNumberish, mintPrice: BigNumberish];
       export type OutputTuple = [collection: string, creator: string, name: string, symbol: string, maxSupply: bigint, mintPrice: bigint];
       export interface OutputObject {collection: string, creator: string, name: string, symbol: string, maxSupply: bigint, mintPrice: bigint };
+      export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
+      export type Filter = TypedDeferredTopicFilter<Event>
+      export type Log = TypedEventLog<Event>
+      export type LogDescription = TypedLogDescription<Event>
+    }
+
+  
+
+    export namespace CollectionMintModeEvent {
+      export type InputTuple = [collection: AddressLike, mintMode: BigNumberish];
+      export type OutputTuple = [collection: string, mintMode: bigint];
+      export interface OutputObject {collection: string, mintMode: bigint };
       export type Event = TypedContractEvent<InputTuple, OutputTuple, OutputObject>
       export type Filter = TypedDeferredTopicFilter<Event>
       export type Log = TypedEventLog<Event>
@@ -206,7 +218,7 @@ decodeFunctionResult(functionFragment: 'transferOwnership', data: BytesLike): Re
 
     
     createCollection: TypedContractMethod<
-      [name: string, symbol: string, maxSupply: BigNumberish, mintPrice: BigNumberish, maxPerWallet: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, ],
+      [name: string, symbol: string, maxSupply: BigNumberish, mintPrice: BigNumberish, maxPerWallet: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, mintMode: BigNumberish, ],
       [string],
       'payable'
     >
@@ -380,7 +392,7 @@ getFunction(nameOrSignature: 'collectionMintProceedsRecipient'): TypedContractMe
       'view'
     >;
 getFunction(nameOrSignature: 'createCollection'): TypedContractMethod<
-      [name: string, symbol: string, maxSupply: BigNumberish, mintPrice: BigNumberish, maxPerWallet: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, ],
+      [name: string, symbol: string, maxSupply: BigNumberish, mintPrice: BigNumberish, maxPerWallet: BigNumberish, info: NFTLauncherTypes.CollectionInfoStruct, mintMode: BigNumberish, ],
       [string],
       'payable'
     >;
@@ -476,6 +488,7 @@ getFunction(nameOrSignature: 'transferOwnership'): TypedContractMethod<
     >;
 
     getEvent(key: 'CollectionLaunched'): TypedContractEvent<CollectionLaunchedEvent.InputTuple, CollectionLaunchedEvent.OutputTuple, CollectionLaunchedEvent.OutputObject>;
+getEvent(key: 'CollectionMintMode'): TypedContractEvent<CollectionMintModeEvent.InputTuple, CollectionMintModeEvent.OutputTuple, CollectionMintModeEvent.OutputObject>;
 getEvent(key: 'CreationFeeForwarded'): TypedContractEvent<CreationFeeForwardedEvent.InputTuple, CreationFeeForwardedEvent.OutputTuple, CreationFeeForwardedEvent.OutputObject>;
 getEvent(key: 'MintProceedsForwarded'): TypedContractEvent<MintProceedsForwardedEvent.InputTuple, MintProceedsForwardedEvent.OutputTuple, MintProceedsForwardedEvent.OutputObject>;
 getEvent(key: 'OwnershipTransferStarted'): TypedContractEvent<OwnershipTransferStartedEvent.InputTuple, OwnershipTransferStartedEvent.OutputTuple, OwnershipTransferStartedEvent.OutputObject>;
@@ -486,6 +499,10 @@ getEvent(key: 'PlatformMintFeeForwarded'): TypedContractEvent<PlatformMintFeeFor
       
       'CollectionLaunched(address,address,string,string,uint256,uint256)': TypedContractEvent<CollectionLaunchedEvent.InputTuple, CollectionLaunchedEvent.OutputTuple, CollectionLaunchedEvent.OutputObject>;
       CollectionLaunched: TypedContractEvent<CollectionLaunchedEvent.InputTuple, CollectionLaunchedEvent.OutputTuple, CollectionLaunchedEvent.OutputObject>;
+    
+
+      'CollectionMintMode(address,uint8)': TypedContractEvent<CollectionMintModeEvent.InputTuple, CollectionMintModeEvent.OutputTuple, CollectionMintModeEvent.OutputObject>;
+      CollectionMintMode: TypedContractEvent<CollectionMintModeEvent.InputTuple, CollectionMintModeEvent.OutputTuple, CollectionMintModeEvent.OutputObject>;
     
 
       'CreationFeeForwarded(address,uint256)': TypedContractEvent<CreationFeeForwardedEvent.InputTuple, CreationFeeForwardedEvent.OutputTuple, CreationFeeForwardedEvent.OutputObject>;

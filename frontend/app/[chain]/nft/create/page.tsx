@@ -11,7 +11,7 @@ import { useParams } from "next/navigation";
 import { formatEther, parseEther, decodeEventLog } from "viem";
 import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
-import { launchNFTFactoryAbi } from "@/config/abis";
+import { launchNFTFactoryAbi, MINT_MODES } from "@/config/abis";
 import { uploadTokenMedia } from "@/lib/api";
 import { saveNftCollectionMetadata } from "@/lib/nftApi";
 import { supabase } from "@/lib/supabase";
@@ -65,10 +65,25 @@ export default function CreateNFTCollectionPage() {
   // and per-token art never resolved for ANY collection made in this form.
   // Two ways in: upload the images and we build + pin the metadata folder,
   // or paste a baseURI you already pinned yourself.
-  const [artMode, setArtMode] = useState<"upload" | "cid">("upload");
+  // Three ways in: upload the images and we build + pin the metadata folder,
+  // point at an images folder you already pinned (we still build the
+  // metadata), or paste a finished metadata baseURI and we pin nothing.
+  const [artMode, setArtMode] = useState<"upload" | "images-link" | "cid">("upload");
   const [artFiles, setArtFiles] = useState<File[]>([]);
+  const [imagesLink, setImagesLink] = useState("");
+  const [imagesExt, setImagesExt] = useState("png");
   const [manualBaseUri, setManualBaseUri] = useState("");
   const [uploadedBaseUri, setUploadedBaseUri] = useState<string | null>(null);
+
+  // Optional: the creator's own per-token metadata (names, descriptions,
+  // traits). Without it we generate "<Collection> #<id>" documents from the
+  // fields above; with it, their values win and only `image` is rewritten to
+  // whatever we actually pinned.
+  const [metadataFiles, setMetadataFiles] = useState<File[]>([]);
+
+  // How token ids are handed out — see MINT_MODES / LaunchNFT.MintMode.
+  const [mintMode, setMintMode] = useState<number>(0);
+  const isPremint = mintMode === 2;
 
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [isPreparing, setIsPreparing] = useState(false);
@@ -190,7 +205,7 @@ export default function CreateNFTCollectionPage() {
     let baseURI = "";
     if (artMode === "cid") {
       baseURI = manualBaseUri.trim();
-    } else if (artFiles.length > 0) {
+    } else if (artFiles.length > 0 || (artMode === "images-link" && imagesLink.trim()) || metadataFiles.length > 0) {
       // Reuse a previous successful upload rather than re-pinning (and
       // re-paying for) the same files if an earlier attempt failed at the
       // transaction step rather than the upload step.
@@ -200,7 +215,15 @@ export default function CreateNFTCollectionPage() {
         setIsPreparing(true);
         try {
           const fd = new FormData();
-          for (const f of artFiles) fd.append("files", f);
+          if (artMode === "upload") for (const f of artFiles) fd.append("files", f);
+          for (const f of metadataFiles) fd.append("metadata", f);
+          if (artMode === "images-link") {
+            fd.append("imagesBaseUri", imagesLink.trim());
+            fd.append("imagesExt", imagesExt.trim());
+            // With no files and no metadata to count, the supply is the only
+            // thing that says how many <id>.json documents to generate.
+            fd.append("count", String(maxSupplyNum));
+          }
           fd.append("name", name.trim());
           fd.append("description", description.trim());
           const res = await fetch("/api/nft/upload-collection", { method: "POST", body: fd });
@@ -232,7 +255,7 @@ export default function CreateNFTCollectionPage() {
         address: chainConfig.nftFactoryAddress,
         abi: launchNFTFactoryAbi,
         functionName: "createCollection",
-        args: [name.trim(), symbol.trim(), BigInt(maxSupplyNum), mintPriceWei, BigInt(maxPerWalletNum), info],
+        args: [name.trim(), symbol.trim(), BigInt(maxSupplyNum), isPremint ? 0n : mintPriceWei, isPremint ? 0n : BigInt(maxPerWalletNum), info, mintMode],
         value: creationFee,
         chainId: chainConfig.chainId,
       });
@@ -307,6 +330,13 @@ export default function CreateNFTCollectionPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setArtMode("images-link")}
+                className={`px-2.5 py-1 rounded-full border ${artMode === "images-link" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+              >
+                Link to images
+              </button>
+              <button
+                type="button"
                 onClick={() => setArtMode("cid")}
                 className={`px-2.5 py-1 rounded-full border ${artMode === "cid" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
               >
@@ -346,6 +376,32 @@ export default function CreateNFTCollectionPage() {
                   set, pin the folder yourself and use the CID option.
                 </p>
               </>
+            ) : artMode === "images-link" ? (
+              <>
+                <div className="flex gap-2">
+                  <input
+                    value={imagesLink}
+                    onChange={(e) => { setImagesLink(e.target.value); setUploadedBaseUri(null); }}
+                    placeholder="ipfs://<images cid>/"
+                    className="flex-1 min-w-0 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                  />
+                  <select
+                    value={imagesExt}
+                    onChange={(e) => { setImagesExt(e.target.value); setUploadedBaseUri(null); }}
+                    className="bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                  >
+                    {["png", "jpg", "jpeg", "webp", "gif"].map((ext) => (
+                      <option key={ext} value={ext} className="bg-black">.{ext}</option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-[11px] text-muted">
+                  Your images stay where they are — we only build and pin the metadata folder that points at them, so
+                  each NFT gets <span className="font-mono">{"<link>/<id>."}{imagesExt}</span>. The folder must hold{" "}
+                  <span className="font-mono">0.{imagesExt}</span>, <span className="font-mono">1.{imagesExt}</span>… up
+                  to <span className="font-mono">{Math.max(0, maxSupplyNum - 1)}.{imagesExt}</span>.
+                </p>
+              </>
             ) : (
               <>
                 <input
@@ -365,11 +421,70 @@ export default function CreateNFTCollectionPage() {
               Not sure yet? You can leave this empty and set it later from the collection page — useful for a delayed
               reveal, and the only way to fix a wrong CID.
             </p>
+
+            {/* Metadata import — only meaningful when we're the ones building
+                the metadata folder; the CID path already has finished JSON. */}
+            {artMode !== "cid" && (
+              <div className="border-t border-line/60 pt-3 space-y-2">
+                <label className="text-xs text-muted block">Metadata JSON (optional)</label>
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  multiple
+                  onChange={(e) => {
+                    setMetadataFiles(Array.from(e.target.files ?? []));
+                    setUploadedBaseUri(null);
+                  }}
+                  className="w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border file:border-line file:bg-transparent file:text-cream file:text-xs"
+                />
+                {metadataFiles.length > 0 && (
+                  <p className="text-xs text-muted">
+                    <span className="text-cream">{metadataFiles.length}</span> file
+                    {metadataFiles.length === 1 ? "" : "s"} selected
+                    {artMode === "upload" && artFiles.length > 0 && metadataFiles.length > 1 && metadataFiles.length !== artFiles.length && (
+                      <span className="text-amber-400"> — must match your {artFiles.length} images one-to-one</span>
+                    )}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted">
+                  Either one file holding an array in mint order, or one{" "}
+                  <span className="font-mono">0.json</span>, <span className="font-mono">1.json</span>… per token.
+                  Names, descriptions and <span className="font-mono">attributes</span> (traits) are kept; each{" "}
+                  <span className="font-mono">image</span> is rewritten to the artwork above. Leave empty and we
+                  generate plain <span className="font-mono">{name.trim() || "Collection"} #0</span>-style metadata.
+                </p>
+              </div>
+            )}
           </div>
 
           <div>
             <label className="text-xs text-muted block mb-1">Description</label>
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
+          </div>
+
+          {/* Mint method — changes what the buyer flow even is, so it sits
+              above the price fields it can make irrelevant. */}
+          <div className="border-t border-line pt-4 space-y-2">
+            <label className="text-sm text-muted block">Mint method</label>
+            <div className="space-y-2">
+              {MINT_MODES.map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setMintMode(m.value)}
+                  className={`w-full text-left rounded border px-3 py-2 ${mintMode === m.value ? "border-green bg-green/10" : "border-line"}`}
+                >
+                  <div className={`text-sm font-semibold ${mintMode === m.value ? "text-green" : "text-cream"}`}>{m.label}</div>
+                  <div className="text-[11px] text-muted mt-0.5">{m.blurb}</div>
+                </button>
+              ))}
+            </div>
+            {isPremint && (
+              <p className="text-[11px] text-amber-400">
+                After creating, mint the supply to yourself from the collection page (in batches for a large supply),
+                then list what you want to sell on the marketplace. Mint price and per-wallet cap don&rsquo;t apply.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -379,11 +494,11 @@ export default function CreateNFTCollectionPage() {
             </div>
             <div>
               <label className="text-xs text-muted block mb-1">Mint price (ETH)</label>
-              <input type="text" inputMode="decimal" value={mintPriceEth} onChange={(e) => setMintPriceEth(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
+              <input type="text" inputMode="decimal" value={isPremint ? "" : mintPriceEth} disabled={isPremint} placeholder={isPremint ? "n/a — no public mint" : undefined} onChange={(e) => setMintPriceEth(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono disabled:opacity-40" />
             </div>
             <div>
               <label className="text-xs text-muted block mb-1">Max per wallet (0 = unlimited)</label>
-              <input type="text" inputMode="numeric" value={maxPerWallet} onChange={(e) => setMaxPerWallet(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono" />
+              <input type="text" inputMode="numeric" value={isPremint ? "" : maxPerWallet} disabled={isPremint} placeholder={isPremint ? "n/a — no public mint" : undefined} onChange={(e) => setMaxPerWallet(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono disabled:opacity-40" />
             </div>
             <div>
               <label className="text-xs text-muted block mb-1">Resale royalty % (max 10%)</label>

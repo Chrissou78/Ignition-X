@@ -64,6 +64,12 @@ export default function NFTCollectionPage() {
     address: collectionAddress, abi: launchNFTAbi, functionName: "mintedBy",
     args: sender ? [sender] : undefined, chainId: chainConfig.chainId, query: { enabled: !!sender },
   });
+  // Collections deployed before mint modes existed have no mintMode() at all,
+  // so this read reverts for them — undefined therefore has to mean Ordered,
+  // which is exactly how those collections behave.
+  const { data: onChainMintMode } = useReadContract({
+    address: collectionAddress, abi: launchNFTAbi, functionName: "mintMode", chainId: chainConfig.chainId,
+  });
 
   const maxSupply = (onChainMaxSupply as bigint | undefined) ?? (collection ? BigInt(collection.max_supply) : 0n);
   const mintPrice = (onChainMintPrice as bigint | undefined) ?? (collection ? BigInt(collection.mint_price) : 0n);
@@ -71,6 +77,10 @@ export default function NFTCollectionPage() {
   const minted = (totalMinted as bigint | undefined) ?? 0n;
   const soldOut = maxSupply > 0n && minted >= maxSupply;
   const walletCapReached = maxPerWallet > 0n && (mintedByWallet as bigint | undefined ?? 0n) >= maxPerWallet;
+  const mintMode = Number((onChainMintMode as number | undefined) ?? 0);
+  const isRandomMint = mintMode === 1;
+  const isPremint = mintMode === 2;
+  const isCreator = Boolean(sender && collection?.creator && sender.toLowerCase() === collection.creator.toLowerCase());
 
   const [quantity, setQuantity] = useState(1);
   const { writeContractAsync, isPending: isMinting } = useWriteContract();
@@ -86,6 +96,18 @@ export default function NFTCollectionPage() {
     setMintHash(undefined);
   }, [mintReceipt.data]);
 
+  // Random-mode mints cost a variable amount of gas — the id draw writes a
+  // pool slot that may or may not have been written before, a ~17k swing per
+  // token (83.4k vs 100.5k measured), and which slot it hits depends on
+  // block.prevrandao. So an estimate taken now can be too low for the block
+  // the tx actually lands in: the first live test run died out of gas on its
+  // 5th mint that way. Sending a worst-case limit instead of an estimate is
+  // the fix; unused gas is refunded, so an over-estimate costs the buyer
+  // nothing beyond a scarier "max fee" in their wallet.
+  function randomMintGas(qty: number): bigint {
+    return 60_000n + BigInt(qty) * 120_000n;
+  }
+
   async function handleMint() {
     if (!collectionAddress || !chainConfig) return;
     setMintError(null);
@@ -97,12 +119,38 @@ export default function NFTCollectionPage() {
         args: [BigInt(quantity)],
         value: mintPrice * BigInt(quantity),
         chainId: chainConfig.chainId,
+        ...(isRandomMint ? { gas: randomMintGas(quantity) } : {}),
       });
       setMintHash(hash);
     } catch (err: any) {
       setMintError(err?.shortMessage ?? "Mint failed");
     }
   }
+
+  // Premint mode's creator-only, free path. Deliberately a separate handler
+  // rather than a flag on handleMint: it's a different contract function with
+  // no msg.value, and mixing the two risks sending ETH into a free mint.
+  async function handlePremint() {
+    if (!collectionAddress || !chainConfig) return;
+    setMintError(null);
+    try {
+      const hash = await writeContractAsync({
+        address: collectionAddress,
+        abi: launchNFTAbi,
+        functionName: "premint",
+        args: [BigInt(quantity)],
+        chainId: chainConfig.chainId,
+      });
+      setMintHash(hash);
+    } catch (err: any) {
+      setMintError(err?.shortMessage ?? "Premint failed");
+    }
+  }
+
+  // A large supply won't fit one transaction's gas budget, so premint is
+  // called in batches — this is the biggest batch we suggest per tx.
+  const PREMINT_BATCH = 25;
+  const remainingToPremint = maxSupply > minted ? Number(maxSupply - minted) : 0;
 
   const bannerUrl = collection?.nft_collection_metadata?.banner_url;
 
@@ -156,7 +204,7 @@ export default function NFTCollectionPage() {
                 <Panel className="sm:col-span-2">
                   <div className="grid grid-cols-3 gap-3 text-xs mb-3">
                     <Stat label="Minted" value={`${minted.toString()} / ${maxSupply.toString()}`} />
-                    <Stat label="Mint price" value={`${formatEther(mintPrice)} ETH`} />
+                    <Stat label={isPremint ? "Mint" : "Mint price"} value={isPremint ? "Premint" : `${formatEther(mintPrice)} ETH`} />
                     <Stat label="Royalty" value={`${(collection.royalty_bps / 100).toFixed(1)}%`} />
                   </div>
                   <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden mb-4">
@@ -167,23 +215,61 @@ export default function NFTCollectionPage() {
                   </div>
 
                   {soldOut ? (
-                    <p className="text-sm text-gold font-bold text-center py-2">Sold out</p>
+                    <p className="text-sm text-gold font-bold text-center py-2">
+                      {isPremint ? "Fully minted — browse the marketplace to buy" : "Sold out"}
+                    </p>
                   ) : !sender ? (
-                    <p className="text-sm text-muted text-center py-2">Connect your wallet to mint.</p>
+                    <p className="text-sm text-muted text-center py-2">
+                      {isPremint ? "This collection has no public mint." : "Connect your wallet to mint."}
+                    </p>
+                  ) : isPremint ? (
+                    isCreator ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="number"
+                            min={1}
+                            max={remainingToPremint}
+                            value={quantity}
+                            onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                            className="w-20 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                          />
+                          <Button onClick={handlePremint} disabled={isMinting || mintReceipt.isLoading}>
+                            {isMinting || mintReceipt.isLoading ? "Minting…" : `Mint ${quantity} to your wallet`}
+                          </Button>
+                        </div>
+                        <p className="text-[11px] text-muted">
+                          {remainingToPremint} left to mint — free, but each transaction costs gas, so mint in batches of
+                          about {PREMINT_BATCH}. List them on the marketplace when you&rsquo;re done.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted text-center py-2">
+                        No public mint for this collection — the whole supply is the creator&rsquo;s, sold on the
+                        marketplace.
+                      </p>
+                    )
                   ) : walletCapReached ? (
                     <p className="text-sm text-muted text-center py-2">You&rsquo;ve reached the per-wallet mint cap for this collection.</p>
                   ) : (
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="number"
-                        min={1}
-                        value={quantity}
-                        onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
-                        className="w-20 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
-                      />
-                      <Button onClick={handleMint} disabled={isMinting || mintReceipt.isLoading}>
-                        {isMinting || mintReceipt.isLoading ? "Minting…" : `Mint for ${formatEther(mintPrice * BigInt(quantity))} ETH`}
-                      </Button>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="number"
+                          min={1}
+                          value={quantity}
+                          onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                          className="w-20 bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                        />
+                        <Button onClick={handleMint} disabled={isMinting || mintReceipt.isLoading}>
+                          {isMinting || mintReceipt.isLoading ? "Minting…" : `Mint for ${formatEther(mintPrice * BigInt(quantity))} ETH`}
+                        </Button>
+                      </div>
+                      {isRandomMint && (
+                        <p className="text-[11px] text-muted">
+                          Random mint — you get whichever ids are still unclaimed, drawn on-chain, not the next in line.
+                        </p>
+                      )}
                     </div>
                   )}
                   {mintError && <p className="text-xs text-red-400 mt-2">{mintError}</p>}

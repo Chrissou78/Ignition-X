@@ -29,7 +29,7 @@ async function deployFixture() {
   const marketplace = await Marketplace.deploy(admin.address, platformRecipient.address);
 
   // 5% royalty to the creator on every collection used in these tests.
-  const tx = await nftFactory.connect(creator).createCollection("Royalty Test", "ROY", 10, 0, 0, emptyInfo(500));
+  const tx = await nftFactory.connect(creator).createCollection("Royalty Test", "ROY", 10, 0, 0, emptyInfo(500), 0);
   const receipt = await tx.wait();
   const event = receipt!.logs
     .map((log: any) => {

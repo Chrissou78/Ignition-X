@@ -85,8 +85,11 @@ export const chains: ChainConfig[] = [
     startBlock: 92309000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
     // Phase 2 NFT launchpad — deployed via ignition/modules/DeployNFT.ts,
     // testnet only for now (mainnet not deployed yet).
-    // V2 — see frontend/config/chains.ts's comment on the same fields.
-    nftFactoryAddress: "0x6E121546D99ECcC619D7263874f87f6414035edB",
+    // V4 (mint modes) — see frontend/config/chains.ts's comment on the same
+    // fields for the superseded factory addresses. Only CollectionLaunched is
+    // read from the factory itself, so collections created by an older factory
+    // keep being indexed from their own contract addresses.
+    nftFactoryAddress: "0x4179c6EF51D38D5Da90027Fb256eC22F68841147",
     nftMarketplaceAddress: "0xA6CF790F29Ab9eE8dFb852C1e882Fc2ee33704dc",
     nftRevenueDistributorAddress: "0x253E6C31c93Fb5Fa2C58B4680be03af5B50bF501",
     // Phase 3 Music RWA — deployed via ignition/modules/DeployMusicRWA.ts.

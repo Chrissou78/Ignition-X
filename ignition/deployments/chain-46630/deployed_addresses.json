@@ -22,5 +22,9 @@
   "HoodXchangeNFTUpgradeV2#NFTMarketplace": "0xA6CF790F29Ab9eE8dFb852C1e882Fc2ee33704dc",
   "HoodXchangeNFTRevenueDistributorDeploy#NFTRevenueDistributor": "0x253E6C31c93Fb5Fa2C58B4680be03af5B50bF501",
   "TokenLockerUpgradeV4#TokenLocker": "0x7113FEb02445C09ec532A5638c6A08D0c16A0cA9",
-  "TokenLockerUpgradeV5#TokenLocker": "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9"
+  "TokenLockerUpgradeV5#TokenLocker": "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9",
+  "HoodXchangeNFTUpgradeV3#LaunchNFT": "0x555451a85C24AB6C1d232888827c2D59F1a36256",
+  "HoodXchangeNFTUpgradeV3#LaunchNFTFactory": "0xF37f0955743E130a838CAb093bA64B5BEA7A3893",
+  "HoodXchangeNFTUpgradeV4#LaunchNFT": "0x9a041467Cc2d6788130E4B6ed6533ab3df4f5209",
+  "HoodXchangeNFTUpgradeV4#LaunchNFTFactory": "0x4179c6EF51D38D5Da90027Fb256eC22F68841147"
 }

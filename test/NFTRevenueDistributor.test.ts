@@ -29,7 +29,7 @@ async function deployFixture() {
   const distributor = await Distributor.deploy(admin.address, platformRecipient.address);
 
   // A 3-token collection: A holds tokenId 0, B holds 1, C holds 2.
-  const tx = await nftFactory.connect(creator).createCollection("Reward Test", "RWD", 10, 0, 0, emptyInfo());
+  const tx = await nftFactory.connect(creator).createCollection("Reward Test", "RWD", 10, 0, 0, emptyInfo(), 0);
   const receipt = await tx.wait();
   const event = receipt!.logs
     .map((log: any) => {
@@ -252,7 +252,7 @@ describe("NFTRevenueDistributor — tokenId bounds (CRITICAL regression)", funct
     const tx = await nftFactory.connect(creator).createCollection("Bound", "BND", 100, 0, 0, {
       deployer: "0x0000000000000000000000000000000000000000",
       baseURI: "ipfs://c/", coverImage: "ipfs://x.png", description: "d", royaltyBps: 0,
-    });
+    }, 0);
     const rc = await tx.wait();
     const ev = rc!.logs.map((l: any) => { try { return nftFactory.interface.parseLog(l); } catch { return null; } })
       .find((e: any) => e?.name === "CollectionLaunched");

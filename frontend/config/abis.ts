@@ -318,6 +318,11 @@ export const launchNFTAbi = [
   { type: "function", name: "maxPerWallet", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "totalMinted", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "mintedBy", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ type: "uint256" }] },
+  // Mint mode: 0 = Ordered, 1 = Random, 2 = Premint (see MINT_MODES below).
+  { type: "function", name: "mintMode", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
+  // Premint mode only, creator-only, free — call repeatedly in batches until
+  // totalMinted reaches maxSupply (a large supply won't fit one tx's gas).
+  { type: "function", name: "premint", stateMutability: "nonpayable", inputs: [{ name: "quantity", type: "uint256" }], outputs: [] },
   // Creator-only metadata controls — delayed reveal / wrong-CID recovery,
   // then a one-way lock. See contracts/LaunchNFT.sol.
   { type: "function", name: "setBaseURI", stateMutability: "nonpayable", inputs: [{ name: "newBaseURI", type: "string" }], outputs: [] },
@@ -340,11 +345,39 @@ export const launchNFTAbi = [
   { type: "error", name: "WalletCapReached", inputs: [] },
   { type: "error", name: "IncorrectPayment", inputs: [] },
   { type: "error", name: "ZeroQuantity", inputs: [] },
+  { type: "error", name: "MintNotPublic", inputs: [] },
+  { type: "error", name: "PremintOnly", inputs: [] },
 ] as const;
+
+/// LaunchNFT.MintMode — keep the numbering in lockstep with the enum in
+/// contracts/LaunchNFT.sol; the contract stores the raw uint8.
+export const MINT_MODES = [
+  {
+    value: 0,
+    key: "ordered",
+    label: "Ordered minting",
+    blurb: "Token ids are handed out 0, 1, 2… in mint order. Simplest, fully predictable.",
+  },
+  {
+    value: 1,
+    key: "random",
+    label: "Random minting",
+    blurb: "Each mint draws an unclaimed id at random, so buyers can't cherry-pick rare ids by timing.",
+  },
+  {
+    value: 2,
+    key: "premint",
+    label: "Premint (no mint page)",
+    blurb: "You mint the whole supply to your own wallet up front and sell it on the marketplace. No public mint.",
+  },
+] as const;
+
+export type MintModeValue = (typeof MINT_MODES)[number]["value"];
 
 export const launchNFTFactoryAbi = [
   { type: "function", name: "createCollection", stateMutability: "payable", inputs: [{ name: "name", type: "string" }, { name: "symbol", type: "string" }, { name: "maxSupply", type: "uint256" }, { name: "mintPrice", type: "uint256" }, { name: "maxPerWallet", type: "uint256" },
-    { name: "info", type: "tuple", components: [{ name: "deployer", type: "address" }, { name: "baseURI", type: "string" }, { name: "coverImage", type: "string" }, { name: "description", type: "string" }, { name: "royaltyBps", type: "uint96" }] }], outputs: [{ name: "collection", type: "address" }] },
+    { name: "info", type: "tuple", components: [{ name: "deployer", type: "address" }, { name: "baseURI", type: "string" }, { name: "coverImage", type: "string" }, { name: "description", type: "string" }, { name: "royaltyBps", type: "uint96" }] },
+    { name: "mintMode", type: "uint8" }], outputs: [{ name: "collection", type: "address" }] },
   { type: "function", name: "predictCollectionAddress", stateMutability: "view", inputs: [{ name: "creator", type: "address" }, { name: "name", type: "string" }, { name: "symbol", type: "string" }], outputs: [{ type: "address" }] },
   { type: "function", name: "collectionCreationFee", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "launchCooldown", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
@@ -360,6 +393,7 @@ export const launchNFTFactoryAbi = [
   { type: "error", name: "RoyaltyTooHigh", inputs: [] },
   { type: "error", name: "CooldownActive", inputs: [{ name: "availableAt", type: "uint256" }] },
   { type: "error", name: "InsufficientWalletBalance", inputs: [] },
+  { type: "event", name: "CollectionMintMode", inputs: [{ name: "collection", type: "address", indexed: true }, { name: "mintMode", type: "uint8", indexed: false }], anonymous: false },
   { type: "error", name: "NameTaken", inputs: [] },
 ] as const;
 

@@ -127,16 +127,18 @@ export const chains: ChainUiConfig[] = [
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
     isTestnet: true,
-    // V2 (security/functional audit fixes — see contracts/LaunchNFTFactory.sol
-    // and NFTMarketplace.sol's own comments on createCollection's fee
-    // forwarding, receiveMintProceeds' registration check, and
-    // cancelListing's current-owner allowance). Deployed via
-    // ignition/modules/DeployNFTV2.ts. V1
-    // (factory 0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D, marketplace
-    // 0x8b3F89570ea5C735B3b1D8B55EBcf38CbcD12161) is superseded — never
-    // createCollection/list/buy against either again. The LaunchNFT clone
-    // implementation itself is untouched and still the same address.
-    nftFactoryAddress: "0x6E121546D99ECcC619D7263874f87f6414035edB",
+    // V4 (mint modes: Ordered / Random / Premint). Deployed via
+    // ignition/modules/DeployNFTV4.ts, together with a new LaunchNFT clone
+    // implementation (0x9a041467Cc2d6788130E4B6ed6533ab3df4f5209) — a
+    // factory hardcodes the implementation it clones, so the two always move
+    // together. Superseded factories, never createCollection against them
+    // again: V3 0xF37f0955743E130a838CAb093bA64B5BEA7A3893 (identical
+    // behaviour, abandoned only because a source-comment change moved its
+    // metadata hash), V2 0x6E121546D99ECcC619D7263874f87f6414035edB, V1
+    // 0x219ecc6D9Bd696233Cd6055D3Da6035Fc4DBbb7D. Collections already created
+    // by those keep working — a clone is bound to the implementation it was
+    // created against, so nothing already minted changes.
+    nftFactoryAddress: "0x4179c6EF51D38D5Da90027Fb256eC22F68841147",
     nftMarketplaceAddress: "0xA6CF790F29Ab9eE8dFb852C1e882Fc2ee33704dc",
     nftRevenueDistributorAddress: "0x253E6C31c93Fb5Fa2C58B4680be03af5B50bF501",
     // Music RWA (Phase 3). testnetMockUsdgAddress is a plain MockERC20
