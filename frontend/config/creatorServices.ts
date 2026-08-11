@@ -42,4 +42,12 @@ export const CREATOR_SERVICES: CreatorService[] = [
     price: "10% of deposit",
     fulfillment: { type: "link", label: "Connect @hoodxbumpsbot", href: "https://t.me/hoodxbumpsbot" },
   },
+  {
+    id: "whale-gated-group",
+    name: "Whale Gated Group Bot",
+    description:
+      "Follow your whales and keep your Telegram group gated to holders who actually meet your minimum — staking counts toward the balance, and members can register up to 5 wallets.",
+    price: "14 days free, then $10/month",
+    fulfillment: { type: "link", label: "Connect @HoodxWhalebot", href: "https://t.me/HoodxWhalebot" },
+  },
 ];
