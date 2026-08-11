@@ -60,6 +60,10 @@ export const chains: ChainConfig[] = [
     explorerUrl: "https://robinhoodchain.blockscout.com",
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
+    // NFT launchpad — see frontend/config/chains.ts's comment on these.
+    nftFactoryAddress: "0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4",
+    nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
+    nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
     // TokenLocker (lock.hoodxchange.com) V3 — see frontend/config/chains.ts's
     // comment on the same field. Mainnet's first and only deployment.
     tokenLockerAddress: "0xae41A663ccD54e9b021084e8f407787c2A127968",

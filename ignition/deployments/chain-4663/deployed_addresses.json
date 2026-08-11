@@ -7,5 +7,9 @@
   "StakingUpgrade#StakingPoolFactory": "0x06D226d33549894E09c3b8D0124f0B7f444eC93f",
   "StakingUpgrade#LaunchFactory": "0x540c33Ed3C0d24EE7E64c3f69562706aa99ABa95",
   "BondingCurveUpgrade#LaunchFactory": "0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A",
-  "TokenLockerUpgradeV3#TokenLocker": "0xae41A663ccD54e9b021084e8f407787c2A127968"
+  "TokenLockerUpgradeV3#TokenLocker": "0xae41A663ccD54e9b021084e8f407787c2A127968",
+  "HoodXchangeNFTDeploy#LaunchNFT": "0xdb4550D6301ca4717815464a1060560c0e7ee3cd",
+  "HoodXchangeNFTDeploy#NFTMarketplace": "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
+  "HoodXchangeNFTDeploy#LaunchNFTFactory": "0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4",
+  "HoodXchangeNFTRevenueDistributorDeploy#NFTRevenueDistributor": "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C"
 }

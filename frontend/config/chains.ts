@@ -88,6 +88,14 @@ export const chains: ChainUiConfig[] = [
     // useDexPaid's `enabled` check never fires and every token on this
     // chain reports as unpaid regardless of actual Dexscreener status.
     dexscreenerSlug: "robinhood",
+    // NFT launchpad + marketplace + holder rewards — mainnet's first
+    // deployment, carrying every audit fix made on testnet (V2 factory/
+    // marketplace hardening, LaunchNFT's setBaseURI/freezeMetadata, and
+    // NFTRevenueDistributor's tokenId bound). Fee recipient set in the
+    // constructor, so no post-deploy setter call was needed.
+    nftFactoryAddress: "0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4",
+    nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
+    nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
     // TokenLocker (lock.hoodxchange.com) V3 — deployed via
     // ignition/modules/DeployTokenLockerV3.ts. See the testnet entry
     // below for the audit-fix/version history; this is mainnet's first
