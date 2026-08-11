@@ -163,13 +163,6 @@ export function TradesTable({
     return copy;
   }, [trades, hideMicro, walletNeedle, sortKey, sortDir]);
 
-  if (isLoading) return <SkeletonRows rows={5} />;
-  if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
-
-  const hiddenCount = hideMicro
-    ? trades.length - trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD).length
-    : 0;
-
   // Per-wallet PnL, shown only while a wallet filter is active. Deliberately
   // computed off `sortedTrades` — the exact rows the table is showing — so
   // the numbers always reconcile with what's on screen, including the
@@ -193,6 +186,13 @@ export function TradesTable({
     if (buys === 0 && sells === 0) return null;
     return { ethIn, ethOut, net: ethOut - ethIn, buys, sells };
   }, [sortedTrades, walletNeedle]);
+
+  if (isLoading) return <SkeletonRows rows={5} />;
+  if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
+
+  const hiddenCount = hideMicro
+    ? trades.length - trades.filter((t) => t.ethAmount === null || t.ethAmount >= DUST_TRADE_ETH_THRESHOLD).length
+    : 0;
 
   const pageCount = Math.max(1, Math.ceil(sortedTrades.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
