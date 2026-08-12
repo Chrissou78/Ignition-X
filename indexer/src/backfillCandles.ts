@@ -25,11 +25,11 @@ interface CandleAccum {
 }
 
 async function fetchAllSwaps(launchId: number) {
-  const rows: { tick: number; amount0: string; amount1: string; timestamp: string; is_fee_liquidation: boolean }[] = [];
+  const rows: { tick: number; amount0: string; amount1: string; timestamp: string; is_fee_liquidation: boolean; tx_hash: string; log_index: number }[] = [];
   for (let offset = 0; ; offset += SWAP_PAGE_SIZE) {
     const { data, error } = await supabase
       .from("swaps")
-      .select("tick, amount0, amount1, timestamp, is_fee_liquidation")
+      .select("tick, amount0, amount1, timestamp, is_fee_liquidation, tx_hash, log_index")
       .eq("launch_id", launchId)
       .order("timestamp", { ascending: true })
       .range(offset, offset + SWAP_PAGE_SIZE - 1);
@@ -103,6 +103,18 @@ async function backfillLaunch(chainId: number, launchId: number, wethAddress: st
       if (error) throw error;
     }
   }
+  // Mark every swap folded in above as applied, so the live indexer's
+  // apply_swap_to_candles treats them as already counted and never re-adds
+  // them. Without this the repair would be undone by the next re-read of
+  // those blocks — see migrations/2026-08-13-candle-idempotency.sql.
+  const eventKeys = swaps.map((s) => ({ tx_hash: s.tx_hash, log_index: s.log_index }));
+  for (let i = 0; i < eventKeys.length; i += 500) {
+    const { error } = await supabase
+      .from("candle_swap_events")
+      .upsert(eventKeys.slice(i, i + 500), { onConflict: "tx_hash,log_index", ignoreDuplicates: true });
+    if (error) throw error;
+  }
+
   return rowCount;
 }
 

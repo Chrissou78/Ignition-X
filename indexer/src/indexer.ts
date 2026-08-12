@@ -370,6 +370,8 @@ async function indexChain(cfg: (typeof chains)[number]) {
           amount0: a0,
           amount1: a1,
           timestampMs: Number(block.timestamp) * 1000,
+          txHash: log.transactionHash!,
+          logIndex: log.logIndex!,
           isFeeLiquidation,
         });
 

@@ -50,26 +50,37 @@ export async function updateCandlesForSwap(
     amount1: bigint;
     timestampMs: number;
     isFeeLiquidation: boolean;
+    txHash: string;
+    logIndex: number;
   }
 ) {
-  const { chainId, launchId, projectTokenIsToken0, tick, amount0, amount1, timestampMs, isFeeLiquidation } = params;
+  const { chainId, launchId, projectTokenIsToken0, tick, amount0, amount1, timestampMs, isFeeLiquidation, txHash, logIndex } = params;
   const priceEthMcap = tickToPrice(tick, projectTokenIsToken0) * PROJECT_SUPPLY;
 
   const wethRaw = projectTokenIsToken0 ? amount1 : amount0;
   const wethVolume = isFeeLiquidation ? 0 : Number(wethRaw < 0n ? -wethRaw : wethRaw) / 1e18;
   const tradeCountDelta = isFeeLiquidation ? 0 : 1;
 
-  for (const interval of INTERVALS) {
-    const bucketStart = new Date(bucketStartMs(timestampMs, interval)).toISOString();
-    const { error } = await supabase.rpc("upsert_candle", {
-      p_chain_id: chainId,
-      p_launch_id: launchId,
-      p_interval: interval,
-      p_bucket_start: bucketStart,
-      p_price: priceEthMcap,
-      p_volume_weth: wethVolume,
-      p_trade_count_delta: tradeCountDelta,
-    });
-    if (error) console.error(`upsert_candle(${interval}) failed for launch ${launchId}:`, error);
-  }
+  // All six intervals in ONE call, keyed on the swap's (tx_hash, log_index).
+  // The indexer commits its block cursor only at the end of a pass, so any
+  // failure mid-pass makes the next pass re-read the same blocks — and the
+  // old per-interval upsert_candle was unconditionally additive, so every
+  // retry added this swap's volume again (measured at 4.19x on launch 17).
+  // See migrations/2026-08-13-candle-idempotency.sql.
+  const buckets = INTERVALS.map((interval) => ({
+    interval,
+    bucket_start: new Date(bucketStartMs(timestampMs, interval)).toISOString(),
+  }));
+
+  const { error } = await supabase.rpc("apply_swap_to_candles", {
+    p_chain_id: chainId,
+    p_launch_id: launchId,
+    p_price: priceEthMcap,
+    p_volume_weth: wethVolume,
+    p_trade_count_delta: tradeCountDelta,
+    p_tx_hash: txHash,
+    p_log_index: logIndex,
+    p_buckets: buckets,
+  });
+  if (error) console.error(`apply_swap_to_candles failed for launch ${launchId}:`, error);
 }
