@@ -1,7 +1,15 @@
 # StakingRewardInjector — permissionless bonus rewards for deployed staking pools
 
 **Date:** 2026-08-12
-**Status:** approved, ready for implementation planning
+**Status:** SUPERSEDED by `2026-08-12-staking-boost-distributor-design.md`
+
+> Not built. This design needed each pool's ownership moved off the
+> LaunchFactory, and the decision was to leave deployed pools untouched — the
+> boost distributor runs alongside the pool instead. Kept because the
+> investigation below is the record of *why* the direct paths are closed, and
+> because the `setStakingPoolFeeder` note is worth revisiting whenever
+> LaunchFactory is next redeployed: a future factory version could support
+> injection natively with no ownership transfer at all.
 
 ## Problem
 
