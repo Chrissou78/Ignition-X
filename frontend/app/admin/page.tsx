@@ -440,8 +440,28 @@ interface CrossChainWallet {
   usd: number | null;
   explorerUrl: string;
 }
+interface TokenHolding {
+  symbol: string;
+  name: string;
+  address: string;
+  balance: string;
+  usd: number | null;
+  explorerUrl: string | null;
+}
 interface FeeWalletsSnapshot {
-  robinhoodMultisig: { address: string; chain: string; balance: string | null; symbol: string; usd: number | null; explorerUrl: string | null };
+  robinhoodMultisig: {
+    address: string;
+    chain: string;
+    balance: string | null;
+    symbol: string;
+    usd: number | null;
+    explorerUrl: string | null;
+    // ERC-20 side: WETH is always present (a zero balance is itself the
+    // answer to "anything to sweep"), launched tokens only when non-zero.
+    weth: TokenHolding | null;
+    tokens: TokenHolding[];
+    tokensChecked: number;
+  };
   crossChain: {
     evm: { address: string; chains: EvmWalletBalance[] };
     solana: CrossChainWallet;
@@ -841,8 +861,38 @@ function EvmWalletRow({ w }: { w: EvmWalletBalance }) {
   );
 }
 
+function HoldingRow({ holding }: { holding: TokenHolding }) {
+  const amount = Number(holding.balance);
+  // Small balances would otherwise all render as "0.0000" and look identical.
+  const shown = amount > 0 && amount < 0.0001 ? amount.toExponential(2) : amount.toFixed(4);
+  return (
+    <div className="flex justify-between items-center text-sm gap-2">
+      <a
+        href={holding.explorerUrl ?? undefined}
+        target="_blank"
+        rel="noreferrer"
+        className="text-muted hover:text-green truncate"
+        title={`${holding.name} · ${holding.address}`}
+      >
+        {holding.symbol}
+      </a>
+      <span className="text-right whitespace-nowrap">
+        <span className="font-mono text-cream">{shown}</span>
+        {holding.usd !== null && <span className="text-muted ml-1.5 text-xs">({fmtUsd(holding.usd)})</span>}
+      </span>
+    </div>
+  );
+}
+
 function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapshot | null; loading: boolean; onRefresh: () => void }) {
   const multisigUsd = data ? fmtUsd(data.robinhoodMultisig.usd) : null;
+  // Native + WETH + every priced token, so the panel answers "how much is
+  // sitting in the fee wallet" in one number.
+  const multisigTotalUsd = data
+    ? [data.robinhoodMultisig.usd, data.robinhoodMultisig.weth?.usd ?? null, ...data.robinhoodMultisig.tokens.map((t) => t.usd)]
+        .filter((v): v is number => v !== null)
+        .reduce((sum, v) => sum + v, 0)
+    : null;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -868,6 +918,27 @@ function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapsho
                   </span>
                   {multisigUsd && <span className="text-muted ml-1.5 text-xs">({multisigUsd})</span>}
                 </span>
+              </div>
+
+              {/* ERC-20 holdings — the platform's fee cut arrives as WETH, and
+                  a launched token's own supply can land here too, so native
+                  ETH alone was never the full picture of this wallet. */}
+              <div className="mt-3 pt-3 border-t border-line space-y-1.5">
+                {data.robinhoodMultisig.weth && <HoldingRow holding={data.robinhoodMultisig.weth} />}
+                {data.robinhoodMultisig.tokens.map((t) => (
+                  <HoldingRow key={t.address} holding={t} />
+                ))}
+                {data.robinhoodMultisig.tokens.length === 0 && (
+                  <p className="text-[11px] text-muted">
+                    No launched-token balances (checked the {data.robinhoodMultisig.tokensChecked} most recent launches).
+                  </p>
+                )}
+                {multisigTotalUsd !== null && (
+                  <div className="flex justify-between items-center text-xs pt-1.5 border-t border-line/60">
+                    <span className="text-muted uppercase tracking-wide">Total</span>
+                    <span className="font-mono text-cream">{fmtUsd(multisigTotalUsd)}</span>
+                  </div>
+                )}
               </div>
             </>
           ) : (
