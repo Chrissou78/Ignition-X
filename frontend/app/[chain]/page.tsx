@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator, Image as ImageIcon } from "lucide-react";
+import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
@@ -12,6 +12,7 @@ import { Ticker } from "@/components/Ticker";
 import { KingOfTheHood, KingOfTheHoodSkeleton } from "@/components/KingOfTheHood";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
+import { FairLaunchBand } from "@/components/FairLaunchBand";
 import { RewardsGrid } from "@/components/RewardsGrid";
 import { compareChainRowsDesc } from "@/lib/chainOrder";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -65,7 +66,7 @@ const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [
 ];
 
 const HOW_STEPS = [
-  { n: "1", title: "Launch fair", desc: "Ship straight onto a real Uniswap V3 pool — no presale, no team bag, no snipe edge. Gas-only." },
+  { n: "1", title: "Launch fair", desc: "Ship straight onto a real Uniswap V3 pool — no presale, no team bag, and no snipe edge, because the chain has no mempool to snipe from. Gas-only." },
   { n: "2", title: "Liquidity locks forever", desc: "The LP mints straight to FeeLocker on block one. No withdraw, no transfer — un-ruggable, and you can prove it on-chain." },
   { n: "3", title: "Fees come home", desc: "Every trade's LP fees split between burning supply and paying the staking pool. Nobody's discretionary cut sits in the middle." },
 ];
@@ -210,6 +211,15 @@ export default function ChainListingPage() {
               <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
                 Launch. Trade. <span className="text-green">Hold.</span>
               </h1>
+            </Reveal>
+            {/* The one differentiator that isn't ours to build — it comes from
+                the chain underneath. Full explanation lives in FairLaunchBand
+                further down; this is the headline version. */}
+            <Reveal mode="mount" delayMs={220} className="mb-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-green/50 bg-green/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-green-lite">
+                <ShieldCheck size={13} />
+                No mempool · first come, first served — sniping &amp; sandwiching impossible
+              </span>
             </Reveal>
             <Reveal mode="mount" delayMs={260} className="text-white max-w-[50vw] mb-6 text-base">
               Fair Launch: Experience fair, liquidity-backed token launches with verified analytics,
@@ -441,6 +451,8 @@ export default function ChainListingPage() {
             </div>
           </div>
         </section>
+
+        <FairLaunchBand chain={chainConfig} />
 
         <FeeSplitBand chain={chainConfig} />
 
