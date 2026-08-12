@@ -11,6 +11,7 @@ import {
 } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { disperseAbi } from "@/config/abis";
+import { disperseProgress } from "@/lib/disperseProgress";
 import { erc20Abi } from "@/config/abis";
 import { claimDisperseFee } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -137,6 +138,29 @@ export default function DisperseTokensPage() {
   // batch has confirmed.
   const [batchIndex, setBatchIndex] = useState(0);
   const allBatchesSent = batches.length > 0 && batchIndex >= batches.length;
+
+  // Recipients in the batches already confirmed — the number the status line
+  // reports, and the one that made the loss visible: 30 of 36 sent.
+  const sentRecipients = useMemo(
+    () => batches.slice(0, batchIndex).reduce((sum, b) => sum + b.length, 0),
+    [batches, batchIndex]
+  );
+
+  const progress = disperseProgress({
+    batchIndex,
+    batchCount: batches.length,
+    sentRecipients,
+    totalRecipients: validRows.length,
+    isBusy: isPending || isConfirming,
+  });
+
+  // Editing the recipient list after a batch has gone out used to leave
+  // batchIndex pointing into the OLD batching, so the first batches of the new
+  // list would be skipped without a word — the same silent-partial-send
+  // failure this page was just fixed for. Any change to the list starts over.
+  useEffect(() => {
+    setBatchIndex(0);
+  }, [raw, mode, tokenAddress]);
 
   function sendBatch(index: number) {
     const batch = batches[index];
@@ -284,16 +308,21 @@ export default function DisperseTokensPage() {
             ) : (
               <Button
                 onClick={handleDisperse}
-                disabled={invalidCount > 0 || rows.length === 0 || isPending || isConfirming}
+                disabled={invalidCount > 0 || rows.length === 0 || isPending || isConfirming || allBatchesSent}
               >
-                {isPending || isConfirming
-                  ? batches.length > 1
-                    ? `Sending batch ${Math.min(batchIndex + 1, batches.length)} of ${batches.length}…`
-                    : "Sending…"
-                  : "Disperse"}
+                {progress.label}
               </Button>
             )}
           </div>
+
+          {/* The state that lost six recipients: a batch confirmed, more owed,
+              and nothing on screen saying so. An outstanding batch is now an
+              amber warning rather than silence. */}
+          {progress.status && (
+            <p className={`text-sm mt-2 ${progress.hasPendingBatch ? "text-amber-400" : "text-muted"}`}>
+              {progress.status}
+            </p>
+          )}
 
           {isSuccess && allBatchesSent && (
             <p className="text-green-400 text-sm mt-2">
