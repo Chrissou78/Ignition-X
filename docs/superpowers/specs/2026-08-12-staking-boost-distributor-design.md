@@ -40,14 +40,35 @@ admin (the account allowed to publish epoch roots).
 
 | Function | Access | Behaviour |
 |---|---|---|
-| `fund(token, amount)` | **anyone** | Pulls `amount` of any ERC-20, credits `unallocated[token]` by the **balance delta** actually received. |
+| `fund(token, amount)` | **anyone** | Pulls `amount` of any ERC-20, takes the platform fee off the **balance delta** actually received, forwards the fee, credits the rest to `unallocated[token]`. |
 | `publishEpoch(token, amount, root, startTime, endTime)` | owner | Moves `amount` from `unallocated[token]` into a new epoch, storing the root and window. Reverts if `unallocated` is short. |
 | `claim(epochId, amount, proof)` | anyone, for themselves | Verifies `keccak256(msg.sender, amount)` against the epoch root, marks claimed, transfers. |
 | `claimMany(epochIds[], amounts[], proofs[][])` | same | One transaction across several epochs. |
 | `reclaimExpired(epochId)` | owner | After `EXPIRY` (180 days), returns the epoch's unclaimed remainder to `unallocated[token]` for future epochs — it stays with stakers rather than going back to the platform. |
 
-Events: `Funded(token, funder, amount)`, `EpochPublished(epochId, token, amount, root, startTime, endTime)`,
+Events: `Funded(token, funder, grossAmount, platformFee, netAmount)`,
+`EpochPublished(epochId, token, amount, root, startTime, endTime)`,
 `Claimed(epochId, wallet, token, amount)`, `Expired(epochId, amount)`.
+
+### Platform fee
+
+**10%, taken at injection**, not at claim: one transfer instead of one per
+claim, no fee accounting threaded through the merkle path, and the funder sees
+exactly what reaches stakers before committing.
+
+- Computed on the **balance delta actually received**, so a fee-on-transfer
+  token is charged on what arrived rather than what was requested.
+- Forwarded immediately to `platformRecipient` (the platform fee multisig,
+  `0x72388d2b7ABaC743107a3251C6652B9d49C215C4`), so the distributor never
+  custodies fee revenue between transactions — same shape as
+  `LaunchNFTFactory`'s creation fee.
+- `platformFeeBps` is owner-settable but **capped at its own starting value of
+  1000 (10%)**, so it can only ever be lowered. A funder can rely on "at most
+  10% goes to the platform" without trusting a future setter call.
+- Reverts if the net after fee is zero — a dust injection that would credit
+  stakers nothing should fail rather than silently become pure fee revenue.
+- The stake page's fund control must show the split (gross, fee, net to
+  stakers) before the funder confirms.
 
 Notes:
 - **Any ERC-20 works.** This is the one genuine advantage over routing through
@@ -112,8 +133,9 @@ delay rather than accruing live like pool rewards.
 button), `unallocated` balances per token, published epochs with claim progress,
 and compute-then-publish for a new epoch.
 
-Collecting everything is two transactions: the pool's own `claim()` and the
-distributor's `claimMany()`. The UI presents them as one action with two steps.
+Collecting everything is two buttons, one per contract: the pool's own `claim()`
+for staking rewards and the distributor's `claimMany()` for the bonus. They stay
+visibly separate so a staker can see which contract each payout comes from.
 
 ### Testing
 
@@ -121,6 +143,12 @@ Hardhat, following `test/StakingPool.test.ts` conventions:
 
 - funding is permissionless; balance-delta capture is correct for a
   fee-on-transfer token (`MockFeeOnTransferERC20` already exists)
+- the 10% fee reaches `platformRecipient` and the remaining 90% is credited to
+  `unallocated`, with the split computed on what actually arrived for a
+  fee-on-transfer token
+- `setPlatformFeeBps` can lower the fee but reverts above the 1000 bps cap
+- a dust injection whose net after fee rounds to zero reverts rather than
+  becoming pure fee revenue
 - `publishEpoch` reverts when `unallocated` is short
 - a valid proof claims exactly once; a second attempt reverts
 - a wrong amount, a wrong wallet, and another epoch's proof all revert
@@ -139,8 +167,8 @@ deploys.
 
 ## Trade-offs accepted
 
-- **Two claim transactions** rather than one, because the pool cannot be taught
-  about the distributor.
+- **Two claim buttons** rather than one, because the pool cannot be taught about
+  the distributor.
 - **Epoch latency** — boosts are not continuous.
 - **Off-chain root computation** — reproducible, but trusted in practice.
 - More moving parts than routing through the pool would need: contract, factory,
