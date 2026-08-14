@@ -21,6 +21,7 @@
 // metadata directory is pinned here.
 import { NextRequest, NextResponse } from "next/server";
 import { fileTypeFromBuffer } from "@/lib/file-type-lite";
+import { assignTraits, TraitDefinition } from "@/lib/traitAssignment";
 
 const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_BYTES_PER_FILE = 5 * 1024 * 1024;
@@ -205,6 +206,33 @@ export async function POST(req: NextRequest) {
 
   // Images the creator already pinned elsewhere: we don't re-upload them,
   // we just point each token's `image` at `<imagesBaseUri><i>.<ext>`.
+  // Traits defined in the create form: [{ name, values: [{ value, weight }] }].
+  // Each token gets one value per trait, drawn by weight — see
+  // lib/traitAssignment.ts for why uniqueness is best-effort rather than
+  // guaranteed.
+  let traits: TraitDefinition[] = [];
+  const rawTraits = String(fd.get("traits") ?? "").trim();
+  if (rawTraits) {
+    try {
+      const parsed = JSON.parse(rawTraits);
+      if (!Array.isArray(parsed)) throw new Error("traits must be an array");
+      traits = parsed
+        .map((t: any) => ({
+          name: String(t?.name ?? "").slice(0, MAX_STR),
+          values: Array.isArray(t?.values)
+            ? t.values
+                .slice(0, MAX_ATTRS)
+                .map((v: any) => ({ value: String(v?.value ?? "").slice(0, MAX_STR), weight: Number(v?.weight) || 0 }))
+                .filter((v: { value: string }) => v.value.length > 0)
+            : [],
+        }))
+        .filter((t: TraitDefinition) => t.name.trim().length > 0 && t.values.length > 0)
+        .slice(0, MAX_ATTRS);
+    } catch {
+      return NextResponse.json({ error: "Traits were not valid JSON" }, { status: 400 });
+    }
+  }
+
   const rawImagesBase = String(fd.get("imagesBaseUri") ?? "").trim();
   const imagesExtRaw = String(fd.get("imagesExt") ?? "png").trim().toLowerCase().replace(/^\./, "");
   const declaredCount = Number(String(fd.get("count") ?? "").trim() || "0");
@@ -296,6 +324,10 @@ export async function POST(req: NextRequest) {
       return imported?.[i]?.image;
     }
 
+    // Generated once for the whole collection so the draw is coherent across
+    // tokens (uniqueness is tracked across the set, not per token).
+    const generatedTraits = traits.length > 0 ? assignTraits(traits, count) : [];
+
     const metadataCid = await pinDirectory(
       jwt,
       "metadata",
@@ -312,6 +344,12 @@ export async function POST(req: NextRequest) {
           // single point of failure for the collection's art forever.
           image: imageFor(i),
         };
+        // Imported metadata wins where it already carries attributes — an
+        // explicit per-token file is a stronger statement of intent than a
+        // generated draw.
+        if (!base?.attributes?.length && generatedTraits[i]?.attributes.length) {
+          doc.attributes = generatedTraits[i].attributes;
+        }
         if (!doc.image) delete doc.image;
         return { path: `${i}.json`, body: new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }) };
       })
@@ -324,6 +362,7 @@ export async function POST(req: NextRequest) {
       imagesCid,
       count,
       importedMetadata: imported?.length ?? 0,
+      generatedTraits: generatedTraits.length > 0 ? traits.length : 0,
       // Handy for the UI to show a real preview without resolving ipfs://
       previewUrl: firstImage?.startsWith("ipfs://")
         ? `${gatewayBase()}/ipfs/${firstImage.slice("ipfs://".length)}`

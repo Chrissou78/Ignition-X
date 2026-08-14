@@ -23,6 +23,8 @@ import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ImagePicker } from "@/components/ImagePicker";
 import { ExtraSocialsEditor, cleanExtraSocials } from "@/components/ExtraSocialsEditor";
+import { TraitsEditor } from "@/components/nft/TraitsEditor";
+import { TraitDefinition } from "@/lib/traitAssignment";
 import type { ExtraSocial } from "@/lib/socialPlatforms";
 import { AdminGate } from "@/components/AdminGate";
 
@@ -80,6 +82,11 @@ export default function CreateNFTCollectionPage() {
   // fields above; with it, their values win and only `image` is rewritten to
   // whatever we actually pinned.
   const [metadataFiles, setMetadataFiles] = useState<File[]>([]);
+
+  // Traits defined here in the form. The upload route draws one value per
+  // trait for each token; an imported metadata file that already carries
+  // attributes takes precedence over these.
+  const [traits, setTraits] = useState<TraitDefinition[]>([]);
 
   // How token ids are handed out — see MINT_MODES / LaunchNFT.MintMode.
   const [mintMode, setMintMode] = useState<number>(0);
@@ -205,7 +212,12 @@ export default function CreateNFTCollectionPage() {
     let baseURI = "";
     if (artMode === "cid") {
       baseURI = manualBaseUri.trim();
-    } else if (artFiles.length > 0 || (artMode === "images-link" && imagesLink.trim()) || metadataFiles.length > 0) {
+    } else if (
+      artFiles.length > 0 ||
+      (artMode === "images-link" && imagesLink.trim()) ||
+      metadataFiles.length > 0 ||
+      traits.some((t) => t.name.trim() && t.values.some((v) => v.value.trim()))
+    ) {
       // Reuse a previous successful upload rather than re-pinning (and
       // re-paying for) the same files if an earlier attempt failed at the
       // transaction step rather than the upload step.
@@ -217,6 +229,8 @@ export default function CreateNFTCollectionPage() {
           const fd = new FormData();
           if (artMode === "upload") for (const f of artFiles) fd.append("files", f);
           for (const f of metadataFiles) fd.append("metadata", f);
+          const usableTraits = traits.filter((t) => t.name.trim() && t.values.some((v) => v.value.trim()));
+          if (usableTraits.length > 0) fd.append("traits", JSON.stringify(usableTraits));
           if (artMode === "images-link") {
             fd.append("imagesBaseUri", imagesLink.trim());
             fd.append("imagesExt", imagesExt.trim());
@@ -454,6 +468,13 @@ export default function CreateNFTCollectionPage() {
                   generate plain <span className="font-mono">{name.trim() || "Collection"} #0</span>-style metadata.
                 </p>
               </div>
+            )}
+
+            {/* Traits defined in the form rather than imported. Hidden on the
+                paste-a-CID path, where the metadata is already finished and
+                nothing here would be applied. */}
+            {artMode !== "cid" && (
+              <TraitsEditor traits={traits} onChange={setTraits} supply={maxSupplyNum} />
             )}
           </div>
 
