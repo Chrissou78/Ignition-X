@@ -12,6 +12,8 @@ import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount } from "@/lib/format";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useStakingRewardHistory } from "@/hooks/useStakingRewardHistory";
+import { calculateApy } from "@/lib/stakingApy";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 
 export function StakingPanel({
   chain,
@@ -123,18 +125,24 @@ export function StakingPanel({
 
   const { data: rewardHistory } = useStakingRewardHistory(hasPool ? Number(launchId) : undefined, decimals);
 
+  // Two rates, because one of them stops existing exactly when a pool most
+  // needs a number to show. The staker rate divides by what is staked, so an
+  // empty pool has none; the pool rate divides by market cap, so it is always
+  // defined and does not swing every time somebody stakes or leaves.
+  // See lib/stakingApy.ts.
   const apy = useMemo(() => {
     if (!rewardHistory || !wethUsdPrice || !tokenUsdPrice) return null;
-    const totalStakedTokens = Number(formatUnits(totalStaked, decimals));
-    const totalStakedUsd = totalStakedTokens * tokenUsdPrice;
-    if (totalStakedUsd <= 0) return null;
-
+    const totalStakedUsd = Number(formatUnits(totalStaked, decimals)) * tokenUsdPrice;
+    const marketCapUsd = tokenUsdPrice * PROJECT_SUPPLY;
     const rewardUsdOverWindow = rewardHistory.totalWeth * wethUsdPrice + rewardHistory.totalTokenRewards * tokenUsdPrice;
-    const annualizedRewardUsd = rewardUsdOverWindow * (365 / rewardHistory.windowDays);
-    return {
-      pct: (annualizedRewardUsd / totalStakedUsd) * 100,
+
+    const result = calculateApy({
+      rewardUsdOverWindow,
       windowDays: rewardHistory.windowDays,
-    };
+      totalStakedUsd,
+      marketCapUsd,
+    });
+    return { ...result, windowDays: rewardHistory.windowDays };
   }, [rewardHistory, wethUsdPrice, tokenUsdPrice, totalStaked, decimals]);
 
   // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
@@ -359,19 +367,49 @@ export function StakingPanel({
 
   return (
     <Panel className="mt-3 space-y-4">
-      {apy !== null && (
-        <div className="border border-gold/40 bg-gold/[0.06] rounded-lg px-3 py-2 flex items-center justify-between">
-          <div>
-            <div className="text-[10px] uppercase tracking-wide text-gold-lite font-bold">Estimated APY</div>
-            <div className="text-[10px] text-muted">
-              Annualized from {apy.windowDays < 1.5 ? "under a day" : `${Math.round(apy.windowDays)} day${Math.round(apy.windowDays) === 1 ? "" : "s"}`} of real reward history
-              {apy.windowDays < 7 && " — low-confidence, still early"}
+      {apy !== null && (apy.stakerPct !== null || apy.poolPct !== null) && (
+        <div className="border border-gold/40 bg-gold/[0.06] rounded-lg px-3 py-2 space-y-2">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[10px] uppercase tracking-wide text-gold-lite font-bold">
+                {apy.stakerPct !== null ? "Staker APY" : "Pool APY"}
+              </div>
+              <div className="text-[10px] text-muted">
+                {apy.stakerPct !== null
+                  ? "What you'd earn on what you stake"
+                  : "What this pool pays out, measured against the token's market cap"}
+              </div>
+            </div>
+            <div className="text-xl font-black text-gold font-mono">
+              {(apy.stakerPct ?? apy.poolPct ?? 0).toFixed(1)}%
             </div>
           </div>
-          <div className="text-xl font-black text-gold font-mono">{apy.pct.toFixed(1)}%</div>
+
+          {/* Both numbers together once there IS stake: the staker rate is what
+              a staker acts on, but it swings with how much is staked, so the
+              pool rate is shown alongside as the stable one. */}
+          {apy.stakerPct !== null && apy.poolPct !== null && (
+            <div className="flex items-center justify-between border-t border-gold/20 pt-1.5">
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-muted font-bold">Pool APY</div>
+                <div className="text-[10px] text-muted">
+                  Against market cap — doesn&rsquo;t move when people stake or leave
+                </div>
+              </div>
+              <div className="text-sm font-bold text-cream font-mono">{apy.poolPct.toFixed(2)}%</div>
+            </div>
+          )}
+
+          <div className="text-[10px] text-muted border-t border-gold/20 pt-1.5">
+            Annualized from {apy.windowDays < 1.5 ? "under a day" : `${Math.round(apy.windowDays)} day${Math.round(apy.windowDays) === 1 ? "" : "s"}`} of real reward history
+            {apy.windowDays < 7 && " — low-confidence, still early"}
+            {apy.stakerPct === null && ". Nothing is staked yet, so there's no per-staker rate — stake first and you'd take the whole payout."}
+            {apy.stakedShareOfMcPct !== null && apy.stakedShareOfMcPct > 0 &&
+              ` · ${apy.stakedShareOfMcPct.toFixed(1)}% of the market cap is staked`}
+          </div>
         </div>
       )}
-      {apy === null && totalStaked > 0n && (
+      {(apy === null || (apy.stakerPct === null && apy.poolPct === null)) && (
         <p className="text-[11px] text-muted">
           APY estimate not available yet — needs at least one reward distribution to this pool to calculate a rate.
         </p>
