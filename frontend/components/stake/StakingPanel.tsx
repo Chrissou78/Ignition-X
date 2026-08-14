@@ -13,6 +13,7 @@ import { formatTokenAmount } from "@/lib/format";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useStakingRewardHistory } from "@/hooks/useStakingRewardHistory";
 import { calculateApy } from "@/lib/stakingApy";
+import { usePoolLifetimeRewards } from "@/hooks/usePoolLifetimeRewards";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 
 export function StakingPanel({
@@ -125,25 +126,53 @@ export function StakingPanel({
 
   const { data: rewardHistory } = useStakingRewardHistory(hasPool ? Number(launchId) : undefined, decimals);
 
+  // Lifetime totals straight from FeeLocker — complete by construction, so the
+  // pool rate survives a pool whose distributions all predate the 30-day
+  // window rewardHistory looks at, or predate the indexer tracking them.
+  const { data: lifetime } = usePoolLifetimeRewards(chain, hasPool ? launchId : undefined, decimals);
+
   // Two rates, because one of them stops existing exactly when a pool most
   // needs a number to show. The staker rate divides by what is staked, so an
   // empty pool has none; the pool rate divides by market cap, so it is always
   // defined and does not swing every time somebody stakes or leaves.
   // See lib/stakingApy.ts.
   const apy = useMemo(() => {
-    if (!rewardHistory || !wethUsdPrice || !tokenUsdPrice) return null;
+    if (!wethUsdPrice || !tokenUsdPrice) return null;
     const totalStakedUsd = Number(formatUnits(totalStaked, decimals)) * tokenUsdPrice;
     const marketCapUsd = tokenUsdPrice * PROJECT_SUPPLY;
-    const rewardUsdOverWindow = rewardHistory.totalWeth * wethUsdPrice + rewardHistory.totalTokenRewards * tokenUsdPrice;
 
-    const result = calculateApy({
-      rewardUsdOverWindow,
-      windowDays: rewardHistory.windowDays,
-      totalStakedUsd,
-      marketCapUsd,
-    });
-    return { ...result, windowDays: rewardHistory.windowDays };
-  }, [rewardHistory, wethUsdPrice, tokenUsdPrice, totalStaked, decimals]);
+    // Staker rate: recent window, because it answers "what am I earning now".
+    const windowed = rewardHistory
+      ? calculateApy({
+          rewardUsdOverWindow: rewardHistory.totalWeth * wethUsdPrice + rewardHistory.totalTokenRewards * tokenUsdPrice,
+          windowDays: rewardHistory.windowDays,
+          totalStakedUsd,
+          marketCapUsd,
+        })
+      : null;
+
+    // Pool rate: lifetime, because it answers "what does this pool pay out",
+    // and because lifetime totals exist even when the window is empty.
+    const lifetimeApy =
+      lifetime && lifetime.claimCount > 0
+        ? calculateApy({
+            rewardUsdOverWindow: lifetime.wethToStaking * wethUsdPrice + lifetime.tokenToStaking * tokenUsdPrice,
+            windowDays: lifetime.ageDays,
+            totalStakedUsd,
+            marketCapUsd,
+          })
+        : null;
+
+    if (!windowed && !lifetimeApy) return null;
+    return {
+      stakerPct: windowed?.stakerPct ?? null,
+      poolPct: lifetimeApy?.poolPct ?? windowed?.poolPct ?? null,
+      stakedShareOfMcPct: (lifetimeApy ?? windowed)?.stakedShareOfMcPct ?? null,
+      windowDays: rewardHistory?.windowDays ?? 0,
+      lifetimeDays: lifetime?.ageDays ?? 0,
+      poolIsLifetime: Boolean(lifetimeApy),
+    };
+  }, [rewardHistory, lifetime, wethUsdPrice, tokenUsdPrice, totalStaked, decimals]);
 
   // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
   const { data: walletBalance, refetch: refetchWalletBalance } = useReadContract({
@@ -401,7 +430,9 @@ export function StakingPanel({
           )}
 
           <div className="text-[10px] text-muted border-t border-gold/20 pt-1.5">
-            Annualized from {apy.windowDays < 1.5 ? "under a day" : `${Math.round(apy.windowDays)} day${Math.round(apy.windowDays) === 1 ? "" : "s"}`} of real reward history
+            {apy.stakerPct !== null
+              ? `Staker rate annualized from ${apy.windowDays < 1.5 ? "under a day" : `${Math.round(apy.windowDays)} day${Math.round(apy.windowDays) === 1 ? "" : "s"}`} of real reward history`
+              : `Pool rate annualized from everything this pool has been paid over ${Math.round(apy.lifetimeDays)} day${Math.round(apy.lifetimeDays) === 1 ? "" : "s"}`}
             {apy.windowDays < 7 && " — low-confidence, still early"}
             {apy.stakerPct === null && ". Nothing is staked yet, so there's no per-staker rate — stake first and you'd take the whole payout."}
             {apy.stakedShareOfMcPct !== null && apy.stakedShareOfMcPct > 0 &&

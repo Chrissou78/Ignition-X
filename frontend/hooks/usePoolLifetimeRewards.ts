@@ -1,0 +1,85 @@
+import { useQuery } from "@tanstack/react-query";
+import { useReadContract } from "wagmi";
+import { formatEther, formatUnits } from "viem";
+import { supabase } from "@/lib/supabase";
+import { feeLockerAbi } from "@/config/abis";
+import { ChainUiConfig } from "@/config/chains";
+
+// Everything this pool has EVER been paid, read straight off FeeLocker rather
+// than from indexed events.
+//
+// Why not reuse useStakingRewardHistory: that reads a 30-day window of
+// RewardNotified rows, so a pool whose distributions all happened earlier — or
+// whose events predate the indexer tracking them at all — looks like it has
+// never earned anything, and no rate can be shown. FeeLocker keeps running
+// totals per position on-chain (`totalTokenClaimedToStaking`,
+// `totalWethClaimedToStaking`), which are complete by construction, have no
+// window, and cannot be missing because of an indexing gap.
+//
+// The trade-off is the other direction: lifetime totals describe the pool's
+// average over its whole life, not what it is earning this week. That makes
+// them the right basis for a pool-level rate and the wrong one for "what am I
+// earning right now" — which is why the staker rate still uses the window.
+
+export interface PoolLifetimeRewards {
+  /** Project tokens sent to the staking pool over its whole life, human units. */
+  tokenToStaking: number;
+  /** WETH sent to the staking pool over its whole life, human units. */
+  wethToStaking: number;
+  /** Days since the launch — the period the totals above accumulated over. */
+  ageDays: number;
+  /** How many times FeeLocker has distributed. Zero means genuinely nothing yet. */
+  claimCount: number;
+}
+
+export function usePoolLifetimeRewards(
+  chain: ChainUiConfig,
+  launchId: number | string | undefined,
+  tokenDecimals: number
+) {
+  // position_id ties the launch to its FeeLocker position; timestamp gives the
+  // period the lifetime totals accumulated over.
+  const { data: launchRow } = useQuery({
+    queryKey: ["launchPosition", launchId],
+    enabled: launchId !== undefined,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("launches")
+        .select("position_id, timestamp")
+        .eq("id", Number(launchId))
+        .single();
+      if (error) throw error;
+      return data as { position_id: string | number; timestamp: string };
+    },
+  });
+
+  const { data: stats } = useReadContract({
+    address: chain.feeLockerAddress,
+    abi: feeLockerAbi,
+    functionName: "getPositionStats",
+    args: launchRow ? [BigInt(launchRow.position_id)] : undefined,
+    chainId: chain.chainId,
+    query: { enabled: Boolean(launchRow) },
+  });
+
+  if (!launchRow || !stats) return { data: null as PoolLifetimeRewards | null };
+
+  // Positional decode — see the ordering note on getPositionStats in
+  // config/abis.ts, which was wrong before it was checked against mainnet.
+  const [, , totalTokenToStaking, totalWethToStaking, , claimCount] = stats as readonly bigint[];
+
+  const launchedAt = new Date(launchRow.timestamp).getTime();
+  // Floor of one day: a pool a few hours old would otherwise annualise its
+  // first distribution into an absurd figure.
+  const ageDays = Math.max(1, (Date.now() - launchedAt) / 86_400_000);
+
+  return {
+    data: {
+      tokenToStaking: Number(formatUnits(totalTokenToStaking, tokenDecimals)),
+      wethToStaking: Number(formatEther(totalWethToStaking)),
+      ageDays,
+      claimCount: Number(claimCount),
+    } satisfies PoolLifetimeRewards,
+  };
+}

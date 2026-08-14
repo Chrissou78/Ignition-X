@@ -221,7 +221,13 @@ export const feeLockerAbi = [
   { type: "function", name: "MAX_PLATFORM_BPS", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] }, // (inferred)
   { type: "function", name: "positionManager", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "positions", stateMutability: "view", inputs: [{ name: "", type: "uint256" }], outputs: [{ name: "nftTokenId", type: "uint256" }, { name: "projectToken", type: "address" }, { name: "weth", type: "address" }, { name: "stakingPool", type: "address" }, { name: "exists", type: "bool" }] }, // (partly inferred beyond `.stakingPool`)
-  { type: "function", name: "getPositionStats", stateMutability: "view", inputs: [{ name: "positionId", type: "uint256" }], outputs: [{ name: "claimCount", type: "uint256" }, { name: "burnCount", type: "uint256" }, { name: "totalTokenBurned", type: "uint256" }, { name: "totalTokenClaimedToStaking", type: "uint256" }, { name: "totalWethClaimedToStaking", type: "uint256" }, { name: "totalWethClaimedToPlatform", type: "uint256" }] }, // totalTokenBurned is (inferred), rest confirmed
+  // Output ORDER matters — ABI decoding is positional, and this was wrong
+  // until it was checked against the deployed contract. Confirmed live on
+  // mainnet position 1: slots decode as 757464e18 burned / 77 burns /
+  // 757464e18 to staking / 0.0826 WETH to staking / 0.0826 WETH to platform /
+  // 141 claims, which is the order contracts/FeeLocker.sol declares. The
+  // previous ordering would have read claimCount as a 1e23 token figure.
+  { type: "function", name: "getPositionStats", stateMutability: "view", inputs: [{ name: "positionId", type: "uint256" }], outputs: [{ name: "totalTokenBurned", type: "uint256" }, { name: "burnCount", type: "uint256" }, { name: "totalTokenClaimedToStaking", type: "uint256" }, { name: "totalWethClaimedToStaking", type: "uint256" }, { name: "totalWethClaimedToPlatform", type: "uint256" }, { name: "claimCount", type: "uint256" }] },
   { type: "function", name: "owner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "pendingOwner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "transferOwnership", stateMutability: "nonpayable", inputs: [{ name: "newOwner", type: "address" }], outputs: [] },
