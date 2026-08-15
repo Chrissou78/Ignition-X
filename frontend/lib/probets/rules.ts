@@ -31,6 +31,39 @@ export const MAX_OUTCOME_SHARE = 0.8;
 /** The counterpart of the rule above, phrased the way it reads on the page. */
 export const MIN_COUNTERPART_SHARE = 1 - MAX_OUTCOME_SHARE;
 
+/**
+ * Staking the platform's own token counts for more when the winnings are
+ * divided: a $100 STAG bet takes the same share of the pot as a $150 bet in
+ * anything else.
+ *
+ * WHERE THE EXTRA COMES FROM, because this must not be misread as free money:
+ * it comes out of the OTHER winners' share, not from the platform. The pot is
+ * still divided in full — boosted bets simply take a bigger slice of it. The
+ * platform's cut is unchanged and it still never takes a position. Anyone
+ * betting in something else on a market with boosted money on the same side
+ * wins slightly less than the headline odds implied, which is why the bet
+ * slip says so before the stake is placed rather than after.
+ */
+export const BOOST_MULTIPLIER = 1.5;
+
+/**
+ * The token that earns it. Unset means no boost anywhere — the perk is off
+ * rather than silently applying to some default token.
+ *
+ * NEXT_PUBLIC_ because the bet slip has to show the perk before a bet is
+ * placed; a token address is not a secret. Eligibility itself is decided
+ * server-side (see below) and never from this value in the browser.
+ */
+export function boostTokenAddress(): string | null {
+  const addr = process.env.NEXT_PUBLIC_PROBETS_BOOST_TOKEN?.trim();
+  return addr && /^0x[0-9a-fA-F]{40}$/.test(addr) ? addr.toLowerCase() : null;
+}
+
+export function isBoostToken(tokenAddress: string): boolean {
+  const boost = boostTokenAddress();
+  return !!boost && tokenAddress.toLowerCase() === boost;
+}
+
 export interface SkewCheck {
   /** True when the market must be voided rather than settled. */
   skewed: boolean;

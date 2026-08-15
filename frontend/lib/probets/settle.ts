@@ -36,7 +36,7 @@ export async function settleProbetsMarket(
 ): Promise<SettleResult> {
   const { data: bets, error } = await probetsDb
     .from("probets_bets")
-    .select("id, outcome_id, stake_usd, status")
+    .select("id, outcome_id, stake_usd, status, weight_multiplier")
     .eq("market_id", marketId)
     .eq("status", "open");
 
@@ -46,6 +46,10 @@ export async function settleProbetsMarket(
     betId: b.id,
     outcomeId: b.outcome_id,
     stakeUsd: Number(b.stake_usd),
+    // Read from the row, never recomputed: whether a wallet still holds the
+    // boost token now has nothing to do with what it was promised when it
+    // staked. See migrations/2026-08-15-probets-boost.sql.
+    weightMultiplier: Number(b.weight_multiplier ?? 1),
   }));
 
   let payouts: { bet_id: number; payout_usd: number; fee_usd: number }[];

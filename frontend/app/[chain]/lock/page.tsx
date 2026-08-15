@@ -25,6 +25,20 @@ import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { NFTLockPanel } from "@/components/lock/NFTLockPanel";
 
+// Form-control styling, shared by every field on this page so the picker and
+// the address box next to it read as one control rather than two.
+//
+// The `[&>option]` part is the bit that matters and the bit that is easy to
+// miss: a <select> with a transparent background still renders its OPEN list
+// using the operating system's own colours, so on this dark theme the closed
+// control looked right and the dropdown flashed white. Chrome only takes the
+// option colours from the <option> elements themselves, never inherited from
+// the select, which is why they are set on both.
+const FIELD_CLASS =
+  "w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors";
+const SELECT_CLASS = `${FIELD_CLASS} mb-2 [&>option]:bg-panel [&>option]:text-cream`;
+const OPTION_CLASS = "bg-panel text-cream";
+
 function nowLocalDatetimeString(hoursAhead: number): string {
   const d = new Date(Date.now() + hoursAhead * 3600_000);
   d.setSeconds(0, 0);
@@ -269,11 +283,11 @@ export default function LockPage() {
                     onChange={(e) => {
                       if (e.target.value) setTokenAddress(e.target.value);
                     }}
-                    className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm mb-2"
+                    className={SELECT_CLASS}
                   >
-                    <option value="">— Choose a launched token —</option>
+                    <option value="" className={OPTION_CLASS}>— Choose a launched token —</option>
                     {launchOptions.map((o) => (
-                      <option key={o.address} value={o.address}>
+                      <option key={o.address} value={o.address} className={OPTION_CLASS}>
                         {o.label}
                       </option>
                     ))}
@@ -283,7 +297,7 @@ export default function LockPage() {
                   value={tokenAddress}
                   onChange={(e) => setTokenAddress(e.target.value)}
                   placeholder="…or paste any other token's contract address (0x…)"
-                  className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                  className={`${FIELD_CLASS} font-mono`}
                 />
                 {tokenAddress.trim() && !tokenLooksValid && <p className="text-xs text-red-400 mt-1">Not a valid address.</p>}
                 {tokenLooksValid && tokenInfoQuery.isFetched && !tokenIsValidErc20 && (
@@ -317,7 +331,7 @@ export default function LockPage() {
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
                     placeholder="0.0"
-                    className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                    className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
                   />
                   {exceedsBalance && <p className="text-xs text-red-400 mt-1">Exceeds wallet balance.</p>}
                 </div>
@@ -327,7 +341,7 @@ export default function LockPage() {
                     type="datetime-local"
                     value={unlockAt}
                     onChange={(e) => setUnlockAt(e.target.value)}
-                    className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm"
+                    className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors"
                   />
                   {unlockInPast && <p className="text-xs text-red-400 mt-1">Must be in the future.</p>}
                 </div>
@@ -353,7 +367,7 @@ export default function LockPage() {
                           max={60}
                           value={tranches}
                           onChange={(e) => setTranches(Math.min(60, Math.max(2, Math.floor(Number(e.target.value) || 2))))}
-                          className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                          className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
                         />
                       </div>
                       <div>
@@ -363,7 +377,7 @@ export default function LockPage() {
                           min={1}
                           value={intervalDays}
                           onChange={(e) => setIntervalDays(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
-                          className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono"
+                          className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
                         />
                       </div>
                     </div>
@@ -456,11 +470,11 @@ export default function LockPage() {
               onChange={(e) => {
                 if (e.target.value) setBrowseTokenAddress(e.target.value);
               }}
-              className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm mb-2"
+              className={SELECT_CLASS}
             >
-              <option value="">— Choose a launched token —</option>
+              <option value="" className={OPTION_CLASS}>— Choose a launched token —</option>
               {launchOptions.map((o) => (
-                <option key={o.address} value={o.address}>
+                <option key={o.address} value={o.address} className={OPTION_CLASS}>
                   {o.label}
                 </option>
               ))}
@@ -470,7 +484,7 @@ export default function LockPage() {
             value={browseTokenAddress}
             onChange={(e) => setBrowseTokenAddress(e.target.value)}
             placeholder="…or paste any other token's contract address (0x…) — optional"
-            className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm font-mono mb-3"
+            className={`${FIELD_CLASS} font-mono mb-3`}
           />
           {browseTokenAddress.trim() && !browseTokenLooksValid && (
             <p className="text-xs text-red-400 mb-3">Not a valid address — showing recent locks across all tokens instead.</p>

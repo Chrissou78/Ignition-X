@@ -139,6 +139,75 @@ console.log("\nA three-way market");
   check("sole winner takes the pool less the fee", near(s.payouts[0].payoutUsd, 920), String(s.payouts[0].payoutUsd));
 }
 
+console.log("\nA boosted stake takes a bigger slice of the SAME pot");
+{
+  // Two identical $100 winners, one boosted 1.5x, plus $200 that lost.
+  const bets = [
+    { betId: 1, outcomeId: 1, stakeUsd: 100, weightMultiplier: 1.5 },
+    { betId: 2, outcomeId: 1, stakeUsd: 100 },
+    { betId: 3, outcomeId: 2, stakeUsd: 200 },
+  ];
+  const s = settleMarket(bets, 1);
+  const boosted = s.payouts.find((p) => p.betId === 1)!;
+  const plain = s.payouts.find((p) => p.betId === 2)!;
+
+  check("the pot is unchanged by the boost", s.totalPoolUsd === 400);
+  check("the boosted bet is paid more", boosted.payoutUsd > plain.payoutUsd);
+  // Weights 150 and 100 of 250: gross 240 and 160, profit 140/60, fee 14/6.
+  check("boosted gets 150/250 of the pot", near(boosted.payoutUsd, 240 - 14), String(boosted.payoutUsd));
+  check("plain gets 100/250", near(plain.payoutUsd, 160 - 6), String(plain.payoutUsd));
+
+  const paid = s.payouts.reduce((sum, p) => sum + p.payoutUsd, 0);
+  check("payouts plus fees still equal the pot exactly", near(paid + s.totalFeeUsd, 400), `${paid} + ${s.totalFeeUsd}`);
+  check("the platform still never pays in", paid <= s.totalPoolUsd);
+
+  // The point the UI has to make: the extra comes out of the other winner.
+  const unboosted = settleMarket(
+    bets.map((b) => ({ ...b, weightMultiplier: 1 })),
+    1
+  );
+  const plainWithout = unboosted.payouts.find((p) => p.betId === 2)!;
+  check("the other winner is paid LESS than they would be with no boost", plain.payoutUsd < plainWithout.payoutUsd);
+}
+
+console.log("\nA boost on every winner changes nothing");
+{
+  // If everyone on the winning side is boosted equally, the weights cancel —
+  // a boost is only ever relative.
+  const boosted = settleMarket(
+    [
+      { betId: 1, outcomeId: 1, stakeUsd: 300, weightMultiplier: 1.5 },
+      { betId: 2, outcomeId: 1, stakeUsd: 100, weightMultiplier: 1.5 },
+      { betId: 3, outcomeId: 2, stakeUsd: 600 },
+    ],
+    1
+  );
+  const plain = settleMarket(
+    [
+      { betId: 1, outcomeId: 1, stakeUsd: 300 },
+      { betId: 2, outcomeId: 1, stakeUsd: 100 },
+      { betId: 3, outcomeId: 2, stakeUsd: 600 },
+    ],
+    1
+  );
+  check(
+    "identical payouts when the boost is universal",
+    boosted.payouts.every((p, i) => near(p.payoutUsd, plain.payouts[i].payoutUsd))
+  );
+}
+
+console.log("\nA boosted bet on a losing side is still a losing bet");
+{
+  const s = settleMarket(
+    [
+      { betId: 1, outcomeId: 1, stakeUsd: 500, weightMultiplier: 1.5 },
+      { betId: 2, outcomeId: 2, stakeUsd: 500 },
+    ],
+    2
+  );
+  check("the boost buys nothing on the wrong outcome", s.payouts.length === 1 && s.payouts[0].betId === 2);
+}
+
 console.log("\nRounding to cents doesn't lose or invent money");
 {
   // Three-way split of an awkward pool: 1000/3 does not divide into cents.

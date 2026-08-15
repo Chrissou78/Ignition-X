@@ -10,11 +10,14 @@
 // promising something the browser has no authority to promise.
 import { useMemo, useState } from "react";
 import { useAccount, useSignMessage } from "wagmi";
+import { formatUnits } from "viem";
 import { ChainUiConfig } from "@/config/chains";
 import { useTokenList } from "@/hooks/useTokenList";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
+import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { buildProbetsPayload } from "@/lib/probets/auth";
 import { PLATFORM_FEE_BPS } from "@/lib/probets/odds";
+import { BOOST_MULTIPLIER, isBoostToken } from "@/lib/probets/rules";
 import { MarketOutcome, MarketView } from "@/lib/probets/types";
 import { PB, fmtUsd } from "@/lib/probets/theme";
 
@@ -69,6 +72,19 @@ export function BetSlip({
 
   const stakeUsd = priceUsd && Number(amount) > 0 ? Number(amount) * priceUsd : null;
 
+  // The wallet's holding of the selected token, needed only for the boost
+  // check below.
+  const { value: rawBalance } = useTokenBalance(selected ?? null, chain.chainId);
+  const balanceOfSelected = selected ? Number(formatUnits(rawBalance, selected.decimals)) : 0;
+
+  // Shown, not trusted: app/api/probets/bet/route.ts re-checks the on-chain
+  // balance and is what actually sets the weight. Displaying a boost the
+  // server then refuses would be worse than not mentioning it, so this
+  // mirrors the same two conditions.
+  const boostEligible =
+    !!selected && isBoostToken(selected.address) && Number(amount) > 0 && balanceOfSelected >= Number(amount);
+  const boostMultiplier = boostEligible ? BOOST_MULTIPLIER : 1;
+
   // What this stake would return AT THE CURRENT POOL. It is not a locked
   // price and the copy below says so — a parimutuel quote moves every time
   // someone else bets, right up until the market closes.
@@ -77,10 +93,16 @@ export function BetSlip({
     const others = market.outcomes.reduce((s, o) => s + o.stakeUsd, 0) - outcome.stakeUsd;
     const mine = outcome.stakeUsd + stakeUsd;
     if (others <= 0) return null;
-    const gross = ((others + mine) * stakeUsd) / mine;
+    // A boosted stake takes a bigger slice of the same pot. This is an
+    // estimate in one respect the copy below is honest about: it cannot know
+    // how much of the money ALREADY on this side is itself boosted, so it
+    // assumes none is. The real share can only be smaller, never larger.
+    const myWeight = stakeUsd * boostMultiplier;
+    const sideWeight = outcome.stakeUsd + myWeight;
+    const gross = ((others + outcome.stakeUsd + stakeUsd) * myWeight) / sideWeight;
     const profit = Math.max(0, gross - stakeUsd);
     return gross - profit * (PLATFORM_FEE_BPS / 10000);
-  }, [stakeUsd, market.outcomes, outcome.stakeUsd]);
+  }, [stakeUsd, market.outcomes, outcome.stakeUsd, boostMultiplier]);
 
   async function place() {
     if (!address || !selected) return;
@@ -185,6 +207,19 @@ export function BetSlip({
           Stake ≈ <span className="text-white font-bold">{stakeUsd === null ? "—" : fmtUsd(stakeUsd)}</span>
           {priceUsd ? ` (at ${fmtUsd(priceUsd, priceUsd < 1 ? 6 : 2)}/${selected?.symbol})` : " — no price yet"}
         </div>
+        {boostEligible && (
+          <div style={{ color: PB.gold }}>
+            ★ Holding {selected?.symbol} and staking it — your share of the winnings counts{" "}
+            <b>{BOOST_MULTIPLIER}&times;</b>. That larger slice comes out of the other winners&rsquo; share, not from
+            the platform, and the pot is unchanged.
+          </div>
+        )}
+        {!boostEligible && selected && isBoostToken(selected.address) && Number(amount) > 0 && (
+          <div className="text-amber-400">
+            The {selected.symbol} boost needs your wallet to actually hold at least {amount} {selected.symbol}. This
+            stake will count at normal weight.
+          </div>
+        )}
         {projected !== null && (
           <div>
             Returns <span className="text-white font-bold">{fmtUsd(projected)}</span> if it wins, at the pool as it

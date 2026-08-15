@@ -7,22 +7,13 @@
 // balance, only a ledger the platform keeps — and anyone putting money in
 // deserves to read that in plain words before they do, not in a terms page.
 import { useState } from "react";
-import { useAccount, useSendTransaction, useSignMessage } from "wagmi";
-import { parseEther } from "viem";
+import { useAccount, useSignMessage } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
 import { buildProbetsPayload } from "@/lib/probets/auth";
 import { AccountView } from "@/lib/probets/types";
 import { PB, panelStyle, fmtUsd } from "@/lib/probets/theme";
-import { CopyIconButton } from "@/components/CopyableAddress";
-
-interface ProbetsConfig {
-  depositsEnabled: boolean;
-  custodialAddress: string | null;
-  platformFeePct: number;
-  minLiquidityUsd: number;
-  maxPoolSharePct: number;
-}
+import { DepositForm, ProbetsConfig } from "@/components/probets/DepositForm";
 
 export function AccountPanel({
   chain,
@@ -128,169 +119,6 @@ function BetHistory({ account }: { account: AccountView | null }) {
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-function DepositForm({
-  chain,
-  config,
-  onChanged,
-}: {
-  chain: ChainUiConfig;
-  config: ProbetsConfig | undefined;
-  onChanged: () => void;
-}) {
-  const { address } = useAccount();
-  const { signMessageAsync } = useSignMessage();
-  const { sendTransactionAsync } = useSendTransaction();
-  const [amount, setAmount] = useState("");
-  const [hash, setHash] = useState("");
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  if (!config) return <p className="text-xs" style={{ color: PB.ink }}>Loading…</p>;
-  if (!config.depositsEnabled || !config.custodialAddress) {
-    return (
-      <p className="text-xs text-amber-400">
-        Deposits are turned off — no PROBETS wallet is configured yet. Nothing should be sent anywhere until this
-        panel shows an address.
-      </p>
-    );
-  }
-
-  /** The route needs several confirmations before it will credit, so a fresh
-   *  deposit is retried rather than reported as a failure. */
-  async function claim(txHash: string) {
-    if (!address) return;
-    const timestamp = Date.now();
-    const signature = await signMessageAsync({
-      message: buildProbetsPayload(address, { kind: "deposit", txHash }, timestamp),
-    });
-
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const res = await fetch("/api/probets/deposit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chainId: chain.chainId, wallet: address, signature, timestamp, txHash }),
-      });
-      const data = await res.json().catch(() => ({}));
-
-      if (res.ok) {
-        setStatus(
-          data.creditedUsd > 0
-            ? `Credited ${fmtUsd(data.creditedUsd)}.`
-            : "That deposit was already credited."
-        );
-        onChanged();
-        return;
-      }
-      // 425 is "not enough confirmations yet" — the one error worth waiting on.
-      if (res.status !== 425) throw new Error(data?.error ?? "Deposit failed");
-      setStatus(data.error);
-      await new Promise((r) => setTimeout(r, 5000));
-    }
-    throw new Error("Still waiting for confirmations. Paste the hash again in a minute.");
-  }
-
-  async function sendAndClaim() {
-    if (!address || !config?.custodialAddress) return;
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const txHash = await sendTransactionAsync({
-        to: config.custodialAddress as `0x${string}`,
-        value: parseEther(amount),
-      });
-      setStatus("Sent. Waiting for confirmations…");
-      await claim(txHash);
-      setAmount("");
-    } catch (err: any) {
-      setError(err?.shortMessage ?? err?.message ?? "Deposit failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function claimPasted() {
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
-      await claim(hash.trim());
-      setHash("");
-    } catch (err: any) {
-      setError(err?.shortMessage ?? err?.message ?? "Deposit failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="space-y-3 text-xs">
-      <div className="flex items-center gap-2" style={{ color: PB.ink }}>
-        <span>PROBETS wallet</span>
-        <span className="font-mono text-white break-all">{config.custodialAddress}</span>
-        <CopyIconButton value={config.custodialAddress} />
-      </div>
-
-      <div className="flex gap-2">
-        <input
-          value={amount}
-          onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
-          placeholder={`0.05 ${chain.nativeCurrencyLabel}`}
-          inputMode="decimal"
-          className="flex-1 min-w-0 bg-transparent border rounded-lg px-3 py-2 text-white"
-          style={{ borderColor: `${PB.gold}44` }}
-        />
-        <button
-          type="button"
-          disabled={busy || !(Number(amount) > 0)}
-          onClick={sendAndClaim}
-          className="px-4 py-2 rounded-full font-black uppercase tracking-wide disabled:opacity-40"
-          style={{ background: PB.orange, color: PB.navyDeep }}
-        >
-          {busy ? "…" : "Send"}
-        </button>
-      </div>
-
-      <div>
-        <div className="mb-1" style={{ color: PB.ink }}>
-          Sent USDG or a launched token from your wallet instead? Paste the transaction hash and it&rsquo;ll be
-          priced and credited.
-        </div>
-        <div className="flex gap-2">
-          <input
-            value={hash}
-            onChange={(e) => setHash(e.target.value)}
-            placeholder="0x…"
-            className="flex-1 min-w-0 bg-transparent border rounded-lg px-3 py-2 text-white font-mono"
-            style={{ borderColor: `${PB.gold}44` }}
-          />
-          <button
-            type="button"
-            disabled={busy || !/^0x[0-9a-fA-F]{64}$/.test(hash.trim())}
-            onClick={claimPasted}
-            className="px-4 py-2 rounded-full font-bold border disabled:opacity-40"
-            style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
-          >
-            Credit
-          </button>
-        </div>
-      </div>
-
-      {status && <p style={{ color: PB.gold }}>{status}</p>}
-      {error && <p className="text-red-400">{error}</p>}
-
-      <p className="pt-2 border-t leading-relaxed" style={{ color: PB.ink, borderColor: `${PB.gold}22` }}>
-        <strong className="text-amber-400">Read this first.</strong> Deposits are held in an ordinary wallet the
-        platform controls, not in a smart contract. Your balance is a record PROBETS keeps, and paying it out depends
-        on PROBETS being solvent and able to. Only deposit what you would be willing to lose entirely if that wallet
-        were compromised. Launched tokens need at least {fmtUsd(config.minLiquidityUsd, 0)} of liquidity and one
-        deposit can&rsquo;t exceed {config.maxPoolSharePct}% of their pool.
-      </p>
     </div>
   );
 }

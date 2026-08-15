@@ -92,12 +92,21 @@ export interface Settlement {
  * list.
  */
 export function settleMarket(
-  bets: { betId: number; outcomeId: number; stakeUsd: number }[],
+  bets: { betId: number; outcomeId: number; stakeUsd: number; weightMultiplier?: number }[],
   winningOutcomeId: number
 ): Settlement {
   const totalPoolUsd = bets.reduce((sum, b) => sum + b.stakeUsd, 0);
   const winners = bets.filter((b) => b.outcomeId === winningOutcomeId);
+
+  // The pot is divided by WEIGHT, not by stake. Normally the two are the same
+  // — weightMultiplier defaults to 1 — but a boosted bet (see rules.ts) takes
+  // a larger slice. The pot itself never grows: a boost moves money between
+  // winners, it does not create any, which is why the divisor is the weight
+  // total rather than the stake total.
+  const weightOf = (b: { stakeUsd: number; weightMultiplier?: number }) =>
+    b.stakeUsd * (b.weightMultiplier ?? 1);
   const winnersStake = winners.reduce((sum, b) => sum + b.stakeUsd, 0);
+  const winnersWeight = winners.reduce((sum, b) => sum + weightOf(b), 0);
 
   if (winnersStake <= 0) {
     return {
@@ -110,7 +119,7 @@ export function settleMarket(
 
   let totalFeeUsd = 0;
   const payouts = winners.map((b) => {
-    const share = b.stakeUsd / winnersStake;
+    const share = weightOf(b) / winnersWeight;
     const gross = totalPoolUsd * share;
     // Profit can be zero when every bet was on the winning side; the fee is
     // then zero too rather than eating into returned stake.
