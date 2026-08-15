@@ -1,0 +1,242 @@
+// The job that keeps PROBETS honest without anyone watching it.
+//
+// Three passes, in order:
+//   1. Pull the scoreboard and refresh every fixture we know about.
+//   2. Close any market whose kickoff has passed, so no bet lands after the
+//      pool it would join has stopped moving.
+//   3. Settle everything that can be settled from a source we can re-read.
+//
+// Only kinds with a checkable resolver are settled here. "Who scores first"
+// and "how many touchdowns" are NOT in the scoreboard payload, so they are
+// left for an operator rather than guessed at — see lib/probets/types.ts.
+//
+// Runnable two ways: an admin signature from the console, or a shared secret
+// header so it can be put on a schedule. Without a scheduler this still works,
+// it just means markets close and settle when someone opens the console.
+import { NextRequest, NextResponse } from "next/server";
+import { verifyAdmin } from "@/lib/adminAuth";
+import { probetsDb } from "@/lib/probets/db";
+import { fetchAllFixtures } from "@/lib/probets/espn";
+import { settleProbetsMarket } from "@/lib/probets/settle";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+interface SyncReport {
+  fixturesUpserted: number;
+  leaguesFailed: string[];
+  marketsClosed: number;
+  settled: { marketId: number; outcome: string; source: string }[];
+  problems: string[];
+}
+
+async function authorize(req: NextRequest, body: any): Promise<boolean> {
+  const secret = process.env.PROBETS_CRON_SECRET;
+  const header = req.headers.get("x-probets-cron-secret");
+  if (secret && header && header === secret) return true;
+  return verifyAdmin(body?.wallet, body?.signature, body?.timestamp);
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => ({}));
+  if (!(await authorize(req, body))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+
+  const report: SyncReport = {
+    fixturesUpserted: 0,
+    leaguesFailed: [],
+    marketsClosed: 0,
+    settled: [],
+    problems: [],
+  };
+
+  // --- 1. Fixtures -------------------------------------------------------
+  try {
+    const { events, failed } = await fetchAllFixtures();
+    report.leaguesFailed = failed;
+    if (events.length) {
+      const rows = events.map((e) => ({
+        league: e.league,
+        event_id: e.eventId,
+        name: e.name,
+        short_name: e.shortName,
+        starts_at: e.startsAt,
+        season_year: e.seasonYear,
+        season_type: e.seasonType,
+        week: e.week,
+        home_team: e.homeTeam,
+        home_abbr: e.homeAbbr,
+        home_logo: e.homeLogo,
+        away_team: e.awayTeam,
+        away_abbr: e.awayAbbr,
+        away_logo: e.awayLogo,
+        home_score: e.homeScore,
+        away_score: e.awayScore,
+        state: e.state,
+        completed: e.completed,
+        synced_at: new Date().toISOString(),
+      }));
+      const { error } = await probetsDb
+        .from("probets_events")
+        .upsert(rows, { onConflict: "league,event_id" });
+      if (error) report.problems.push(`Fixture upsert: ${error.message}`);
+      else report.fixturesUpserted = rows.length;
+    }
+  } catch (err: any) {
+    report.problems.push(`Scoreboard: ${err?.message ?? "unavailable"}`);
+  }
+
+  // --- 2. Close what has started ----------------------------------------
+  {
+    const { data, error } = await probetsDb
+      .from("probets_markets")
+      .update({ status: "closed" })
+      .eq("status", "open")
+      .lte("closes_at", new Date().toISOString())
+      .select("id");
+    if (error) report.problems.push(`Close: ${error.message}`);
+    else report.marketsClosed = data?.length ?? 0;
+  }
+
+  // --- 3. Settle what can be settled ------------------------------------
+  const { data: pending, error: pendingError } = await probetsDb
+    .from("probets_markets")
+    .select(
+      `id, kind, question, subject, closes_at, status, created_at,
+       probets_events ( league, event_id, home_score, away_score, state, completed ),
+       probets_outcomes ( id, label, resolver )`
+    )
+    .in("status", ["open", "closed"]);
+
+  if (pendingError) {
+    report.problems.push(`Load markets: ${pendingError.message}`);
+    return NextResponse.json(report);
+  }
+
+  for (const market of pending ?? []) {
+    const m = market as any;
+    const outcomes = (m.probets_outcomes ?? []) as { id: number; label: string; resolver: any }[];
+    const event = Array.isArray(m.probets_events) ? m.probets_events[0] : m.probets_events;
+
+    try {
+      const decision = await decide(m, outcomes, event);
+      if (!decision) continue;
+
+      const result = await settleProbetsMarket(m.id, decision.outcomeId, decision.source);
+      if (!result.ok) {
+        report.problems.push(`Market ${m.id}: ${result.error}`);
+        continue;
+      }
+      report.settled.push({
+        marketId: m.id,
+        outcome: decision.outcomeId === null ? "voided" : decision.label,
+        source: decision.source,
+      });
+    } catch (err: any) {
+      report.problems.push(`Market ${m.id}: ${err?.message ?? "settlement failed"}`);
+    }
+  }
+
+  return NextResponse.json(report);
+}
+
+interface Decision {
+  outcomeId: number | null;
+  label: string;
+  source: string;
+}
+
+/** Null means "nothing to do yet" — the overwhelmingly common answer, and the
+ *  only safe default. A market is never settled on a guess. */
+async function decide(
+  market: any,
+  outcomes: { id: number; label: string; resolver: any }[],
+  event: any
+): Promise<Decision | null> {
+  switch (market.kind) {
+    case "moneyline": {
+      if (!event?.completed) return null;
+      const home = Number(event.home_score);
+      const away = Number(event.away_score);
+      if (!Number.isFinite(home) || !Number.isFinite(away)) return null;
+
+      // A tie is a real football result, and no moneyline outcome is true in
+      // one. Refunding is the only defensible answer: nobody was wrong.
+      if (home === away) {
+        return { outcomeId: null, label: "tie", source: `espn:${event.league}/${event.event_id} ${away}-${home} (tie)` };
+      }
+      const side = home > away ? "home" : "away";
+      const winner = outcomes.find((o) => o.resolver?.side === side);
+      if (!winner) return null; // market built without resolvers — operator's job
+      return {
+        outcomeId: winner.id,
+        label: winner.label,
+        source: `espn:${event.league}/${event.event_id} ${away}-${home}`,
+      };
+    }
+
+    case "token_bonds": {
+      const token = String(market.subject?.token ?? "");
+      if (!token) return null;
+      const launch = await findLaunch(token);
+      const yes = outcomes.find((o) => o.resolver?.bonds === true);
+      const no = outcomes.find((o) => o.resolver?.bonds === false);
+      if (!yes || !no) return null;
+
+      if (launch?.graduated) {
+        return { outcomeId: yes.id, label: yes.label, source: `launches:${token} graduated ${launch.graduated_at}` };
+      }
+      // Not bonded, and the window is over: "no" is now a fact, not a wait.
+      const deadline = new Date(String(market.subject?.resolveBy ?? market.closes_at));
+      if (Date.now() > deadline.getTime()) {
+        return { outcomeId: no.id, label: no.label, source: `launches:${token} not graduated by ${deadline.toISOString()}` };
+      }
+      return null;
+    }
+
+    case "next_bond": {
+      // First of the listed tokens to graduate AFTER the market opened. The
+      // "after" matters: a token that had already bonded when the question
+      // was asked was never a live answer to it.
+      const opened = new Date(market.created_at).getTime();
+      let best: { outcome: { id: number; label: string }; at: number; token: string } | null = null;
+
+      for (const o of outcomes) {
+        const token = String(o.resolver?.token ?? "");
+        if (!token) continue;
+        const launch = await findLaunch(token);
+        if (!launch?.graduated || !launch.graduated_at) continue;
+        const at = new Date(launch.graduated_at).getTime();
+        if (!Number.isFinite(at) || at <= opened) continue;
+        if (!best || at < best.at) best = { outcome: o, at, token };
+      }
+
+      if (best) {
+        return {
+          outcomeId: best.outcome.id,
+          label: best.outcome.label,
+          source: `launches:${best.token} graduated ${new Date(best.at).toISOString()}`,
+        };
+      }
+      // Nobody bonded and the window closed — no listed answer was right, so
+      // every stake goes back rather than being kept for a non-event.
+      if (Date.now() > new Date(String(market.subject?.resolveBy ?? market.closes_at)).getTime()) {
+        return { outcomeId: null, label: "no token bonded", source: "launches: none graduated in window" };
+      }
+      return null;
+    }
+
+    default:
+      return null; // first_score, total_touchdowns, custom — operator settles
+  }
+}
+
+async function findLaunch(token: string): Promise<{ graduated: boolean; graduated_at: string | null } | null> {
+  const { data } = await probetsDb
+    .from("launches")
+    .select("graduated, graduated_at")
+    .ilike("token_address", token)
+    .maybeSingle();
+  return (data as any) ?? null;
+}

@@ -1,6 +1,6 @@
 // Run: npx tsx lib/probets/odds.test.mts
 // No frontend test framework in this repo, so this is a standalone script.
-import { computeOdds, settleMarket, PLATFORM_FEE_BPS } from "./odds.js";
+import { computeOdds, settleMarket, roundSettlementToCents, PLATFORM_FEE_BPS } from "./odds.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, extra = "") {
@@ -137,6 +137,38 @@ console.log("\nA three-way market");
   );
   // Sole winner: 1000 gross, profit 800, fee 80, payout 920.
   check("sole winner takes the pool less the fee", near(s.payouts[0].payoutUsd, 920), String(s.payouts[0].payoutUsd));
+}
+
+console.log("\nRounding to cents doesn't lose or invent money");
+{
+  // Three-way split of an awkward pool: 1000/3 does not divide into cents.
+  const bets = [
+    { betId: 1, outcomeId: 1, stakeUsd: 33.33 },
+    { betId: 2, outcomeId: 1, stakeUsd: 33.33 },
+    { betId: 3, outcomeId: 1, stakeUsd: 33.34 },
+    { betId: 4, outcomeId: 2, stakeUsd: 100 },
+  ];
+  const s = settleMarket(bets, 1);
+  const cents = roundSettlementToCents(s);
+
+  check("every figure is whole cents", cents.every((p) => Math.abs(p.payoutUsd * 100 - Math.round(p.payoutUsd * 100)) < 1e-6));
+  const total = cents.reduce((sum, p) => sum + p.payoutUsd + p.feeUsd, 0);
+  check("payouts plus fees still equal the pool to the cent", near(total, s.totalPoolUsd, 0.001), `${total} vs ${s.totalPoolUsd}`);
+  check("nobody is paid more than the pool", cents.every((p) => p.payoutUsd <= s.totalPoolUsd));
+
+  // A lone winner with an odd pool: the residue has nowhere else to go.
+  const solo = settleMarket(
+    [
+      { betId: 1, outcomeId: 1, stakeUsd: 10.01 },
+      { betId: 2, outcomeId: 2, stakeUsd: 0.07 },
+    ],
+    1
+  );
+  const soloCents = roundSettlementToCents(solo);
+  const soloTotal = soloCents.reduce((sum, p) => sum + p.payoutUsd + p.feeUsd, 0);
+  check("single winner still reconciles exactly", near(soloTotal, solo.totalPoolUsd, 0.001), `${soloTotal} vs ${solo.totalPoolUsd}`);
+
+  check("an empty settlement rounds to nothing", roundSettlementToCents(settleMarket([], 1)).length === 0);
 }
 
 console.log(failures === 0 ? "\nAll odds checks passed." : `\n${failures} check(s) FAILED.`);

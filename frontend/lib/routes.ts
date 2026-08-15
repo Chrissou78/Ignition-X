@@ -81,3 +81,13 @@ export function musicCampaignHref(chainSlug: string, tokenAddress: string, curre
   if (currentSubdomain === "rwa") return `/${chainSlug}/campaign/${tokenAddress}`;
   return `https://rwa.${ROOT_DOMAIN}${path}`;
 }
+// PROBETS' own ops console, a level under the "bet" feature. Same shape as
+// the helpers above — the subdomain already implies the feature, so the path
+// must not repeat it there.
+export function probetsAdminHref(chainSlug: string, currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+  const path = `/${chainSlug}/bet/admin`;
+  if (isOnRootDomain) return path;
+  if (currentSubdomain === "bet") return `/${chainSlug}/admin`;
+  return `https://bet.${ROOT_DOMAIN}${path}`;
+}

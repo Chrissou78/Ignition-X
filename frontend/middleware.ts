@@ -15,6 +15,11 @@ const CHAIN_FEATURES: Record<string, string> = {
   rwa: "rwa",
   nft: "nft",
   lock: "lock",
+  // PROBETS lives on bet.hoodxchange.com. Without an entry here the
+  // subdomain resolves to the root app and never reaches /[chain]/bet —
+  // registering it in lib/routes.ts alone only fixes the links pointing AT
+  // it, not the routing once you arrive.
+  bet: "bet",
 };
 
 const DEFAULT_CHAIN = "robinhood";

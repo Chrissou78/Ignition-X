@@ -1,0 +1,40 @@
+// PROBETS is a separate product with its own identity, so its colours are
+// declared here rather than pulled from the platform's green theme tokens.
+// One place, so the bet page and the ops console cannot drift apart.
+export const PB = {
+  navy: "#0B1E3D",
+  navyDeep: "#071630",
+  orange: "#F26722",
+  gold: "#E9B949",
+  ink: "#9FB3D1",
+} as const;
+
+/** The card background used by every PROBETS surface. */
+export const panelStyle = {
+  borderColor: `${PB.gold}33`,
+  background: `linear-gradient(180deg, ${PB.navy}, ${PB.navyDeep})`,
+} as const;
+
+export function fmtUsd(n: number | null | undefined, dp = 2): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
+  return `$${n.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+}
+
+/** American odds the way a sportsbook prints them: +250, -180. */
+export function fmtAmerican(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return "—";
+  return n > 0 ? `+${Math.round(n)}` : String(Math.round(n));
+}
+
+export function fmtPct(fraction: number): string {
+  return `${Math.round(fraction * 100)}%`;
+}
+
+export function fmtKickoff(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.toLocaleDateString(undefined, { weekday: "short", day: "2-digit", month: "short" })} ${d.toLocaleTimeString(
+    undefined,
+    { hour: "2-digit", minute: "2-digit" }
+  )}`;
+}

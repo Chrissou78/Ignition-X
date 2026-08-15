@@ -122,3 +122,38 @@ export function settleMarket(
 
   return { payouts, totalPoolUsd, totalFeeUsd, refunded: false };
 }
+
+/**
+ * The same settlement, in whole cents — the unit the ledger is actually
+ * written and read in.
+ *
+ * Rounding each payout on its own leaves the parts a cent or two off the
+ * whole, so the difference is given to the largest winner. Stakes are stored
+ * in whole cents, so the pool is exact and the identity that matters —
+ * payouts + fees == pool, to the cent — survives the rounding rather than
+ * only holding in the floating-point maths above it.
+ */
+export function roundSettlementToCents(
+  settlement: Settlement
+): { betId: number; payoutUsd: number; feeUsd: number }[] {
+  const cents = settlement.payouts.map((p) => ({
+    betId: p.betId,
+    payoutUsd: round2(p.payoutUsd),
+    feeUsd: round2(p.feeUsd),
+  }));
+
+  if (cents.length === 0) return cents;
+
+  const residue = round2(
+    settlement.totalPoolUsd - cents.reduce((sum, p) => sum + p.payoutUsd + p.feeUsd, 0)
+  );
+  if (residue !== 0) {
+    const largest = cents.reduce((a, b) => (b.payoutUsd > a.payoutUsd ? b : a));
+    largest.payoutUsd = round2(largest.payoutUsd + residue);
+  }
+  return cents;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
