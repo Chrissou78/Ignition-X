@@ -142,6 +142,13 @@ function SyncPanel({ auth }: { auth: Auth }) {
       {error && <p className="text-xs text-red-400">{error}</p>}
       {report && (
         <div className="text-xs space-y-1" style={{ color: PB.ink }}>
+          {/* What the tick decided, before what it did — most runs correctly
+              do nothing, and a report that only listed actions would read as
+              a broken job on every quiet afternoon. */}
+          <div style={{ color: PB.gold }}>
+            {report.scoreboardPulled ? "Pulled the scoreboard" : "Skipped the scoreboard"} — {report.reason}. Next
+            real work {report.nextDue}.
+          </div>
           <div>
             {report.fixturesUpserted} fixtures refreshed · {report.marketsClosed} markets closed ·{" "}
             {report.settled?.length ?? 0} settled · {report.voided?.length ?? 0} voided

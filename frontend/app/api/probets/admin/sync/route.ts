@@ -19,11 +19,16 @@ import { probetsDb } from "@/lib/probets/db";
 import { fetchAllFixtures } from "@/lib/probets/espn";
 import { settleProbetsMarket } from "@/lib/probets/settle";
 import { checkSkew, MAX_OUTCOME_SHARE } from "@/lib/probets/rules";
+import { decideSync, describeNextDue } from "@/lib/probets/schedule";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 interface SyncReport {
+  /** What this tick decided to do, and when there is next real work. */
+  scoreboardPulled: boolean;
+  reason: string;
+  nextDue: string;
   fixturesUpserted: number;
   leaguesFailed: string[];
   marketsClosed: number;
@@ -47,6 +52,9 @@ export async function POST(req: NextRequest) {
   }
 
   const report: SyncReport = {
+    scoreboardPulled: false,
+    reason: "",
+    nextDue: "",
     fixturesUpserted: 0,
     leaguesFailed: [],
     marketsClosed: 0,
@@ -55,40 +63,75 @@ export async function POST(req: NextRequest) {
     problems: [],
   };
 
-  // --- 1. Fixtures -------------------------------------------------------
-  try {
-    const { events, failed } = await fetchAllFixtures();
-    report.leaguesFailed = failed;
-    if (events.length) {
-      const rows = events.map((e) => ({
-        league: e.league,
-        event_id: e.eventId,
-        name: e.name,
-        short_name: e.shortName,
-        starts_at: e.startsAt,
-        season_year: e.seasonYear,
-        season_type: e.seasonType,
-        week: e.week,
-        home_team: e.homeTeam,
-        home_abbr: e.homeAbbr,
-        home_logo: e.homeLogo,
-        away_team: e.awayTeam,
-        away_abbr: e.awayAbbr,
-        away_logo: e.awayLogo,
-        home_score: e.homeScore,
-        away_score: e.awayScore,
-        state: e.state,
-        completed: e.completed,
-        synced_at: new Date().toISOString(),
-      }));
-      const { error } = await probetsDb
-        .from("probets_events")
-        .upsert(rows, { onConflict: "league,event_id" });
-      if (error) report.problems.push(`Fixture upsert: ${error.message}`);
-      else report.fixturesUpserted = rows.length;
+  // --- 1. Fixtures, but only when there is any point ---------------------
+  //
+  // The cron ticks often so settlement is prompt; the scoreboard is pulled
+  // only around kickoffs and a few times a day otherwise. See
+  // lib/probets/schedule.ts for the windows and why.
+  const now = Date.now();
+
+  const [{ data: syncState }, { data: liveEvents }, { data: openMarkets }] = await Promise.all([
+    probetsDb.from("probets_sync_state").select("last_fixture_sync_at").eq("id", 1).maybeSingle(),
+    probetsDb.from("probets_events").select("starts_at").eq("completed", false),
+    probetsDb.from("probets_markets").select("closes_at").eq("status", "open"),
+  ]);
+
+  const decision = decideSync({
+    now,
+    upcomingKickoffs: (liveEvents ?? []).map((e: any) => new Date(e.starts_at).getTime()),
+    openMarketCloses: (openMarkets ?? []).map((m: any) => new Date(m.closes_at).getTime()),
+    lastFixtureSyncAt: syncState?.last_fixture_sync_at
+      ? new Date(syncState.last_fixture_sync_at).getTime()
+      : null,
+  });
+  report.reason = decision.reason;
+  report.nextDue = describeNextDue(decision.nextDueAt, now);
+
+  if (decision.fetchScoreboard) {
+    report.scoreboardPulled = true;
+    try {
+      const { events, failed } = await fetchAllFixtures();
+      report.leaguesFailed = failed;
+      if (events.length) {
+        const rows = events.map((e) => ({
+          league: e.league,
+          event_id: e.eventId,
+          name: e.name,
+          short_name: e.shortName,
+          starts_at: e.startsAt,
+          season_year: e.seasonYear,
+          season_type: e.seasonType,
+          week: e.week,
+          home_team: e.homeTeam,
+          home_abbr: e.homeAbbr,
+          home_logo: e.homeLogo,
+          away_team: e.awayTeam,
+          away_abbr: e.awayAbbr,
+          away_logo: e.awayLogo,
+          home_score: e.homeScore,
+          away_score: e.awayScore,
+          state: e.state,
+          completed: e.completed,
+          synced_at: new Date().toISOString(),
+        }));
+        const { error } = await probetsDb
+          .from("probets_events")
+          .upsert(rows, { onConflict: "league,event_id" });
+        if (error) report.problems.push(`Fixture upsert: ${error.message}`);
+        else report.fixturesUpserted = rows.length;
+      }
+      // Stamped only on a fetch that actually landed. A failed pull must not
+      // count as "recently synced" — that would send the job quiet for six
+      // hours precisely because it was broken.
+      if (failed.length < 2) {
+        await probetsDb
+          .from("probets_sync_state")
+          .update({ last_fixture_sync_at: new Date().toISOString() })
+          .eq("id", 1);
+      }
+    } catch (err: any) {
+      report.problems.push(`Scoreboard: ${err?.message ?? "unavailable"}`);
     }
-  } catch (err: any) {
-    report.problems.push(`Scoreboard: ${err?.message ?? "unavailable"}`);
   }
 
   // --- 2. Close what has started, and void what nobody took both sides of -
@@ -173,6 +216,14 @@ export async function POST(req: NextRequest) {
       report.problems.push(`Market ${m.id}: ${err?.message ?? "settlement failed"}`);
     }
   }
+
+  await probetsDb
+    .from("probets_sync_state")
+    .update({
+      last_run_at: new Date().toISOString(),
+      last_reason: `${decision.reason}${decision.fetchScoreboard ? " (pulled)" : ""}`,
+    })
+    .eq("id", 1);
 
   return NextResponse.json(report);
 }
