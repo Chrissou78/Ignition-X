@@ -107,10 +107,6 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         { feature: "disperse", label: "Disperse" },
         { feature: "lock", label: "Locker" },
         { feature: "pool", label: "Pool" },
-        // Not in the requested grouping, but stake.hoodxchange.com is a live
-        // page and dropping its only nav entry would strand it. Filed under
-        // Tools as the closest fit — say the word and it goes.
-        { feature: "stake", label: "Stake" },
       ],
     },
   ];
@@ -122,6 +118,12 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   const mainLinks = (
     <>
+      {/* Stake sits flat beside Leaderboard rather than inside Tools: both
+          are places you go to see where you stand, not utilities you use on
+          a token. */}
+      {subdomain !== "stake" && (
+        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
+      )}
       {subdomain !== "leaderboard" && (
         <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
       )}
