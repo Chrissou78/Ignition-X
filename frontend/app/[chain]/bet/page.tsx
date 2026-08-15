@@ -26,6 +26,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 import { probetsAdminHref } from "@/lib/routes";
 import { EspnEvent, LeagueKey } from "@/lib/probets/espn";
 import { AccountView, MarketView } from "@/lib/probets/types";
+import { BETTING_CLOSES_BEFORE_KICKOFF_MS, MAX_OUTCOME_SHARE } from "@/lib/probets/rules";
 import { PB, panelStyle, fmtKickoff } from "@/lib/probets/theme";
 
 type Tab = "all" | LeagueKey | "predictions" | "settled";
@@ -232,6 +233,14 @@ export default function ProbetsPage() {
             price you are locked into. The platform takes 10% of winnings only, never of your stake, and never takes
             a position on the result. If nobody backs the winning outcome, every stake is returned in full with no
             fee taken.
+          </p>
+          <p className="text-[11px] leading-relaxed" style={{ color: PB.ink }}>
+            <strong className="text-cream">Two house rules worth knowing before you stake.</strong> Betting stops{" "}
+            {BETTING_CLOSES_BEFORE_KICKOFF_MS / 60000} minutes before kickoff, not at it — late team news shouldn&rsquo;t
+            be worth money. And if one outcome ends up holding more than {MAX_OUTCOME_SHARE * 100}% of the pot when
+            betting closes, the market is <strong className="text-cream">voided and every stake refunded in full</strong>,
+            no fee. A pool that one-sided has no real counterparty: the heavy side would be risking a fortune for
+            pennies and the light side would be owed money that isn&rsquo;t there.
           </p>
         </AdminGate>
       </main>

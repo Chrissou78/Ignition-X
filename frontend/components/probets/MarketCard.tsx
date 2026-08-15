@@ -10,8 +10,10 @@
 import { useState } from "react";
 import { ChainUiConfig } from "@/config/chains";
 import { MarketView } from "@/lib/probets/types";
+import { checkSkew, MAX_OUTCOME_SHARE } from "@/lib/probets/rules";
 import { PB, panelStyle, fmtUsd, fmtAmerican, fmtPct, fmtKickoff } from "@/lib/probets/theme";
 import { BetSlip } from "./BetSlip";
+import { Countdown } from "./Countdown";
 
 export function MarketCard({
   chain,
@@ -29,6 +31,12 @@ export function MarketCard({
   const [openOutcome, setOpenOutcome] = useState<number | null>(null);
   const bettable = market.status === "open" && new Date(market.closesAt).getTime() > Date.now();
   const slipFor = market.outcomes.find((o) => o.id === openOutcome);
+
+  // Warn while there is still time to do something about it, not at close.
+  // Someone about to back the heavy side deserves to know their money is on
+  // course to be handed straight back rather than to win anything.
+  const skew = checkSkew(market.outcomes.map((o) => ({ label: o.label, stakeUsd: o.stakeUsd })));
+  const nearLimit = skew.topShare !== null && skew.topShare > MAX_OUTCOME_SHARE - 0.1;
 
   return (
     <div className="rounded-panel border px-4 py-3" style={panelStyle}>
@@ -57,9 +65,25 @@ export function MarketCard({
             <StatusChip market={market} />
           </div>
           <div className="text-sm font-bold text-white">{market.question}</div>
-          <div className="text-[11px]" style={{ color: PB.ink }}>
-            {bettable ? `Closes ${fmtKickoff(market.closesAt)}` : `Closed ${fmtKickoff(market.closesAt)}`} ·{" "}
-            {fmtUsd(market.poolUsd, 0)} in the pot
+          <div className="text-[11px] flex items-center gap-1.5 flex-wrap" style={{ color: PB.ink }}>
+            {bettable ? (
+              <>
+                <span>Closes in</span>
+                <Countdown
+                  target={market.closesAt}
+                  className="font-mono font-bold tabular-nums"
+                  // A countdown reaching zero is the one moment the card is
+                  // certainly stale — the market has just stopped taking
+                  // bets — so it refetches itself rather than waiting out
+                  // the poll interval showing a live betting button.
+                  onExpire={onPlaced}
+                />
+                <span className="opacity-60">({fmtKickoff(market.closesAt)})</span>
+              </>
+            ) : (
+              <span>Closed {fmtKickoff(market.closesAt)}</span>
+            )}
+            <span>· {fmtUsd(market.poolUsd, 0)} in the pot</span>
           </div>
         </div>
 
@@ -103,6 +127,16 @@ export function MarketCard({
         })}
       </div>
 
+      {bettable && nearLimit && (
+        <p className="text-[11px] mt-2 leading-relaxed" style={{ color: skew.skewed ? "#FBBF24" : PB.ink }}>
+          {skew.skewed ? "⚠ " : ""}
+          <b>{skew.topLabel}</b> holds {fmtPct(skew.topShare!)} of the pot.
+          {skew.skewed
+            ? ` If it's still over ${MAX_OUTCOME_SHARE * 100}% when betting closes, this market is voided and every stake comes back in full — nobody wins and no fee is taken.`
+            : ` Over ${MAX_OUTCOME_SHARE * 100}% at close and the whole market is voided, with every stake refunded.`}
+        </p>
+      )}
+
       {bettable && connected && slipFor && (
         <BetSlip
           chain={chain}
@@ -125,6 +159,9 @@ export function MarketCard({
       {market.status === "voided" && (
         <p className="text-[11px] mt-2 pt-2 border-t text-amber-400" style={{ borderColor: `${PB.gold}22` }}>
           Voided — every stake was returned in full, with no fee taken.
+          {market.settlementSource?.startsWith("auto-void") && (
+            <> One outcome held more than {MAX_OUTCOME_SHARE * 100}% of the pot at close, so there was no real market.</>
+          )}
         </p>
       )}
     </div>

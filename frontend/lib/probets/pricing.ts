@@ -69,8 +69,13 @@ interface DexPair {
  * The chain filter matters: the same address exists on other chains, and
  * Dexscreener returns pairs from all of them. Without it, a token could be
  * priced off an unrelated contract that merely shares its address.
+ *
+ * Exported for the custody view, which has to VALUE what the wallet is
+ * holding even when the token would be refused as a stake. quoteToken below
+ * is the one to use for anything that credits a balance — it applies the
+ * eligibility rules this function deliberately does not.
  */
-async function fetchDexPrice(
+export async function fetchDexPrice(
   chain: ChainUiConfig,
   address: string
 ): Promise<{ priceUsd: number; liquidityUsd: number; symbol: string | null } | null> {

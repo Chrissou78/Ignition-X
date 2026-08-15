@@ -20,6 +20,7 @@ import { getChainConfigByChainId, toViemChain } from "@/config/chains";
 import { probetsDb, custodialAddress } from "@/lib/probets/db";
 import { verifyProbetsSignature } from "@/lib/probets/auth";
 import { valueInUsd, isRefusal } from "@/lib/probets/pricing";
+import { isProbetsAllowedWallet, PROBETS_CLOSED_MESSAGE } from "@/lib/probets/access";
 
 /** Deep enough that a reorg past it would be an incident, not a Tuesday. */
 const MIN_CONFIRMATIONS = 5n;
@@ -56,6 +57,13 @@ export async function POST(req: NextRequest) {
 
   const ok = await verifyProbetsSignature(wallet, { kind: "deposit", txHash }, Number(timestamp), signature);
   if (!ok) return NextResponse.json({ error: "Signature doesn't match this deposit" }, { status: 403 });
+
+  // Checked before the wallet is read, not after: someone outside the
+  // allowlist should be turned away before their funds are anywhere near
+  // being credited to an account they cannot use.
+  if (!isProbetsAllowedWallet(wallet)) {
+    return NextResponse.json({ error: PROBETS_CLOSED_MESSAGE }, { status: 403 });
+  }
 
   const client = createPublicClient({ chain: toViemChain(chain), transport: http(chain.rpcUrl) });
 

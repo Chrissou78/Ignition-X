@@ -20,6 +20,7 @@ import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
+import { CustodyPanel } from "@/components/probets/CustodyPanel";
 import { MarketView, MARKET_KINDS, MarketKind } from "@/lib/probets/types";
 import { PB, panelStyle, fmtUsd, fmtKickoff } from "@/lib/probets/theme";
 
@@ -90,6 +91,7 @@ export default function ProbetsAdminPage() {
             <CreateMarketPanel auth={auth} />
             <SettlePanel auth={auth} />
             <PayoutPanel auth={auth} />
+            <CustodyPanel chain={chainConfig} auth={auth} />
           </>
         )}
       </main>
@@ -142,8 +144,14 @@ function SyncPanel({ auth }: { auth: Auth }) {
         <div className="text-xs space-y-1" style={{ color: PB.ink }}>
           <div>
             {report.fixturesUpserted} fixtures refreshed · {report.marketsClosed} markets closed ·{" "}
-            {report.settled?.length ?? 0} settled
+            {report.settled?.length ?? 0} settled · {report.voided?.length ?? 0} voided
           </div>
+          {report.voided?.map((v: any) => (
+            <div key={v.marketId} className="text-amber-400">
+              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a ${v.poolUsd.toFixed(2)}{" "}
+              pot. Every stake refunded.
+            </div>
+          ))}
           {report.settled?.map((s: any) => (
             <div key={s.marketId} className="text-white">
               Market {s.marketId} → {s.outcome} <span style={{ color: PB.ink }}>({s.source})</span>
@@ -496,16 +504,10 @@ function PayoutPanel({ auth }: { auth: Auth }) {
 
   return (
     <section className="rounded-panel border p-4 space-y-3" style={panelStyle}>
-      <h2 className="text-sm font-black uppercase tracking-wide text-white">Payouts &amp; custody</h2>
-
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <Stat label="Owed to users" value={fmtUsd(queue.data?.owedToUsers ?? 0)} />
-        <Stat label="Platform fees" value={fmtUsd(queue.data?.platformFees ?? 0)} />
-        <Stat label="Wallet must hold" value={fmtUsd(queue.data?.custodyRequiredUsd ?? 0)} highlight />
-      </div>
+      <h2 className="text-sm font-black uppercase tracking-wide text-white">Payout queue</h2>
       <p className="text-[11px]" style={{ color: PB.ink }}>
-        Check the custodial wallet against that last figure regularly. Nothing on-chain enforces these balances, so
-        if the wallet is short of it, that is the only place it would show.
+        {fmtUsd(queue.data?.owedToUsers ?? 0)} owed to users. Send each payout from the custodial wallet, then record
+        the hash — the balance was already debited when it was requested. Custody is reconciled below.
       </p>
 
       {error && <p className="text-xs text-red-400">{error}</p>}

@@ -41,6 +41,12 @@ export async function POST(req: NextRequest) {
   );
   if (!ok) return NextResponse.json({ error: "Signature doesn't match this withdrawal" }, { status: 403 });
 
+  // Deliberately NOT behind the operator allowlist that betting and deposits
+  // sit behind. Whoever holds a balance must always be able to get it out —
+  // a wallet removed from the allowlist, or one that got in before the gate
+  // existed, would otherwise have its money trapped. Restricting who can put
+  // money in is a product decision; restricting who can take it out is not.
+
   const { data, error } = await probetsDb.rpc("request_probets_withdrawal", {
     p_wallet: wallet,
     p_amount_usd: Math.round(amount * 100) / 100,

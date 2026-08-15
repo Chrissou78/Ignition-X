@@ -13,6 +13,7 @@ import { isAddress } from "viem";
 import { verifyAdmin } from "@/lib/adminAuth";
 import { probetsDb } from "@/lib/probets/db";
 import { MarketKind } from "@/lib/probets/types";
+import { bettingClosesAt } from "@/lib/probets/rules";
 
 const KINDS = new Set<MarketKind>([
   "moneyline",
@@ -52,7 +53,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "That game has already finished." }, { status: 400 });
     }
 
-    const closesAt = event.starts_at;
+    // Half an hour before kickoff, not at it — see rules.ts. Not adjustable
+    // by the operator on purpose: the argument for a later close is always
+    // "more volume", and the cost is always paid by whoever bet earlier.
+    const closesAtDate = bettingClosesAt(event.starts_at);
+    if (closesAtDate.getTime() <= Date.now()) {
+      return NextResponse.json(
+        { error: "Betting on that fixture would already be closed (it kicks off within 30 minutes)." },
+        { status: 400 }
+      );
+    }
+    const closesAt = closesAtDate.toISOString();
     let question: string;
     let outcomes: { label: string; resolver: any; sort_order: number }[];
 

@@ -18,6 +18,7 @@ import { verifyAdmin } from "@/lib/adminAuth";
 import { probetsDb } from "@/lib/probets/db";
 import { fetchAllFixtures } from "@/lib/probets/espn";
 import { settleProbetsMarket } from "@/lib/probets/settle";
+import { checkSkew, MAX_OUTCOME_SHARE } from "@/lib/probets/rules";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +27,8 @@ interface SyncReport {
   fixturesUpserted: number;
   leaguesFailed: string[];
   marketsClosed: number;
+  /** Closed too one-sided to be a real market — every stake refunded. */
+  voided: { marketId: number; topShare: number; poolUsd: number }[];
   settled: { marketId: number; outcome: string; source: string }[];
   problems: string[];
 }
@@ -47,6 +50,7 @@ export async function POST(req: NextRequest) {
     fixturesUpserted: 0,
     leaguesFailed: [],
     marketsClosed: 0,
+    voided: [],
     settled: [],
     problems: [],
   };
@@ -87,7 +91,7 @@ export async function POST(req: NextRequest) {
     report.problems.push(`Scoreboard: ${err?.message ?? "unavailable"}`);
   }
 
-  // --- 2. Close what has started ----------------------------------------
+  // --- 2. Close what has started, and void what nobody took both sides of -
   {
     const { data, error } = await probetsDb
       .from("probets_markets")
@@ -95,8 +99,40 @@ export async function POST(req: NextRequest) {
       .eq("status", "open")
       .lte("closes_at", new Date().toISOString())
       .select("id");
-    if (error) report.problems.push(`Close: ${error.message}`);
-    else report.marketsClosed = data?.length ?? 0;
+
+    if (error) {
+      report.problems.push(`Close: ${error.message}`);
+    } else {
+      report.marketsClosed = data?.length ?? 0;
+
+      // The skew rule is applied at the moment betting closes, on the final
+      // pool — checking earlier would void markets that were still filling
+      // out, and checking later would mean settling one that should not have
+      // run. See lib/probets/rules.ts for why a 95/5 pool is not a market.
+      for (const m of data ?? []) {
+        const { data: pools, error: poolError } = await probetsDb
+          .from("probets_market_pools")
+          .select("label, stake_usd")
+          .eq("market_id", m.id);
+        if (poolError) {
+          report.problems.push(`Market ${m.id}: ${poolError.message}`);
+          continue;
+        }
+
+        const skew = checkSkew((pools ?? []).map((p: any) => ({ label: p.label, stakeUsd: Number(p.stake_usd) })));
+        if (!skew.skewed) continue;
+
+        const source =
+          `auto-void: ${skew.topLabel} held ${(skew.topShare! * 100).toFixed(1)}% of a ` +
+          `$${skew.poolUsd.toFixed(2)} pool at close, over the ${MAX_OUTCOME_SHARE * 100}% limit`;
+        const result = await settleProbetsMarket(m.id, null, source);
+        if (!result.ok) {
+          report.problems.push(`Market ${m.id} void failed: ${result.error}`);
+          continue;
+        }
+        report.voided.push({ marketId: m.id, topShare: skew.topShare!, poolUsd: skew.poolUsd });
+      }
+    }
   }
 
   // --- 3. Settle what can be settled ------------------------------------

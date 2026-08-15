@@ -15,6 +15,7 @@ import { getChainConfigByChainId } from "@/config/chains";
 import { probetsDb } from "@/lib/probets/db";
 import { verifyProbetsSignature } from "@/lib/probets/auth";
 import { quoteToken, isRefusal } from "@/lib/probets/pricing";
+import { isProbetsAllowedWallet, PROBETS_CLOSED_MESSAGE } from "@/lib/probets/access";
 
 /** Small enough to keep the pool meaningful, large enough not to be a wall of
  *  dust bets that make the odds unreadable. */
@@ -42,6 +43,12 @@ export async function POST(req: NextRequest) {
     signature
   );
   if (!ok) return NextResponse.json({ error: "Signature doesn't match this bet" }, { status: 403 });
+
+  // The signature proves it is really this wallet; this proves the wallet is
+  // allowed here at all while PROBETS is operator-only.
+  if (!isProbetsAllowedWallet(wallet)) {
+    return NextResponse.json({ error: PROBETS_CLOSED_MESSAGE }, { status: 403 });
+  }
 
   // Priced here, never taken from the request. A client-supplied price is a
   // client-supplied balance.

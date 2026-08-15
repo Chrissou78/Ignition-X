@@ -15,6 +15,15 @@ function getAdminWallets(): Set<string> {
   );
 }
 
+/** Is this wallet on the operator allowlist at all? Server-side only — reads
+ *  the real ADMIN_WALLETS, not the NEXT_PUBLIC_ mirror. Used by features that
+ *  are restricted to operators while in development but whose own auth is a
+ *  plain user signature rather than an admin one (see lib/probets/access.ts). */
+export function isAdminWallet(wallet: string | undefined | null): boolean {
+  if (!wallet) return false;
+  return getAdminWallets().has(wallet.toLowerCase());
+}
+
 export function buildAdminSignPayload(timestamp: number): string {
   return `HoodXchange admin access\ntimestamp:${timestamp}`;
 }
