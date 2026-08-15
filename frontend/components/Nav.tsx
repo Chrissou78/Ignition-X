@@ -20,8 +20,10 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   const lastSynced = useRef<string | null>(null);
   const subdomain = useSubdomain();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const toolsRef = useRef<HTMLDivElement>(null);
+  // At most one dropdown open at a time — null when none is. Two independent
+  // booleans let both stand open at once and overlap each other.
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const menusRef = useRef<HTMLDivElement>(null);
 
   // Every launchpad page is bound to one chain, so the wallet is pulled back
   // to that chain rather than the page following the wallet — otherwise a
@@ -48,19 +50,23 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
     switchChain?.({ chainId: target.chainId });
   }, [chainId, isConnected, activeChainSlug, pathname, subdomain, switchChain]);
 
-  useEffect(() => { setMobileOpen(false); setToolsOpen(false); }, [pathname]);
+  useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [pathname]);
 
   // Click-driven rather than hover-driven on purpose: a hover-open menu
   // combined with a click-toggle button cancels itself out (hover opens,
   // the click then closes), and hover doesn't exist on touch at all. So
   // the dropdown needs the usual click-outside / Escape dismissal instead.
+  //
+  // One listener pair covers both menus: they share a wrapper, so a click
+  // that lands inside either one is inside the wrapper, and a click on the
+  // other menu's button switches which is open rather than closing both.
   useEffect(() => {
-    if (!toolsOpen) return;
+    if (!openMenu) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) setToolsOpen(false);
+      if (menusRef.current && !menusRef.current.contains(e.target as Node)) setOpenMenu(null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setToolsOpen(false);
+      if (e.key === "Escape") setOpenMenu(null);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -68,56 +74,72 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [toolsOpen]);
+  }, [openMenu]);
 
   const activeChain = getChainConfig(activeChainSlug);
 
-  // Skip whichever link matches the subdomain we're already on — its own
-  // nav entry would either be a no-op or (for chain-scoped features) point
-  // at a path that doesn't exist, since the subdomain itself implies the
-  // feature instead of it being a path segment.
-  // Grouped under a "Tools" dropdown rather than sitting flat in the bar:
-  // the utility pages (swap/disperse/locker/pool) had grown to the point of
-  // crowding out the launchpad's own links, and the Locker had no entry at
-  // all. Order per request: Swap, Disperse, Locker, Pool.
-  const TOOLS: { feature: string; label: string }[] = [
-    { feature: "swap", label: "Swap" },
-    { feature: "disperse", label: "Disperse" },
-    { feature: "lock", label: "Locker" },
-    { feature: "pool", label: "Pool" },
+  // Two groups, then three flat links. The bar had grown to eight items with
+  // no shape to it; grouping by what a visitor came to DO — make something,
+  // or use something — keeps it to five.
+  //
+  // Every entry skips itself when we're already on that feature's subdomain:
+  // its own link would be a no-op, or point at a path that doesn't exist,
+  // since the subdomain already implies the feature rather than it being a
+  // path segment.
+  const MENUS: { key: string; label: string; items: { feature: string; label: string }[] }[] = [
+    {
+      key: "launchpad",
+      label: "Launchpad",
+      items: [
+        { feature: "launch", label: "Launch" },
+        { feature: "create", label: "Create" },
+        { feature: "nft", label: "NFT" },
+        // Still admin-gated on the page itself; the entry stays visible so
+        // the feature isn't a secret. See app/[chain]/rwa/page.tsx.
+        { feature: "rwa", label: "RWA" },
+      ],
+    },
+    {
+      key: "tools",
+      label: "Tools",
+      items: [
+        { feature: "swap", label: "Swap" },
+        { feature: "disperse", label: "Disperse" },
+        { feature: "lock", label: "Locker" },
+        { feature: "pool", label: "Pool" },
+        // Not in the requested grouping, but stake.hoodxchange.com is a live
+        // page and dropping its only nav entry would strand it. Filed under
+        // Tools as the closest fit — say the word and it goes.
+        { feature: "stake", label: "Stake" },
+      ],
+    },
   ];
 
-  // Same "skip the page we're already on" rule as the flat links below —
-  // its own entry would be a no-op, or point at a path that doesn't exist
-  // (the subdomain already implies the feature).
-  const visibleTools = TOOLS.filter((t) => subdomain !== t.feature);
+  const visibleMenus = MENUS.map((m) => ({
+    ...m,
+    items: m.items.filter((i) => subdomain !== i.feature),
+  })).filter((m) => m.items.length > 0);
 
   const mainLinks = (
     <>
       {subdomain !== "leaderboard" && (
         <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
       )}
-      {subdomain !== "stake" && (
-        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
-      )}
-      {subdomain !== "launch" && (
-        <FeatureLink feature="launch" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Launch</FeatureLink>
-      )}
-      {/* NFT launchpad (Phase 2) — real, un-gated feature now, split out
-          from the old combined "NFT/RWA" link. */}
-      {subdomain !== "nft" && (
-        <FeatureLink feature="nft" chainSlug={activeChainSlug} className="transition-colors hover:text-green">NFT</FeatureLink>
-      )}
-      {/* Admin-only for the moment — the nav entry itself stays visible to
-          everyone (so it isn't a secret the page exists), the actual gate
-          is the signed-message check on the RWA page itself. See
-          app/[chain]/rwa/page.tsx. Last in the list per explicit request. */}
-      {subdomain !== "rwa" && (
-        <FeatureLink feature="rwa" chainSlug={activeChainSlug} className="transition-colors hover:text-green">RWA</FeatureLink>
-      )}
       {/* Chain-agnostic — always the root domain's /docs, not a FeatureLink
           (there's no chainSlug-scoped or subdomain version of it). */}
       <a href={docsHref(subdomain)} className="transition-colors hover:text-green">Docs</a>
+      {/* PROBETS. Its own product with its own identity, so it gets the one
+          coloured entry in the bar rather than blending into the launchpad's
+          green — it is a different thing, and the nav should say so. */}
+      {subdomain !== "bet" && (
+        <FeatureLink
+          feature="bet"
+          chainSlug={activeChainSlug}
+          className="transition-colors text-[#E9B949] hover:text-[#F26722]"
+        >
+          Predict
+        </FeatureLink>
+      )}
     </>
   );
 
@@ -144,35 +166,42 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </a>
 
         <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
-          {visibleTools.length > 0 && (
-            <div className="relative" ref={toolsRef}>
-              <button
-                type="button"
-                onClick={() => setToolsOpen((v) => !v)}
-                aria-expanded={toolsOpen}
-                className={`inline-flex items-center gap-1 transition-colors hover:text-green ${toolsOpen ? "text-green" : ""}`}
-              >
-                Tools
-                <ChevronDown size={14} className={`transition-transform ${toolsOpen ? "rotate-180" : ""}`} />
-              </button>
-                      {toolsOpen && (
-                <div className="absolute left-0 top-full pt-2">
-                  <div className="min-w-[9rem] rounded-panel border border-line bg-panel shadow-panel py-1.5">
-                    {visibleTools.map((t) => (
-                      <FeatureLink
-                        key={t.feature}
-                        feature={t.feature}
-                        chainSlug={activeChainSlug}
-                        className="block px-3 py-1.5 transition-colors hover:text-green hover:bg-raise/40"
-                      >
-                        {t.label}
-                      </FeatureLink>
-                    ))}
+          <div className="flex items-center gap-5" ref={menusRef}>
+            {visibleMenus.map((menu) => (
+              <div key={menu.key} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu((v) => (v === menu.key ? null : menu.key))}
+                  aria-expanded={openMenu === menu.key}
+                  className={`inline-flex items-center gap-1 transition-colors hover:text-green ${
+                    openMenu === menu.key ? "text-green" : ""
+                  }`}
+                >
+                  {menu.label}
+                  <ChevronDown
+                    size={14}
+                    className={`transition-transform ${openMenu === menu.key ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {openMenu === menu.key && (
+                  <div className="absolute left-0 top-full pt-2">
+                    <div className="min-w-[9rem] rounded-panel border border-line bg-panel shadow-panel py-1.5">
+                      {menu.items.map((item) => (
+                        <FeatureLink
+                          key={item.feature}
+                          feature={item.feature}
+                          chainSlug={activeChainSlug}
+                          className="block px-3 py-1.5 transition-colors hover:text-green hover:bg-raise/40"
+                        >
+                          {item.label}
+                        </FeatureLink>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            ))}
+          </div>
           {mainLinks}
         </nav>
 
@@ -197,20 +226,25 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
       {mobileOpen && (
         <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
-          {/* Deliberately flat rather than a nested collapsible — on a phone
-              an extra tap to reach Swap is worse than a slightly longer list.
-              The heading keeps the same grouping legible. */}
-          {visibleTools.length > 0 && (
-            <>
-              <span className="text-[10px] uppercase tracking-[0.2em] text-muted/60">Tools</span>
-              {visibleTools.map((t) => (
-                <FeatureLink key={t.feature} feature={t.feature} chainSlug={activeChainSlug} className="pl-3 transition-colors hover:text-green">
-                  {t.label}
+          {/* Deliberately flat rather than nested collapsibles — on a phone an
+              extra tap to reach Swap is worse than a slightly longer list.
+              The headings keep the same grouping legible. */}
+          {visibleMenus.map((menu) => (
+            <div key={menu.key} className="flex flex-col gap-4">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-muted/60">{menu.label}</span>
+              {menu.items.map((item) => (
+                <FeatureLink
+                  key={item.feature}
+                  feature={item.feature}
+                  chainSlug={activeChainSlug}
+                  className="pl-3 transition-colors hover:text-green"
+                >
+                  {item.label}
                 </FeatureLink>
               ))}
               <span className="border-t border-line -mx-2" />
-            </>
-          )}
+            </div>
+          ))}
           {mainLinks}
         </nav>
       )}
