@@ -21,7 +21,7 @@ import { ChainUiConfig } from "@/config/chains";
 
 /** A pool this thin can be moved far enough, cheaply enough, that no quote
  *  from it is worth acting on. */
-export const MIN_LIQUIDITY_USD = 25_000;
+export const MIN_LIQUIDITY_USD = 20_000;
 
 /** No single stake or deposit may exceed this share of the liquidity backing
  *  the token, because that is roughly what the platform would have to sell
