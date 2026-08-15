@@ -96,10 +96,13 @@ export const chains: ChainUiConfig[] = [
     nftFactoryAddress: "0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4",
     nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
-    // TokenLocker (lock.hoodxchange.com) V3 — deployed via
-    // ignition/modules/DeployTokenLockerV3.ts. See the testnet entry
-    // below for the audit-fix/version history; this is mainnet's first
-    // and only TokenLocker deployment, already on V3 from the start.
+    // TokenLocker (lock.hoodxchange.com) — mainnet's first and only
+    // TokenLocker deployment. This comment used to say "V3"; it is in fact
+    // V5, confirmed on 2026-08-15 by diffing Blockscout's verified source
+    // against contracts/TokenLocker.sol — byte-identical, 31,294 characters
+    // each, so what is deployed IS the current file, vesting schedules and
+    // the 10%-on-any-reward-withdrawal rule included. See the testnet entry
+    // below for the version history.
     tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
   },
 
