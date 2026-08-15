@@ -33,11 +33,16 @@ export interface EnrichedLaunch extends LaunchListRow {
   totalVolumeWeth: number;
   totalTrades: number;
   athMcapEth: number;
+  // Wallets holding at least a millionth of supply — NOT every wallet with a
+  // non-zero balance. See migrations/2026-08-15-koth-real-holders-and-
+  // recency.sql for the live numbers that forced that floor.
   holderCount: number;
   totalBurned: number;
-  // 0-1, equal-weighted average of each metric normalized against
-  // whatever the platform's current highest value for that metric is —
-  // the basis for picking KotH and ranking the leaderboard.
+  totalVolume7dWeth: number;
+  totalTrades7d: number;
+  // 0-1, weighted average of each metric normalized against whatever the
+  // platform's current highest value for that metric is — the basis for
+  // picking KotH and ranking the leaderboard. See KOTH_WEIGHTS.
   trendingScore: number;
 }
 
@@ -48,6 +53,20 @@ export interface EnrichedLaunch extends LaunchListRow {
 const NEW_THRESHOLD_HOURS = 24;
 const GRADUATING_ETH_THRESHOLD = 2;
 const HOT_SWAP_THRESHOLD = 5;
+
+// What the crown is for. Half the score is the last seven days and half is
+// the lifetime record, so KotH is a contest a new launch can actually win
+// rather than a hall of fame the first big project holds forever.
+//
+// All-time trade COUNT is deliberately absent: it tracks all-time volume so
+// closely that including both just weights the same fact twice.
+const KOTH_WEIGHTS = {
+  volume7d: 0.3,
+  trades7d: 0.2,
+  volumeAllTime: 0.2,
+  athMcap: 0.15,
+  holders: 0.15,
+} as const;
 
 export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   // Resolved once and cached forever (chain slug -> row id never changes) —
@@ -172,22 +191,34 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
         athMcapEth: trend?.athMcapEth ?? 0,
         holderCount: trend?.holderCount ?? 0,
         totalBurned: trend?.totalBurned ?? 0,
+        totalVolume7dWeth: trend?.volume7dWeth ?? 0,
+        totalTrades7d: trend?.trades7d ?? 0,
       };
     });
 
-    // Second pass: trendingScore — equal-weighted (25% each) average of
-    // volume/trades/ATH mcap/holders, each normalized against whichever
-    // launch currently has the highest value for that one metric. A launch
-    // that's #1 on every metric scores 1.0; one with no activity at all
-    // scores 0.
+    // Second pass: trendingScore — the KOTH_WEIGHTS blend, each metric
+    // normalized against whichever launch currently has the highest value
+    // for that one metric. A launch that's #1 on every metric scores 1.0;
+    // one with no activity at all scores 0.
+    //
+    // Normalising against the maximum means a single outlier flattens
+    // everyone else on that metric, which is exactly how a wallet count of
+    // 41,041-against-329 came to decide the crown by itself. The floor now
+    // applied to holderCount in SQL is the fix for that; the weights below
+    // are what stop any one metric being worth a quarter of the score.
     const maxVolume = Math.max(1, ...withRawStats.map((l) => l.totalVolumeWeth));
-    const maxTrades = Math.max(1, ...withRawStats.map((l) => l.totalTrades));
     const maxAth = Math.max(1, ...withRawStats.map((l) => l.athMcapEth));
     const maxHolders = Math.max(1, ...withRawStats.map((l) => l.holderCount));
+    const maxVolume7d = Math.max(1e-9, ...withRawStats.map((l) => l.totalVolume7dWeth));
+    const maxTrades7d = Math.max(1, ...withRawStats.map((l) => l.totalTrades7d));
 
     return withRawStats.map((l) => {
       const trendingScore =
-        (l.totalVolumeWeth / maxVolume + l.totalTrades / maxTrades + l.athMcapEth / maxAth + l.holderCount / maxHolders) / 4;
+        (l.totalVolume7dWeth / maxVolume7d) * KOTH_WEIGHTS.volume7d +
+        (l.totalTrades7d / maxTrades7d) * KOTH_WEIGHTS.trades7d +
+        (l.totalVolumeWeth / maxVolume) * KOTH_WEIGHTS.volumeAllTime +
+        (l.athMcapEth / maxAth) * KOTH_WEIGHTS.athMcap +
+        (l.holderCount / maxHolders) * KOTH_WEIGHTS.holders;
       return { ...l, trendingScore, isFlashing: false };
     });
   }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats]);

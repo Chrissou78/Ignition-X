@@ -189,11 +189,18 @@ export default function DocsPage() {
             <Section id="leaderboard" title="King of the Hood & leaderboard">
               <p>
                 <strong className="text-cream">King of the Hood</strong> (shown at the top of the main page&rsquo;s board) is
-                whichever launch currently has the single highest trending score on the platform. The score is an
-                equal-weighted average of four normalized metrics — each launch&rsquo;s total trading volume, total trade
-                count, all-time-high market cap, and holder count, each compared against whichever launch is
-                currently highest on that one metric. A launch that&rsquo;s #1 on every metric scores a perfect 1.0; one
-                with no activity scores 0.
+                whichever launch currently has the single highest trending score on the platform. Half the score is
+                the last seven days and half is the lifetime record, so the crown is something a new launch can win
+                rather than a title the first big project keeps forever. The five parts are 7-day volume (30%),
+                7-day trades (20%), all-time volume (20%), all-time-high market cap (15%) and holders (15%) — each
+                compared against whichever launch is currently highest on that one metric. A launch that&rsquo;s #1 on
+                every metric scores a perfect 1.0; one with no activity scores 0.
+              </p>
+              <p>
+                <strong className="text-cream">&ldquo;Holders&rdquo; means real holders.</strong> Only wallets holding at
+                least a millionth of the supply count. Without that floor, an airdrop to thousands of empty wallets
+                reads as a huge community: one token showed 41,041 holders who between them held 0.02% of the supply,
+                and that number alone was deciding the crown.
               </p>
               <p>
                 The <strong className="text-cream">Leaderboard</strong> page has two views: a paginated{" "}

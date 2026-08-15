@@ -5,8 +5,16 @@ export interface TrendingStats {
   totalVolumeWeth: number;
   totalTrades: number;
   athMcapEth: number; // ETH-market-cap terms, same convention as candles — multiply by a live ETH/USD rate for USD
+  // Wallets holding at least a millionth of supply, NOT every wallet with a
+  // non-zero balance — see migrations/2026-08-15-koth-real-holders-and-
+  // recency.sql for why (one token showed 41,041 "holders" who between them
+  // held 0.02% of the supply, and that alone decided KotH).
   holderCount: number;
   totalBurned: number; // human-readable token units (18 decimals already applied)
+  // Last seven whole days, so half the KotH score can reflect what is
+  // trading now rather than what once did.
+  volume7dWeth: number;
+  trades7d: number;
 }
 
 // Backs the KotH trending score and the project/builder leaderboards — one
@@ -31,6 +39,8 @@ export function useTrendingStats(chainId: number | undefined) {
           athMcapEth: Number(r.ath_mcap_eth),
           holderCount: Number(r.holder_count),
           totalBurned: Number(r.total_burned_wei) / 1e18,
+          volume7dWeth: Number(r.volume_7d_weth ?? 0),
+          trades7d: Number(r.trades_7d ?? 0),
         });
       }
       return map;
