@@ -124,10 +124,15 @@ export async function POST(req: NextRequest) {
       // count as "recently synced" — that would send the job quiet for six
       // hours precisely because it was broken.
       if (failed.length < 2) {
+        // upsert, not update: if the singleton row is missing (a migration
+        // applied without its seed insert, a truncated table) an update
+        // matches nothing and silently succeeds. The timestamp would then
+        // never be recorded, the throttle would never engage, and the job
+        // would pull the scoreboard on EVERY tick — the exact behaviour this
+        // whole file exists to avoid, failing silently.
         await probetsDb
           .from("probets_sync_state")
-          .update({ last_fixture_sync_at: new Date().toISOString() })
-          .eq("id", 1);
+          .upsert({ id: 1, last_fixture_sync_at: new Date().toISOString() }, { onConflict: "id" });
       }
     } catch (err: any) {
       report.problems.push(`Scoreboard: ${err?.message ?? "unavailable"}`);
@@ -217,13 +222,14 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  await probetsDb
-    .from("probets_sync_state")
-    .update({
+  await probetsDb.from("probets_sync_state").upsert(
+    {
+      id: 1,
       last_run_at: new Date().toISOString(),
       last_reason: `${decision.reason}${decision.fetchScoreboard ? " (pulled)" : ""}`,
-    })
-    .eq("id", 1);
+    },
+    { onConflict: "id" }
+  );
 
   return NextResponse.json(report);
 }
