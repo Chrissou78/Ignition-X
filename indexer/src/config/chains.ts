@@ -61,7 +61,13 @@ export const chains: ChainConfig[] = [
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
     // NFT launchpad — see frontend/config/chains.ts's comment on these.
-    nftFactoryAddress: "0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4",
+    // V4 (mint modes), deployed 2026-08-17. This MUST move whenever the
+    // frontend's does: the indexer watches this address for CollectionLaunched,
+    // so a stale value here means collections created through the new factory
+    // are never indexed and never appear on the site, with nothing failing
+    // loudly to say so. Superseded: 0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4
+    // (no history lost — mainnet held zero collections at the switch).
+    nftFactoryAddress: "0x271baFcC798EAEe64F4FE3603A33261afe02570a",
     nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
     // TokenLocker (lock.hoodxchange.com) V3 — see frontend/config/chains.ts's

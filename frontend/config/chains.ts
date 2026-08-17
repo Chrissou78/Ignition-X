@@ -93,7 +93,18 @@ export const chains: ChainUiConfig[] = [
     // marketplace hardening, LaunchNFT's setBaseURI/freezeMetadata, and
     // NFTRevenueDistributor's tokenId bound). Fee recipient set in the
     // constructor, so no post-deploy setter call was needed.
-    nftFactoryAddress: "0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4",
+    // V4 — mint modes (Ordered / Random / Premint), deployed 2026-08-17 via
+    // ignition/modules/DeployNFTV4.ts together with its own LaunchNFT clone
+    // implementation (0xa7125455A4ee16689D92a737599874c11A263Db2); a factory
+    // hardcodes the implementation it clones, so the two always move
+    // together. Both verified on Blockscout.
+    //
+    // Supersedes 0x9c8071ce94c31b5D842471Bf2644A6D885fA0fE4, which had no
+    // mint-mode argument at all — confirmed against its on-chain ABI. Never
+    // createCollection against it again. Nothing was stranded by the switch:
+    // mainnet held zero collections at the time, which is exactly why it was
+    // done then rather than later.
+    nftFactoryAddress: "0x271baFcC798EAEe64F4FE3603A33261afe02570a",
     nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
     // TokenLocker (lock.hoodxchange.com) — mainnet's first and only
