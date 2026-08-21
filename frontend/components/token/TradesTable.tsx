@@ -9,6 +9,7 @@ import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { CopyIconButton } from "@/components/CopyableAddress";
 import { tradeOrderValue } from "@/lib/chainOrder";
+import { formatUsdPrice } from "@/lib/format";
 
 // Implied per-token price at the moment of this trade — derived from the
 // row's own amounts (ethAmount / tokenAmount), not a separate fetch. Burns
@@ -262,7 +263,7 @@ export function TradesTable({
           <SortableHeader label="Type" sortKey="type" active={sortKey === "type"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label="Wallet" sortKey="wallet" active={sortKey === "wallet"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label={`${symbol} Amount`} sortKey="tokenAmount" active={sortKey === "tokenAmount"} dir={sortDir} onClick={handleSort} align="right" />
-          <SortableHeader label="Price (ETH)" sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label={wethUsdPrice ? "Price ($)" : "Price (ETH)"} sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
           <SortableHeader label="ETH" sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
           <SortableHeader label="Time" sortKey="timestamp" active={sortKey === "timestamp"} dir={sortDir} onClick={handleSort} align="right" />
           <th className="py-2 text-right">Tx</th>
@@ -314,7 +315,18 @@ export function TradesTable({
             <td className="py-2 text-right font-mono text-muted">
               {(() => {
                 const p = tradePriceEth(t);
-                return p !== null ? (p < 0.001 ? p.toExponential(3) : p.toFixed(6)) : "—";
+                if (p === null) return "—";
+                const inEth = p < 0.001 ? p.toExponential(3) : p.toFixed(6);
+                // Falls back to ETH rather than printing a dollar figure built
+                // on a rate that has not arrived yet.
+                if (!wethUsdPrice) return inEth;
+                return (
+                  <span
+                    title={`${inEth} ETH — converted at the current rate of $${wethUsdPrice.toLocaleString()}/ETH, not the rate at the time of the trade`}
+                  >
+                    {formatUsdPrice(p * wethUsdPrice)}
+                  </span>
+                );
               })()}
             </td>
             <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>

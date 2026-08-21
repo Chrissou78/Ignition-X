@@ -62,6 +62,28 @@ export function formatUsd(n: number | null | undefined): string | null {
   });
 }
 
+/**
+ * A USD figure for a PRICE, where formatUsd's two decimals are useless.
+ *
+ * formatUsd collapses anything under a cent to "<$0.01", which is the right
+ * call for a balance and the wrong one for a launchpad token: those trade at
+ * a tiny fraction of a cent, so every row would read "<$0.01" and the column
+ * would carry no information at all.
+ *
+ * Four significant figures throughout, so the magnitude is always visible,
+ * and exponential below a millionth rather than a run of zeroes nobody can
+ * count at a glance.
+ */
+export function formatUsdPrice(n: number | null | undefined): string | null {
+  if (n === null || n === undefined || !Number.isFinite(n) || n < 0) return null;
+  if (n === 0) return "$0";
+  if (n >= 1) return `$${n.toLocaleString(LOCALE, { maximumFractionDigits: 2 })}`;
+  if (n < 1e-6) return `$${n.toExponential(3)}`;
+  // toPrecision keeps the leading zeros that matter and drops the trailing
+  // ones that do not: 0.00032451 -> "0.0003245", not "0.00032450000".
+  return `$${Number(n.toPrecision(4))}`;
+}
+
 export function formatCompactNumber(n: number, maxFractionDigits = 4): string {
   if (!Number.isFinite(n)) return "0";
   if (n === 0) return "0";
