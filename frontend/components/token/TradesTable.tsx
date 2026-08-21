@@ -91,7 +91,7 @@ function PnlCell({
       <div className="text-[10px] text-muted">{label}</div>
       <div className={`font-mono font-bold ${tone}`}>
         {usd !== undefined
-          ? `${sign}$${(abs * usd).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+          ? `${sign}$${(abs * usd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
           : `${sign}${abs.toFixed(4)} ETH`}
       </div>
       {usd !== undefined && (
@@ -100,6 +100,31 @@ function PnlCell({
           {abs.toFixed(4)} ETH
         </div>
       )}
+    </div>
+  );
+}
+
+/** The token-quantity counterpart to PnlCell. Same shape, no currency. */
+function QtyCell({
+  label, amount, symbol, tone, signed, sub,
+}: {
+  label: string;
+  amount: number;
+  symbol: string;
+  tone: string;
+  signed?: boolean;
+  sub?: string;
+}) {
+  const sign = signed ? (amount > 0 ? "+" : amount < 0 ? "-" : "") : "";
+  const abs = Math.abs(amount);
+  return (
+    <div>
+      <div className="text-[10px] text-muted">{label}</div>
+      <div className={`font-mono font-bold ${tone}`}>
+        {sign}
+        {abs.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+      </div>
+      <div className="text-[10px] text-muted font-mono">{sub ?? symbol}</div>
     </div>
   );
 }
@@ -182,13 +207,28 @@ export function TradesTable({
     let ethOut = 0; // ETH the wallet RECEIVED selling
     let buys = 0;
     let sells = 0;
+    // Token quantities move on burns too, unlike the ETH legs — a burn takes
+    // tokens out of the wallet with no money changing hands, so it belongs in
+    // the quantity total and not in the cash one.
+    let tokensIn = 0;
+    let tokensOut = 0;
+    let tokensBurned = 0;
+    let burns = 0;
     for (const t of sortedTrades) {
+      if (t.type === "burn") { tokensBurned += t.tokenAmount; burns++; continue; }
       if (t.ethAmount === null) continue;
-      if (t.type === "buy") { ethIn += t.ethAmount; buys++; }
-      else if (t.type === "sell") { ethOut += t.ethAmount; sells++; }
+      if (t.type === "buy") { ethIn += t.ethAmount; tokensIn += t.tokenAmount; buys++; }
+      else if (t.type === "sell") { ethOut += t.ethAmount; tokensOut += t.tokenAmount; sells++; }
     }
-    if (buys === 0 && sells === 0) return null;
-    return { ethIn, ethOut, net: ethOut - ethIn, buys, sells };
+    if (buys === 0 && sells === 0 && burns === 0) return null;
+    return {
+      ethIn, ethOut, net: ethOut - ethIn, buys, sells,
+      tokensIn, tokensOut, tokensBurned, burns,
+      // What the TRADES account for. Not the wallet's balance: a plain
+      // transfer, an airdrop, a disperse or a stake moves tokens without
+      // producing a swap, and none of those appear here. The caption says so.
+      tokensNet: tokensIn - tokensOut - tokensBurned,
+    };
   }, [sortedTrades, walletNeedle]);
 
   if (isLoading) return <SkeletonRows rows={5} />;
@@ -245,15 +285,41 @@ export function TradesTable({
           <div className="text-[10px] uppercase tracking-wide text-muted font-bold mb-2">
             This wallet on ${symbol} · {walletPnl.buys} buy{walletPnl.buys === 1 ? "" : "s"} ·{" "}
             {walletPnl.sells} sell{walletPnl.sells === 1 ? "" : "s"}
+            {walletPnl.burns > 0 && ` · ${walletPnl.burns} burn${walletPnl.burns === 1 ? "" : "s"}`}
           </div>
+
+          {/* Money first, then quantity. Two rows on the same three columns so
+              in / out / net line up vertically and each pair reads together. */}
           <div className="grid grid-cols-3 gap-3 text-sm">
             <PnlCell label="In (bought)" eth={walletPnl.ethIn} usd={wethUsdPrice} tone="text-down" />
             <PnlCell label="Out (sold)" eth={walletPnl.ethOut} usd={wethUsdPrice} tone="text-green" />
             <PnlCell label="Net" eth={walletPnl.net} usd={wethUsdPrice} tone={walletPnl.net >= 0 ? "text-green" : "text-down"} signed />
           </div>
+
+          <div className="grid grid-cols-3 gap-3 text-sm mt-3 pt-3 border-t border-line/60">
+            <QtyCell label="Tokens bought" amount={walletPnl.tokensIn} symbol={symbol} tone="text-green" />
+            <QtyCell label="Tokens sold" amount={walletPnl.tokensOut} symbol={symbol} tone="text-down" />
+            <QtyCell
+              label="Still held (from trades)"
+              amount={walletPnl.tokensNet}
+              symbol={symbol}
+              tone={walletPnl.tokensNet > 0 ? "text-cream" : "text-muted"}
+              sub={
+                walletPnl.tokensBurned > 0
+                  ? `${symbol} · ${walletPnl.tokensBurned.toLocaleString("en-US", { maximumFractionDigits: 2 })} burned`
+                  : symbol
+              }
+            />
+          </div>
+
           <p className="text-[10px] text-muted mt-2">
             Cash in vs cash out on this pair only — not a cost-basis PnL. Still holding tokens? The net stays
             negative until they&rsquo;re sold.
+          </p>
+          <p className="text-[10px] text-muted mt-1">
+            &ldquo;Still held&rdquo; is bought minus sold minus burned, from the trades listed here — <b>not</b> the
+            wallet&rsquo;s balance. Tokens moved by a plain transfer, an airdrop or a stake never produce a trade, so
+            they are invisible to this figure.
           </p>
         </div>
       )}
@@ -311,7 +377,7 @@ export function TradesTable({
                 </span>
               )}
             </td>
-            <td className="py-2 text-right font-mono">{t.tokenAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+            <td className="py-2 text-right font-mono">{t.tokenAmount.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td>
             <td className="py-2 text-right font-mono text-muted">
               {(() => {
                 const p = tradePriceEth(t);
