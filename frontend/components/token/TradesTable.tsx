@@ -10,6 +10,7 @@ import { SkeletonRows } from "@/components/ui/Skeleton";
 import { CopyIconButton } from "@/components/CopyableAddress";
 import { tradeOrderValue } from "@/lib/chainOrder";
 import { formatUsdPrice } from "@/lib/format";
+import { StatsSnapshotButton, SnapshotData } from "@/components/token/StatsSnapshot";
 
 // Implied per-token price at the moment of this trade — derived from the
 // row's own amounts (ethAmount / tokenAmount), not a separate fetch. Burns
@@ -231,6 +232,46 @@ export function TradesTable({
     };
   }, [sortedTrades, walletNeedle]);
 
+  // Derived from walletPnl itself rather than recomputed, so the card and the
+  // panel cannot drift apart.
+  const snapshotData: SnapshotData | null = useMemo(() => {
+    if (!walletPnl || !walletNeedle) return null;
+    const usd = (eth: number) =>
+      wethUsdPrice !== undefined
+        ? `$${Math.abs(eth * wethUsdPrice).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+        : `${Math.abs(eth).toFixed(4)} ETH`;
+    const qty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    const sign = walletPnl.net > 0 ? "+" : walletPnl.net < 0 ? "-" : "";
+
+    return {
+      symbol,
+      wallet: walletNeedle,
+      activity:
+        `${walletPnl.buys} buy${walletPnl.buys === 1 ? "" : "s"} · ` +
+        `${walletPnl.sells} sell${walletPnl.sells === 1 ? "" : "s"}` +
+        (walletPnl.burns > 0 ? ` · ${walletPnl.burns} burn${walletPnl.burns === 1 ? "" : "s"}` : ""),
+      money: [
+        { label: "In (bought)", value: usd(walletPnl.ethIn), sub: `${walletPnl.ethIn.toFixed(4)} ETH`, tone: "down" as const },
+        { label: "Out (sold)", value: usd(walletPnl.ethOut), sub: `${walletPnl.ethOut.toFixed(4)} ETH`, tone: "up" as const },
+        {
+          label: "Net",
+          value: `${sign}${usd(walletPnl.net)}`,
+          sub: `${sign}${Math.abs(walletPnl.net).toFixed(4)} ETH`,
+          tone: walletPnl.net >= 0 ? ("up" as const) : ("down" as const),
+        },
+      ],
+      quantities: [
+        { label: "Tokens bought", value: qty(walletPnl.tokensIn), sub: symbol, tone: "up" as const },
+        { label: "Tokens sold", value: qty(walletPnl.tokensOut), sub: symbol, tone: "down" as const },
+        {
+          label: "Still held (from trades)",
+          value: qty(walletPnl.tokensNet),
+          sub: walletPnl.tokensBurned > 0 ? `${symbol} · ${qty(walletPnl.tokensBurned)} burned` : symbol,
+        },
+      ],
+    };
+  }, [walletPnl, walletNeedle, symbol, wethUsdPrice]);
+
   if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
 
@@ -282,10 +323,13 @@ export function TradesTable({
 
       {walletPnl && (
         <div className="mb-3 rounded-panel border border-line bg-grad-panel p-3">
-          <div className="text-[10px] uppercase tracking-wide text-muted font-bold mb-2">
-            This wallet on ${symbol} · {walletPnl.buys} buy{walletPnl.buys === 1 ? "" : "s"} ·{" "}
-            {walletPnl.sells} sell{walletPnl.sells === 1 ? "" : "s"}
-            {walletPnl.burns > 0 && ` · ${walletPnl.burns} burn${walletPnl.burns === 1 ? "" : "s"}`}
+          <div className="flex items-start justify-between gap-3 mb-2">
+            <div className="text-[10px] uppercase tracking-wide text-muted font-bold">
+              This wallet on ${symbol} · {walletPnl.buys} buy{walletPnl.buys === 1 ? "" : "s"} ·{" "}
+              {walletPnl.sells} sell{walletPnl.sells === 1 ? "" : "s"}
+              {walletPnl.burns > 0 && ` · ${walletPnl.burns} burn${walletPnl.burns === 1 ? "" : "s"}`}
+            </div>
+            <StatsSnapshotButton data={snapshotData!} />
           </div>
 
           {/* Money first, then quantity. Two rows on the same three columns so
