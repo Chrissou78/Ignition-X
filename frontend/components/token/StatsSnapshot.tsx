@@ -1,25 +1,22 @@
 "use client";
 
-// One-click shareable card of the wallet stats.
+// One-click shareable card for any block of stats.
 //
-// This DRAWS the card rather than capturing the DOM. Screen-capturing the
-// panel would have meant a dependency (html2canvas and friends), and it
-// reproduces whatever happens to be on screen — a filter chip, a truncated
-// column, a half-scrolled row. Drawing it means the output is deliberate,
-// identical every time, sized for a chat window rather than for whatever
-// width the browser happened to be, and readable when someone pastes it into
-// Telegram at thumbnail size.
+// This DRAWS the card rather than capturing the DOM. Screen-capturing would
+// have meant a dependency (html2canvas and friends), and it reproduces
+// whatever happens to be on screen — a filter chip, a half-scrolled row, a
+// loading skeleton, whatever width the window happened to be. Drawing it means
+// the output is deliberate, identical every time, and sized for a chat window
+// rather than for a browser.
 //
-// Clipboard first, download second: the thing people actually want is to
-// paste it straight into a chat. Not every browser allows writing an image to
-// the clipboard, so a failure there saves a PNG instead rather than doing
-// nothing.
+// Clipboard first, download second: the thing people actually want is to paste
+// it straight into a chat. Not every browser allows writing an image to the
+// clipboard, so a failure there saves a PNG instead of doing nothing.
 import { useCallback, useState } from "react";
 import { Camera, Check } from "lucide-react";
 
 const C = {
   bg: "#05130C",
-  panel: "#0D1F16",
   line: "#28523C",
   green: "#66A983",
   greenLite: "#8FD4A8",
@@ -30,40 +27,67 @@ const C = {
 
 export interface SnapshotStat {
   label: string;
+  /** Already formatted — this component never decides how a number reads. */
   value: string;
-  /** Small line under the value — the ETH equivalent, the unit, a note. */
+  /** Small line under the value: an ETH equivalent, a unit, a note. */
   sub?: string;
   tone?: "up" | "down" | "neutral";
 }
 
 export interface SnapshotData {
-  symbol: string;
-  wallet: string;
-  /** "12 buys · 1 sell", already phrased by the caller. */
-  activity: string;
-  money: SnapshotStat[];
-  quantities: SnapshotStat[];
+  /** Small spaced line at the top. Defaults to the platform name. */
+  eyebrow?: string;
+  /** The headline. Shrinks to fit, so a long one is safe. */
+  title: string;
+  /** Monospace line under the title — a wallet, an address, a period. */
+  subtitle?: string;
+  /** Green line under that — activity counts, a date range. */
+  note?: string;
+  /** One array per row. Up to three per row; rows may be uneven. */
+  rows: SnapshotStat[][];
+  /** Used for the download filename when the clipboard is unavailable. */
+  filename?: string;
 }
 
 const W = 1000;
-const H = 560;
+const PAD = 44;
+const ROW_H = 156;
 /** Drawn at 2x so it stays sharp when a chat client scales it back up. */
 const SCALE = 2;
 
+const sans = (size: number, weight = 400) =>
+  `${weight} ${size}px "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif`;
+const mono = (size: number, weight = 700) =>
+  `${weight} ${size}px "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace`;
+
+/** Sets the largest font at or below `start` whose text fits `maxW`. */
+function fitFont(
+  g: CanvasRenderingContext2D,
+  text: string,
+  maxW: number,
+  start: number,
+  min: number,
+  font: (n: number, w?: number) => string,
+  weight: number
+): void {
+  let size = start;
+  g.font = font(size, weight);
+  while (g.measureText(text).width > maxW && size > min) {
+    size -= 2;
+    g.font = font(size, weight);
+  }
+}
+
 function drawCard(d: SnapshotData): HTMLCanvasElement {
+  const headerH = 200;
+  const footerH = 74;
+  const H = headerH + d.rows.length * ROW_H + footerH;
+
   const canvas = document.createElement("canvas");
   canvas.width = W * SCALE;
   canvas.height = H * SCALE;
   const g = canvas.getContext("2d")!;
   g.scale(SCALE, SCALE);
-
-  // Canvas cannot rely on the app's webfont being loaded, so this uses a
-  // system stack. It is a deliberate difference from the page, not an
-  // oversight — a card that silently falls back to Times is worse.
-  const sans = (size: number, weight = 400) =>
-    `${weight} ${size}px "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif`;
-  const mono = (size: number, weight = 700) =>
-    `${weight} ${size}px "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace`;
 
   g.fillStyle = C.bg;
   g.fillRect(0, 0, W, H);
@@ -79,78 +103,70 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
   g.fillStyle = C.green;
   g.font = sans(13, 700);
   g.letterSpacing = "3px";
-  g.fillText("HOODXCHANGE", 44, 56);
+  g.fillText((d.eyebrow ?? "HOODXCHANGE").toUpperCase(), PAD, 56);
   g.letterSpacing = "0px";
 
   g.fillStyle = C.cream;
-  g.font = sans(40, 800);
-  g.fillText(`$${d.symbol}`, 44, 108);
+  // Titles range from "$STAG" to "The numbers on Robinhood Testnet", so the
+  // size is chosen from the string rather than fixed.
+  fitFont(g, d.title, W - PAD * 2, 40, 22, sans, 800);
+  g.fillText(d.title, PAD, 108);
 
-  g.fillStyle = C.muted;
-  g.font = mono(15, 400);
-  g.fillText(shortWallet(d.wallet), 44, 140);
-
-  g.font = sans(15, 600);
-  g.fillStyle = C.greenLite;
-  g.fillText(d.activity, 44, 168);
+  let y = 140;
+  if (d.subtitle) {
+    g.fillStyle = C.muted;
+    g.font = mono(15, 400);
+    g.fillText(d.subtitle, PAD, y);
+    y += 28;
+  }
+  if (d.note) {
+    g.fillStyle = C.greenLite;
+    g.font = sans(15, 600);
+    g.fillText(d.note, PAD, y);
+  }
 
   g.strokeStyle = C.line;
   g.lineWidth = 1;
-  line(g, 44, 192, W - 44, 192);
+  line(g, PAD, headerH - 8, W - PAD, headerH - 8);
 
-  // --- two rows of three ---------------------------------------------------
-  const colW = (W - 88) / 3;
-  d.money.forEach((s, i) => drawStat(g, s, 44 + i * colW, 232, colW, sans, mono));
-  line(g, 44, 348, W - 44, 348);
-  d.quantities.forEach((s, i) => drawStat(g, s, 44 + i * colW, 388, colW, sans, mono));
+  // --- rows ---------------------------------------------------------------
+  const colW = (W - PAD * 2) / 3;
+  d.rows.forEach((row, r) => {
+    const top = headerH + 32 + r * ROW_H;
+    row.slice(0, 3).forEach((s, i) => drawStat(g, s, PAD + i * colW, top, colW));
+    if (r < d.rows.length - 1) line(g, PAD, top + 116, W - PAD, top + 116);
+  });
 
   // --- footer -------------------------------------------------------------
-  line(g, 44, 486, W - 44, 486);
+  const fy = H - footerH + 30;
+  line(g, PAD, fy - 30, W - PAD, fy - 30);
   g.fillStyle = C.muted;
   g.font = sans(13, 400);
-  g.fillText(
-    // Dated because the numbers move: a card with no timestamp gets reshared
-    // a week later as though it were current.
-    new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }),
-    44,
-    516
-  );
+  // Dated because the numbers move: a card with no timestamp gets reshared a
+  // week later as though it were current.
+  g.fillText(new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }), PAD, fy);
   g.textAlign = "right";
   g.fillStyle = C.green;
   g.font = sans(13, 700);
-  g.fillText("hoodxchange.com", W - 44, 516);
+  g.fillText("hoodxchange.com", W - PAD, fy);
   g.textAlign = "left";
 
   return canvas;
 }
 
-function drawStat(
-  g: CanvasRenderingContext2D,
-  s: SnapshotStat,
-  x: number,
-  y: number,
-  colW: number,
-  sans: (n: number, w?: number) => string,
-  mono: (n: number, w?: number) => string
-) {
+function drawStat(g: CanvasRenderingContext2D, s: SnapshotStat, x: number, y: number, colW: number) {
   g.fillStyle = C.muted;
   g.font = sans(13, 600);
   g.fillText(s.label.toUpperCase(), x, y);
 
   g.fillStyle = s.tone === "down" ? C.down : s.tone === "up" ? C.greenLite : C.cream;
-  // Long token quantities would otherwise run into the next column, so the
-  // value shrinks to fit rather than overlapping its neighbour.
-  g.font = mono(34, 700);
-  let size = 34;
-  while (g.measureText(s.value).width > colW - 24 && size > 18) {
-    size -= 2;
-    g.font = mono(size, 700);
-  }
+  // Eight-figure token quantities would otherwise run into the next column.
+  fitFont(g, s.value, colW - 24, 34, 18, mono, 700);
   g.fillText(s.value, x, y + 42);
 
   if (s.sub) {
     g.fillStyle = C.muted;
-    g.font = mono(14, 400);
+    fitFont(g, s.sub, colW - 24, 14, 10, mono, 400);
     g.fillText(s.sub, x, y + 68);
   }
 }
@@ -162,14 +178,25 @@ function line(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y
   g.stroke();
 }
 
-function shortWallet(w: string): string {
+export function shortWallet(w: string): string {
   return w && w.length > 14 ? `${w.slice(0, 8)}…${w.slice(-6)}` : w;
 }
 
-export function StatsSnapshotButton({ data }: { data: SnapshotData }) {
+export function StatsSnapshotButton({
+  data,
+  label = "Snapshot",
+  disabled,
+}: {
+  data: SnapshotData | null;
+  label?: string;
+  /** Set while the numbers are still loading — a card of skeletons is worse
+   *  than no card at all. */
+  disabled?: boolean;
+}) {
   const [state, setState] = useState<"idle" | "copied" | "saved" | "error">("idle");
 
   const take = useCallback(async () => {
+    if (!data) return;
     try {
       const canvas = drawCard(data);
       const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
@@ -184,7 +211,7 @@ export function StatsSnapshotButton({ data }: { data: SnapshotData }) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${data.symbol}-${shortWallet(data.wallet).replace(/…/g, "-")}.png`;
+        a.download = `${(data.filename ?? "hoodxchange-stats").replace(/[^a-zA-Z0-9._-]+/g, "-")}.png`;
         a.click();
         URL.revokeObjectURL(url);
         setState("saved");
@@ -199,17 +226,12 @@ export function StatsSnapshotButton({ data }: { data: SnapshotData }) {
     <button
       type="button"
       onClick={take}
+      disabled={disabled || !data}
       title="Copy these stats as an image — falls back to downloading a PNG"
-      className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
+      className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors disabled:opacity-40 disabled:pointer-events-none"
     >
       {state === "idle" || state === "error" ? <Camera size={12} /> : <Check size={12} className="text-green" />}
-      {state === "copied"
-        ? "Copied"
-        : state === "saved"
-          ? "Saved"
-          : state === "error"
-            ? "Failed"
-            : "Snapshot"}
+      {state === "copied" ? "Copied" : state === "saved" ? "Saved" : state === "error" ? "Failed" : label}
     </button>
   );
 }

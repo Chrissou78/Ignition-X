@@ -8,6 +8,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { useLaunchpadAnalytics, AnalyticsPeriod, AnalyticsBucket } from "@/hooks/useLaunchpadAnalytics";
 import { formatCompactUsd, formatNumber } from "@/lib/format";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { StatsSnapshotButton, SnapshotData } from "@/components/token/StatsSnapshot";
 
 const PERIODS: { key: AnalyticsPeriod; label: string }[] = [
   { key: "daily", label: "Daily" },
@@ -55,6 +56,36 @@ export function AnalyticsModal({
 
   const periodLabel = period === "daily" ? "24h" : period === "monthly" ? "30d" : "all time";
 
+  // The same formatted strings the tiles below show, so the card cannot say
+  // anything different from the modal it was taken from. Held back until the
+  // on-chain TVL reads resolve: those arrive as null, and a card reading "—"
+  // for two of its six figures is not worth sharing.
+  const pending = isLoading || poolTvlUsd === null || stakingTvlUsd === null;
+  const snapshotData: SnapshotData | null = pending
+    ? null
+    : {
+        eyebrow: "Launchpad analytics",
+        title: `The numbers on ${chain.name}`,
+        note: `Onchain activity · ${periodLabel}`,
+        filename: `hoodxchange-${chain.slug}-${period}`,
+        rows: [
+          [
+            {
+              label: `Volume · ${periodLabel}`,
+              value: wethUsdPrice ? formatCompactUsd(data?.volumeUsd ?? 0) : "—",
+              tone: "up" as const,
+            },
+            { label: `Launches · ${periodLabel}`, value: formatNumber(data?.launches ?? 0) },
+            { label: `Trades · ${periodLabel}`, value: formatNumber(data?.trades ?? 0) },
+          ],
+          [
+            { label: "Total market cap", value: formatCompactUsd(totalMcUsd), tone: "up" as const },
+            { label: "Pool TVL", value: formatCompactUsd(poolTvlUsd) },
+            { label: "Staking TVL", value: formatCompactUsd(stakingTvlUsd) },
+          ],
+        ],
+      };
+
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-bg/85 backdrop-blur-sm p-4 sm:p-8"
@@ -75,7 +106,10 @@ export function AnalyticsModal({
           <X size={20} />
         </button>
 
-        <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-1">Launchpad analytics</div>
+        <div className="flex items-center gap-3 mb-1 pr-8">
+          <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green">Launchpad analytics</div>
+          <StatsSnapshotButton data={snapshotData} disabled={pending} />
+        </div>
         <h2 className="font-display font-black uppercase text-2xl md:text-3xl leading-[0.95] mb-1">
           The numbers on {chain.name}.
         </h2>
