@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
-import { Lock, Copy, Check, BadgeCheck, Globe, Link2 } from "lucide-react";
+import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
@@ -40,6 +40,7 @@ export function TokenHeader({
   metadata,
   metadataLoading = false,
   dexPaid = false,
+  moontok,
   decimals = 18,
 }: {
   name: string;
@@ -55,6 +56,7 @@ export function TokenHeader({
   metadata: Metadata | null;
   metadataLoading?: boolean;
   dexPaid?: boolean;
+  moontok?: { listed: boolean; pair: string | null; url: string | null };
   decimals?: number;
 }) {
   const [copied, setCopied] = useState(false);
@@ -186,14 +188,31 @@ export function TokenHeader({
           </div>
 
           <div className="ml-auto text-right">
-            {dexPaid && (
-              <div className="mb-1 flex justify-end">
-                <span
-                  className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
-                  title="Enhanced Token Info has been paid for on Dexscreener"
-                >
-                  <BadgeCheck size={12} /> Dex Paid
-                </span>
+            {(dexPaid || moontok?.listed) && (
+              <div className="mb-1 flex justify-end gap-1.5">
+                {dexPaid && (
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
+                    title="Enhanced Token Info has been paid for on Dexscreener"
+                  >
+                    <BadgeCheck size={12} /> Dex Paid
+                  </span>
+                )}
+                {/* A link, not a verification claim. Being indexed on Moontok
+                    is not something the project paid for the way Dex Paid is,
+                    so this says where it is listed and takes you there — it
+                    does not assert anything about the project. */}
+                {moontok?.listed && moontok.url && (
+                  <a
+                    href={moontok.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold-lite border border-gold/45 bg-gold/[0.08] rounded-full px-2.5 py-1 hover:border-gold-lite transition-colors"
+                    title={`Charted on Moontok${moontok.pair ? ` as ${moontok.pair}` : ""} — opens moontok.io`}
+                  >
+                    <LineChart size={12} /> Moontok
+                  </a>
+                )}
               </div>
             )}
             {priceUsd !== null && (

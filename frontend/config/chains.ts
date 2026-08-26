@@ -29,6 +29,11 @@ export interface ChainUiConfig {
   // doesn't index — the lookup is skipped entirely rather than always
   // resolving to "not paid".
   dexscreenerSlug?: string;
+  // Moontok's own chain slug, used in its URL path (moontok.io/en/<slug>/<token>).
+  // Unset on chains it doesn't index — the lookup is then skipped entirely
+  // rather than always answering "not listed". Confirmed on 2026-08-22 that
+  // Moontok indexes Robinhood mainnet: 19 of its front-page pairs were on it.
+  moontokSlug?: string;
   // no viemChain field here — removed
   // NFT launchpad + marketplace (Phase 2) — optional, only set on chains
   // where these are actually deployed (robinhood-testnet only so far).
@@ -88,6 +93,7 @@ export const chains: ChainUiConfig[] = [
     // useDexPaid's `enabled` check never fires and every token on this
     // chain reports as unpaid regardless of actual Dexscreener status.
     dexscreenerSlug: "robinhood",
+    moontokSlug: "robinhood",
     // NFT launchpad + marketplace + holder rewards — mainnet's first
     // deployment, carrying every audit fix made on testnet (V2 factory/
     // marketplace hardening, LaunchNFT's setBaseURI/freezeMetadata, and

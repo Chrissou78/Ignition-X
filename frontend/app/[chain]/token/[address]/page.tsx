@@ -14,6 +14,7 @@ import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useDexPaid } from "@/hooks/useDexPaid";
+import { useMoontok } from "@/hooks/useMoontok";
 import { useTvlStats, TvlSource } from "@/hooks/useTvlStats";
 import { useCandles } from "@/hooks/useCandles";
 import { PROJECT_SUPPLY, initialMarketCapWeth } from "@/lib/launchConstants";
@@ -84,6 +85,7 @@ export default function TokenDetailPage() {
   );
 
   const { dexPaid } = useDexPaid(chainConfig, tokenAddress, token?.launch_metadata?.dex_paid);
+  const moontok = useMoontok(chainConfig, tokenAddress);
 
   const { data: prices } = useTokenPrices([
     { address: chainConfig.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
@@ -240,6 +242,7 @@ export default function TokenDetailPage() {
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
               dexPaid={dexPaid}
+              moontok={moontok}
             />
             {onChainInfo && (
               <div className="mb-6 -mt-4">
