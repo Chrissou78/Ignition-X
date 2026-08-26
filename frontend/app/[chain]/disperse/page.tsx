@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { notFound, useParams } from "next/navigation";
 import { parseUnits, formatUnits, isAddress } from "viem";
 import {
@@ -207,12 +207,36 @@ export default function DisperseTokensPage() {
       allowanceQuery.refetch();
       setAction(null);
     } else if (action === "disperse" && chainConfig) {
-      claimDisperseFee(chainConfig);
+      // The fee claim deliberately does NOT happen here any more — see the
+      // effect below. It used to fire after every batch, which put a second,
+      // unrequested transaction in front of the user mid-sequence.
       setBatchIndex((i) => i + 1);
       setAction(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSuccess, txHash]);
+
+  // Claim the accrued disperse fee ONCE, after the last batch confirms.
+  //
+  // This used to run after every batch. On a multi-batch send that was a
+  // second wallet prompt the user never asked for, appearing the instant
+  // batch 1 confirmed — competing for the same wallet, and racing the batch
+  // they were about to send for the same nonce. Reported twice: 36
+  // recipients where the tail never went out, and 58 where the second
+  // transaction failed and had to be redone by hand.
+  //
+  // The claim is permissionless and the fee sits safely in the contract
+  // until someone calls it, so deferring it to the end costs nothing.
+  const feeClaimedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!allBatchesSent || !chainConfig) return;
+    // Keyed on the list, so a fresh disperse claims again but a re-render
+    // of a finished one does not.
+    const key = `${chainConfig.chainId}:${raw}:${mode}:${tokenAddress}`;
+    if (feeClaimedFor.current === key) return;
+    feeClaimedFor.current = key;
+    claimDisperseFee(chainConfig);
+  }, [allBatchesSent, chainConfig, raw, mode, tokenAddress]);
 
   if (!chainConfig) return notFound();
 

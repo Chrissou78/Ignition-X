@@ -20,6 +20,8 @@ import { Pencil } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { uploadTokenMedia } from "@/lib/api";
 import { ImagePicker } from "@/components/ImagePicker";
+import { ExtraSocialsEditor, cleanExtraSocials } from "@/components/ExtraSocialsEditor";
+import { parseExtraSocials, ExtraSocial } from "@/lib/socialPlatforms";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 
@@ -61,6 +63,11 @@ export function EditMetadataPanel({
   const [twitter, setTwitter] = useState(existing?.twitter_url ?? "");
   const [telegram, setTelegram] = useState(existing?.telegram_url ?? "");
   const [discord, setDiscord] = useState(existing?.discord_url ?? "");
+  // Seeded through parseExtraSocials rather than trusted raw: the column is
+  // JSONB, so a hand-edited or older row can hold anything.
+  const [extraSocials, setExtraSocials] = useState<ExtraSocial[]>(() =>
+    parseExtraSocials(existing?.extra_socials)
+  );
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,11 +125,9 @@ export function EditMetadataPanel({
         twitterUrl: twitter || undefined,
         telegramUrl: telegram || undefined,
         discordUrl: discord || undefined,
-        // Carried through unchanged — this panel doesn't offer a picker
-        // for these yet, and /api/save-metadata replaces the whole array
-        // on every call, so omitting it would silently wipe any custom
-        // social links already saved.
-        extraSocials: Array.isArray(existing?.extra_socials) ? existing.extra_socials : [],
+        // /api/save-metadata replaces the whole array on every call, so this
+        // must always send the full intended set — omitting it wipes them.
+        extraSocials: cleanExtraSocials(extraSocials),
       };
 
       if (isDeployer) {
@@ -234,6 +239,12 @@ export function EditMetadataPanel({
             <input value={discord} onChange={(e) => setDiscord(e.target.value)} className="w-full bg-transparent border border-line rounded px-2 py-1.5 text-sm" />
           </div>
         </div>
+
+        {/* The same editor the create and NFT pages use. Before this, the four
+            fields above were the only ones editable after launch: anything
+            added at launch survived a save but could never be changed, and a
+            link could never be added later at all. */}
+        <ExtraSocialsEditor rows={extraSocials} onChange={setExtraSocials} />
 
         {error && <p className="text-xs text-red-400">{error}</p>}
         {saved && <p className="text-xs text-green-lite">Saved — the main page picks this up on its next refresh.</p>}
