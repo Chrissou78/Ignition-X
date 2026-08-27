@@ -126,8 +126,17 @@ export default function DisperseTokensPage() {
   // business being added to the token allowance requirement.
   const needsApproval = mode === "token" && allowance < totalAmount;
 
-  const { writeContract, data: txHash, isPending } = useWriteContract();
-  const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
+  // writeError covers a rejected or failed SUBMISSION (user cancelled, nonce
+  // clash, gas estimation revert); receiptFailed covers one that made it on
+  // chain and then reverted. Neither was read before, so a failed batch left
+  // the page looking idle and the only symptom was recipients not being paid
+  // — which is how two separate incidents went unnoticed until afterwards.
+  const { writeContract, data: txHash, isPending, error: writeError, reset: resetWrite } = useWriteContract();
+  const {
+    isLoading: isConfirming,
+    isSuccess,
+    isError: receiptFailed,
+  } = useWaitForTransactionReceipt({ hash: txHash });
 
   // Which action the current txHash belongs to — needed because a single
   // writeContract/useWaitForTransactionReceipt pair is shared across the
@@ -227,6 +236,14 @@ export default function DisperseTokensPage() {
   //
   // The claim is permissionless and the fee sits safely in the contract
   // until someone calls it, so deferring it to the end costs nothing.
+  // A failure must clear `action`, or the page stays convinced a transaction
+  // is still in flight. batchIndex is deliberately NOT advanced: the same
+  // batch is what needs retrying, and the button already re-sends
+  // batches[batchIndex].
+  useEffect(() => {
+    if (writeError || receiptFailed) setAction(null);
+  }, [writeError, receiptFailed]);
+
   const feeClaimedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!allBatchesSent || !chainConfig) return;
@@ -253,6 +270,8 @@ export default function DisperseTokensPage() {
   }
 
   function handleDisperse() {
+    // Drop any previous failure so the error box reflects THIS attempt.
+    resetWrite();
     // Re-clicking after some batches already completed (batchIndex > 0)
     // sends the NEXT pending batch, not batch 0 again — the button's own
     // label/disabled state (below) keys off batchIndex for exactly this.
@@ -346,6 +365,27 @@ export default function DisperseTokensPage() {
             <p className={`text-sm mt-2 ${progress.hasPendingBatch ? "text-amber-400" : "text-muted"}`}>
               {progress.status}
             </p>
+          )}
+
+          {(writeError || receiptFailed) && (
+            <div className="mt-2 text-sm">
+              <p className="text-red-400">
+                {receiptFailed
+                  ? `Batch ${batchIndex + 1} of ${batches.length} was submitted but failed on-chain.`
+                  : `Batch ${batchIndex + 1} of ${batches.length} wasn't sent.`}
+                {batches.length > 1 && " Nothing after it has gone out."}
+              </p>
+              <p className="text-muted text-xs mt-1">
+                Press the button again to retry this same batch — the recipients already paid are not re-sent.
+                {mode === "eth" &&
+                  " If a transfer failed for an individual recipient the funds are held on the Disperse contract and that recipient can withdraw them, so don't re-send by hand without checking."}
+              </p>
+              {writeError && (
+                <p className="text-muted text-xs mt-1 font-mono break-all">
+                  {(writeError as any).shortMessage ?? writeError.message}
+                </p>
+              )}
+            </div>
           )}
 
           {isSuccess && allBatchesSent && (
