@@ -23,6 +23,8 @@ import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ImagePicker } from "@/components/ImagePicker";
 import { ExtraSocialsEditor, cleanExtraSocials } from "@/components/ExtraSocialsEditor";
+import { ArtworkGrid } from "@/components/nft/ArtworkGrid";
+import { CollectionPreview } from "@/components/nft/CollectionPreview";
 import { TraitsEditor } from "@/components/nft/TraitsEditor";
 import { TraitDefinition } from "@/lib/traitAssignment";
 import type { ExtraSocial } from "@/lib/socialPlatforms";
@@ -295,7 +297,7 @@ export default function CreateNFTCollectionPage() {
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
-      <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
+      <main className="max-w-5xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
           <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Fixed-price mint</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Create a collection</h1>
@@ -307,6 +309,7 @@ export default function CreateNFTCollectionPage() {
 
         {/* Admin-gated during development — remove once the NFT launchpad is ready for public launch. See components/AdminGate.tsx. */}
         <AdminGate message="The NFT launchpad is admin-only for now, while it's still in dev/test — sign to confirm access.">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-5 items-start">
         <Panel className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -371,19 +374,18 @@ export default function CreateNFTCollectionPage() {
                   }}
                   className="w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border file:border-line file:bg-transparent file:text-cream file:text-xs"
                 />
-                {artFiles.length > 0 && (
-                  <p className="text-xs text-muted">
-                    <span className="text-cream">{artFiles.length}</span> image{artFiles.length === 1 ? "" : "s"} selected
-                    {maxSupplyNum > 0 && artFiles.length !== maxSupplyNum && (
-                      <span className="text-amber-400">
-                        {" "}— max supply is {maxSupplyNum}, so{" "}
-                        {artFiles.length < maxSupplyNum
-                          ? `mints past #${artFiles.length - 1} would have no artwork.`
-                          : `images past #${maxSupplyNum - 1} can never be minted.`}
-                      </span>
-                    )}
-                    {uploadedBaseUri && <span className="text-green-lite"> — uploaded ✓</span>}
-                  </p>
+                <ArtworkGrid
+                  files={artFiles}
+                  maxSupply={maxSupplyNum}
+                  onRemove={(i) => {
+                    setArtFiles((prev) => prev.filter((_, idx) => idx !== i));
+                    // Removing an image changes the mint order, so any
+                    // previous pin no longer describes this set.
+                    setUploadedBaseUri(null);
+                  }}
+                />
+                {artFiles.length > 0 && uploadedBaseUri && (
+                  <p className="text-xs text-green-lite">Uploaded &amp; pinned ✓</p>
                 )}
                 <p className="text-[11px] text-muted">
                   We pin the images and generate the matching metadata for you. Up to 200 images here — for a bigger
@@ -555,6 +557,25 @@ export default function CreateNFTCollectionPage() {
             {isPreparing ? "Uploading…" : isSubmitting || receipt.isLoading ? "Creating…" : "Create collection"}
           </Button>
         </Panel>
+
+        {/* Sticky so it stays visible while the form is filled in — the point
+            is to see the effect of a field as you change it, not after a
+            scroll back up. */}
+        <div className="lg:sticky lg:top-24">
+          <CollectionPreview
+            name={name}
+            symbol={symbol}
+            coverFile={coverFile}
+            bannerFile={bannerFile}
+            firstArtFile={artFiles[0] ?? null}
+            maxSupply={maxSupplyNum}
+            mintPriceEth={mintPriceEth}
+            mintMode={mintMode}
+            traits={traits}
+            nativeLabel={chainConfig.nativeCurrencyLabel}
+          />
+        </div>
+        </div>
         </AdminGate>
       </main>
     </PageChrome>
