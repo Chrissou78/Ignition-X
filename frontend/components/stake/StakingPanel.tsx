@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount } from "@/lib/format";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
-import { useStakingRewardHistory } from "@/hooks/useStakingRewardHistory";
+import { useStakingRewardHistory, useStakingRewardLifetime } from "@/hooks/useStakingRewardHistory";
 import { calculateApy } from "@/lib/stakingApy";
 import { usePoolLifetimeRewards } from "@/hooks/usePoolLifetimeRewards";
 import { usePoolAccruedFees } from "@/hooks/usePoolAccruedFees";
@@ -129,6 +129,9 @@ export function StakingPanel({
   const wethUsdPrice = prices?.[chain.wethAddress.toLowerCase()];
 
   const { data: rewardHistory } = useStakingRewardHistory(hasPool ? Number(launchId) : undefined, decimals);
+  // Every reward that actually reached stakers, ever. Preferred over
+  // FeeLocker's totals — see the note where it is used.
+  const { data: rewardLifetime } = useStakingRewardLifetime(hasPool ? Number(launchId) : undefined, decimals);
 
   // Lifetime totals straight from FeeLocker — complete by construction, so the
   // pool rate survives a pool whose distributions all predate the 30-day
@@ -207,20 +210,39 @@ export function StakingPanel({
     // Pool rate: everything the pool has EARNED over its life — what has been
     // distributed, plus what is sitting in the position waiting to be. The
     // second half is why a rate can exist before the first distribution.
-    // FeeLocker's totals are pre-stakerShareBps, so the token side is scaled
-    // here. Getting this wrong overstated the rate by 18% on ToePix.
-    const distributedValue = lifetime
-      ? lifetime.wethToStaking + lifetime.tokenToStaking * stakerShare * tokenPriceInWeth
-      : 0;
+    // What has actually reached stakers.
+    //
+    // Two sources, and they disagree in a way that matters:
+    //
+    //  - The indexed RewardNotified events are exact. They fire only on the
+    //    path that credits stakers, and their token figure is already net of
+    //    stakerShareBps. When totalStaked is zero, notifyReward forwards the
+    //    whole reward to TREASURY and emits nothing here — correctly, since
+    //    no staker received it.
+    //  - FeeLocker's lifetime to-staking totals still count those diverted
+    //    rewards, and are pre-stakerShareBps.
+    //
+    // So the events are the authority. FeeLocker is the fallback for a pool
+    // whose events predate the indexer tracking them, with the split applied
+    // — an over-estimate, flagged as such rather than presented as exact.
+    const distributedValue = rewardLifetime
+      ? rewardLifetime.totalWeth + rewardLifetime.totalTokenRewards * tokenPriceInWeth
+      : lifetime
+        ? lifetime.wethToStaking + lifetime.tokenToStaking * stakerShare * tokenPriceInWeth
+        : 0;
     const pendingValue =
       accrued.wethToStakingShare + accrued.tokenToStakingShare * stakerShare * tokenPriceInWeth;
     const earnedValue = distributedValue + pendingValue;
 
+    // Age matched to the source: the events measure from the first actual
+    // distribution, FeeLocker's totals from launch.
+    const earnedOverDays = rewardLifetime ? rewardLifetime.lifetimeDays : lifetime?.ageDays ?? 0;
+
     const lifetimeApy =
-      lifetime && earnedValue > 0
+      earnedOverDays > 0 && earnedValue > 0
         ? calculateApy({
             rewardValueOverWindow: earnedValue,
-            windowDays: lifetime.ageDays,
+            windowDays: earnedOverDays,
             totalStakedValue: stakedValue,
             marketCapValue,
           })
@@ -232,13 +254,16 @@ export function StakingPanel({
       poolPct: lifetimeApy?.poolPct ?? windowed?.poolPct ?? null,
       stakedShareOfMcPct: (lifetimeApy ?? windowed)?.stakedShareOfMcPct ?? null,
       windowDays: rewardHistory?.windowDays ?? 0,
-      lifetimeDays: lifetime?.ageDays ?? 0,
+      lifetimeDays: earnedOverDays,
+      // False when the rate had to fall back to FeeLocker's totals, which
+      // count rewards diverted to treasury and so read high.
+      exact: Boolean(rewardLifetime),
       poolIsLifetime: Boolean(lifetimeApy),
       // True when the rate leans on fees earned but never distributed — real
       // and earned, but not yet paid to anyone.
       includesUnclaimed: pendingValue > 0,
     };
-  }, [rewardHistory, lifetime, accrued, stakerShare, tokenPriceInWeth, totalStaked, decimals]);
+  }, [rewardHistory, rewardLifetime, lifetime, accrued, stakerShare, tokenPriceInWeth, totalStaked, decimals]);
 
   // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
   const { data: walletBalance, refetch: refetchWalletBalance } = useReadContract({
@@ -501,6 +526,11 @@ export function StakingPanel({
               : `Pool rate annualized from everything this pool has been paid over ${Math.round(apy.lifetimeDays)} day${Math.round(apy.lifetimeDays) === 1 ? "" : "s"}`}
             {apy.windowDays < 7 && " — low-confidence, still early"}
             {apy.stakerPct === null && ". Nothing is staked yet, so there's no per-staker rate — stake first and you'd take the whole payout."}
+            {/* Said plainly rather than left implied: the fallback counts
+                rewards that were forwarded to treasury because nothing was
+                staked at the time, so it reads high. */}
+            {!apy.exact &&
+              " Estimated from this pool's fee totals rather than its distribution history, so treat it as an upper bound."}
             {apy.stakedShareOfMcPct !== null && apy.stakedShareOfMcPct > 0 &&
               ` · ${apy.stakedShareOfMcPct.toFixed(1)}% of the market cap is staked`}
           </div>

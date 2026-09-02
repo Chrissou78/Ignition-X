@@ -51,3 +51,63 @@ export function useStakingRewardHistory(launchId: number | undefined, tokenDecim
     },
   });
 }
+
+export interface StakingRewardLifetime {
+  /** WETH that actually reached stakers, over the pool's whole life. */
+  totalWeth: number;
+  /** Project tokens that actually reached stakers. Already post-split. */
+  totalTokenRewards: number;
+  /** Days from the first indexed distribution to now. */
+  lifetimeDays: number;
+  eventCount: number;
+}
+
+/**
+ * Every reward that has ever REACHED STAKERS, from the indexed
+ * RewardNotified events.
+ *
+ * This is the authoritative figure for an APY, and it is better than
+ * FeeLocker's lifetime to-staking totals in two ways that both mattered:
+ *
+ *  - RewardNotified is emitted ONLY on the path where rewards are actually
+ *    credited. When totalStaked is zero, notifyReward returns early and
+ *    forwards the whole amount to treasury, emitting RewardSentToTreasury
+ *    instead. FeeLocker's counter still increments for those, so using it
+ *    counted rewards no staker ever received.
+ *  - tokenToRewards is already net of stakerShareBps, so there is nothing to
+ *    scale and no chance of applying that split twice or not at all.
+ *
+ * The trade-off is that this depends on the indexer having captured the
+ * events. The caller cross-checks against FeeLocker and prefers whichever is
+ * trustworthy — see StakingPanel.
+ */
+export function useStakingRewardLifetime(launchId: number | undefined, tokenDecimals: number) {
+  return useQuery<StakingRewardLifetime | null>({
+    queryKey: ["stakingRewardLifetime", launchId],
+    enabled: launchId !== undefined,
+    staleTime: 60_000,
+    queryFn: async () => {
+      // No time filter at all — that is the whole point.
+      const { data, error } = await supabase
+        .from("staking_reward_events")
+        .select("weth_amount, token_to_rewards, timestamp")
+        .eq("launch_id", launchId as number)
+        .order("block_number", { ascending: true })
+        .order("log_index", { ascending: true });
+      if (error) throw error;
+      if (!data || data.length === 0) return null;
+
+      const totalWethWei = data.reduce((sum, r) => sum + BigInt(r.weth_amount), 0n);
+      const totalTokenWei = data.reduce((sum, r) => sum + BigInt(r.token_to_rewards), 0n);
+      const oldest = new Date(data[0].timestamp).getTime();
+
+      return {
+        totalWeth: Number(formatEther(totalWethWei)),
+        totalTokenRewards: Number(formatUnits(totalTokenWei, tokenDecimals)),
+        // Floor of a day, same reasoning as the window above.
+        lifetimeDays: Math.max(1, (Date.now() - oldest) / 86_400_000),
+        eventCount: data.length,
+      };
+    },
+  });
+}
