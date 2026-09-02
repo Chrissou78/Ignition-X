@@ -10,7 +10,7 @@ import { createPublicClient, http, getAddress } from "viem";
 import { chains } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
 import { stakingPoolEventsAbi } from "./abis/events.js";
-import { scanTuning, scanRange, blockTimestampCache } from "./lib/scanTuning.js";
+import { scanTuning, scanRange, scanBounds, blockTimestampCache } from "./lib/scanTuning.js";
 
 async function backfillChain(cfg: (typeof chains)[number]) {
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
@@ -54,16 +54,17 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   let inserted = 0;
   const tuning = scanTuning(cfg.slug);
   const timestampOf = blockTimestampCache(client);
-  const totalBlocks = safeBlock - earliestLaunchBlock;
+  const bounds = scanBounds(earliestLaunchBlock, safeBlock);
+  const totalBlocks = bounds.to - bounds.from;
   console.log(
-    `[${cfg.slug}] ${totalBlocks} blocks via ${tuning.label}: ${tuning.maxBlockRange}-block windows, ` +
-      `${tuning.chunkDelayMs}ms between`
+    `[${cfg.slug}] ${bounds.from} -> ${bounds.to} (${totalBlocks} blocks, ${bounds.note}) via ${tuning.label}: ` +
+      `${tuning.maxBlockRange}-block windows, ${tuning.chunkDelayMs}ms between`
   );
 
   let scanned = 0;
   await scanRange(
-    earliestLaunchBlock,
-    safeBlock,
+    bounds.from,
+    bounds.to,
     tuning,
     async (from, to) => {
       const logs = await client.getLogs({
@@ -106,7 +107,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
       }
     },
     (at) => {
-      const pct = Number(((at - earliestLaunchBlock) * 100n) / (totalBlocks || 1n));
+      const pct = Number(((at - bounds.from) * 100n) / (totalBlocks || 1n));
       if (pct % 10 === 0) console.log(`  ${pct}% — block ${at} (${inserted} rows)`);
     }
   );

@@ -25,7 +25,7 @@ import { createPublicClient, http, getAddress, zeroAddress } from "viem";
 import { chains } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
 import { tokenLockerEventsAbi } from "./abis/lockerEvents.js";
-import { scanTuning, scanRange, blockTimestampCache, withRateLimitRetry } from "./lib/scanTuning.js";
+import { scanTuning, scanRange, scanBounds, blockTimestampCache, withRateLimitRetry } from "./lib/scanTuning.js";
 
 async function backfillChain(cfg: (typeof chains)[number]) {
   if (!cfg.tokenLockerAddress) {
@@ -52,17 +52,18 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   const tuning = scanTuning(cfg.slug);
   const timestampOf = blockTimestampCache(client);
 
+  const bounds = scanBounds(deployBlock, safeBlock);
   console.log(`[${cfg.slug}] locker ${cfg.tokenLockerAddress}`);
   console.log(
-    `[${cfg.slug}] scanning ${deployBlock} -> ${safeBlock} via ${tuning.label}: ` +
-      `${tuning.maxBlockRange}-block windows, ${tuning.chunkDelayMs}ms between`
+    `[${cfg.slug}] scanning ${bounds.from} -> ${bounds.to} (${bounds.to - bounds.from} blocks, ${bounds.note}) ` +
+      `via ${tuning.label}: ${tuning.maxBlockRange}-block windows, ${tuning.chunkDelayMs}ms between`
   );
 
   let locked = 0;
   let unlocked = 0;
   let windows = 0;
 
-  await scanRange(deployBlock, safeBlock, tuning, async (from, to) => {
+  await scanRange(bounds.from, bounds.to, tuning, async (from, to) => {
     windows++;
     const logs = await client.getLogs({
       address: cfg.tokenLockerAddress!,
