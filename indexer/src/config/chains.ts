@@ -34,7 +34,7 @@ export interface ChainConfig {
   tokenLockerAddress?: `0x${string}`;
 }
 
-export const chains: ChainConfig[] = [
+const CHAIN_DEFS: ChainConfig[] = [
   {
     slug: "robinhood",
     chainId: 4663,
@@ -105,3 +105,36 @@ export const chains: ChainConfig[] = [
     tokenLockerAddress: "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9",
   },
 ];
+
+/**
+ * Per-chain RPC override, from the environment.
+ *
+ * Applied to the exported config rather than at each call site, so the
+ * indexer, the fee claimer and every backfill pick it up without changes.
+ *
+ * The public Robinhood RPC rate-limits hard on any bulk historical scan —
+ * backfillStakingRewards spent most of its time in 429 backoff — and the live
+ * indexer's own log shows RpcRequestError under normal load. A private
+ * endpoint fixes both.
+ *
+ *   RPC_URL_ROBINHOOD=https://robinhood-mainnet.g.alchemy.com/v2/<key>
+ *   RPC_URL_ROBINHOOD_TESTNET=...
+ *
+ * Falls back to the public URL when unset, so nothing breaks without it.
+ */
+function envRpcUrl(slug: string): string | undefined {
+  const key = `RPC_URL_${slug.toUpperCase().replace(/-/g, "_")}`;
+  const value = process.env[key]?.trim();
+  return value ? value : undefined;
+}
+
+export const chains: ChainConfig[] = CHAIN_DEFS.map((c) => {
+  const override = envRpcUrl(c.slug);
+  return override ? { ...c, rpcUrl: override } : c;
+});
+
+/** True when this chain is talking to a private endpoint — lets a bulk scan
+ *  drop its self-throttling, which only exists for the public one. */
+export function hasPrivateRpc(slug: string): boolean {
+  return envRpcUrl(slug) !== undefined;
+}

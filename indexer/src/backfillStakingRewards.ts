@@ -10,28 +10,7 @@ import { createPublicClient, http, getAddress } from "viem";
 import { chains } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
 import { stakingPoolEventsAbi } from "./abis/events.js";
-
-const MAX_BLOCK_RANGE = 5000n;
-const CHUNK_DELAY_MS = 1500;
-const MAX_429_RETRIES = 8;
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (err: any) {
-      const is429 = err?.code === 429 || err?.details === "Too Many Requests" || err?.cause?.code === 429;
-      if (!is429 || attempt >= MAX_429_RETRIES) throw err;
-      const backoffMs = 1000 * 2 ** attempt;
-      console.warn(`  rate-limited, retrying in ${backoffMs}ms (attempt ${attempt + 1}/${MAX_429_RETRIES})`);
-      await sleep(backoffMs);
-    }
-  }
-}
+import { scanTuning, scanRange, blockTimestampCache } from "./lib/scanTuning.js";
 
 async function backfillChain(cfg: (typeof chains)[number]) {
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
@@ -73,45 +52,64 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   const safeBlock = latest - BigInt(cfg.confirmations);
 
   let inserted = 0;
+  const tuning = scanTuning(cfg.slug);
+  const timestampOf = blockTimestampCache(client);
+  const totalBlocks = safeBlock - earliestLaunchBlock;
+  console.log(
+    `[${cfg.slug}] ${totalBlocks} blocks via ${tuning.label}: ${tuning.maxBlockRange}-block windows, ` +
+      `${tuning.chunkDelayMs}ms between`
+  );
+
   let scanned = 0;
-  for (let from = earliestLaunchBlock; from <= safeBlock; from += MAX_BLOCK_RANGE + 1n) {
-    const to = from + MAX_BLOCK_RANGE < safeBlock ? from + MAX_BLOCK_RANGE : safeBlock;
-    const logs = await withRateLimitRetry(() =>
-      client.getLogs({ address: poolAddresses, events: stakingPoolEventsAbi, fromBlock: from, toBlock: to })
-    );
-    scanned += logs.length;
-    await sleep(CHUNK_DELAY_MS);
+  await scanRange(
+    earliestLaunchBlock,
+    safeBlock,
+    tuning,
+    async (from, to) => {
+      const logs = await client.getLogs({
+        address: poolAddresses,
+        events: stakingPoolEventsAbi,
+        fromBlock: from,
+        toBlock: to,
+      });
+      scanned += logs.length;
 
-    for (const log of logs) {
-      if (log.eventName !== "RewardNotified") continue;
-      const launchId = poolToLaunchId.get(getAddress(log.address));
-      if (!launchId) continue;
+      for (const log of logs) {
+        if (log.eventName !== "RewardNotified") continue;
+        const launchId = poolToLaunchId.get(getAddress(log.address));
+        if (!launchId) continue;
 
-      const { wethAmount, tokenToRewards, tokenToBonusReserve } = log.args as any;
-      const block = await withRateLimitRetry(() => client.getBlock({ blockNumber: log.blockNumber! }));
+        const { wethAmount, tokenToRewards, tokenToBonusReserve } = log.args as any;
 
-      const { error } = await supabase.from("staking_reward_events").upsert(
-        {
-          chain_id: chainRow.id,
-          launch_id: launchId,
-          staking_pool_address: getAddress(log.address),
-          weth_amount: (wethAmount as bigint).toString(),
-          token_to_rewards: (tokenToRewards as bigint).toString(),
-          token_to_bonus_reserve: (tokenToBonusReserve as bigint).toString(),
-          tx_hash: log.transactionHash!,
-          log_index: log.logIndex!,
-          block_number: log.blockNumber!.toString(),
-          timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
-        },
-        { onConflict: "tx_hash,log_index" }
-      );
-      if (error) {
-        console.error(`[${cfg.slug}] staking_reward_events upsert failed for ${log.transactionHash}:`, error);
-      } else {
-        inserted++;
+        const { error } = await supabase.from("staking_reward_events").upsert(
+          {
+            chain_id: chainRow.id,
+            launch_id: launchId,
+            staking_pool_address: getAddress(log.address),
+            weth_amount: (wethAmount as bigint).toString(),
+            token_to_rewards: (tokenToRewards as bigint).toString(),
+            token_to_bonus_reserve: (tokenToBonusReserve as bigint).toString(),
+            tx_hash: log.transactionHash!,
+            log_index: log.logIndex!,
+            block_number: log.blockNumber!.toString(),
+            // Cached: a FeeLocker distribution emits several events in one
+            // block, and this used to call getBlock for every one of them.
+            timestamp: await timestampOf(log.blockNumber!),
+          },
+          { onConflict: "tx_hash,log_index" }
+        );
+        if (error) {
+          console.error(`[${cfg.slug}] staking_reward_events upsert failed for ${log.transactionHash}:`, error);
+        } else {
+          inserted++;
+        }
       }
+    },
+    (at) => {
+      const pct = Number(((at - earliestLaunchBlock) * 100n) / (totalBlocks || 1n));
+      if (pct % 10 === 0) console.log(`  ${pct}% — block ${at} (${inserted} rows)`);
     }
-  }
+  );
   console.log(`[${cfg.slug}] scanned ${scanned} log(s), upserted ${inserted} reward event row(s)`);
 }
 

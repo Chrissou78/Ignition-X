@@ -25,31 +25,7 @@ import { createPublicClient, http, getAddress, zeroAddress } from "viem";
 import { chains } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
 import { tokenLockerEventsAbi } from "./abis/lockerEvents.js";
-
-// Same values as backfillStakingRewards.ts — the public Robinhood RPC 429s
-// hard on a bulk historical scan, and the live indexer's own log shows
-// RpcRequestError under load.
-const MAX_BLOCK_RANGE = 5000n;
-const CHUNK_DELAY_MS = 1500;
-const MAX_429_RETRIES = 8;
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (err: any) {
-      const is429 = err?.code === 429 || err?.details === "Too Many Requests" || err?.cause?.code === 429;
-      if (!is429 || attempt >= MAX_429_RETRIES) throw err;
-      const backoffMs = 1000 * 2 ** attempt;
-      console.warn(`  rate-limited, retrying in ${backoffMs}ms (attempt ${attempt + 1}/${MAX_429_RETRIES})`);
-      await sleep(backoffMs);
-    }
-  }
-}
+import { scanTuning, scanRange, blockTimestampCache, withRateLimitRetry } from "./lib/scanTuning.js";
 
 async function backfillChain(cfg: (typeof chains)[number]) {
   if (!cfg.tokenLockerAddress) {
@@ -73,25 +49,29 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   const latest = await client.getBlockNumber();
   const safeBlock = latest - BigInt(cfg.confirmations);
 
+  const tuning = scanTuning(cfg.slug);
+  const timestampOf = blockTimestampCache(client);
+
   console.log(`[${cfg.slug}] locker ${cfg.tokenLockerAddress}`);
-  console.log(`[${cfg.slug}] scanning ${deployBlock} -> ${safeBlock}`);
+  console.log(
+    `[${cfg.slug}] scanning ${deployBlock} -> ${safeBlock} via ${tuning.label}: ` +
+      `${tuning.maxBlockRange}-block windows, ${tuning.chunkDelayMs}ms between`
+  );
 
   let locked = 0;
   let unlocked = 0;
   let windows = 0;
 
-  for (let from = deployBlock; from <= safeBlock; from += MAX_BLOCK_RANGE + 1n) {
-    const to = from + MAX_BLOCK_RANGE < safeBlock ? from + MAX_BLOCK_RANGE : safeBlock;
+  await scanRange(deployBlock, safeBlock, tuning, async (from, to) => {
     windows++;
-
-    const logs = await withRateLimitRetry(() =>
-      client.getLogs({ address: cfg.tokenLockerAddress!, events: tokenLockerEventsAbi, fromBlock: from, toBlock: to })
-    );
-    await sleep(CHUNK_DELAY_MS);
+    const logs = await client.getLogs({
+      address: cfg.tokenLockerAddress!,
+      events: tokenLockerEventsAbi,
+      fromBlock: from,
+      toBlock: to,
+    });
 
     for (const log of logs) {
-      const block = await withRateLimitRetry(() => client.getBlock({ blockNumber: log.blockNumber! }));
-
       if (log.eventName === "Locked") {
         const { lockId, token, owner, amount, unlockTime, stakingPool } = log.args as any;
         const { error } = await supabase.from("token_locks").upsert(
@@ -105,7 +85,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
             staking_pool_address: getAddress(stakingPool) === zeroAddress ? null : getAddress(stakingPool),
             lock_tx_hash: log.transactionHash!,
             lock_block_number: Number(log.blockNumber!),
-            lock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
+            lock_timestamp: await timestampOf(log.blockNumber!),
           },
           { onConflict: "chain_id,lock_id" }
         );
@@ -132,7 +112,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
     }
 
     if (windows % 200 === 0) console.log(`  ...block ${to} (${locked} locks, ${unlocked} unlocks so far)`);
-  }
+  });
 
   console.log(`[${cfg.slug}] done — ${locked} locks written, ${unlocked} marked withdrawn, ${windows} windows scanned`);
   if (locked === 0) {
