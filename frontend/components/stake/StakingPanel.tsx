@@ -141,6 +141,24 @@ export function StakingPanel({
   const accrued = usePoolAccruedFees(chain, lifetime?.positionId, projectTokenIsToken0, decimals);
   // The token's price in WETH, straight from the pool tick. This is what
   // makes the APY independent of any external price feed.
+  // The staking pool applies a SECOND split that FeeLocker's totals know
+  // nothing about: notifyReward() sends only stakerShareBps of the token side
+  // to tokenPerTokenStored and puts the rest in bonusReserve. Using
+  // FeeLocker's to-staking total as the staker reward therefore overstates it
+  // — confirmed on ToePix, where bonusReserve held exactly half of what
+  // FeeLocker had sent. WETH is NOT carved out; the whole amount goes to
+  // wethPerTokenStored.
+  const { data: stakerShareBpsRaw } = useReadContract({
+    address: hasPool ? (poolAddress as `0x${string}`) : undefined,
+    abi: stakingPoolAbi,
+    functionName: "stakerShareBps",
+    chainId: chain.chainId,
+    query: { enabled: hasPool },
+  });
+  // Defaults to zero rather than 100% while unread: overstating what stakers
+  // earn is the worse error.
+  const stakerShare = stakerShareBpsRaw === undefined ? 0 : Number(stakerShareBpsRaw) / 10000;
+
   const { price: tokenPriceInWeth } = usePoolPrice(
     hasPool ? (poolAddress as `0x${string}`) : undefined,
     projectTokenIsToken0,
@@ -167,11 +185,17 @@ export function StakingPanel({
     if (!tokenPriceInWeth || tokenPriceInWeth <= 0) return null;
 
     const stakedValue = Number(formatUnits(totalStaked, decimals)) * tokenPriceInWeth;
-    const marketCapValue = tokenPriceInWeth * PROJECT_SUPPLY;
+    // Circulating, not total: the burned tokens are gone and counting them
+    // in the market cap understates every rate measured against it.
+    const circulating = Math.max(1, PROJECT_SUPPLY - (lifetime?.tokenBurned ?? 0));
+    const marketCapValue = tokenPriceInWeth * circulating;
 
     // Staker rate: recent window, because it answers "what am I earning now".
     const windowed = rewardHistory
       ? calculateApy({
+          // rewardHistory.totalTokenRewards comes from RewardNotified's
+          // tokenToRewards field, which is already post-stakerShareBps — so
+          // this one must NOT be scaled again.
           rewardValueOverWindow:
             rewardHistory.totalWeth + rewardHistory.totalTokenRewards * tokenPriceInWeth,
           windowDays: rewardHistory.windowDays,
@@ -183,11 +207,13 @@ export function StakingPanel({
     // Pool rate: everything the pool has EARNED over its life — what has been
     // distributed, plus what is sitting in the position waiting to be. The
     // second half is why a rate can exist before the first distribution.
+    // FeeLocker's totals are pre-stakerShareBps, so the token side is scaled
+    // here. Getting this wrong overstated the rate by 18% on ToePix.
     const distributedValue = lifetime
-      ? lifetime.wethToStaking + lifetime.tokenToStaking * tokenPriceInWeth
+      ? lifetime.wethToStaking + lifetime.tokenToStaking * stakerShare * tokenPriceInWeth
       : 0;
     const pendingValue =
-      accrued.wethToStakingShare + accrued.tokenToStakingShare * tokenPriceInWeth;
+      accrued.wethToStakingShare + accrued.tokenToStakingShare * stakerShare * tokenPriceInWeth;
     const earnedValue = distributedValue + pendingValue;
 
     const lifetimeApy =
@@ -212,7 +238,7 @@ export function StakingPanel({
       // and earned, but not yet paid to anyone.
       includesUnclaimed: pendingValue > 0,
     };
-  }, [rewardHistory, lifetime, accrued, tokenPriceInWeth, totalStaked, decimals]);
+  }, [rewardHistory, lifetime, accrued, stakerShare, tokenPriceInWeth, totalStaked, decimals]);
 
   // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
   const { data: walletBalance, refetch: refetchWalletBalance } = useReadContract({

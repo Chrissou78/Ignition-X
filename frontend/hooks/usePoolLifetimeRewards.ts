@@ -26,6 +26,11 @@ export interface PoolLifetimeRewards {
   tokenToStaking: number;
   /** WETH sent to the staking pool over its whole life, human units. */
   wethToStaking: number;
+  /** Project tokens burned over the pool's life. Subtracted from supply to
+   *  get circulating — the burn is permanent, so counting it in the market
+   *  cap understates every rate measured against it, and the gap only
+   *  widens as more is burned. */
+  tokenBurned: number;
   /** Days since the launch — the period the totals above accumulated over. */
   ageDays: number;
   /** How many times FeeLocker has distributed. Zero means genuinely nothing yet. */
@@ -70,7 +75,7 @@ export function usePoolLifetimeRewards(
 
   // Positional decode — see the ordering note on getPositionStats in
   // config/abis.ts, which was wrong before it was checked against mainnet.
-  const [, , totalTokenToStaking, totalWethToStaking, , claimCount] = stats as readonly bigint[];
+  const [totalTokenBurned, , totalTokenToStaking, totalWethToStaking, , claimCount] = stats as readonly bigint[];
 
   const launchedAt = new Date(launchRow.timestamp).getTime();
   // Floor of one day: a pool a few hours old would otherwise annualise its
@@ -80,6 +85,7 @@ export function usePoolLifetimeRewards(
   return {
     data: {
       tokenToStaking: Number(formatUnits(totalTokenToStaking, tokenDecimals)),
+      tokenBurned: Number(formatUnits(totalTokenBurned, tokenDecimals)),
       wethToStaking: Number(formatEther(totalWethToStaking)),
       ageDays,
       claimCount: Number(claimCount),
