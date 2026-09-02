@@ -41,18 +41,24 @@ async function backfillChain(cfg: (typeof chains)[number]) {
     return;
   }
 
-  // The locker cannot have emitted before it existed, so the scan starts at
-  // its own deployment rather than at the chain's genesis or the earliest
-  // launch — millions of empty windows otherwise.
-  const deployBlock = await findDeploymentBlock(client, cfg.tokenLockerAddress);
-
   const latest = await client.getBlockNumber();
   const safeBlock = latest - BigInt(cfg.confirmations);
 
   const tuning = scanTuning(cfg.slug);
   const timestampOf = blockTimestampCache(client);
 
-  const bounds = scanBounds(deployBlock, safeBlock);
+  // Only hunt for the deployment block when nothing better is available.
+  // BACKFILL_FROM_BLOCK / BACKFILL_LAST_BLOCKS already say where to start, and
+  // the hunt costs ~26 historical eth_getCode calls that a pruned node cannot
+  // answer at all — this RPC returns "metadata is not found" for any state
+  // query below its retention. Doing it unconditionally meant a bounded scan
+  // failed for a reason that had nothing to do with the range it was given.
+  const boundsGiven = Boolean(process.env.BACKFILL_FROM_BLOCK || process.env.BACKFILL_LAST_BLOCKS);
+  const defaultFrom = boundsGiven
+    ? cfg.startBlock
+    : (await findDeploymentBlock(client, cfg.tokenLockerAddress)) ?? cfg.startBlock;
+
+  const bounds = scanBounds(defaultFrom, safeBlock);
   console.log(`[${cfg.slug}] locker ${cfg.tokenLockerAddress}`);
   console.log(
     `[${cfg.slug}] scanning ${bounds.from} -> ${bounds.to} (${bounds.to - bounds.from} blocks, ${bounds.note}) ` +
@@ -124,31 +130,45 @@ async function backfillChain(cfg: (typeof chains)[number]) {
 }
 
 /**
- * Binary-search the first block at which the address has code.
+ * Binary-search the first block at which the address has code, or null if the
+ * node cannot answer.
  *
- * Cheaper than asking the explorer and works on any RPC: ~26 eth_getCode
- * calls over a 50-million-block chain, against the millions of empty
- * getLogs windows a genesis-start scan would need.
+ * ~26 eth_getCode calls over a 50-million-block chain, against the millions of
+ * empty getLogs windows a genesis-start scan would need — WHEN it works. It
+ * needs historical state, which a pruned node does not keep: this chain's
+ * public RPC answers "metadata is not found" below its retention window.
+ *
+ * So a failure returns null rather than throwing, and the caller falls back to
+ * the chain's configured start block. A slightly wider scan is a far better
+ * outcome than a backfill that refuses to run.
  */
 async function findDeploymentBlock(
   client: ReturnType<typeof createPublicClient>,
   address: `0x${string}`
-): Promise<bigint> {
-  const head = await client.getBlockNumber();
-  let low = 0n;
-  let high = head;
-  // If there is no code at head the address is not a contract; return head so
-  // the scan is a no-op rather than sweeping the whole chain for nothing.
-  const codeAtHead = await withRateLimitRetry(() => client.getCode({ address }));
-  if (!codeAtHead || codeAtHead === "0x") return head;
+): Promise<bigint | null> {
+  try {
+    const head = await client.getBlockNumber();
+    // No code at head means this is not a contract — nothing to scan for.
+    const codeAtHead = await withRateLimitRetry(() => client.getCode({ address }));
+    if (!codeAtHead || codeAtHead === "0x") return head;
 
-  while (low < high) {
-    const mid = (low + high) / 2n;
-    const code = await withRateLimitRetry(() => client.getCode({ address, blockNumber: mid }));
-    if (code && code !== "0x") high = mid;
-    else low = mid + 1n;
+    let low = 0n;
+    let high = head;
+    while (low < high) {
+      const mid = (low + high) / 2n;
+      const code = await withRateLimitRetry(() => client.getCode({ address, blockNumber: mid }));
+      if (code && code !== "0x") high = mid;
+      else low = mid + 1n;
+    }
+    return low;
+  } catch (err: any) {
+    console.warn(
+      `  could not locate the deployment block (${err?.details ?? err?.shortMessage ?? err?.message}) — ` +
+        `this RPC does not serve historical state. Falling back to the configured start block; ` +
+        `pass BACKFILL_LAST_BLOCKS to narrow the scan.`
+    );
+    return null;
   }
-  return low;
 }
 
 async function main() {
