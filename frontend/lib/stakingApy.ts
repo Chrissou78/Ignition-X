@@ -17,15 +17,24 @@
 // stakerApy ≈ poolApy / X%. A pool paying 5% on market cap with only 10% of
 // the supply staked pays its stakers about 50%.
 
+// UNIT-NEUTRAL ON PURPOSE. An APY is a ratio, so the unit cancels — the
+// caller picks it and only has to keep all three values in the same one.
+//
+// That matters more than it sounds. The original version took USD, which made
+// the whole calculation depend on an external price feed for the project
+// token. Dexscreener caps a multi-token response at 30 pairs, so a small
+// token batched behind WETH came back with no price at all, and the APY
+// silently vanished for exactly the young launches people ask about. Valued
+// in WETH from the pool's own tick there is no feed and no failure mode.
 export interface ApyInputs {
-  /** Reward value that reached the pool over the window, in USD. */
-  rewardUsdOverWindow: number;
+  /** Reward value that reached the pool over the window. */
+  rewardValueOverWindow: number;
   /** Days the window actually covers. */
   windowDays: number;
-  /** USD value currently staked. May be zero. */
-  totalStakedUsd: number;
-  /** USD market cap of the project token. */
-  marketCapUsd: number;
+  /** Value currently staked, same unit. May be zero. */
+  totalStakedValue: number;
+  /** Market cap of the project token, same unit. */
+  marketCapValue: number;
 }
 
 export interface ApyResult {
@@ -37,23 +46,24 @@ export interface ApyResult {
   poolPct: number | null;
   /** Share of the market cap currently staked, as a percentage. */
   stakedShareOfMcPct: number | null;
-  annualisedRewardUsd: number;
+  /** Annualised reward, in whatever unit the caller supplied. */
+  annualisedRewardValue: number;
 }
 
 export function calculateApy(inputs: ApyInputs): ApyResult {
-  const { rewardUsdOverWindow, windowDays, totalStakedUsd, marketCapUsd } = inputs;
+  const { rewardValueOverWindow, windowDays, totalStakedValue, marketCapValue } = inputs;
 
   // A window at or below zero cannot express a rate; treating it as a day
   // would invent one. The caller's floor normally prevents this.
-  if (!(windowDays > 0) || !(rewardUsdOverWindow >= 0)) {
-    return { stakerPct: null, poolPct: null, stakedShareOfMcPct: null, annualisedRewardUsd: 0 };
+  if (!(windowDays > 0) || !(rewardValueOverWindow >= 0)) {
+    return { stakerPct: null, poolPct: null, stakedShareOfMcPct: null, annualisedRewardValue: 0 };
   }
 
-  const annualisedRewardUsd = rewardUsdOverWindow * (365 / windowDays);
+  const annualisedRewardValue = rewardValueOverWindow * (365 / windowDays);
 
-  const stakerPct = totalStakedUsd > 0 ? (annualisedRewardUsd / totalStakedUsd) * 100 : null;
-  const poolPct = marketCapUsd > 0 ? (annualisedRewardUsd / marketCapUsd) * 100 : null;
-  const stakedShareOfMcPct = marketCapUsd > 0 ? (totalStakedUsd / marketCapUsd) * 100 : null;
+  const stakerPct = totalStakedValue > 0 ? (annualisedRewardValue / totalStakedValue) * 100 : null;
+  const poolPct = marketCapValue > 0 ? (annualisedRewardValue / marketCapValue) * 100 : null;
+  const stakedShareOfMcPct = marketCapValue > 0 ? (totalStakedValue / marketCapValue) * 100 : null;
 
-  return { stakerPct, poolPct, stakedShareOfMcPct, annualisedRewardUsd };
+  return { stakerPct, poolPct, stakedShareOfMcPct, annualisedRewardValue };
 }

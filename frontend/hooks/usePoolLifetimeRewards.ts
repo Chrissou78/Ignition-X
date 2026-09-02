@@ -30,6 +30,9 @@ export interface PoolLifetimeRewards {
   ageDays: number;
   /** How many times FeeLocker has distributed. Zero means genuinely nothing yet. */
   claimCount: number;
+  /** The FeeLocker position id, so callers can read the position directly
+   *  (see usePoolAccruedFees) without re-querying the launch row. */
+  positionId: string;
 }
 
 export function usePoolLifetimeRewards(
@@ -80,6 +83,7 @@ export function usePoolLifetimeRewards(
       wethToStaking: Number(formatEther(totalWethToStaking)),
       ageDays,
       claimCount: Number(claimCount),
+      positionId: String(launchRow.position_id),
     } satisfies PoolLifetimeRewards,
   };
 }

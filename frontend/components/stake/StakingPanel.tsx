@@ -14,6 +14,9 @@ import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useStakingRewardHistory } from "@/hooks/useStakingRewardHistory";
 import { calculateApy } from "@/lib/stakingApy";
 import { usePoolLifetimeRewards } from "@/hooks/usePoolLifetimeRewards";
+import { usePoolAccruedFees } from "@/hooks/usePoolAccruedFees";
+import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
+import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 
 export function StakingPanel({
@@ -113,16 +116,17 @@ export function StakingPanel({
   });
   const totalStaked = (totalStakedRaw as bigint) ?? 0n;
 
+  // WETH only. The project token is deliberately NOT requested here: batching
+  // it behind WETH is what made it come back unpriced (Dexscreener caps a
+  // multi-token response at 30 pairs and WETH fills them), and the APY no
+  // longer needs a USD price for it at all — see the calculation below. This
+  // is kept solely to express WETH amounts in dollars for display.
   const { data: prices } = useTokenPrices(
     hasPool
-      ? [
-          { address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
-          { address: tokenAddress, decimals, symbol, isNative: false, name: symbol } as any,
-        ]
+      ? [{ address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any]
       : []
   );
   const wethUsdPrice = prices?.[chain.wethAddress.toLowerCase()];
-  const tokenUsdPrice = prices?.[tokenAddress.toLowerCase()];
 
   const { data: rewardHistory } = useStakingRewardHistory(hasPool ? Number(launchId) : undefined, decimals);
 
@@ -130,6 +134,18 @@ export function StakingPanel({
   // pool rate survives a pool whose distributions all predate the 30-day
   // window rewardHistory looks at, or predate the indexer tracking them.
   const { data: lifetime } = usePoolLifetimeRewards(chain, hasPool ? launchId : undefined, decimals);
+  // Pure address comparison, no call.
+  const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chain.wethAddress);
+  // Fees the pool has already earned but nobody has claimed. This is what
+  // lets a rate exist before the first distribution.
+  const accrued = usePoolAccruedFees(chain, lifetime?.positionId, projectTokenIsToken0, decimals);
+  // The token's price in WETH, straight from the pool tick. This is what
+  // makes the APY independent of any external price feed.
+  const { price: tokenPriceInWeth } = usePoolPrice(
+    hasPool ? (poolAddress as `0x${string}`) : undefined,
+    projectTokenIsToken0,
+    chain.chainId
+  );
 
   // Two rates, because one of them stops existing exactly when a pool most
   // needs a number to show. The staker rate divides by what is staked, so an
@@ -137,29 +153,50 @@ export function StakingPanel({
   // defined and does not swing every time somebody stakes or leaves.
   // See lib/stakingApy.ts.
   const apy = useMemo(() => {
-    if (!wethUsdPrice || !tokenUsdPrice) return null;
-    const totalStakedUsd = Number(formatUnits(totalStaked, decimals)) * tokenUsdPrice;
-    const marketCapUsd = tokenUsdPrice * PROJECT_SUPPLY;
+    // Valued entirely in WETH, using the pool's own on-chain price.
+    //
+    // This used to require a USD price for the project token, which came from
+    // Dexscreener. Dexscreener caps a multi-token response at 30 pairs, and
+    // this panel asked for WETH and the project token together — WETH has
+    // thousands of pairs, so a young token was crowded out and came back with
+    // NO price, and the whole estimate silently disappeared. Verified against
+    // ToePix: priced fine alone, absent when batched behind WETH.
+    //
+    // An APY is a ratio, so the unit cancels. Denominating in WETH removes the
+    // feed, and the tick is always readable.
+    if (!tokenPriceInWeth || tokenPriceInWeth <= 0) return null;
+
+    const stakedValue = Number(formatUnits(totalStaked, decimals)) * tokenPriceInWeth;
+    const marketCapValue = tokenPriceInWeth * PROJECT_SUPPLY;
 
     // Staker rate: recent window, because it answers "what am I earning now".
     const windowed = rewardHistory
       ? calculateApy({
-          rewardUsdOverWindow: rewardHistory.totalWeth * wethUsdPrice + rewardHistory.totalTokenRewards * tokenUsdPrice,
+          rewardValueOverWindow:
+            rewardHistory.totalWeth + rewardHistory.totalTokenRewards * tokenPriceInWeth,
           windowDays: rewardHistory.windowDays,
-          totalStakedUsd,
-          marketCapUsd,
+          totalStakedValue: stakedValue,
+          marketCapValue,
         })
       : null;
 
-    // Pool rate: lifetime, because it answers "what does this pool pay out",
-    // and because lifetime totals exist even when the window is empty.
+    // Pool rate: everything the pool has EARNED over its life — what has been
+    // distributed, plus what is sitting in the position waiting to be. The
+    // second half is why a rate can exist before the first distribution.
+    const distributedValue = lifetime
+      ? lifetime.wethToStaking + lifetime.tokenToStaking * tokenPriceInWeth
+      : 0;
+    const pendingValue =
+      accrued.wethToStakingShare + accrued.tokenToStakingShare * tokenPriceInWeth;
+    const earnedValue = distributedValue + pendingValue;
+
     const lifetimeApy =
-      lifetime && lifetime.claimCount > 0
+      lifetime && earnedValue > 0
         ? calculateApy({
-            rewardUsdOverWindow: lifetime.wethToStaking * wethUsdPrice + lifetime.tokenToStaking * tokenUsdPrice,
+            rewardValueOverWindow: earnedValue,
             windowDays: lifetime.ageDays,
-            totalStakedUsd,
-            marketCapUsd,
+            totalStakedValue: stakedValue,
+            marketCapValue,
           })
         : null;
 
@@ -171,8 +208,11 @@ export function StakingPanel({
       windowDays: rewardHistory?.windowDays ?? 0,
       lifetimeDays: lifetime?.ageDays ?? 0,
       poolIsLifetime: Boolean(lifetimeApy),
+      // True when the rate leans on fees earned but never distributed — real
+      // and earned, but not yet paid to anyone.
+      includesUnclaimed: pendingValue > 0,
     };
-  }, [rewardHistory, lifetime, wethUsdPrice, tokenUsdPrice, totalStaked, decimals]);
+  }, [rewardHistory, lifetime, accrued, tokenPriceInWeth, totalStaked, decimals]);
 
   // --- Wallet balance / allowance for the staking token (stake/unstake only) ---
   const { data: walletBalance, refetch: refetchWalletBalance } = useReadContract({
@@ -442,7 +482,8 @@ export function StakingPanel({
       )}
       {(apy === null || (apy.stakerPct === null && apy.poolPct === null)) && (
         <p className="text-[11px] text-muted">
-          APY estimate not available yet — needs at least one reward distribution to this pool to calculate a rate.
+          APY estimate not available yet — this pool hasn&rsquo;t earned any trading fees so far. It starts
+          earning on the first trade, no distribution needed.
         </p>
       )}
 
