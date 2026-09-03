@@ -162,8 +162,15 @@ export function StakingPanel({
   // earn is the worse error.
   const stakerShare = stakerShareBpsRaw === undefined ? 0 : Number(stakerShareBpsRaw) / 10000;
 
+  // The UNISWAP pool, not `poolAddress` — which in this component is the
+  // StakingPool every other read here targets. Passing that one to
+  // usePoolPrice meant calling slot0() on a contract that has no slot0: the
+  // read reverted, price came back null, and the APY returned at its
+  // `!tokenPriceInWeth` gate for every staking pool on the site. The panel
+  // then told the user the pool "hasn't earned any trading fees so far",
+  // which was false — ToePix had 35 indexed RewardNotified events at the time.
   const { price: tokenPriceInWeth } = usePoolPrice(
-    hasPool ? (poolAddress as `0x${string}`) : undefined,
+    lifetime?.uniswapPoolAddress,
     projectTokenIsToken0,
     chain.chainId
   );
@@ -536,10 +543,17 @@ export function StakingPanel({
           </div>
         </div>
       )}
+      {/* Two different reasons, told apart rather than merged. This block used
+          to assert "hasn't earned any trading fees so far" whenever the APY
+          was null — including when the estimate was simply missing its price
+          input, which is how it came to state that as fact about a pool
+          sitting on 35 indexed distributions. A message that names a cause it
+          has not checked sends people looking in the wrong place. */}
       {(apy === null || (apy.stakerPct === null && apy.poolPct === null)) && (
         <p className="text-[11px] text-muted">
-          APY estimate not available yet — this pool hasn&rsquo;t earned any trading fees so far. It starts
-          earning on the first trade, no distribution needed.
+          {!tokenPriceInWeth
+            ? "Reading the pool price… the APY estimate needs it and will appear once it lands."
+            : "APY estimate not available yet — this pool hasn’t earned any trading fees so far. It starts earning on the first trade, no distribution needed."}
         </p>
       )}
 

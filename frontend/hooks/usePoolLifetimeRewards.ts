@@ -38,6 +38,14 @@ export interface PoolLifetimeRewards {
   /** The FeeLocker position id, so callers can read the position directly
    *  (see usePoolAccruedFees) without re-querying the launch row. */
   positionId: string;
+  /** The Uniswap V3 POOL, for reading the price off slot0.
+   *
+   *  Named unambiguously because the ambiguity was a real bug: StakingPanel
+   *  passed its own `poolAddress` — the StakingPool — to usePoolPrice, which
+   *  calls slot0() on it. A StakingPool has no slot0, so the read reverted,
+   *  the price came back null, and the APY hit its `!tokenPriceInWeth` gate
+   *  and returned null for EVERY pool on the site. */
+  uniswapPoolAddress: `0x${string}`;
 }
 
 export function usePoolLifetimeRewards(
@@ -54,11 +62,11 @@ export function usePoolLifetimeRewards(
     queryFn: async () => {
       const { data, error } = await supabase
         .from("launches")
-        .select("position_id, timestamp")
+        .select("position_id, timestamp, pool_address")
         .eq("id", Number(launchId))
         .single();
       if (error) throw error;
-      return data as { position_id: string | number; timestamp: string };
+      return data as { position_id: string | number; timestamp: string; pool_address: string };
     },
   });
 
@@ -90,6 +98,7 @@ export function usePoolLifetimeRewards(
       ageDays,
       claimCount: Number(claimCount),
       positionId: String(launchRow.position_id),
+      uniswapPoolAddress: launchRow.pool_address as `0x${string}`,
     } satisfies PoolLifetimeRewards,
   };
 }
