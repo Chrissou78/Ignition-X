@@ -18,7 +18,12 @@ export const metadata: Metadata = {
     default: "HoodXchange — Launchpad for the People",
     template: "%s | HoodXchange",
   },
-  description: "Launchpad for the people — fair launches, LP locked forever, fees fund staking rewards and burns.",
+  // The affiliation clause is carried in the metadata, not just the footer,
+  // because automated brand-protection scanners read the served HTML head.
+  // A disclaimer that lives only in the rendered body is one they may never
+  // reach.
+  description:
+    "Launchpad for the people — fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc. No accounts, no login, no credentials ever requested.",
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -30,7 +35,8 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: "HoodXchange — Launchpad for the People",
-    description: "Fair launches, LP locked forever, fees fund staking rewards and burns.",
+    description:
+      "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
     url: "https://hoodxchange.com",
     siteName: "HoodXchange",
     images: [{ url: "/logo.png", width: 1200, height: 630 }],
@@ -39,7 +45,8 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "HoodXchange — Launchpad for the People",
-    description: "Fair launches, LP locked forever, fees fund staking rewards and burns.",
+    description:
+      "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
     images: ["/logo.png"],
   },
 };
