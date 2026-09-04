@@ -57,12 +57,17 @@ export default function DisclaimerPage() {
             correct network, and funds sent to the wrong one can be lost.
           </p>
           <p>
-            Where the site displays &ldquo;Robinhood&rdquo; or &ldquo;Robinhood Chain&rdquo;
-            — including in the URL path <code className="font-mono text-cream">/robinhood</code>,
-            which is a network identifier used for routing — it refers only to that
+            Where the site displays &ldquo;Robinhood Chain&rdquo; it refers only to that
             blockchain network. Those names, and any related trademarks and logos, are the
             property of their respective owners. HoodXchange claims no rights in them and
             uses them solely to identify the network.
+          </p>
+          <p>
+            URLs on this site identify the network by its numeric EIP-155 chain id rather
+            than by name — <code className="font-mono text-cream">/4663</code> for mainnet
+            and <code className="font-mono text-cream">/46630</code> for the test network.
+            The chain id is what a wallet actually switches to, so it is both the more
+            precise identifier and one that does not reproduce anyone&rsquo;s name.
           </p>
         </Section>
 

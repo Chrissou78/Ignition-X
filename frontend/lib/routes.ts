@@ -1,13 +1,26 @@
+import { routeSlugFor } from "@/config/chains";
+
+// Every path below is built from `seg(chainSlug)`, never from chainSlug
+// directly. Callers pass the INTERNAL slug (chain.slug, which is also the
+// database key) and the public URL gets the numeric routeSlug — so the ~28
+// getChainConfig call sites and every component holding a ChainUiConfig stay
+// untouched while /robinhood/... becomes /4663/....
+const seg = routeSlugFor;
+
 const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "launch", "rwa", "nft", "lock", "bet"];
 const ALL_SUBDOMAINS = [...CHAIN_FEATURES];
 const ROOT_DOMAIN = "hoodxchange.com";
-const DEFAULT_CHAIN = "robinhood";
+// Compared against a routeSlug, because that is what reaches the path
+// builders after seg(). Was "robinhood"; leaving it as the name slug meant
+// the default chain's segment stopped being omitted and every subdomain link
+// grew a redundant /4663.
+const DEFAULT_CHAIN = "4663";
 
 export function featureHref(feature: string, chainSlug: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
 
   if (isOnRootDomain) {
-    return `/${chainSlug}/${feature}`;
+    return `/${seg(chainSlug)}/${feature}`;
   }
 
   // Already on that feature's subdomain — the subdomain itself implies the
@@ -15,23 +28,23 @@ export function featureHref(feature: string, chainSlug: string, currentSubdomain
   // on this subdomain to `/chainSlug/feature` internally; the public URL
   // never carries the `/feature` segment).
   if (currentSubdomain === feature) {
-    return `/${chainSlug}`;
+    return `/${seg(chainSlug)}`;
   }
 
-  const chainSegment = chainSlug === DEFAULT_CHAIN ? "" : `/${chainSlug}`;
+  const chainSegment = seg(chainSlug) === DEFAULT_CHAIN ? "" : `/${seg(chainSlug)}`;
   return `https://${feature}.${ROOT_DOMAIN}${chainSegment}`;
 }
 
 export function tokenHref(chainSlug: string, tokenAddress: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
-  const path = `/${chainSlug}/token/${tokenAddress}`;
+  const path = `/${seg(chainSlug)}/token/${tokenAddress}`;
   if (isOnRootDomain) return path;
   return `https://${ROOT_DOMAIN}${path}`;
 }
 
 export function homeHref(chainSlug: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
-  const path = `/${chainSlug}`;
+  const path = `/${seg(chainSlug)}`;
   if (isOnRootDomain) return path;
   return `https://${ROOT_DOMAIN}${path}`;
 }
@@ -52,12 +65,12 @@ export function launchProjectHref(slug: string, chainSlug: string, currentSubdom
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
 
   if (isOnRootDomain) {
-    return `/${chainSlug}/launch/${slug}`;
+    return `/${seg(chainSlug)}/launch/${slug}`;
   }
   if (currentSubdomain === "launch") {
-    return `/${chainSlug}/${slug}`;
+    return `/${seg(chainSlug)}/${slug}`;
   }
-  const chainSegment = chainSlug === DEFAULT_CHAIN ? "" : `/${chainSlug}`;
+  const chainSegment = seg(chainSlug) === DEFAULT_CHAIN ? "" : `/${seg(chainSlug)}`;
   return `https://launch.${ROOT_DOMAIN}${chainSegment}/${slug}`;
 }
 
@@ -65,9 +78,9 @@ export function launchProjectHref(slug: string, chainSlug: string, currentSubdom
 // detail page under the "nft" feature.
 export function nftCollectionHref(chainSlug: string, collectionAddress: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
-  const path = `/${chainSlug}/nft/collection/${collectionAddress}`;
+  const path = `/${seg(chainSlug)}/nft/collection/${collectionAddress}`;
   if (isOnRootDomain) return path;
-  if (currentSubdomain === "nft") return `/${chainSlug}/collection/${collectionAddress}`;
+  if (currentSubdomain === "nft") return `/${seg(chainSlug)}/collection/${collectionAddress}`;
   return `https://nft.${ROOT_DOMAIN}${path}`;
 }
 
@@ -76,9 +89,9 @@ export function nftCollectionHref(chainSlug: string, collectionAddress: string, 
 // indexer/migrations/2026-08-07-music-rwa.sql's comment on why).
 export function musicCampaignHref(chainSlug: string, tokenAddress: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
-  const path = `/${chainSlug}/rwa/campaign/${tokenAddress}`;
+  const path = `/${seg(chainSlug)}/rwa/campaign/${tokenAddress}`;
   if (isOnRootDomain) return path;
-  if (currentSubdomain === "rwa") return `/${chainSlug}/campaign/${tokenAddress}`;
+  if (currentSubdomain === "rwa") return `/${seg(chainSlug)}/campaign/${tokenAddress}`;
   return `https://rwa.${ROOT_DOMAIN}${path}`;
 }
 // PROBETS' own ops console, a level under the "bet" feature. Same shape as
@@ -86,8 +99,8 @@ export function musicCampaignHref(chainSlug: string, tokenAddress: string, curre
 // must not repeat it there.
 export function probetsAdminHref(chainSlug: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
-  const path = `/${chainSlug}/bet/admin`;
+  const path = `/${seg(chainSlug)}/bet/admin`;
   if (isOnRootDomain) return path;
-  if (currentSubdomain === "bet") return `/${chainSlug}/admin`;
+  if (currentSubdomain === "bet") return `/${seg(chainSlug)}/admin`;
   return `https://bet.${ROOT_DOMAIN}${path}`;
 }

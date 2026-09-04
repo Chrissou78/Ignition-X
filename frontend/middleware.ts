@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { chains } from "@/config/chains";
+import { chains, routeSlugFor, isLegacyChainSlug } from "@/config/chains";
 
 // "stake" now means the actual token-staking wallet page (formerly
 // "profile") — the Uniswap V3 liquidity-provision page (formerly "stake")
@@ -22,14 +22,22 @@ const CHAIN_FEATURES: Record<string, string> = {
   bet: "bet",
 };
 
+// Internal rewrite target — app/[chain] resolves either identifier via
+// getChainConfig, so this stays the name slug and no internal path changes.
 const DEFAULT_CHAIN = "robinhood";
+// Public-URL comparison. Distinct from the above because the two now live in
+// different namespaces: what appears in a URL is the numeric routeSlug.
+const DEFAULT_ROUTE_SLUG = routeSlugFor(DEFAULT_CHAIN);
 const ROOT_DOMAINS = ["hoodxchange.com", "www.hoodxchange.com"];
 
 // Single source of truth for "is this segment a chain, not a resource id" —
 // pulled from config/chains.ts so this list can never drift out of sync
 // with the chains the rest of the app actually supports (includes
 // robinhood-testnet intentionally, since it's a real routable chain).
-const KNOWN_CHAIN_SLUGS = new Set(chains.map((c) => c.slug));
+// BOTH identifiers. The numeric routeSlug is what public URLs now carry; the
+// name slug stays recognised so an existing link is still routable long
+// enough to be redirected rather than 404-ing.
+const KNOWN_CHAIN_SLUGS = new Set(chains.flatMap((c) => [c.slug, c.routeSlug]));
 
 // X-Frame-Options/CSP frame-ancestors live here rather than next.config.js's
 // headers() — that config only supports path-to-regexp's `:param(regex)`
@@ -110,13 +118,38 @@ export function middleware(req: NextRequest) {
     }
 
     if (feature) {
-      const chainSegment = chain === DEFAULT_CHAIN ? "" : `/${chain}`;
+      const chainSegment = routeSlugFor(chain) === DEFAULT_ROUTE_SLUG ? "" : `/${routeSlugFor(chain)}`;
       const restSegment = rest.length ? `/${rest.join("/")}` : "";
       const redirectUrl = new URL(
         `https://${feature}.hoodxchange.com${chainSegment}${restSegment}`,
         req.url
       );
       return NextResponse.redirect(redirectUrl, 308);
+    }
+
+    // Legacy name-based chain segment -> canonical numeric one.
+    //
+    // /robinhood was the URL reported to OVH as impersonating Robinhood
+    // Markets. It is a chain identifier, and the chain id says the same thing
+    // without borrowing a company's name. A 308 rather than dropping the old
+    // path: existing links, bookmarks and anything already indexed keep
+    // working, and the redirect is what tells a crawler the canonical URL has
+    // moved.
+    if (segments[0] && isLegacyChainSlug(segments[0])) {
+      const rewritten = [routeSlugFor(segments[0]), ...segments.slice(1)].join("/");
+      const canonical = new URL(`/${rewritten}${req.nextUrl.search}`, req.url);
+      return NextResponse.redirect(canonical, 308);
+    }
+  }
+
+  // Same normalisation on a feature subdomain, so the name slug is retired
+  // from every public URL rather than only the apex ones.
+  if (CHAIN_FEATURES[subdomain]) {
+    const segments = pathname.split("/").filter(Boolean);
+    if (segments[0] && isLegacyChainSlug(segments[0])) {
+      const rewritten = [routeSlugFor(segments[0]), ...segments.slice(1)].join("/");
+      const canonical = new URL(`/${rewritten}${req.nextUrl.search}`, req.url);
+      return applyFrameHeaders(NextResponse.redirect(canonical, 308), subdomain);
     }
   }
 

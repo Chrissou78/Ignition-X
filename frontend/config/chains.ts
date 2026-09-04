@@ -1,7 +1,21 @@
 import { defineChain, type Chain } from "viem";
 
 export interface ChainUiConfig {
+  /** INTERNAL identity. This is the `chains.slug` value in Postgres and the
+   *  slug the indexer uses, including for its RPC_URL_<SLUG> env override.
+   *  It is deliberately NOT the public URL segment — see routeSlug. */
   slug: string;
+  /** PUBLIC URL segment, the numeric EIP-155 chain id as a string.
+   *
+   *  Split from `slug` rather than renaming it. The slug is load-bearing in
+   *  two places a URL change must not touch: `eq("slug", chain.slug)` against
+   *  the chains table in ~10 query helpers, and the indexer's
+   *  `RPC_URL_${slug.toUpperCase()}` env key, which would have become
+   *  RPC_URL_4663. Decoupling the two costs one field and no migration.
+   *
+   *  The chain id is the right public identifier anyway: it is what a wallet
+   *  actually switches to, it is unambiguous, and it is not a company's name. */
+  routeSlug: string;
   name: string;
   chainId: number;
   rpcUrl: string;
@@ -63,6 +77,7 @@ export interface ChainUiConfig {
 export const chains: ChainUiConfig[] = [
   {
     slug: "robinhood",
+    routeSlug: "4663",
     name: "Robinhood",
     chainId: 4663,
     rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
@@ -125,6 +140,7 @@ export const chains: ChainUiConfig[] = [
 
   {
     slug: "robinhood-testnet",
+    routeSlug: "46630",
     name: "Robinhood Testnet",
     chainId: 46630,
     rpcUrl: "https://rpc.testnet.chain.robinhood.com",
@@ -201,8 +217,26 @@ export function musicRwaPaymentTokenAddress(chain: ChainUiConfig): `0x${string}`
   return chain.usdgAddress ?? chain.testnetMockUsdgAddress;
 }
 
-export function getChainConfig(slug: string | undefined): ChainUiConfig | undefined {
-  return chains.find((c) => c.slug === slug);
+// Resolves EITHER identifier. Public URLs carry routeSlug ("4663"), but the
+// legacy name slug stays valid so old links, bookmarks and anything already
+// indexed keep resolving rather than 404-ing — middleware redirects those to
+// the canonical routeSlug form.
+export function getChainConfig(slugOrRouteSlug: string | undefined): ChainUiConfig | undefined {
+  return chains.find((c) => c.slug === slugOrRouteSlug || c.routeSlug === slugOrRouteSlug);
+}
+
+/** The public URL segment for a chain, given either identifier. Returns the
+ *  input unchanged for an unknown value so callers cannot silently drop a
+ *  path segment. */
+export function routeSlugFor(slugOrRouteSlug: string): string {
+  return getChainConfig(slugOrRouteSlug)?.routeSlug ?? slugOrRouteSlug;
+}
+
+/** True when this is the legacy name-based slug rather than the canonical
+ *  numeric one — the condition middleware redirects on. */
+export function isLegacyChainSlug(segment: string): boolean {
+  const c = getChainConfig(segment);
+  return Boolean(c && c.routeSlug !== segment);
 }
 
 export function getChainConfigByChainId(chainId: number | undefined): ChainUiConfig | undefined {
