@@ -424,6 +424,20 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         feeLocker.setPlatformRecipient(newRecipient);
     }
 
+    /// @notice The second half of a FeeLocker handover, called on the INCOMING
+    ///         factory after the outgoing one has offered ownership.
+    ///
+    /// FeeLocker is Ownable2Step, so transferFeeLockerOwnership below only sets
+    /// pendingOwner — the transfer does not complete until the recipient
+    /// accepts. Without this function a factory could be offered the locker and
+    /// have no way to take it: the outgoing factory would still own it, the
+    /// incoming one could not registerPosition, and NEITHER could launch until
+    /// a further redeploy added exactly this. Found on testnet, before it could
+    /// be found on mainnet.
+    function acceptFeeLockerOwnership() external onlyOwner {
+        feeLocker.acceptOwnership();
+    }
+
     function transferFeeLockerOwnership(address newOwner) external onlyOwner {
         feeLocker.transferOwnership(newOwner);
     }
