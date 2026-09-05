@@ -76,7 +76,8 @@ const oldFactory = await LF.deploy(
   SWAP_ROUTER,
   await spfOld.getAddress(),
   ethers.ZeroAddress, // no locker to adopt -> deploys its own, as the live one did
-  ethers.ZeroAddress
+  ethers.ZeroAddress,
+  0
 );
 await oldFactory.waitForDeployment();
 const oldAddr = await oldFactory.getAddress();
@@ -119,7 +120,8 @@ const newFactory = await LF.deploy(
   SWAP_ROUTER,
   await spfNew.getAddress(),
   lockerAddr, // ADOPT
-  oldAddr // fall back to for stakingPoolOf
+  oldAddr, // fall back to for stakingPoolOf
+  await oldFactory.nextPositionId() // clear the ids the adopted locker already uses
 );
 await newFactory.waitForDeployment();
 const newAddr = await newFactory.getAddress();

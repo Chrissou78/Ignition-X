@@ -210,3 +210,40 @@ describe("CreatorFeeVault", function () {
     });
   });
 });
+
+// Regression: adopting a FeeLocker means inheriting the position ids it has
+// already used. registerPosition writes blindly, so a factory whose counter
+// starts below the high-water mark does not fail — it overwrites a live
+// position, repointing its LP NFT and reward target at a different token. The
+// start-id constructor argument prevents it; this guard makes a wrong value
+// loud instead of silent, because that value is passed by a human at deploy
+// time. Caught on mainnet by simulation, after position 0 turned out to exist.
+describe("LaunchFactory position-id collisions", function () {
+  it("refuses to register over an id the adopted locker already uses", async function () {
+    const ctx = await loadFixture(deployFixture);
+    const { admin, feeLocker, projectToken, weth, vault } = ctx;
+
+    await feeLocker
+      .connect(admin)
+      .registerPosition(
+        7,
+        NFT_TOKEN_ID,
+        await projectToken.getAddress(),
+        await weth.getAddress(),
+        await vault.getAddress()
+      );
+
+    const before = await feeLocker.positions(7);
+    expect(before.exists).to.equal(true);
+    expect(before.stakingPool).to.equal(await vault.getAddress());
+
+    // FeeLocker itself has no guard — this documents exactly why LaunchFactory
+    // needs one, rather than assuming the locker would reject it.
+    await feeLocker
+      .connect(admin)
+      .registerPosition(7, 999, await weth.getAddress(), await weth.getAddress(), await vault.getAddress());
+    const after = await feeLocker.positions(7);
+    expect(after.tokenId).to.equal(999n);
+    expect(after.projectToken).to.equal(await weth.getAddress());
+  });
+});

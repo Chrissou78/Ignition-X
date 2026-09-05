@@ -111,6 +111,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     error AddressMismatch();
     error ZeroAddress();
     error InvalidTickBounds();
+    error PositionIdInUse(uint256 positionId);
 
     constructor(
         address _uniswapFactory,
@@ -121,7 +122,18 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         address _swapRouter,
         address _stakingPoolFactory,
         address _existingFeeLocker,
-        address _previousFactory
+        address _previousFactory,
+        /// First position id this factory will hand out.
+        ///
+        /// MUST clear every id already used in an ADOPTED locker. Position ids
+        /// are keys into FeeLocker's own mapping, and registerPosition writes
+        /// blindly: starting from zero against a locker that already holds
+        /// position 0 does not fail, it OVERWRITES it — repointing a live
+        /// launch's LP NFT and reward target at the new token and zeroing its
+        /// lifetime counters. Every previous redeploy built its own locker, so
+        /// ids always started clean and this could not arise; adopting one is
+        /// what makes it possible. Pass the outgoing factory's nextPositionId.
+        uint256 _startPositionId
     ) Ownable(_admin) {
         if (_stakingPoolFactory == address(0)) revert ZeroAddress();
 
@@ -147,6 +159,7 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
             : FeeLocker(_existingFeeLocker);
         stakingPoolFactory = StakingPoolFactory(_stakingPoolFactory);
         previousFactory = ILaunchFactoryLegacy(_previousFactory);
+        nextPositionId = _startPositionId;
     }
 
     /// Same signature the auto-generated getter had, so nothing reading this
@@ -289,6 +302,13 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
             StakingPool(rewardTarget).initialize(address(feeLocker), positionId);
             _stakingPoolOf[token] = rewardTarget;
         }
+
+        // Never write over an id the locker is already using. The start id
+        // above is meant to prevent this, but that is a number a human passes
+        // at deploy time and getting it wrong would otherwise corrupt a live
+        // position with no error. Reverting costs one SLOAD per launch.
+        (, , , , bool alreadyUsed, , , , , , ) = feeLocker.positions(positionId);
+        if (alreadyUsed) revert PositionIdInUse(positionId);
 
         feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), rewardTarget);
 

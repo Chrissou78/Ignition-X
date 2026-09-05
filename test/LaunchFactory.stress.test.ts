@@ -28,7 +28,8 @@ describe("LaunchFactory stress test", function () {
       await swapRouter.getAddress(),
       await stakingPoolFactory.getAddress(),
       ethers.ZeroAddress, // no existing FeeLocker to adopt: deploy a fresh one
-      ethers.ZeroAddress  // no superseded factory to fall back to
+      ethers.ZeroAddress, // no superseded factory to fall back to
+      0                   // fresh locker, so ids may start at zero
     );
 
     await launchFactory.connect(admin).setLaunchCooldown(0);

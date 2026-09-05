@@ -50,7 +50,19 @@ const CHAIN_DEFS: ChainConfig[] = [
     // events (section 1 in indexer.ts scans `cfg.factoryAddress` directly,
     // not the DB-stored value) and what the frontend's create-token flow
     // calls, per frontend/config/chains.ts.
-    factoryAddress: "0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A",
+    // CreatorFeeUpgrade (2026-09-06). Launches now choose at creation whether
+    // LP fees fund a StakingPool or accrue to the creator in a CreatorFeeVault
+    // (contracts/CreatorFeeVault.sol). Superseded: 0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A.
+    //
+    // This redeploy did NOT create a new FeeLocker, unlike every previous one.
+    // The constructor adopts the live locker (0x38719AEe...) and the outgoing
+    // factory handed ownership over, so all nine existing positions, their
+    // lifetime totals and their staking pools are untouched and feeLockerAddress
+    // below is unchanged. The handover is two calls because FeeLocker is
+    // Ownable2Step: transferFeeLockerOwnership only offers, acceptFeeLockerOwnership
+    // completes. Verified on-chain that all nine tokens still resolve through
+    // this factory's stakingPoolOf fallback to the superseded one before it ran.
+    factoryAddress: "0x07cb4c21f9b8A3CfEb02B9FbadfbdC7a1C9Be006",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     // Never redeployed alongside any factory generation — confirmed against
     // live swap data, still the router every trade routes through.
