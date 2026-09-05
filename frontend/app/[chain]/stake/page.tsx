@@ -14,6 +14,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { StakingPanel } from "@/components/stake/StakingPanel";
+import { RewardPanel } from "@/components/stake/RewardPanel";
 import { CreatorServicesPanel } from "@/components/stake/CreatorServicesPanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 
@@ -81,7 +82,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(l.id) && (
-                      <StakingPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} onChange={refetch} />
+                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}
@@ -126,7 +127,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(h.launch_id) && (
-                      <StakingPanel chain={chainConfig} launchId={h.launch_id} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} onChange={refetch} />
+                      <RewardPanel chain={chainConfig} launchId={h.launch_id} tokenAddress={h.token_address as `0x${string}`} symbol={h.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}

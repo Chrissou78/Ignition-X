@@ -8,6 +8,7 @@
 // of the two URLs. /admin/contracts now just redirects here.
 import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { RewardModePanel } from "@/components/admin/RewardModePanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
@@ -49,6 +50,10 @@ interface AdminProject {
   token_address: string;
   position_id: number;
   pool_address: string;
+  // Needed to deploy a CreatorFeeVault for an existing launch: the vault
+  // is constructed with the wallet entitled to claim, and there is nothing
+  // on-chain to derive it from after the fact.
+  creator: string;
   name: string;
   symbol: string;
   timestamp: string;
@@ -256,6 +261,16 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
               <div className="font-bold text-cream mb-1">{selected.name} (${selected.symbol})</div>
               <div className="text-xs font-mono text-muted break-all">{selected.token_address}</div>
             </div>
+
+            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+              <RewardModePanel
+                chain={getChainConfig(selected.chains.slug)!}
+                tokenAddress={selected.token_address as `0x${string}`}
+                poolAddress={selected.pool_address as `0x${string}` | undefined}
+                positionId={selected.position_id}
+                creator={selected.creator as `0x${string}` | undefined}
+              />
+            )}
 
             <div className="flex gap-4 text-xs">
               <span className={diagnostic.verification.token ? "text-green-lite" : "text-red-400"}>

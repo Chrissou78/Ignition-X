@@ -158,7 +158,8 @@ export const launchTokenAbi = [
 export const launchFactoryAbi = [
   { type: "function", name: "createToken", stateMutability: "payable", inputs: [{ name: "name", type: "string" }, { name: "symbol", type: "string" }, { name: "firstBuyAmount", type: "uint256" }, { name: "firstBuyAmountOutMinimum", type: "uint256" }, 
     { name: "info", type: "tuple", components: [{ name: "deployer", type: "address" }, { name: "logo", type: "string" }, { name: "description", type: "string" }, { name: "socials", type: "tuple", 
-    components: [{ name: "telegram", type: "string" }, { name: "twitter", type: "string" }, { name: "discord", type: "string" }, { name: "website", type: "string" }, { name: "farcaster", type: "string" }] }] }], outputs: [{ name: "token", type: "address" }, { name: "positionId", type: "uint256" }] },
+    components: [{ name: "telegram", type: "string" }, { name: "twitter", type: "string" }, { name: "discord", type: "string" }, { name: "website", type: "string" }, { name: "farcaster", type: "string" }] }] },
+    { name: "creatorFees", type: "bool" }], outputs: [{ name: "token", type: "address" }, { name: "positionId", type: "uint256" }] },
   { type: "function", name: "launchFee", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "minWalletBalance", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "launchCooldown", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
@@ -167,6 +168,15 @@ export const launchFactoryAbi = [
   { type: "function", name: "tickerOwner", stateMutability: "view", inputs: [{ name: "", type: "bytes32" }], outputs: [{ type: "address" }] },
   { type: "function", name: "nextPositionId", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "stakingPoolOf", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ type: "address" }] },
+  // Zero for a staking-pool launch. stakingPoolOf stays zero for a creator-fee
+  // launch, which is what lets StakingPanel keep deciding "is there staking"
+  // off that one read alone.
+  { type: "function", name: "creatorFeeVaultOf", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ type: "address" }] },
+  // Admin: the two halves of switching a live launch between modes. Separate
+  // calls on purpose — minting a target is not the same act as diverting a
+  // fee stream into it.
+  { type: "function", name: "deployRewardTargetFor", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "pool", type: "address" }, { name: "positionId", type: "uint256" }, { name: "creatorFees", type: "bool" }, { name: "creator", type: "address" }], outputs: [{ name: "rewardTarget", type: "address" }] },
+  { type: "function", name: "setPositionRewardTarget", stateMutability: "nonpayable", inputs: [{ name: "positionId", type: "uint256" }, { name: "newTarget", type: "address" }], outputs: [] },
   { type: "function", name: "feeLocker", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "stakingPoolFactory", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "uniswapFactory", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
@@ -636,4 +646,32 @@ export const dividendDistributorAbi = [
   },
   { type: "event", name: "DistributionCreated", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "paymentToken", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "snapshotId", type: "uint256", indexed: false }, { name: "description", type: "string", indexed: false }], anonymous: false },
   { type: "event", name: "DividendClaimed", inputs: [{ name: "distributionId", type: "uint256", indexed: true }, { name: "investor", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }, { name: "fee", type: "uint256", indexed: false }], anonymous: false },
+] as const;
+
+// CreatorFeeVault — the alternative reward target to a StakingPool. Only the
+// surface the UI needs: what is banked, what a claim would pay, and the claim
+// itself. See contracts/CreatorFeeVault.sol.
+export const creatorFeeVaultAbi = [
+  { type: "function", name: "creator", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "claimFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  { type: "function", name: "wethAccrued", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "tokenAccrued", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "wethClaimedLifetime", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "tokenClaimedLifetime", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "claimCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  {
+    type: "function",
+    name: "previewClaim",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [
+      { name: "wethToCreator", type: "uint256" },
+      { name: "tokenToCreator", type: "uint256" },
+      { name: "wethFee", type: "uint256" },
+      { name: "tokenFee", type: "uint256" },
+    ],
+  },
+  { type: "function", name: "claim", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "harvest", stateMutability: "nonpayable", inputs: [], outputs: [] },
+  { type: "function", name: "setCreator", stateMutability: "nonpayable", inputs: [{ name: "newCreator", type: "address" }], outputs: [] },
 ] as const;

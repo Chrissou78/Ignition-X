@@ -56,6 +56,12 @@ export default function CreateTokenPage() {
   const updateExtraSocial = (index: number, patch: Partial<ExtraSocial>) =>
     setExtraSocials((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const [firstBuyEth, setFirstBuyEth] = useState("");
+  // Where this launch's LP fees go, fixed at creation. false = a StakingPool
+  // (burn + staker rewards), true = a CreatorFeeVault the creator claims from.
+  // Defaults to staking: it is the existing behaviour and the one that gives
+  // holders something, so choosing to take the fees yourself should be a
+  // deliberate act rather than what happens if you scroll past.
+  const [creatorFees, setCreatorFees] = useState(false);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
 
@@ -235,7 +241,7 @@ export default function CreateTokenPage() {
         // No slippage protection needed on the first buy: it trades against
         // the pool this same transaction just seeded, so there's no existing
         // price for anyone to have sandwiched.
-        args: [name.trim(), symbol.trim(), firstBuyWei, 0n, info],
+        args: [name.trim(), symbol.trim(), firstBuyWei, 0n, info, creatorFees],
         value: totalRequired,
         chainId: chainConfig.chainId,
       });
@@ -408,7 +414,51 @@ export default function CreateTokenPage() {
               )}
             </div>
 
+            <div className="border-t border-line pt-3">
+              <label className="text-sm text-muted block mb-2">Where the LP trading fees go</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(submittedHash)}
+                  onClick={() => setCreatorFees(false)}
+                  className={`text-left rounded-lg border px-3 py-2 transition-colors ${
+                    !creatorFees ? "border-gold/60 bg-gold/[0.08]" : "border-line hover:border-gold/30"
+                  }`}
+                >
+                  <div className="text-xs font-bold text-cream">Staking pool</div>
+                  <div className="text-[10px] text-muted leading-relaxed mt-0.5">
+                    Holders stake your token and earn the fees. You receive nothing from them.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(submittedHash)}
+                  onClick={() => setCreatorFees(true)}
+                  className={`text-left rounded-lg border px-3 py-2 transition-colors ${
+                    creatorFees ? "border-gold/60 bg-gold/[0.08]" : "border-line hover:border-gold/30"
+                  }`}
+                >
+                  <div className="text-xs font-bold text-cream">Creator fees</div>
+                  <div className="text-[10px] text-muted leading-relaxed mt-0.5">
+                    The fees accrue to you and you claim them yourself. No staking for holders.
+                  </div>
+                </button>
+              </div>
+              {/* Spelled out because "creator fees" reads as 100% of trading
+                  fees, and it is not: the burn and the platform share come off
+                  first either way, and they are unchanged by this choice. */}
+              <p className="text-[10px] text-muted leading-relaxed mt-2">
+                {creatorFees
+                  ? "Half the token side is still burned and half the WETH side still goes to the platform — the same as a staking launch. You receive what is left, minus a 5% fee when you claim."
+                  : "Half the token side is burned and half the WETH side goes to the platform. The rest funds staking rewards for people holding your token."}
+              </p>
+              <p className="text-[10px] text-muted leading-relaxed mt-1">
+                This is fixed at launch and cannot be changed afterwards.
+              </p>
+            </div>
+
             <div className="border-t border-line pt-3 space-y-1 text-sm">
+              <div className="flex justify-between"><span className="text-muted">LP fees</span><span className="font-mono text-cream">{creatorFees ? "To creator" : "To staking pool"}</span></div>
               <div className="flex justify-between"><span className="text-muted">Launch fee</span><span className="font-mono text-cream">{formatEther(launchFee)} {chainConfig.nativeCurrencyLabel}</span></div>
               <div className="flex justify-between"><span className="text-muted">First buy</span><span className="font-mono text-cream">{formatEther(firstBuyWei)} {chainConfig.nativeCurrencyLabel}</span></div>
               {predictedTokensOut > 0 && (

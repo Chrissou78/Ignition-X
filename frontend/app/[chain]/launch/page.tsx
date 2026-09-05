@@ -623,7 +623,10 @@ function LaunchWizardInner() {
         address: chainConfig.factoryAddress,
         abi: launchFactoryAbi,
         functionName: "createToken",
-        args: [draft.chosen_name ?? "", draft.chosen_ticker ?? "", firstBuyWei, 0n, info],
+        // Generated launches keep the staking-pool default; the creator-fee
+        // choice lives on the manual create flow, where the trade-off can
+        // actually be explained before it is made.
+        args: [draft.chosen_name ?? "", draft.chosen_ticker ?? "", firstBuyWei, 0n, info, false],
         value: totalRequired,
         chainId: chainConfig.chainId,
       });

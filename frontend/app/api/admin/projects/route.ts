@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   const { data, error } = await supabaseAdmin
     .from("launches")
     .select(
-      "id, token_address, position_id, pool_address, name, symbol, timestamp, chains(slug, name), fee_locker_positions(staking_pool_address), rugged_launches(reason, flagged_by, flagged_at), hidden_launches(hidden_by, hidden_at)"
+      "id, token_address, position_id, pool_address, creator, name, symbol, timestamp, chains(slug, name), fee_locker_positions(staking_pool_address), rugged_launches(reason, flagged_by, flagged_at), hidden_launches(hidden_by, hidden_at)"
     )
     // Chain order, matching the public launches list — see lib/chainOrder.ts.
     .order("block_number", { ascending: false })
