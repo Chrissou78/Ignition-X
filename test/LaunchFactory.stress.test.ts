@@ -26,7 +26,9 @@ describe("LaunchFactory stress test", function () {
       admin.address,
       platformRecipient.address,
       await swapRouter.getAddress(),
-      await stakingPoolFactory.getAddress()
+      await stakingPoolFactory.getAddress(),
+      ethers.ZeroAddress, // no existing FeeLocker to adopt: deploy a fresh one
+      ethers.ZeroAddress  // no superseded factory to fall back to
     );
 
     await launchFactory.connect(admin).setLaunchCooldown(0);
@@ -51,6 +53,7 @@ describe("LaunchFactory stress test", function () {
         0,
         0,
         emptyInfo,
+        false, // staking-pool mode, the original behaviour
         { value: 0 }
       );
       const receipt = await tx.wait();
@@ -91,24 +94,24 @@ describe("LaunchFactory stress test", function () {
   it("rejects a duplicate ticker even after many unrelated launches in between", async function () {
     const { launcher, launchFactory } = await deployFixture();
 
-    await launchFactory.connect(launcher).createToken("Token 0", "DUPTEST", 0, 0, emptyInfo, { value: 0 });
+    await launchFactory.connect(launcher).createToken("Token 0", "DUPTEST", 0, 0, emptyInfo, false, { value: 0 });
 
     for (let i = 0; i < 20; i++) {
-      await launchFactory.connect(launcher).createToken(`Filler ${i}`, `FIL${i}`, 0, 0, emptyInfo, { value: 0 });
+      await launchFactory.connect(launcher).createToken(`Filler ${i}`, `FIL${i}`, 0, 0, emptyInfo, false, { value: 0 });
     }
 
     await expect(
-      launchFactory.connect(launcher).createToken("Token 0 again", "DUPTEST", 0, 0, emptyInfo, { value: 0 })
+      launchFactory.connect(launcher).createToken("Token 0 again", "DUPTEST", 0, 0, emptyInfo, false, { value: 0 })
     ).to.be.revertedWithCustomError(launchFactory, "TickerTaken");
   });
 
   it("treats ticker collisions as case-insensitive", async function () {
     const { launcher, launchFactory } = await deployFixture();
 
-    await launchFactory.connect(launcher).createToken("Token A", "CaseTest", 0, 0, emptyInfo, { value: 0 });
+    await launchFactory.connect(launcher).createToken("Token A", "CaseTest", 0, 0, emptyInfo, false, { value: 0 });
 
     await expect(
-      launchFactory.connect(launcher).createToken("Token B", "CASETEST", 0, 0, emptyInfo, { value: 0 })
+      launchFactory.connect(launcher).createToken("Token B", "CASETEST", 0, 0, emptyInfo, false, { value: 0 })
     ).to.be.revertedWithCustomError(launchFactory, "TickerTaken");
   });
 });

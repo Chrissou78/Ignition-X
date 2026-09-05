@@ -10,12 +10,17 @@ import {LaunchToken, LauncherTypes} from "./LaunchToken.sol";
 import {FeeLocker} from "./FeeLocker.sol";
 import {StakingPoolFactory} from "./StakingPoolFactory.sol";
 import {StakingPool} from "./StakingPool.sol";
+import {CreatorFeeVault} from "./CreatorFeeVault.sol";
 import {IWETH9} from "./interfaces/IWETH9.sol";
 import {IUniswapV3Factory} from "./interfaces/IUniswapV3Factory.sol";
 import {IUniswapV3Pool} from "./interfaces/IUniswapV3Pool.sol";
 import {INonfungiblePositionManager} from "./interfaces/INonfungiblePositionManager.sol";
 import {ISwapRouter02} from "./interfaces/ISwapRouter02.sol";
 import {TickMath} from "./libraries/TickMath.sol";
+
+interface ILaunchFactoryLegacy {
+    function stakingPoolOf(address token) external view returns (address);
+}
 
 contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     IUniswapV3Factory public immutable uniswapFactory;
@@ -54,7 +59,19 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     mapping(address => uint256) public lastLaunchAt;
     mapping(bytes32 => bool) public tickerTaken;
     mapping(bytes32 => address) public tickerOwner;
-    mapping(address => address) public stakingPoolOf; // project token -> its StakingPool
+    // Private, with an explicit getter below that falls back to the previous
+    // factory. A factory redeploy otherwise starts with an EMPTY mapping, and
+    // the frontend reads stakingPoolOf off chain.factoryAddress in three
+    // places (StakingPanel, ClaimFeesPanel, the calculator) — every existing
+    // token would report "no staking pool" the moment the config moved.
+    mapping(address => address) private _stakingPoolOf; // project token -> its StakingPool
+    /// Launches that chose creator fees instead: project token -> CreatorFeeVault.
+    /// Kept separate from _stakingPoolOf precisely so stakingPoolOf() stays
+    /// zero for them — StakingPanel already renders "no staking pool" correctly
+    /// off that, so a creator-fee launch degrades sanely with no UI change.
+    mapping(address => address) public creatorFeeVaultOf;
+    /// The factory this one supersedes, read only for the fallback above.
+    ILaunchFactoryLegacy public immutable previousFactory;
 
     uint256 public nextPositionId;
 
@@ -68,6 +85,11 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         address pool,
         address stakingPool
     );
+    /// Emitted alongside TokenLaunched rather than widening it: changing that
+    /// event's shape would change its topic0 and force the indexer's existing
+    /// section to be rewritten for a field it does not need yet.
+    event LaunchRewardMode(uint256 indexed positionId, address indexed token, bool creatorFees, address rewardTarget);
+    event PositionRewardTargetChanged(uint256 indexed positionId, address newTarget);
     event TickerReleased(string symbol, address previousOwner);
     event ExcessRefunded(address indexed to, uint256 amount);
     event BondingCurveTicksUpdated(
@@ -97,7 +119,9 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         address _admin,
         address _platformRecipient,
         address _swapRouter,
-        address _stakingPoolFactory
+        address _stakingPoolFactory,
+        address _existingFeeLocker,
+        address _previousFactory
     ) Ownable(_admin) {
         if (_stakingPoolFactory == address(0)) revert ZeroAddress();
 
@@ -105,8 +129,36 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         positionManager = INonfungiblePositionManager(_positionManager);
         weth = IWETH9(_weth);
         swapRouter = ISwapRouter02(_swapRouter);
-        feeLocker = new FeeLocker(_positionManager, _platformRecipient, address(this));
+        // ADOPT the existing FeeLocker rather than deploying a fresh one.
+        //
+        // This used to be an unconditional `new FeeLocker(...)`, which made
+        // every factory redeploy a clean break: the new locker held no
+        // positions, and chain.feeLockerAddress moving meant getPositionStats
+        // and the accrued-fee read stopped resolving for every token launched
+        // before the cutover. Passing the live locker in and transferring its
+        // ownership across (the outgoing factory's transferFeeLockerOwnership)
+        // keeps existing positions, their lifetime totals and their staking
+        // pools working untouched.
+        //
+        // Zero still deploys a new one, which is what a chain with no prior
+        // deployment wants.
+        feeLocker = _existingFeeLocker == address(0)
+            ? new FeeLocker(_positionManager, _platformRecipient, address(this))
+            : FeeLocker(_existingFeeLocker);
         stakingPoolFactory = StakingPoolFactory(_stakingPoolFactory);
+        previousFactory = ILaunchFactoryLegacy(_previousFactory);
+    }
+
+    /// Same signature the auto-generated getter had, so nothing reading this
+    /// contract needs to change. Falls through to the superseded factory for
+    /// tokens launched before this one existed.
+    function stakingPoolOf(address token) public view returns (address pool_) {
+        pool_ = _stakingPoolOf[token];
+        if (pool_ == address(0) && address(previousFactory) != address(0)) {
+            try previousFactory.stakingPoolOf(token) returns (address legacy) {
+                pool_ = legacy;
+            } catch {}
+        }
     }
 
     function _predictTokenAddress(bytes32 salt, bytes32 bytecodeHash) internal view returns (address) {
@@ -120,7 +172,13 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         string calldata symbol,
         uint256 firstBuyAmount,
         uint256 firstBuyAmountOutMinimum,
-        LauncherTypes.TokenInfo calldata info
+        LauncherTypes.TokenInfo calldata info,
+        /// false: LP fees fund a StakingPool (burn + staker rewards, the
+        /// original behaviour). true: they accrue to the creator in a
+        /// CreatorFeeVault, claimed manually, the platform taking
+        /// claimFeeBps on claim. Fixed at launch; the owner can repoint a
+        /// position afterwards via setPositionRewardTarget.
+        bool creatorFees
     )
         external
         payable
@@ -207,14 +265,32 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
 
         positionId = nextPositionId++;
 
-        // Deploy this project's dedicated StakingPool, wire it to FeeLocker,
-        // then register the LP position against the pool instead of a creator
-        // address — creators receive nothing from LP fees under this design.
-        address stakingPool = stakingPoolFactory.deploy(token, address(weth), pool, feeLocker.platformRecipient(), address(this));
-        StakingPool(stakingPool).initialize(address(feeLocker), positionId);
-        stakingPoolOf[token] = stakingPool;
+        // Deploy this launch's reward target and wire it to FeeLocker. Both
+        // branches satisfy the same notifyReward(uint256,uint256) interface
+        // FeeLocker calls, which is the whole reason the choice is possible
+        // without FeeLocker knowing either type exists.
+        //
+        // Note what the creator actually receives in the second branch: the
+        // STAKING SHARE, not the fees. FeeLocker's splits run first and are
+        // unchanged — 50% of the token side burns, 50% of the WETH side goes
+        // to the platform — and the vault takes its claim fee from what is
+        // left. The UI must say so; "creator fees" reads as 100% of LP fees.
+        address rewardTarget;
+        if (creatorFees) {
+            rewardTarget = stakingPoolFactory.deployCreatorVault(
+                token, address(weth), pool, msg.sender, feeLocker.platformRecipient(), address(this)
+            );
+            CreatorFeeVault(rewardTarget).initialize(address(feeLocker), positionId);
+            creatorFeeVaultOf[token] = rewardTarget;
+        } else {
+            rewardTarget = stakingPoolFactory.deploy(
+                token, address(weth), pool, feeLocker.platformRecipient(), address(this)
+            );
+            StakingPool(rewardTarget).initialize(address(feeLocker), positionId);
+            _stakingPoolOf[token] = rewardTarget;
+        }
 
-        feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), stakingPool);
+        feeLocker.registerPosition(positionId, nftTokenId, token, address(weth), rewardTarget);
 
         if (firstBuyAmount > 0) {
             weth.deposit{value: firstBuyAmount}();
@@ -232,7 +308,8 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
             );
         }
 
-        emit TokenLaunched(positionId, token, msg.sender, name, symbol, nftTokenId, pool, stakingPool);
+        emit TokenLaunched(positionId, token, msg.sender, name, symbol, nftTokenId, pool, rewardTarget);
+        emit LaunchRewardMode(positionId, token, creatorFees, rewardTarget);
 
         uint256 spent = launchFee + firstBuyAmount;
         if (msg.value > spent) {
@@ -352,15 +429,64 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
     }
 
     function setStakingPoolTreasury(address token, address newTreasury) external onlyOwner {
-        StakingPool(stakingPoolOf[token]).setTreasury(newTreasury);
+        StakingPool(_stakingPoolOf[token]).setTreasury(newTreasury);
     }
 
     function setStakingPoolTokenSplit(address token, uint16 stakerShareBps, uint16 bonusReserveBps) external onlyOwner {
-        StakingPool(stakingPoolOf[token]).setTokenSplit(stakerShareBps, bonusReserveBps);
+        StakingPool(_stakingPoolOf[token]).setTokenSplit(stakerShareBps, bonusReserveBps);
+    }
+
+    /// @notice Repoints a live position at a different reward target — the
+    ///         staking/creator toggle in the admin console.
+    ///
+    /// Only this contract can do it: FeeLocker.setStakingPool is onlyOwner and
+    /// FeeLocker's owner is the factory, so without this passthrough there is
+    /// no path to it from any wallet at all.
+    ///
+    /// Takes an address rather than a bool deliberately. The target must
+    /// already exist and be initialized against THIS positionId — use
+    /// deployRewardTargetFor first when switching a launch to a mode it was
+    /// not created with — and naming it explicitly makes the caller confirm
+    /// which contract they mean instead of trusting a mapping to hold it.
+    function setPositionRewardTarget(uint256 positionId, address newTarget) external onlyOwner {
+        feeLocker.setStakingPool(positionId, newTarget);
+        emit PositionRewardTargetChanged(positionId, newTarget);
+    }
+
+    /// @notice Deploys the missing half of the pair for an existing launch so
+    ///         setPositionRewardTarget has something to point at. Records it
+    ///         in the mapping but does NOT repoint the position — that stays a
+    ///         separate, explicit call, so deploying is never the same gesture
+    ///         as diverting a live fee stream.
+    function deployRewardTargetFor(
+        address token,
+        address pool,
+        uint256 positionId,
+        bool creatorFees,
+        address creator
+    ) external onlyOwner returns (address rewardTarget) {
+        if (creatorFees) {
+            if (creator == address(0)) revert ZeroAddress();
+            rewardTarget = stakingPoolFactory.deployCreatorVault(
+                token, address(weth), pool, creator, feeLocker.platformRecipient(), address(this)
+            );
+            CreatorFeeVault(rewardTarget).initialize(address(feeLocker), positionId);
+            creatorFeeVaultOf[token] = rewardTarget;
+        } else {
+            rewardTarget = stakingPoolFactory.deploy(
+                token, address(weth), pool, feeLocker.platformRecipient(), address(this)
+            );
+            StakingPool(rewardTarget).initialize(address(feeLocker), positionId);
+            _stakingPoolOf[token] = rewardTarget;
+        }
+    }
+
+    function setCreatorFeeVaultClaimFee(address token, uint16 newBps) external onlyOwner {
+        CreatorFeeVault(creatorFeeVaultOf[token]).setClaimFee(newBps);
     }
 
     function transferStakingPoolOwnership(address token, address newOwner) external onlyOwner {
-        StakingPool(stakingPoolOf[token]).transferOwnership(newOwner);
+        StakingPool(_stakingPoolOf[token]).transferOwnership(newOwner);
     }
 
     /// @notice Recalibrate the bonding curve's shape for tokens launched from now on.
