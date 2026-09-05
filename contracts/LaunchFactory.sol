@@ -519,6 +519,43 @@ contract LaunchFactory is ReentrancyGuard, Ownable2Step {
         CreatorFeeVault(creatorFeeVaultOf[token]).setClaimFee(newBps);
     }
 
+    // The rest of this block exists because a StakingPool and a CreatorFeeVault
+    // are both owned by THIS contract, so any onlyOwner function on them that
+    // has no passthrough here is unreachable by anybody, forever. That is not a
+    // theoretical gap: setPlatformRecipient below was missing, which would have
+    // frozen the 5% claim fee destination for the life of every vault, and
+    // rescueForeignToken was missing, which would have stranded any token
+    // mistakenly sent to a staking pool permanently. Both were found by
+    // listing every onlyOwner function against the passthroughs rather than by
+    // noticing something break.
+
+    /// Follows setFeeLockerPlatformRecipient — a vault bakes in the recipient
+    /// that was current when it was deployed, so rotating the platform wallet
+    /// needs this to reach vaults created before the rotation.
+    function setCreatorFeeVaultPlatformRecipient(address token, address newRecipient) external onlyOwner {
+        CreatorFeeVault(creatorFeeVaultOf[token]).setPlatformRecipient(newRecipient);
+    }
+
+    function transferCreatorFeeVaultOwnership(address token, address newOwner) external onlyOwner {
+        CreatorFeeVault(creatorFeeVaultOf[token]).transferOwnership(newOwner);
+    }
+
+    /// Authorises another address to call notifyReward on a pool. Needed if a
+    /// future FeeLocker ever has to feed pools this factory already deployed.
+    function setStakingPoolFeeder(address token, address feeder, bool allowed) external onlyOwner {
+        StakingPool(_stakingPoolOf[token]).setFeeder(feeder, allowed);
+    }
+
+    /// The escape hatch for tokens sent to a staking pool by mistake. The pool
+    /// refuses to move its own staking token or WETH, so this cannot touch
+    /// anything stakers are owed.
+    function rescueFromStakingPool(address token, address foreignToken, address to, uint256 amount)
+        external
+        onlyOwner
+    {
+        StakingPool(_stakingPoolOf[token]).rescueForeignToken(foreignToken, to, amount);
+    }
+
     function transferStakingPoolOwnership(address token, address newOwner) external onlyOwner {
         StakingPool(_stakingPoolOf[token]).transferOwnership(newOwner);
     }

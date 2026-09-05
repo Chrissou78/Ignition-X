@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { RewardModePanel } from "@/components/admin/RewardModePanel";
+import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
@@ -269,6 +270,13 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
                 positionId={selected.position_id}
                 creator={selected.creator as `0x${string}` | undefined}
+              />
+            )}
+
+            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+              <RewardSettingsPanel
+                chain={getChainConfig(selected.chains.slug)!}
+                tokenAddress={selected.token_address as `0x${string}`}
               />
             )}
 

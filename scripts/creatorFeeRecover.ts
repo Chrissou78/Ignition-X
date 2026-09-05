@@ -16,7 +16,7 @@
 // Usage: npx hardhat run scripts/creatorFeeRecover.ts --network robinhood
 import { network } from "hardhat";
 
-const BROKEN = "0x07cb4c21f9b8A3CfEb02B9FbadfbdC7a1C9Be006"; // owns the locker today
+const BROKEN = "0xB742cDD9CB4b1d845233599c83366fCfC7d03145"; // owns the locker today
 const ORIGINAL = "0xD5F6c6Ab9B74Ef7211B683904FE85BF1f69C3d9A"; // the real superseded factory
 const FEE_LOCKER = "0x38719AEe4C5F127ED8761790911a75d67049561E";
 const SPF = "0x7d63B2dde526C93307831979795511C08571B238"; // already deployed, stateless, reused

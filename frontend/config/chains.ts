@@ -100,7 +100,12 @@ export const chains: ChainUiConfig[] = [
     // 0x07cb4c21... was deployed first and started at 0 while position 0 was in
     // use; its first launch would have overwritten that live position instead of
     // failing. It never launched anything and was replaced before it could.
-    factoryAddress: "0xB742cDD9CB4b1d845233599c83366fCfC7d03145",
+    // Adds the owner passthroughs a StakingPool and a CreatorFeeVault need:
+    // both are owned by the factory, so any onlyOwner function on them with
+    // no passthrough here is unreachable by anyone, permanently. The vault
+    // fee recipient and the staking pool rescue hatch were both in that
+    // state. Superseded 0xB742cDD9CB4b1d845233599c83366fCfC7d03145, which was correct but sealed.
+    factoryAddress: "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
     feeLockerAddress: "0x38719AEe4C5F127ED8761790911a75d67049561E",
     disperseAddress: "0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361",
     swapRouterAddress: "0xCaf681a66D020601342297493863E78C959E5cb2",

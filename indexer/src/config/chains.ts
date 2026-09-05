@@ -67,7 +67,12 @@ const CHAIN_DEFS: ChainConfig[] = [
     // 0x07cb4c21... was deployed first and started at 0 while position 0 was in
     // use; its first launch would have overwritten that live position instead of
     // failing. It never launched anything and was replaced before it could.
-    factoryAddress: "0xB742cDD9CB4b1d845233599c83366fCfC7d03145",
+    // Adds the owner passthroughs a StakingPool and a CreatorFeeVault need:
+    // both are owned by the factory, so any onlyOwner function on them with
+    // no passthrough here is unreachable by anyone, permanently. The vault
+    // fee recipient and the staking pool rescue hatch were both in that
+    // state. Superseded 0xB742cDD9CB4b1d845233599c83366fCfC7d03145, which was correct but sealed.
+    factoryAddress: "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     // Never redeployed alongside any factory generation — confirmed against
     // live swap data, still the router every trade routes through.

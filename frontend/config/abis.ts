@@ -177,6 +177,13 @@ export const launchFactoryAbi = [
   // fee stream into it.
   { type: "function", name: "deployRewardTargetFor", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "pool", type: "address" }, { name: "positionId", type: "uint256" }, { name: "creatorFees", type: "bool" }, { name: "creator", type: "address" }], outputs: [{ name: "rewardTarget", type: "address" }] },
   { type: "function", name: "setPositionRewardTarget", stateMutability: "nonpayable", inputs: [{ name: "positionId", type: "uint256" }, { name: "newTarget", type: "address" }], outputs: [] },
+  // Owner passthroughs. A StakingPool and a CreatorFeeVault are both owned by
+  // the factory, so these are the only route to their onlyOwner functions —
+  // without them those settings are unreachable by anyone at all.
+  { type: "function", name: "setCreatorFeeVaultClaimFee", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "newBps", type: "uint16" }], outputs: [] },
+  { type: "function", name: "setCreatorFeeVaultPlatformRecipient", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "newRecipient", type: "address" }], outputs: [] },
+  { type: "function", name: "setStakingPoolTreasury", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "newTreasury", type: "address" }], outputs: [] },
+  { type: "function", name: "rescueFromStakingPool", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "foreignToken", type: "address" }, { name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] },
   { type: "function", name: "feeLocker", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "stakingPoolFactory", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "uniswapFactory", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
@@ -654,6 +661,7 @@ export const dividendDistributorAbi = [
 export const creatorFeeVaultAbi = [
   { type: "function", name: "creator", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "claimFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  { type: "function", name: "platformRecipient", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "wethAccrued", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "tokenAccrued", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "wethClaimedLifetime", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
