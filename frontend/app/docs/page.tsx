@@ -78,9 +78,11 @@ export default function DocsPage() {
                 separate migration step: the pool is live and tradeable from the very first block.
               </p>
               <p>
-                Every launch also has its own dedicated staking pool, funded entirely by that token&rsquo;s own trading
-                fees — rewards aren&rsquo;t shared platform-wide, they&rsquo;re specific to whoever holds and stakes that
-                particular token.
+                At launch the creator picks where that token&rsquo;s trading fees go. Either its own dedicated
+                staking pool — funded entirely by that token&rsquo;s own fees, so rewards aren&rsquo;t shared
+                platform-wide but specific to whoever holds and stakes that particular token — or to the
+                creator, who claims them manually. The choice is fixed at launch, and it&rsquo;s shown on the
+                token&rsquo;s page either way.
               </p>
               <ul className="list-disc list-inside space-y-1 text-muted">
                 <li><strong className="text-cream">Launch</strong> — create a token, gas-only, no presale.</li>
@@ -176,9 +178,13 @@ export default function DocsPage() {
 
             <Section id="stake" title="Staking & rewards">
               <p>
-                Each launch that graduates gets its own dedicated staking pool — not a platform-wide pool. Stake the
+                A launch that chose staking gets its own dedicated pool — not a platform-wide one. Stake the
                 project token to start earning a share of that token&rsquo;s own trading fees, split between the token
                 itself and WETH, funded purely by real swap activity on that specific token.
+              </p>
+              <p>
+                Launches that chose creator fees have no staking pool at all, and their Stake page says so.
+                Check before buying a token expecting to stake it.
               </p>
               <p>
                 Rewards accrue continuously; unstaking returns your staked balance, and any converted bonus rewards
@@ -244,9 +250,27 @@ export default function DocsPage() {
                 has a discretionary cut sitting in the middle. By default:
               </p>
               <ul className="list-disc list-inside space-y-1 text-muted">
-                <li><strong className="text-cream">Project token fees</strong>: 50% burned (supply reduction, gone forever) · 50% to the staking pool.</li>
-                <li><strong className="text-cream">ETH-side fees</strong>: 50% to the staking pool · 50% to the platform.</li>
+                <li><strong className="text-cream">Project token fees</strong>: 50% burned (supply reduction, gone forever) · 50% to rewards.</li>
+                <li><strong className="text-cream">ETH-side fees</strong>: 50% to rewards · 50% to the platform.</li>
               </ul>
+              <p>
+                &ldquo;Rewards&rdquo; is one of two destinations, chosen by the creator when the token launches and
+                fixed from then on:
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-muted">
+                <li>
+                  <strong className="text-cream">Staking pool</strong> — anyone holding the token can stake it and
+                  earn that share continuously.
+                </li>
+                <li>
+                  <strong className="text-cream">Creator fees</strong> — the share accrues to the creator, who claims
+                  it manually. The platform takes 5% of each claim; there is no staking on these launches.
+                </li>
+              </ul>
+              <p className="text-muted">
+                The burn and the platform share are identical under both. The only thing that changes is who
+                receives the middle slice.
+              </p>
               <p>
                 Burns include both fees the FeeLocker itself routes to the zero address automatically, and any
                 spontaneous burn a holder sends directly to the dead address — both count as permanently removed

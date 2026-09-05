@@ -54,6 +54,14 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
           <p className="text-muted mt-4">
             No hidden cut. Every LP fee collected splits automatically on-chain — read live from FeeLocker, not a promise in a deck.
           </p>
+          {/* The percentages are identical in both modes — FeeLocker's split
+              does not know which destination a launch chose. Only the middle
+              share's recipient differs, so that is the only thing this says
+              twice. */}
+          <p className="text-muted text-sm mt-2">
+            The middle share goes to the token&rsquo;s stakers, or to whoever launched it — decided at
+            launch. The burn and the platform cut are the same either way.
+          </p>
         </Reveal>
 
         <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto mb-10 items-stretch">
@@ -75,8 +83,10 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
             >
               {pct(tokenStakingBps)} · {pct(wethStakingBps)}
             </div>
-            <div className="font-display font-bold uppercase text-lg mt-1 text-gold">Staking pool</div>
-            <div className="text-muted text-xs mt-2">Token side · {chain.nativeCurrencyLabel} side — both fund stakers</div>
+            <div className="font-display font-bold uppercase text-lg mt-1 text-gold">Stakers or creator</div>
+            <div className="text-muted text-xs mt-2">
+              Token side · {chain.nativeCurrencyLabel} side — to a staking pool, or to the creator
+            </div>
           </div>
 
           <div className="border border-green/30 rounded-2xl p-7 text-center bg-gradient-to-b from-[#0D1F16]/90 to-[#05130C]/90 shadow-panel">
@@ -95,7 +105,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
                 {tokenBurnBps >= 1200 && `${pct(tokenBurnBps)} burn`}
               </div>
               <div className="bg-grad-gold flex items-center justify-center text-[#1a1204]" style={{ width: `${tokenStakingBps / 100}%` }}>
-                {tokenStakingBps >= 1200 && `${pct(tokenStakingBps)} staking`}
+                {tokenStakingBps >= 1200 && `${pct(tokenStakingBps)} rewards`}
               </div>
             </div>
           </div>
@@ -103,13 +113,21 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
             <div className="text-[11px] text-muted uppercase tracking-wide mb-1">{chain.nativeCurrencyLabel} fees</div>
             <div className="flex h-4 rounded-full overflow-hidden border border-line text-[10px] font-bold uppercase">
               <div className="bg-grad-gold flex items-center justify-center text-[#1a1204]" style={{ width: `${wethStakingBps / 100}%` }}>
-                {wethStakingBps >= 1200 && `${pct(wethStakingBps)} staking`}
+                {wethStakingBps >= 1200 && `${pct(wethStakingBps)} rewards`}
               </div>
               <div className="bg-grad-green flex items-center justify-center text-[#04160C]" style={{ width: `${wethPlatformBps / 100}%` }}>
                 {wethPlatformBps >= 1200 && `${pct(wethPlatformBps)} platform`}
               </div>
             </div>
           </div>
+          {/* "Rewards" rather than "staking" in the bars above, because the
+              segment is the same size either way and only its destination
+              changes — labelling it "staking" made the split look like it
+              only had one possible outcome. */}
+          <p className="text-[11px] text-muted pt-1">
+            Rewards go to the staking pool on launches that chose one, or to the creator&rsquo;s
+            claimable balance on launches that chose creator fees.
+          </p>
         </Reveal>
       </div>
     </section>
