@@ -31,7 +31,12 @@ import { AnalyticsModal } from "@/components/AnalyticsModal";
 const DIFFERENTIATORS: { icon: LucideIcon; title: string; desc: string }[] = [
   { icon: Lock, title: "LP locked forever", desc: "Every launch seeds a single-sided Uniswap V3 position that's permanently locked — no rug pulls, ever." },
   { icon: Radio, title: "Live DEX from block one", desc: "Real on-chain trading the instant your token launches, no presale, no migration wait." },
-  { icon: Coins, title: "Fees shared with creators", desc: "Swap fees route back to whoever launched the token via FeeLocker, split automatically with the platform." },
+  // Was "Fees shared with creators ... route back to whoever launched the
+  // token", which was not true of any launch on the platform: creators
+  // received nothing from LP fees, which went to burn and staking. It is true
+  // now only for launches that pick creator fees, so the copy describes the
+  // choice rather than promising one side of it.
+  { icon: Coins, title: "You choose where fees go", desc: "Half of every trade's LP fees burns supply and funds the platform. The other half either pays holders who stake your token, or comes to you — decided when you launch." },
   { icon: Rocket, title: "First-buy at launch", desc: "Seed your own token the moment it deploys, in the same transaction as the launch itself." },
 ];
 
@@ -46,7 +51,7 @@ const VALUE_PROPS: { icon: LucideIcon; title: string; desc: string; feature?: st
   { icon: Send, title: "Multi-Sender", desc: "Send tokens to multiple wallets in one click.", feature: "disperse" },
   { icon: Droplet, title: "LP Pool", desc: "Add or remove liquidity and earn rewards.", feature: "pool" },
   { icon: Landmark, title: "Cross-Chain Swap", desc: "Bridge and swap from any chain, straight into any token.", feature: "swap" },
-  { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses.", feature: "stake" },
+  { icon: Lock, title: "Staking", desc: "Stake tokens, earn yield and bonuses — on launches that chose it.", feature: "stake" },
   { icon: TrendingUp, title: "Trending", desc: "Discover top tokens & trends in real-time.", feature: "board" },
   // Not a real CHAIN_FEATURES entry (no subdomain) — same "board" treatment
   // below, hardcoded to a plain chain-scoped path instead of featureHref.
@@ -68,7 +73,7 @@ const TRUST_STATS: { icon: LucideIcon; label: string; sub: string }[] = [
 const HOW_STEPS = [
   { n: "1", title: "Launch fair", desc: "Ship straight onto a real Uniswap V3 pool — no presale, no team bag, and no snipe edge, because the chain has no mempool to snipe from. Gas-only." },
   { n: "2", title: "Liquidity locks forever", desc: "The LP mints straight to FeeLocker on block one. No withdraw, no transfer — un-ruggable, and you can prove it on-chain." },
-  { n: "3", title: "Fees come home", desc: "Every trade's LP fees split between burning supply and paying the staking pool. Nobody's discretionary cut sits in the middle." },
+  { n: "3", title: "Fees come home", desc: "Every trade's LP fees burn supply and fund the platform, and the rest goes where you chose at launch — a staking pool for your holders, or your own wallet to claim. Nobody's discretionary cut sits in the middle." },
 ];
 
 export default function ChainListingPage() {
