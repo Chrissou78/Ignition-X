@@ -40,6 +40,7 @@ export function TokenHeader({
   metadata,
   metadataLoading = false,
   dexPaid = false,
+  dexUrl,
   moontok,
   decimals = 18,
 }: {
@@ -56,6 +57,10 @@ export function TokenHeader({
   metadata: Metadata | null;
   metadataLoading?: boolean;
   dexPaid?: boolean;
+  /** Dexscreener page for this token. Only linked here, not on the cards —
+   *  TokenCard and KingOfTheHood wrap the whole card in an anchor, and an
+   *  anchor inside an anchor is invalid and makes the click ambiguous. */
+  dexUrl?: string | null;
   moontok?: { listed: boolean; pair: string | null; url: string | null };
   decimals?: number;
 }) {
@@ -190,14 +195,32 @@ export function TokenHeader({
           <div className="ml-auto text-right">
             {(dexPaid || moontok?.listed) && (
               <div className="mb-1 flex justify-end gap-1.5">
-                {dexPaid && (
-                  <span
-                    className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
-                    title="Enhanced Token Info has been paid for on Dexscreener"
-                  >
-                    <BadgeCheck size={12} /> Dex Paid
-                  </span>
-                )}
+                {/* Still says the same thing; it now also goes there. The
+                    badge is a claim about Dexscreener, so being able to check
+                    it on Dexscreener is the point. Falls back to a plain span
+                    when there is no URL, which is any chain without a
+                    dexscreenerSlug — and such a chain can never be paid
+                    anyway, so in practice the badge and the link appear
+                    together. */}
+                {dexPaid &&
+                  (dexUrl ? (
+                    <a
+                      href={dexUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-green transition-colors"
+                      title="Enhanced Token Info has been paid for on Dexscreener — opens dexscreener.com"
+                    >
+                      <BadgeCheck size={12} /> Dex Paid
+                    </a>
+                  ) : (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
+                      title="Enhanced Token Info has been paid for on Dexscreener"
+                    >
+                      <BadgeCheck size={12} /> Dex Paid
+                    </span>
+                  ))}
                 {/* A link, not a verification claim. Being indexed on Moontok
                     is not something the project paid for the way Dex Paid is,
                     so this says where it is listed and takes you there — it

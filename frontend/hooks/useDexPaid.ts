@@ -32,5 +32,16 @@ export function useDexPaid(
     retry: 1,
   });
 
-  return { dexPaid: knownPaid ? true : query.data ?? false };
+  // Built here rather than returned by the route, because it needs nothing
+  // the route knows: dexscreenerSlug plus the token address is the whole
+  // URL. That matters for the latched path — a token already recorded as
+  // paid never calls the route at all, so a URL that arrived in the response
+  // would be missing for exactly the tokens most likely to have one.
+  //
+  // Dexscreener resolves a TOKEN address to that token's page; the pair
+  // address would be more canonical, but its orders endpoint does not return
+  // one and fetching a pair purely to build a link is not worth a request.
+  const url = slug && tokenAddress ? `https://dexscreener.com/${slug}/${tokenAddress}` : null;
+
+  return { dexPaid: knownPaid ? true : query.data ?? false, url };
 }

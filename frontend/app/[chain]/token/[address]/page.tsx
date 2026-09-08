@@ -84,7 +84,7 @@ export default function TokenDetailPage() {
     chainConfig.chainId
   );
 
-  const { dexPaid } = useDexPaid(chainConfig, tokenAddress, token?.launch_metadata?.dex_paid);
+  const { dexPaid, url: dexUrl } = useDexPaid(chainConfig, tokenAddress, token?.launch_metadata?.dex_paid);
   const moontok = useMoontok(chainConfig, tokenAddress);
 
   const { data: prices } = useTokenPrices([
@@ -242,6 +242,7 @@ export default function TokenDetailPage() {
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
               dexPaid={dexPaid}
+              dexUrl={dexUrl}
               moontok={moontok}
             />
             {onChainInfo && (
