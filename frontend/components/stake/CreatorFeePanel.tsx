@@ -8,7 +8,7 @@
 "use client";
 
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
-import { formatUnits, zeroAddress } from "viem";
+import { parseUnits, zeroAddress } from "viem";
 import { creatorFeeVaultAbi, launchFactoryAbi, feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
@@ -109,6 +109,19 @@ export function CreatorFeePanel({
   );
   const uncollected = accrued.loaded && (accrued.wethToStakingShare > 0 || accrued.tokenToStakingShare > 0);
 
+  // Back to a bigint so these go through formatTokenAmount like every other
+  // figure in the panel. toLocaleString here followed the BROWSER locale,
+  // so a French visitor got "14 247,6804" sitting next to "0.008574" — two
+  // different decimal separators inside one row. formatTokenAmount pins the
+  // locale for grouping and always uses a dot.
+  const toRaw = (value: number, unitDecimals: number) => {
+    try {
+      return parseUnits(value.toFixed(unitDecimals), unitDecimals);
+    } catch {
+      return 0n;
+    }
+  };
+
   const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({
     hash,
@@ -154,8 +167,8 @@ export function CreatorFeePanel({
             Earned, not yet collected
           </div>
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <Stat label="WETH" value={accrued.wethToStakingShare.toFixed(6)} />
-            <Stat label={symbol} value={accrued.tokenToStakingShare.toLocaleString(undefined, { maximumFractionDigits: 4 })} />
+            <Stat label="WETH" value={formatTokenAmount(toRaw(accrued.wethToStakingShare, 18), 18, 6)} />
+            <Stat label={symbol} value={formatTokenAmount(toRaw(accrued.tokenToStakingShare, decimals), decimals)} />
           </div>
           <p className="text-[10px] text-muted leading-relaxed mt-1.5">
             Still in the liquidity position. Claiming sweeps it in first, so this is
