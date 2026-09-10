@@ -305,21 +305,28 @@ export default function TokenDetailPage() {
                     FeeLocker.sol — anyone can trigger collectAndDistribute,
                     which routes fees to staking/burn per protocol-level
                     parameters. No creator gating needed here anymore. */}
-                <ClaimFeesPanel
-                  chain={chainConfig}
-                  launchId={token.id}
-                  positionId={token.position_id ? BigInt(token.position_id) : undefined}
-                  tokenAddress={tokenAddress}
-                  symbol={token.symbol}
-                  projectTokenIsToken0={projectTokenIsToken0}
-                  creatorFees={Boolean(creatorVault)}
-                />
-                {creatorVault && (
+                {/* One panel, not two. Fee Distribution and Creator Fees both
+                    describe where this launch's fees go, and showing both on a
+                    creator-fee launch put two overlapping answers on the page —
+                    the generic one still framed around a staking pool that does
+                    not exist here. The burn history it also carried is still on
+                    the Burns tab above. */}
+                {creatorVault ? (
                   <CreatorFeePanel
                     chain={chainConfig}
                     vault={creatorVault}
                     symbol={token.symbol}
+                    nftTokenId={token.nft_token_id ?? undefined}
+                    projectTokenIsToken0={projectTokenIsToken0}
                     positionId={token.position_id ?? undefined}
+                  />
+                ) : (
+                  <ClaimFeesPanel
+                    chain={chainConfig}
+                    launchId={token.id}
+                    positionId={token.position_id ? BigInt(token.position_id) : undefined}
+                    tokenAddress={tokenAddress}
+                    symbol={token.symbol}
                     projectTokenIsToken0={projectTokenIsToken0}
                   />
                 )}

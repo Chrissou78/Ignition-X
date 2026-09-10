@@ -38,6 +38,9 @@ export interface PoolLifetimeRewards {
   /** The FeeLocker position id, so callers can read the position directly
    *  (see usePoolAccruedFees) without re-querying the launch row. */
   positionId: string;
+  /** The Uniswap NFT token id. Distinct from positionId above, and the
+   *  one usePoolAccruedFees needs — see the note on its argument. */
+  nftTokenId: string;
   /** The Uniswap V3 POOL, for reading the price off slot0.
    *
    *  Named unambiguously because the ambiguity was a real bug: StakingPanel
@@ -62,11 +65,16 @@ export function usePoolLifetimeRewards(
     queryFn: async () => {
       const { data, error } = await supabase
         .from("launches")
-        .select("position_id, timestamp, pool_address")
+        .select("position_id, timestamp, pool_address, nft_token_id")
         .eq("id", Number(launchId))
         .single();
       if (error) throw error;
-      return data as { position_id: string | number; timestamp: string; pool_address: string };
+      return data as {
+        position_id: string | number;
+        timestamp: string;
+        pool_address: string;
+        nft_token_id: string | number;
+      };
     },
   });
 
@@ -98,6 +106,7 @@ export function usePoolLifetimeRewards(
       ageDays,
       claimCount: Number(claimCount),
       positionId: String(launchRow.position_id),
+      nftTokenId: String(launchRow.nft_token_id),
       uniswapPoolAddress: launchRow.pool_address as `0x${string}`,
     } satisfies PoolLifetimeRewards,
   };

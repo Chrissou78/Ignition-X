@@ -9,7 +9,7 @@
 
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { formatUnits, zeroAddress } from "viem";
-import { creatorFeeVaultAbi, launchFactoryAbi } from "@/config/abis";
+import { creatorFeeVaultAbi, launchFactoryAbi, feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
@@ -45,6 +45,7 @@ export function CreatorFeePanel({
   vault,
   symbol,
   decimals = 18,
+  nftTokenId,
   positionId,
   projectTokenIsToken0,
   onChange,
@@ -59,6 +60,12 @@ export function CreatorFeePanel({
    *  triggers a collection, and on a creator-fee launch nothing does
    *  automatically (a StakingPool would auto-harvest on stake/unstake).
    *  Showing only the banked figure is how a working launch looks broken. */
+  nftTokenId?: bigint | number | string;
+  /** FeeLocker position id — the one collectAndDistribute takes, and a
+   *  different number from nftTokenId above. Enables the permissionless
+   *  collect button, which used to live on ClaimFeesPanel; that panel is
+   *  no longer rendered for creator-fee launches, so the capability moves
+   *  here rather than disappearing. */
   positionId?: bigint | number | string;
   projectTokenIsToken0?: boolean;
   onChange?: () => void;
@@ -92,11 +99,11 @@ export function CreatorFeePanel({
   // Fees sitting in the Uniswap position, already earned, not yet swept.
   // Same read the staking APY uses; the *ToStakingShare fields are the
   // portion that reaches the reward target, which for this launch is here.
-  // String()d because usePoolAccruedFees takes string | number and callers
-  // hold this as a bigint; it BigInt()s it straight back internally.
+  // The UNISWAP NFT id — see the note on usePoolAccruedFees's argument.
+  // String()d because it takes string | number and callers hold a bigint.
   const accrued = usePoolAccruedFees(
     chain,
-    positionId !== undefined ? String(positionId) : undefined,
+    nftTokenId !== undefined ? String(nftTokenId) : undefined,
     projectTokenIsToken0,
     decimals
   );
@@ -197,6 +204,29 @@ export function CreatorFeePanel({
           <p className="text-[11px] text-red-400">
             {(writeError as any)?.shortMessage ?? "Transaction failed"}
           </p>
+        )}
+
+        {/* Anyone can trigger this — collectAndDistribute is permissionless and
+            pays the caller nothing. It only moves fees from the pool into this
+            vault, so a holder can keep the figures current without the creator,
+            and the creator does not need it before claiming (claim sweeps). */}
+        {positionId !== undefined && uncollected && !isCreator && (
+          <button
+            type="button"
+            disabled={isPending || isConfirming}
+            onClick={() =>
+              writeContract({
+                address: chain.feeLockerAddress,
+                abi: feeLockerAbi,
+                functionName: "collectAndDistribute",
+                args: [BigInt(positionId)],
+                chainId: chain.chainId,
+              })
+            }
+            className="text-[11px] text-muted hover:text-cream underline disabled:opacity-40"
+          >
+            Collect fees into the vault now
+          </button>
         )}
       </div>
     </Panel>

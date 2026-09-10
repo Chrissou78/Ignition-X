@@ -141,7 +141,10 @@ export function StakingPanel({
   const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chain.wethAddress);
   // Fees the pool has already earned but nobody has claimed. This is what
   // lets a rate exist before the first distribution.
-  const accrued = usePoolAccruedFees(chain, lifetime?.positionId, projectTokenIsToken0, decimals);
+  // nftTokenId, not positionId — collect() addresses the Uniswap NFT, and
+  // passing the FeeLocker position id here made this read fail silently, so
+  // the APY has been running on distributed rewards alone.
+  const accrued = usePoolAccruedFees(chain, lifetime?.nftTokenId, projectTokenIsToken0, decimals);
   // The token's price in WETH, straight from the pool tick. This is what
   // makes the APY independent of any external price feed.
   // The staking pool applies a SECOND split that FeeLocker's totals know

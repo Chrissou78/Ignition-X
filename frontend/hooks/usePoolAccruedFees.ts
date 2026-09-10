@@ -39,7 +39,18 @@ export interface PoolAccruedFees {
 
 export function usePoolAccruedFees(
   chain: ChainUiConfig,
-  positionId: string | number | undefined,
+  /** The UNISWAP NFT token id, not the FeeLocker position id.
+   *
+   *  These are different numbers — MSIMP is FeeLocker position 10 and NFT
+   *  1124659 — and this argument was being given the position id, which
+   *  collect() then treated as a tokenId. It reverts (or worse, addresses
+   *  a stranger's position), the simulation fails, and the hook returns
+   *  loaded:false forever. Silent, because a failed simulation is a
+   *  legitimate state here and `retry: false` keeps it quiet: the staking
+   *  APY simply fell back to distributed-only and looked plausible, and
+   *  the creator-fee panel's uncollected row never appeared at all.
+   *  launches.nft_token_id is the value to pass. */
+  nftTokenId: string | number | undefined,
   projectTokenIsToken0: boolean | undefined,
   tokenDecimals: number
 ): PoolAccruedFees {
@@ -64,10 +75,10 @@ export function usePoolAccruedFees(
     address: chain.positionManagerAddress,
     abi: positionManagerAbi,
     functionName: "collect",
-    args: positionId !== undefined
+    args: nftTokenId !== undefined
       ? [
           {
-            tokenId: BigInt(positionId),
+            tokenId: BigInt(nftTokenId),
             recipient: zeroAddress,
             amount0Max: maxUint128,
             amount1Max: maxUint128,
@@ -77,7 +88,7 @@ export function usePoolAccruedFees(
     account: chain.feeLockerAddress,
     chainId: chain.chainId,
     query: {
-      enabled: positionId !== undefined && projectTokenIsToken0 !== undefined,
+      enabled: nftTokenId !== undefined && projectTokenIsToken0 !== undefined,
       // Fees accrue with every trade; a minute is fresh enough for a rate
       // measured over the pool's lifetime.
       staleTime: 60_000,
