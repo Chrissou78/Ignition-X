@@ -26,6 +26,7 @@ import { ChartStatsRow } from "@/components/token/ChartStatsRow";
 import { TopHoldersMini } from "@/components/token/TopHoldersMini";
 import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
+import { CreatorFeePanel, useCreatorFeeVault } from "@/components/stake/CreatorFeePanel";
 import { EditMetadataPanel } from "@/components/token/EditMetadataPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -85,6 +86,11 @@ export default function TokenDetailPage() {
   );
 
   const { dexPaid, url: dexUrl } = useDexPaid(chainConfig, tokenAddress, token?.launch_metadata?.dex_paid);
+  // Creator-fee launches have no staking pool, so the stake page never lists
+  // them for a creator who holds none of their own token — leaving the person
+  // entitled to the fees with nowhere in the app that shows or pays them. The
+  // token page is where they look, so the panel belongs here too.
+  const creatorVault = useCreatorFeeVault(chainConfig, tokenAddress);
   const moontok = useMoontok(chainConfig, tokenAddress);
 
   const { data: prices } = useTokenPrices([
@@ -306,7 +312,17 @@ export default function TokenDetailPage() {
                   tokenAddress={tokenAddress}
                   symbol={token.symbol}
                   projectTokenIsToken0={projectTokenIsToken0}
+                  creatorFees={Boolean(creatorVault)}
                 />
+                {creatorVault && (
+                  <CreatorFeePanel
+                    chain={chainConfig}
+                    vault={creatorVault}
+                    symbol={token.symbol}
+                    positionId={token.position_id ?? undefined}
+                    projectTokenIsToken0={projectTokenIsToken0}
+                  />
+                )}
               </div>
             </div>
           </>

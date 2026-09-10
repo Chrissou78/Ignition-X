@@ -14,6 +14,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount } from "@/lib/format";
+import { usePoolAccruedFees } from "@/hooks/usePoolAccruedFees";
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -44,12 +45,22 @@ export function CreatorFeePanel({
   vault,
   symbol,
   decimals = 18,
+  positionId,
+  projectTokenIsToken0,
   onChange,
 }: {
   chain: ChainUiConfig;
   vault: `0x${string}`;
   symbol: string;
   decimals?: number;
+  /** Enables the "earned, not yet collected" row. Without these the panel
+   *  can only show what has been swept INTO the vault, which reads as zero
+   *  on a launch that is earning fine — the LP holds them until something
+   *  triggers a collection, and on a creator-fee launch nothing does
+   *  automatically (a StakingPool would auto-harvest on stake/unstake).
+   *  Showing only the banked figure is how a working launch looks broken. */
+  positionId?: bigint | number | string;
+  projectTokenIsToken0?: boolean;
   onChange?: () => void;
 }) {
   const { address } = useAccount();
@@ -77,6 +88,19 @@ export function CreatorFeePanel({
 
   const isCreator = Boolean(address && creator && address.toLowerCase() === creator.toLowerCase());
   const hasClaimable = wethToCreator > 0n || tokenToCreator > 0n;
+
+  // Fees sitting in the Uniswap position, already earned, not yet swept.
+  // Same read the staking APY uses; the *ToStakingShare fields are the
+  // portion that reaches the reward target, which for this launch is here.
+  // String()d because usePoolAccruedFees takes string | number and callers
+  // hold this as a bigint; it BigInt()s it straight back internally.
+  const accrued = usePoolAccruedFees(
+    chain,
+    positionId !== undefined ? String(positionId) : undefined,
+    projectTokenIsToken0,
+    decimals
+  );
+  const uncollected = accrued.loaded && (accrued.wethToStakingShare > 0 || accrued.tokenToStakingShare > 0);
 
   const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({
@@ -117,10 +141,30 @@ export function CreatorFeePanel({
         <Stat label={`Claimed to date (${symbol})`} value={formatTokenAmount(tokenClaimed ?? 0n, decimals)} />
       </div>
 
+      {uncollected && (
+        <div className="border-t border-line pt-3">
+          <div className="text-[10px] uppercase tracking-wide text-muted font-bold mb-1">
+            Earned, not yet collected
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <Stat label="WETH" value={accrued.wethToStakingShare.toFixed(6)} />
+            <Stat label={symbol} value={accrued.tokenToStakingShare.toLocaleString(undefined, { maximumFractionDigits: 4 })} />
+          </div>
+          <p className="text-[10px] text-muted leading-relaxed mt-1.5">
+            Still in the liquidity position. Claiming sweeps it in first, so this is
+            included in what you receive — you do not need to collect it separately.
+          </p>
+        </div>
+      )}
+
       <div className="border-t border-line pt-3 space-y-2">
+        {/* Enabled on uncollected fees too: claim() sweeps the position before
+            paying out, so there is something to claim even when the banked
+            figure is zero. Disabling on `hasClaimable` alone left the creator
+            staring at a dead button while they were owed money. */}
         <Button
           variant="gold"
-          disabled={!isCreator || !hasClaimable || isPending || isConfirming}
+          disabled={!isCreator || (!hasClaimable && !uncollected) || isPending || isConfirming}
           onClick={() =>
             writeContract({ address: vault, abi: creatorFeeVaultAbi, functionName: "claim", chainId: chain.chainId })
           }
@@ -138,11 +182,15 @@ export function CreatorFeePanel({
         {/* Claimable can read zero while fees sit uncollected in the LP
             position — claim() sweeps it first, so this is about what is
             currently visible, not what is owed. */}
-        {isCreator && !hasClaimable && (
+        {isCreator && !hasClaimable && uncollected && (
           <p className="text-[11px] text-muted">
-            Nothing banked yet. Fees appear here once collected from the pool; claiming
-            sweeps the position first, so anything earned since the last collection is
-            included.
+            Nothing banked yet, but there are fees earned in the pool above — claiming
+            collects and pays them out in one transaction.
+          </p>
+        )}
+        {isCreator && !hasClaimable && !uncollected && (
+          <p className="text-[11px] text-muted">
+            Nothing earned yet. Fees accrue as {symbol} is traded.
           </p>
         )}
         {writeError && (

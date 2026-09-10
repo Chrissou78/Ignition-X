@@ -47,6 +47,7 @@ export function ClaimFeesPanel({
   tokenAddress,
   symbol,
   decimals = 18,
+  creatorFees = false,
 }: {
   chain: ChainUiConfig;
   launchId: number | undefined;
@@ -55,6 +56,12 @@ export function ClaimFeesPanel({
   symbol: string;
   decimals?: number;
   projectTokenIsToken0?: boolean | null;
+  /** This launch pays its reward share to the creator, not a staking pool.
+   *  Only the LABELS change — the amounts are the same field either way,
+   *  since FeeLocker records what it sent to the reward target without
+   *  caring which kind it is. Saying "to staking" on a launch that has no
+   *  staking is how a correct number becomes a wrong statement. */
+  creatorFees?: boolean;
 }) {
   const feeLockerAddress = chain.feeLockerAddress;
 
@@ -171,7 +178,7 @@ export function ClaimFeesPanel({
       {tokenTotal > 0 && (
         <div className="mb-4">
           <div className="flex justify-between text-[11px] text-muted mb-1">
-            <span>{symbol} · burned vs. staking</span>
+            <span>{symbol} · burned vs. {creatorFees ? "creator" : "staking"}</span>
           </div>
           <div className="flex h-3 rounded-full overflow-hidden border border-line">
             <div className="bg-burn" style={{ width: `${burnPct}%` }} />
@@ -212,8 +219,14 @@ export function ClaimFeesPanel({
         <Stat label="Total burned" value={`${formatTokenAmount(combinedTotalBurned, decimals)} ${symbol}`} />
         <Stat label="Burn events" value={formatNumber(combinedBurnCount)} />
         <Stat label="Total distributions" value={formatNumber(stats.claimCount)} />
-        <Stat label={`To staking (${symbol})`} value={formatTokenAmount(stats.totalTokenClaimedToStaking, decimals)} />
-        <Stat label="To staking (WETH)" value={formatTokenAmount(stats.totalWethClaimedToStaking, 18)} />
+        <Stat
+          label={`To ${creatorFees ? "creator" : "staking"} (${symbol})`}
+          value={formatTokenAmount(stats.totalTokenClaimedToStaking, decimals)}
+        />
+        <Stat
+          label={`To ${creatorFees ? "creator" : "staking"} (WETH)`}
+          value={formatTokenAmount(stats.totalWethClaimedToStaking, 18)}
+        />
         <Stat label="To platform (WETH)" value={formatTokenAmount(stats.totalWethClaimedToPlatform, 18)} />
       </div>
 
