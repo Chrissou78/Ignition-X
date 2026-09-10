@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createPublicClient, http, verifyMessage, isAddress, getAddress } from "viem";
-import { getChainConfigByChainId, toViemChain } from "@/config/chains";
+import { getChainConfigByChainId, toViemChain, serverRpcUrl } from "@/config/chains";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
 import { SOCIAL_PLATFORMS, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
@@ -61,7 +61,9 @@ export async function POST(req: NextRequest) {
 
   const publicClient = createPublicClient({
     chain: toViemChain(chainConfig),
-    transport: http(chainConfig.rpcUrl),
+    // serverRpcUrl, not chainConfig.rpcUrl: honours RPC_URL_<CHAIN> so this
+    // read is not competing with the indexer for the public endpoint's budget.
+    transport: http(serverRpcUrl(chainConfig)),
   });
 
   // Lecture on-chain du vrai deployer via getTokenInfo() — le seul getter
@@ -77,8 +79,28 @@ export async function POST(req: NextRequest) {
       functionName: "getTokenInfo",
     });
     onChainDeployer = tokenInfo.deployer;
-  } catch {
-    return NextResponse.json({ error: "Token not found on-chain" }, { status: 404 });
+  } catch (err: any) {
+    // Distinguishes "this token does not exist" from "we could not ask".
+    //
+    // This used to answer "Token not found on-chain" for BOTH, which is a lie
+    // in the second case and an expensive one: a save failing because the
+    // server cannot reach the RPC looks identical to a save failing because
+    // the token is not real, so the first thing anyone investigates is the
+    // token — which is the one thing that is fine. Cost an hour of looking at
+    // the wrong launch.
+    //
+    // A revert means the contract answered and has no getTokenInfo, so it is
+    // genuinely not one of ours. Anything else is a transport failure.
+    const detail: string = err?.shortMessage ?? err?.message ?? String(err);
+    const reverted = /revert|execution reverted|returned no data|ContractFunctionZeroData/i.test(detail);
+    if (reverted) {
+      return NextResponse.json({ error: "Token not found on-chain" }, { status: 404 });
+    }
+    console.error("[save-metadata] getTokenInfo failed for", tokenAddress, "via", serverRpcUrl(chainConfig), detail);
+    return NextResponse.json(
+      { error: `Could not reach the chain to verify this token. ${detail}` },
+      { status: 502 }
+    );
   }
 
   // Two independent ways to prove you're allowed to edit this token's

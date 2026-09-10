@@ -243,6 +243,35 @@ export function musicRwaPaymentTokenAddress(chain: ChainUiConfig): `0x${string}`
 // legacy name slug stays valid so old links, bookmarks and anything already
 // indexed keep resolving rather than 404-ing — middleware redirects those to
 // the canonical routeSlug form.
+/**
+ * Server-side RPC override, mirroring indexer/src/config/chains.ts.
+ *
+ * The API routes that read contracts (save-metadata, admin/fee-wallets, …) do
+ * so from the VPS, over the same public endpoint the indexer is hammering from
+ * that same IP — so a route's single read can be throttled while everything
+ * else looks fine, and it fails in a way that has nothing to do with the token
+ * being read. This lets the server be pointed somewhere with headroom without
+ * a code change:
+ *
+ *   RPC_URL_ROBINHOOD=https://…
+ *
+ * NOT prefixed NEXT_PUBLIC, deliberately: it resolves to undefined in the
+ * browser bundle, so the client keeps using the public URL and a private
+ * endpoint is never shipped to visitors.
+ */
+function serverRpcOverride(slug: string): string | undefined {
+  if (typeof window !== "undefined") return undefined;
+  const key = `RPC_URL_${slug.toUpperCase().replace(/-/g, "_")}`;
+  const value = process.env[key]?.trim();
+  return value ? value : undefined;
+}
+
+/** The URL server-side reads should use for this chain. Client code keeps
+ *  using `chain.rpcUrl`, which wagmi is configured with. */
+export function serverRpcUrl(config: ChainUiConfig): string {
+  return serverRpcOverride(config.slug) ?? config.rpcUrl;
+}
+
 export function getChainConfig(slugOrRouteSlug: string | undefined): ChainUiConfig | undefined {
   return chains.find((c) => c.slug === slugOrRouteSlug || c.routeSlug === slugOrRouteSlug);
 }
