@@ -1,0 +1,209 @@
+# Design — Timber Tokenisation Pitch Deck (Congo-Brazzaville → UAE)
+
+**Date:** 2026-09-11
+**Deliverable:** Interactive HTML Artifact (published, private), French primary + English version
+**Audience:** The concession owner holding the 250,000 mT/yr production right
+**Purpose:** Persuade him to contribute the operation into a UAE holding and tokenise it
+
+---
+
+## 1. The argument
+
+One reframe carries the deck:
+
+> **Today you own a cash flow. Tomorrow you own a valuation — and you keep the cash flow.**
+
+He earns ~$20M/yr. That cash is real, but the asset producing it is unsellable, hard to
+borrow against at sane rates, and priced by nobody. Tokenising via a UAE holding does not
+take the $20M away. It puts a **multiple** on it, makes a slice of that multiple sellable,
+and leaves him in control.
+
+Pillars, in order of persuasive weight:
+
+1. **Valuation** — $20M/yr at an entry multiple is a $74–94M asset today. A 20–25% float is
+   $15–24M cash without touching next year's dividend.
+2. **The processing mandate is not optional** — Forest Code Law 33-2020 Art. 97 makes local
+   processing compulsory and bans log exports. He needs this capex regardless. Tokenisation
+   funds it without debt, and the margin uplift re-rates the whole vehicle.
+3. **EUDR deadline, 30 December 2026** — EU market access requires deforestation-free due
+   diligence and geolocation traceability. Roughly 3.5 months out. Use of proceeds, and a
+   genuine fit for on-chain traceability records.
+4. **UAE is the correct jurisdiction, not an arbitrary one** — UAE and Congo-Brazzaville
+   signed a double taxation agreement **and** an investment promotion/protection agreement on
+   13 March 2023. The latter gives the holding treaty protection against expropriation. This
+   converts Congolese political risk into something an international investor will price.
+5. **Liquidity** — a concession interest has perhaps two plausible buyers on earth. A token
+   has a market every day.
+
+## 2. Financial model
+
+### Assumptions (all editable in the artifact's assumptions panel)
+
+| Input | Value | Note |
+|---|---|---|
+| Production right | 250,000 mT/yr | Given |
+| Opco net gain, Y1 | $20.0M | Given; extracted as management fee to holding |
+| Congo WHT on fees to non-residents | 20% | Confirmed. 10% for CEMAC residents. **Treaty relief may apply — verify DTT in-force status with counsel** |
+| Holding-level opex | $1.2M/yr | Governance, audit, admin, reporting |
+| Payout ratio | 70% of net | 30% retained |
+| Entry multiple | 5.0x | EM timber, private, illiquid, single-jurisdiction |
+| UAE tax | 0% free-zone qualifying income | 9% CIT alternative; participation exemption on dividends |
+
+### Entry bridge
+
+```
+Opco gross fee Y1          $20.0M
+Less Congo WHT @ 20%       ($4.0M)
+Less holding opex          ($1.2M)
+Net to holding Y1          $14.8M
+Entry valuation @ 5.0x     $74.0M      (naive gross x5.0 would say $100.0M)
+```
+
+The naive-vs-real line is shown deliberately. His lawyer will find the WHT; far better that
+we raised it first.
+
+### WHT sensitivity — the single biggest swing in the deck
+
+| WHT | Net to holding Y1 | Entry EV @5x | Y5 base net | Y5 EV @7x | Owner's 75% |
+|---|---|---|---|---|---|
+| 20% | $14.8M | $74.0M | $29.2M | $204.4M | $153.3M |
+| 10% | $16.8M | $84.0M | $33.0M | $231.0M | $173.3M |
+| 0% (treaty) | $18.8M | $94.0M | $36.8M | $257.6M | $193.2M |
+
+Securing treaty relief is worth roughly **$40M of Y5 value to him personally**. This
+justifies the entire legal budget on one slide.
+
+### Cases — driven by the processing ramp (logs → sawn/veneer)
+
+Base ramp of gross fee assuming full capex funding: Y1 $20M → Y2 $25M → Y3 $30M → Y4 $34M →
+Y5 $38M. Bear achieves 15% of that uplift, bull 145%. Multiple expands with track record:
+base 5.3x → 7.0x; bear 5.0x → 5.5x; bull 5.5x → 8.0x.
+
+### Scenarios — capex funding drives the ramp achieved
+
+| | Float | Raise | To owner | To capex | Owner keeps | Uplift achieved |
+|---|---|---|---|---|---|---|
+| **A** Cash-out | 20% | $14.8M | $14.8M | $0 | 80% | 60% |
+| **B** All capex | 25% | $18.5M | $0 | $18.5M | 75% | 100% |
+| **C** Hybrid | 25% | $18.5M | $9.3M | $9.3M | 75% | 80% |
+
+### Outcomes to the owner (stake + 5y dividends + cash out)
+
+| | Bear | Base | Bull |
+|---|---|---|---|
+| **A** | **$129.0M** | $200.1M | $249.5M |
+| **B** | $111.8M | **$211.9M** | **$281.6M** |
+| **C** | $118.6M | $202.1M | $260.0M |
+
+**This is the honest fork, and it is the deck's most valuable slide:** B wins if he believes
+the processing plan; A wins if he does not, because cash in hand is de-risked. The options do
+not differ enough for one to be a trick, which is exactly the posture that gets a suspicious
+owner to engage rather than hunt for the catch.
+
+## 3. Cost to tokenise
+
+Cost splits into two buckets that behave completely differently. This framing is the section's
+whole point.
+
+### Bucket 1 — Regulatory / legal. Unavoidable. Must be bought.
+
+You cannot self-build a securities regime.
+
+| Line | One-off | Annual |
+|---|---|---|
+| UAE holding formation (ADGM/DIFC SPV) | $15–40k | $10–25k |
+| Securities counsel + offering memorandum | $150–350k | — |
+| Regulatory filing / approval route | $50–150k | — |
+| Transfer agent / registrar | — | $30–70k |
+| KYC/AML + sanctions screening | — | $25–60k |
+| Audit (Congo opco + UAE holdco) | — | $80–180k |
+| Paying agent / custody | — | $20–50k |
+| Tax + transfer pricing study (incl. DTT relief) | $40–100k | — |
+| EUDR / FSC traceability + certification | $150–400k | $50–120k |
+| **Subtotal** | **$405k–1.04M** | **$215–505k** |
+
+### Bucket 2 — Technology. Buildable, and largely already built.
+
+Yamale is the user's own build capability; HoodXchange already provides the launch factory,
+fee vault, staking and LP plumbing.
+
+| Line | Build (Yamale) | Buy (white-label) |
+|---|---|---|
+| Token + permissioned transfer contracts (ERC-3643 style) | $60–120k | included |
+| Security audit | $40–90k | included |
+| Investor portal + KYC integration | $60–120k | included |
+| Dividend distribution engine + registry | $40–80k | included |
+| Setup / onboarding | — | $100–250k |
+| Reuse credit from HoodXchange | ($100–150k) | — |
+| **One-off** | **$100–260k** | **$100–250k** |
+| **Annual** | $120–220k run | $60–150k platform fee + 0.5–2% of raise |
+
+Own L1/L2/appchain is costed at $150–400k one-off plus $100–200k/yr and **recommended
+against for asset #1** — it adds cost and delay without adding a single investor.
+
+### Recommendation: build the token layer, buy the regulatory layer
+
+The reverse is the trap. Paying a platform a success fee on a $18.5M raise ($90–370k) plus
+recurring platform fees, to run contracts you already own, while still paying the full legal
+stack anyway — that is the expensive path.
+
+**All-in Year 1: roughly $700k–$1.5M.** Against $20M/yr of cash flow that is about one
+quarter's profit, once. Against the $40M of Y5 value that treaty relief alone unlocks, it
+pays for itself several times over. That comparison is the slide.
+
+*Pricing is benchmark-derived pending the user's Yamale ballpark; every line is editable.*
+
+## 4. Structure and risk
+
+- Flow diagram: Congo opco → management fee (−WHT) → UAE holding → token holders.
+- Why UAE specifically: the 2023 DTT + investment protection treaty with Congo, participation
+  exemption, banking access, ADGM/DIFC securities regime.
+- **This is a security token, and that is the feature.** Dividend-paying and tradeable means
+  regulated. Framed as "we do this inside a regime", never as avoidance.
+- What he gives up, stated plainly: audited accounts, disclosure, EUDR/FSC traceability spend,
+  minority-holder obligations, transfer pricing scrutiny.
+- Risks with mitigations: WHT/transfer-pricing exposure, BEAC repatriation friction, timber
+  price cycle, political risk (mitigated by the BIT), token liquidity risk, EUDR non-compliance.
+- **Governance early, not late.** He retains 75–80% and the board. It is his first unspoken
+  fear; naming it in the first third defuses it.
+
+## 5. Deck structure (~22 slides)
+
+1. Title
+2. The asset — 250,000 mT/yr, what the right actually is
+3. Today: $20M/yr, and an asset nobody can price
+4. The hidden problem: you own a cash flow, not a valuation
+5. **You keep control** — 75–80% and the board (placed early, deliberately)
+6. The move: contribute into a UAE holding
+7. Why UAE specifically — DTT + investment protection treaty, March 2023
+8. What tokenisation actually means (*titres numériques*, minimal crypto vocabulary)
+9. Structure flow diagram
+10. From profit to valuation — the multiple is the entire point
+11. The entry bridge, WHT shown honestly
+12. WHT sensitivity — why the legal budget pays for itself
+13. The processing mandate: Law 33-2020 Art. 97 — not optional
+14. EUDR, 30 Dec 2026 — the clock
+15. The 5-year ramp: logs → sawn/veneer
+16. Projection table + chart (bear/base/bull)
+17. Dividend flow to holders
+18. **Scenario A / B / C side by side — interactive**
+19. Outcomes matrix: 9 combinations, his total in each
+20. Cost to tokenise: buy the regime, build the tech
+21. Risks and mitigations
+22. Roadmap 0–3–6–12 months, and the decision asked for
+
+## 6. Build notes
+
+- Interactive HTML Artifact; live scenario toggle (A/B/C × bear/base/bull) driven in the room.
+- Editable assumptions panel so real figures overwrite benchmarks before the meeting.
+- Charts per the dataviz skill; theme applied for an institutional look.
+- **French primary.** Crypto vocabulary kept out — this audience hears "crypto" as
+  "unserious". *Titres numériques*, *société holding*, *dividendes*.
+- English second version for UAE structuring partners.
+
+## 7. Open items
+
+- Yamale ballpark pricing — user to supply; benchmarks stand in meanwhile.
+- **UAE–Congo DTT in-force status** — signed 13 March 2023, ratification unconfirmed. Counsel
+  to verify. Modelled at 20% WHT (conservative) with 10%/0% sensitivity shown.
+- Species mix and current processing capacity — would sharpen the ramp if available.
