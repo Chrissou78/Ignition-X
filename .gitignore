@@ -28,3 +28,4 @@ deploy-v3/state.json
 *.log
 npm-debug.log*
 .claude
+scripts/args-*.mjs
