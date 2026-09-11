@@ -143,11 +143,22 @@ Also relevant: KENDO already pairs **Yamalé** (juridique / réglementaire) with
 (blockchain), so the "buy the regime, build the tech" split partly collapses — much of the
 legal column is in-house.
 
-| Line | Cost |
-|---|---|
-| Token contracts, investor portal, distribution — **already built** | $100–260k to adapt |
-| Chain production readiness — security audit, validator set, rehearsals | $300–600k one-off |
-| Run cost | $220–420k/yr |
+**Revised again after user correction, 2026-09-11: the first costing priced a working POC as
+greenfield, which was wrong.** The chain runs, the modules exist, and on-chain distribution is
+verified, so this is a hardening cost, not a build cost — and a permissioned chain with a known
+institutional holder base does not need a public validator economy.
+
+| Line | One-off | Annual |
+|---|---|---|
+| Targeted audit — `x/tokenisation`, `x/syndicate`, send restriction (3 modules, not 18) | $40–90k | — |
+| Validator set — five nodes, institutional operators | $5–15k | $10–25k |
+| Subscription portal and issuance integration | $30–70k | $30–60k |
+| End-to-end `x/syndicate` rehearsals | $15–35k | — |
+| **Subtotal** | **$90–210k** | **$40–85k** |
+
+The audit line is the one held against pressure to cut: "unaudited" is the single word that
+stops a raise, and the owner's counsel will ask. Scoping it to the critical-path modules is the
+saving; removing it is not.
 
 **The honest constraint, and it is in the deck.** The chain is pre-testnet, unaudited, on two
 validators, and `x/syndicate` has **never run on any chain** (Windows app-control blocked the
@@ -156,10 +167,15 @@ present this openly: section 18 states the platform's real condition, and sectio
 production readiness as a roadmap workstream. The anti-dilution argument only carries weight
 from a platform honest about what it has not yet done.
 
-**All-in Year 1: roughly $0.95–2.3M.** Against $20M/yr that is about one quarter's profit,
-once. Against the $40M of Y5 value treaty relief alone unlocks, it repays several times over.
+**All-in Year 1: roughly $645k–1.65M** ($305–710k recurring). Against $20M/yr that is between
+two weeks and one month of trading, once. Against the $40M of Y5 value treaty relief alone
+unlocks, it repays several times over before the first distribution.
 
-*Pricing is benchmark-derived pending a real Yamale hardening quote; every line is editable.*
+**The resulting split is itself an argument.** Technology is the cheapest line in the project;
+the expensive blocks are legal and traceability. Most tokenisation pitches have this backwards,
+and saying it plainly distinguishes the proposal from them.
+
+*Pricing is benchmark-derived pending a real audit quote; every line is editable.*
 
 ## 4. Structure and risk
 
