@@ -105,22 +105,40 @@ owner to engage rather than hunt for the catch.
 Cost splits into two buckets that behave completely differently. This framing is the section's
 whole point.
 
-### Bucket 1 — Regulatory / legal. Unavoidable. Must be bought.
+### Bucket 1 — Legal. Rebuilt after user challenge, 2026-09-11.
 
-You cannot self-build a securities regime.
+**Two errors in the first costing, both structural.**
 
-| Line | One-off | Annual |
+*First, it priced a public retail prospectus.* For a $15–18.5M raise to professional
+investors that is the wrong instrument. Under **FSMR s.58(1)** an ADGM offer is an **Exempt
+Offer** — no prospectus, no public-offer approval — when directed only at Professional
+Clients, or at no more than 50 persons in 12 months, or carrying a $100k minimum
+subscription. That deletes the two largest lines outright. ADGM SPV incorporation is ~AED
+15,000; market rate for tokenised-SPV legal structuring is $25–75k.
+
+*Second, and worse, it bundled costs that have nothing to do with tokenisation* under a
+heading that implied they did — inflating the apparent price of the blockchain decision.
+Forming the holding, the transfer pricing study, audited accounts and vendor due diligence
+are all owed when selling 20% to a trade buyer with no token involved.
+
+So the section is now split by **who owes it**, not by what it is:
+
+| Block | One-off | Annual |
 |---|---|---|
-| UAE holding formation (ADGM/DIFC SPV) | $15–40k | $10–25k |
-| Securities counsel + offering memorandum | $150–350k | — |
-| Regulatory filing / approval route | $50–150k | — |
-| Transfer agent / registrar | — | $30–70k |
-| KYC/AML + sanctions screening | — | $25–60k |
-| Audit (Congo opco + UAE holdco) | — | $80–180k |
-| Paying agent / custody | — | $20–50k |
-| Tax + transfer pricing study (incl. DTT relief) | $40–100k | — |
-| EUDR / FSC traceability + certification | $150–400k | $50–120k |
-| **Subtotal** | **$405k–1.04M** | **$215–505k** |
+| **A · Any sale of a stake** — SPV, transfer pricing, audit, valuation, PPM | $115–265k | $62–126k |
+| **B · Legal increment for the token** — structuring + opinion, registrar, KYC/AML | $45–120k | $30–65k |
+| **C · The chain** — targeted audit, validators, portal, rehearsals | $90–210k | $40–85k |
+| **D · EUDR traceability** — owed either way | $150–400k | $50–120k |
+| **Real cost of tokenising (B + C)** | **$135–330k** | **$70–150k** |
+| Whole project | $400k–1.0M | $182–396k |
+
+**The headline is the increment, not the total: $135–330k, or 0.2–0.4% of the $74M entry
+valuation.** That is the only number that answers "what does tokenising cost."
+
+**The legal and technical strategies turn out to be one decision.** The exempt-offer
+perimeter has to hold *permanently*, not just at issuance — and `restriction.go` enforcing
+KYC on every transfer at chain level is exactly what keeps it holding. A UI-level gate would
+not.
 
 ### Bucket 2 — Technology. Already built; the remaining cost is hardening.
 
@@ -167,15 +185,15 @@ present this openly: section 18 states the platform's real condition, and sectio
 production readiness as a roadmap workstream. The anti-dilution argument only carries weight
 from a platform honest about what it has not yet done.
 
-**All-in Year 1: roughly $645k–1.65M** ($305–710k recurring). Against $20M/yr that is between
-two weeks and one month of trading, once. Against the $40M of Y5 value treaty relief alone
-unlocks, it repays several times over before the first distribution.
+**Whole project, Year 1: roughly $400k–1.0M** ($182–396k recurring) — of which only
+**$135–330k is attributable to the tokenisation decision itself**.
 
-**The resulting split is itself an argument.** Technology is the cheapest line in the project;
-the expensive blocks are legal and traceability. Most tokenisation pitches have this backwards,
-and saying it plainly distinguishes the proposal from them.
+The legal budget is now $160–385k across blocks A and B, which also re-rates the treaty
+argument on slide 9: relief is worth ~$40M against a legal budget of that size, so the return
+is **over a hundred times**, not fifty.
 
-*Pricing is benchmark-derived pending a real audit quote; every line is editable.*
+*Pricing is benchmark-derived pending a real audit quote and UAE counsel's fee; every line is
+editable in the deck's assumptions panel.*
 
 ## 4. Structure and risk
 
