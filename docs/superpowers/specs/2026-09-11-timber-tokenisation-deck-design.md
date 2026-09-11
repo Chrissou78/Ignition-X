@@ -248,4 +248,19 @@ editable in the deck's assumptions panel.*
 - Yamale ballpark pricing — user to supply; benchmarks stand in meanwhile.
 - **UAE–Congo DTT in-force status** — signed 13 March 2023, ratification unconfirmed. Counsel
   to verify. Modelled at 20% WHT (conservative) with 10%/0% sensitivity shown.
+
+- **Jurisdiction has a fallback, and the deck now says so.** Congo's ratified treaty network is
+  small: CEMAC, France, Italy, Mauritius in force; China signed 2018 with ratification
+  authorised 2020; UAE signed 2023, in force unconfirmed. Treaty dividend rates are France and
+  Italy 15%, Mauritius 5%, China 5%/10%; CEMAC residents pay 10% rather than 20% services WHT.
+
+  **If the UAE treaty is not in force, Mauritius is the fallback** — ratified, best rate in the
+  network, established African holding jurisdiction. What it loses is the March 2023 investment
+  protection agreement (the anti-expropriation argument) and ADGM's digital securities regime.
+  This is a phase 1 decision and slide 7 frames it as one, because the owner's counsel will
+  ask it.
+
+  *Mechanism correction:* the treaty rates above are dividend rates. The 20% modelled here is
+  on the **management fee**, where relief runs through the business-profits article — no
+  permanent establishment, no source taxation — so it is eliminated rather than reduced.
 - Species mix and current processing capacity — would sharpen the ramp if available.
