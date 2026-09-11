@@ -122,36 +122,44 @@ You cannot self-build a securities regime.
 | EUDR / FSC traceability + certification | $150–400k | $50–120k |
 | **Subtotal** | **$405k–1.04M** | **$215–505k** |
 
-### Bucket 2 — Technology. Buildable, and largely already built.
+### Bucket 2 — Technology. Already built; the remaining cost is hardening.
 
-Yamale is the user's own build capability; HoodXchange already provides the launch factory,
-fee vault, staking and LP plumbing.
+**Revised after reviewing `D:\Sermium\Yamale\Blockchain` on 2026-09-11.** Yamale is not a
+build capability — it is a working Cosmos SDK v0.53 / CometBFT sovereign chain, and it
+already implements this deal:
 
-| Line | Build (Yamale) | Buy (white-label) |
-|---|---|---|
-| Token + permissioned transfer contracts (ERC-3643 style) | $60–120k | included |
-| Security audit | $40–90k | included |
-| Investor portal + KYC integration | $60–120k | included |
-| Dividend distribution engine + registry | $40–80k | included |
-| Setup / onboarding | — | $100–250k |
-| Reuse credit from HoodXchange | ($100–150k) | — |
-| **One-off** | **$100–260k** | **$100–250k** |
-| **Annual** | $120–220k run | $60–150k platform fee + 0.5–2% of raise |
+- **`x/tokenisation`** — closed-end RWA vehicle, `raise → ACTIVE → REALISED → CLOSED`.
+  `holder_share_bps` is fixed at settlement and can never be edited, so dilution is
+  arithmetically impossible. Income distribution to holders is **live and verified on-chain**
+  (`income-that-arrives`, block 119,900).
+- **`x/syndicate`** — escrowed commitments, close-or-refund, pro-rata distribution index,
+  private and open secondary listings.
+- **`restriction.go`** — the KYC gate runs as a bank send restriction on every transfer, not
+  in the UI. This is what makes a compliant transfer-restricted security token possible, and
+  the module's own comment gives the reason: a UI gate "would learn about it from a support
+  ticket… while telling a regulator that its tokens are only held by onboarded investors."
 
-Own L1/L2/appchain is costed at $150–400k one-off plus $100–200k/yr and **recommended
-against for asset #1** — it adds cost and delay without adding a single investor.
+Also relevant: KENDO already pairs **Yamalé** (juridique / réglementaire) with **Sermium**
+(blockchain), so the "buy the regime, build the tech" split partly collapses — much of the
+legal column is in-house.
 
-### Recommendation: build the token layer, buy the regulatory layer
+| Line | Cost |
+|---|---|
+| Token contracts, investor portal, distribution — **already built** | $100–260k to adapt |
+| Chain production readiness — security audit, validator set, rehearsals | $300–600k one-off |
+| Run cost | $220–420k/yr |
 
-The reverse is the trap. Paying a platform a success fee on a $18.5M raise ($90–370k) plus
-recurring platform fees, to run contracts you already own, while still paying the full legal
-stack anyway — that is the expensive path.
+**The honest constraint, and it is in the deck.** The chain is pre-testnet, unaudited, on two
+validators, and `x/syndicate` has **never run on any chain** (Windows app-control blocked the
+binary on 2026-09-10). The repo's own README says "do not put money on it." The user chose to
+present this openly: section 18 states the platform's real condition, and section 19 funds
+production readiness as a roadmap workstream. The anti-dilution argument only carries weight
+from a platform honest about what it has not yet done.
 
-**All-in Year 1: roughly $700k–$1.5M.** Against $20M/yr of cash flow that is about one
-quarter's profit, once. Against the $40M of Y5 value that treaty relief alone unlocks, it
-pays for itself several times over. That comparison is the slide.
+**All-in Year 1: roughly $0.95–2.3M.** Against $20M/yr that is about one quarter's profit,
+once. Against the $40M of Y5 value treaty relief alone unlocks, it repays several times over.
 
-*Pricing is benchmark-derived pending the user's Yamale ballpark; every line is editable.*
+*Pricing is benchmark-derived pending a real Yamale hardening quote; every line is editable.*
 
 ## 4. Structure and risk
 
