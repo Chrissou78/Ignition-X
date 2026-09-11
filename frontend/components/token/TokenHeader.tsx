@@ -142,16 +142,23 @@ export function TokenHeader({
             alt=""
             fill
             sizes="100vw"
-            className="object-cover -z-10"
+            className="object-cover"
             priority
           />
           <div
-            className="absolute inset-0 -z-10"
+            className="absolute inset-0"
             style={{ background: "linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9))" }}
           />
         </>
       )}
-      <div className="p-6">
+      {/* relative, so the content stacks above the banner and its gradient.
+          This replaces a -z-10 on the image, which did not work: the wrapper is
+          `relative` with no z-index and therefore creates no stacking context,
+          so a negative z-index escaped past it entirely and put the banner
+          behind PageChrome's full-page bg-forest/bg-glow layers — loaded,
+          sized, and invisible. Raising the content is the fix; pushing the
+          image down was never going to be. */}
+      <div className="relative p-6">
         <div className="mb-4">
           <ChainBadge chainName={chainName} />
         </div>
