@@ -1,6 +1,40 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   outputFileTracingRoot: __dirname,
+
+  // Serve launch logos and banners through Next's image optimizer instead of
+  // straight from the IPFS gateway.
+  //
+  // Every <Image> in the app passed `unoptimized`, which makes it a plain <img>
+  // pointing at Pinata — so the gateway was re-fetched on every card, every
+  // page, every navigation, with only whatever caching it chose to send back.
+  // Routed through /_next/image, Next fetches each one ONCE, keeps it on disk,
+  // and serves it with its own long Cache-Control.
+  //
+  // The TTL is deliberately a year. An IPFS URL is content-addressed: the CID
+  // IS the hash of the bytes, so the image at a given URL can never change.
+  // There is nothing to revalidate, and a short TTL would only re-fetch bytes
+  // already known to be identical. A new image means a new CID means a new URL.
+  images: {
+    // Pinned to the configured gateway rather than a wildcard. `remotePatterns:
+    // [{ hostname: "**" }]` would turn this server into an open image proxy:
+    // anyone could pass any URL and have the VPS fetch it, cache it and serve
+    // it on their behalf, at our bandwidth and from our IP. All live launch
+    // media is on this one host.
+    // Wildcarded across Pinata's gateway domain rather than read from
+    // PINATA_GATEWAY: next.config.js is evaluated at BUILD time, so an env var
+    // that is present at runtime but not during `npm run build` would silently
+    // produce a config that rejects every real image. The pattern still scopes
+    // this to Pinata — `hostname: "**"` would make the server an open image
+    // proxy, fetching and serving arbitrary URLs on anyone's behalf at our
+    // bandwidth and from our IP.
+    remotePatterns: [
+      { protocol: "https", hostname: "**.mypinata.cloud", pathname: "/ipfs/**" },
+      { protocol: "https", hostname: "gateway.pinata.cloud", pathname: "/ipfs/**" },
+    ],
+    minimumCacheTTL: 31536000,
+    formats: ["image/avif", "image/webp"],
+  },
   webpack: (config) => {
     config.resolve.fallback = {
       ...config.resolve.fallback,

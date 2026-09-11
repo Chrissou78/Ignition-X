@@ -79,7 +79,7 @@ export default function NFTMarketplacePage() {
                 >
                   <div className="aspect-square bg-bg-2 grid place-items-center">
                     {l.nft_collections?.cover_image_url ? (
-                      <Image src={l.nft_collections.cover_image_url} alt={l.nft_collections.symbol} width={200} height={200} className="object-cover w-full h-full" unoptimized />
+                      <Image src={l.nft_collections.cover_image_url} alt={l.nft_collections.symbol} width={200} height={200} className="object-cover w-full h-full" />
                     ) : (
                       <span className="text-muted text-xs">#{l.token_id}</span>
                     )}

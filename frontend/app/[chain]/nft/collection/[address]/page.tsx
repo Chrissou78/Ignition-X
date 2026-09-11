@@ -176,7 +176,7 @@ export default function NFTCollectionPage() {
               <div className="flex items-start gap-4">
                 <div className="w-20 h-20 shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
                   {collection.cover_image_url ? (
-                    <Image src={collection.cover_image_url} alt={collection.symbol} width={80} height={80} className="object-cover w-full h-full" unoptimized />
+                    <Image src={collection.cover_image_url} alt={collection.symbol} width={80} height={80} className="object-cover w-full h-full" />
                   ) : (
                     <span className="font-display font-black text-lg text-green">{collection.symbol.slice(0, 2)}</span>
                   )}
@@ -358,7 +358,7 @@ function TokenThumb({
     >
       <div className="aspect-square bg-bg-2 grid place-items-center">
         {imageUrl ? (
-          <Image src={imageUrl} alt={`#${token.token_id}`} width={150} height={150} className="object-cover w-full h-full" unoptimized />
+          <Image src={imageUrl} alt={`#${token.token_id}`} width={150} height={150} className="object-cover w-full h-full" />
         ) : (
           <span className="text-muted text-xs">#{token.token_id}</span>
         )}

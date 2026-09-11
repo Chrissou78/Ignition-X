@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-react";
 import { ChainBadge } from "@/components/ChainBadge";
@@ -128,18 +129,28 @@ export function TokenHeader({
   const up = change24h != null && change24h >= 0;
 
   return (
-    <div
-      className="mb-6 rounded-panel border border-line overflow-hidden relative"
-      style={
-        metadata?.banner_url
-          ? {
-              backgroundImage: `linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9)), url(${withProtocol(metadata.banner_url)})`,
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-            }
-          : undefined
-      }
-    >
+    <div className="mb-6 rounded-panel border border-line overflow-hidden relative">
+      {/* Was a CSS background-image, which the image optimizer cannot touch —
+          the browser fetched it from the IPFS gateway on every page view. As a
+          real <Image fill> it goes through /_next/image like everything else
+          and is cached; the gradient that used to be stacked in the same
+          background shorthand is now an overlay div above it. */}
+      {metadata?.banner_url && (
+        <>
+          <Image
+            src={withProtocol(metadata.banner_url)}
+            alt=""
+            fill
+            sizes="100vw"
+            className="object-cover -z-10"
+            priority
+          />
+          <div
+            className="absolute inset-0 -z-10"
+            style={{ background: "linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9))" }}
+          />
+        </>
+      )}
       <div className="p-6">
         <div className="mb-4">
           <ChainBadge chainName={chainName} />
@@ -151,7 +162,13 @@ export function TokenHeader({
             {metadataLoading ? (
               <div className="w-full h-full animate-pulse bg-bg-2" />
             ) : metadata?.logo_url ? (
-              <img src={withProtocol(metadata.logo_url)} alt={name} className="w-full h-full object-cover" />
+              <Image
+                src={withProtocol(metadata.logo_url)}
+                alt={name}
+                width={70}
+                height={70}
+                className="w-full h-full object-cover"
+              />
             ) : (
               <span className="text-3xl font-display font-bold text-green">{symbol.charAt(0)}</span>
             )}

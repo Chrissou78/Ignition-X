@@ -163,7 +163,7 @@ export default function NFTTokenPage() {
 
               <div className="aspect-square max-w-sm mx-auto rounded-panel border border-line overflow-hidden bg-bg-2 grid place-items-center">
                 {imageUrl ? (
-                  <Image src={imageUrl} alt={`#${tokenId}`} width={400} height={400} className="object-cover w-full h-full" unoptimized />
+                  <Image src={imageUrl} alt={`#${tokenId}`} width={400} height={400} className="object-cover w-full h-full" />
                 ) : (
                   <span className="text-muted text-sm">No image</span>
                 )}

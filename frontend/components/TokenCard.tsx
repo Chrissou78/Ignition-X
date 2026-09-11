@@ -90,7 +90,7 @@ export function TokenCard({
 
       <div className="w-[70px] h-[70px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
         {logoUrl ? (
-          <Image src={logoUrl} alt={launch.symbol} width={70} height={70} className="object-cover w-full h-full" unoptimized />
+          <Image src={logoUrl} alt={launch.symbol} width={70} height={70} className="object-cover w-full h-full" />
         ) : (
           <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
         )}

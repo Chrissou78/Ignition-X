@@ -43,7 +43,7 @@ export function NFTCollectionCard({ chain, collection }: { chain: ChainUiConfig;
 
       <div className="w-[70px] h-[70px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
         {coverUrl ? (
-          <Image src={coverUrl} alt={collection.symbol} width={70} height={70} className="object-cover w-full h-full" unoptimized />
+          <Image src={coverUrl} alt={collection.symbol} width={70} height={70} className="object-cover w-full h-full" />
         ) : (
           <ImageIcon size={24} className="text-muted" />
         )}

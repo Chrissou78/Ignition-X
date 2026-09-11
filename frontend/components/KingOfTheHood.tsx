@@ -63,7 +63,7 @@ export function KingOfTheHood({
 
       <div className="w-[100px] h-[100px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
         {logoUrl ? (
-          <Image src={logoUrl} alt={launch.symbol} width={100} height={100} className="object-cover w-full h-full" unoptimized />
+          <Image src={logoUrl} alt={launch.symbol} width={100} height={100} className="object-cover w-full h-full" />
         ) : (
           <span className="font-display font-black text-3xl text-gold">{launch.symbol.slice(0, 2)}</span>
         )}
