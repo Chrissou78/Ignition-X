@@ -1,8 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
@@ -154,23 +153,26 @@ export default function ChainListingPage() {
     [launches]
   );
 
-  const parentRef = useRef<HTMLDivElement>(null);
-  const [columns, setColumns] = useState(1);
+  // Paged, not virtualised.
+  //
+  // This was a TanStack virtualizer inside a fixed h-[75vh] overflow-auto box,
+  // which is what put a second scrollbar in the middle of the page. Thirty
+  // cards render fine on their own, so the virtualizer was buying nothing that
+  // a page limit does not buy more simply — and it was the only reason the
+  // container needed a fixed height at all.
+  const PER_PAGE = 30;
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+  // Clamped rather than reset: changing a filter can shrink the list below the
+  // current page, and landing on an empty page reads as "no results".
+  const currentPage = Math.min(page, pageCount - 1);
+  const pageItems = filtered.slice(currentPage * PER_PAGE, currentPage * PER_PAGE + PER_PAGE);
 
+  // Back to the first page whenever the list itself changes, so a search does
+  // not silently return results on a page nobody is looking at.
   useEffect(() => {
-    const update = () => setColumns(window.innerWidth >= 1024 ? 2 : 1);
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-
-  const rowCount = Math.ceil(filtered.length / columns);
-  const virtualizer = useVirtualizer({
-    count: rowCount,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => 150,
-    overscan: 6,
-  });
+    setPage(0);
+  }, [filter, sort, search]);
 
   return (
     <PageChrome>
@@ -348,7 +350,7 @@ export default function ChainListingPage() {
             )}
 
             {isLoading && (
-              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
+              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <TokenCardSkeleton key={i} />
                 ))}
@@ -366,25 +368,41 @@ export default function ChainListingPage() {
             )}
 
             {filtered.length > 0 && (
-              <div ref={parentRef} className="h-[75vh] overflow-auto">
-                <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-                  {virtualizer.getVirtualItems().map((virtualRow) => {
-                    const rowStart = virtualRow.index * columns;
-                    const rowItems = filtered.slice(rowStart, rowStart + columns);
-                    return (
-                      <div
-                        key={virtualRow.index}
-                        className={`grid gap-3 pb-3 ${columns === 2 ? "grid-cols-2" : "grid-cols-1"}`}
-                        style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
-                      >
-                        {rowItems.map((launch) => (
-                          <TokenCard key={launch.id} chain={chainConfig} launch={launch} wethUsdPrice={wethUsdPrice} />
-                        ))}
-                      </div>
-                    );
-                  })}
+              <>
+                {/* Three across on desktop, and the grid grows with its content
+                    — no fixed height, so the page scrolls as one thing instead
+                    of nesting a scrollbar inside another. */}
+                <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {pageItems.map((launch) => (
+                    <TokenCard key={launch.id} chain={chainConfig} launch={launch} wethUsdPrice={wethUsdPrice} />
+                  ))}
                 </div>
-              </div>
+
+                {pageCount > 1 && (
+                  <div className="flex items-center justify-center gap-3 mt-6">
+                    <button
+                      type="button"
+                      onClick={() => setPage(currentPage - 1)}
+                      disabled={currentPage === 0}
+                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-green disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
+                    >
+                      Previous
+                    </button>
+                    <span className="text-xs text-muted font-mono">
+                      {currentPage + 1} / {pageCount}
+                      <span className="hidden sm:inline"> · {filtered.length} projects</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPage(currentPage + 1)}
+                      disabled={currentPage >= pageCount - 1}
+                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-green disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-10 pt-10 border-t border-line">
