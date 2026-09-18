@@ -71,12 +71,16 @@ export function effectiveMaxLeverage(
   if (candidate === null) return null;
   if (current === null || candidate <= current) return candidate;
 
-  // Upgrade path: every sample in the window must already support the new tier.
+  // Upgrade path: every sample INSIDE the window must already support the new
+  // tier. The break comes before the fold, so a reading older than the cutoff
+  // never participates — a dip from two days ago must not block an upgrade the
+  // last 24h has earned. `worst` seeds from the latest reading so that a book
+  // whose samples are all stale still evaluates against something.
   const cutoff = now.getTime() - UPGRADE_WINDOW_MS;
   let worst = latest.depthUsd;
   for (const s of sorted) {
-    worst = minBig(worst, s.depthUsd);
     if (s.at.getTime() <= cutoff) break;
+    worst = minBig(worst, s.depthUsd);
   }
   const sustained = tierForDepth(haircutDepth(worst, haircutBps));
   if (sustained === null) return current;

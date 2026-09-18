@@ -48,6 +48,15 @@ describe("effectiveMaxLeverage", () => {
     expect(effectiveMaxLeverage(10n, spiky, NOW, 0n)).toBe(10n);
   });
 
+  it("ignores a dip that falls outside the window entirely", () => {
+    // The distinguishing case. Both tests above use the SAME value for the
+    // 25h-ago sample, so neither can tell a correctly-bounded window from one
+    // that leaks the first reading past the cutoff. Here the stale reading is
+    // low: if it participates, the upgrade is wrongly refused.
+    const stale = [sample(M(6), 0), sample(M(6), 12), sample(M(2), 25)];
+    expect(effectiveMaxLeverage(10n, stale, NOW, 0n)).toBe(20n);
+  });
+
   it("downgrades immediately on the latest reading, with no waiting period", () => {
     const dropped = [sample(M(2), 0), sample(M(6), 6), sample(M(6), 25)];
     expect(effectiveMaxLeverage(20n, dropped, NOW, 0n)).toBe(10n);
