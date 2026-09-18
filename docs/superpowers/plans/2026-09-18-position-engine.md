@@ -705,6 +705,15 @@ describe("effectiveMaxLeverage", () => {
     expect(effectiveMaxLeverage(10n, spiky, NOW, 0n)).toBe(10n);
   });
 
+  it("ignores a dip that falls outside the window entirely", () => {
+    // The distinguishing case. Both tests above use the SAME value for the
+    // 25h-ago sample, so neither can tell a correctly-bounded window from one
+    // that leaks the first reading past the cutoff. Here the stale reading is
+    // low: if it participates, the upgrade is wrongly refused.
+    const stale = [sample(M(6), 0), sample(M(6), 12), sample(M(2), 25)];
+    expect(effectiveMaxLeverage(10n, stale, NOW, 0n)).toBe(20n);
+  });
+
   it("downgrades immediately on the latest reading, with no waiting period", () => {
     const dropped = [sample(M(2), 0), sample(M(6), 6), sample(M(6), 25)];
     expect(effectiveMaxLeverage(20n, dropped, NOW, 0n)).toBe(10n);
@@ -891,12 +900,16 @@ export function effectiveMaxLeverage(
   if (candidate === null) return null;
   if (current === null || candidate <= current) return candidate;
 
-  // Upgrade path: every sample in the window must already support the new tier.
+  // Upgrade path: every sample INSIDE the window must already support the new
+  // tier. The break comes before the fold, so a reading older than the cutoff
+  // never participates — a dip from two days ago must not block an upgrade the
+  // last 24h has earned. `worst` seeds from the latest reading so that a book
+  // whose samples are all stale still evaluates against something.
   const cutoff = now.getTime() - UPGRADE_WINDOW_MS;
   let worst = latest.depthUsd;
   for (const s of sorted) {
-    worst = minBig(worst, s.depthUsd);
     if (s.at.getTime() <= cutoff) break;
+    worst = minBig(worst, s.depthUsd);
   }
   const sustained = tierForDepth(haircutDepth(worst, haircutBps));
   if (sustained === null) return current;
@@ -914,7 +927,10 @@ export function effectiveMaxLeverage(
  *   max notional = I × D
  */
 export function maxPositionNotional(depthUsd: bigint, impactBps: bigint): bigint {
-  return mulDiv(depthUsd, impactBps, BPS);
+  // Divisor is 100, not BPS. D is measured as depth-to-ONE-PERCENT, so an
+  // impact expressed in basis points converts to a multiple of D by /100, not
+  // /10000. Using BPS here understates the cap by 100x.
+  return mulDiv(depthUsd, impactBps, 100n);
 }
 ```
 
@@ -2095,12 +2111,24 @@ export function assessDrift(
  * because the alternative is carrying unhedgeable exposure the insurance fund
  * cannot back.
  */
+/**
+ * Profitable shorts first in ADL order, then the rest.
+ *
+ * Shared by the selection and the displayed queue rank deliberately. If these
+ * two ever computed the order separately and drifted apart, the rank a trader
+ * sees in the UI would stop predicting who actually gets closed — which is the
+ * one promise the visible queue makes.
+ */
+function deleveragingOrder(shorts: Position[], mark: bigint): Position[] {
+  const profitable = shorts.filter((p) => adlScore(p, mark) > 0n);
+  const rest = shorts.filter((p) => adlScore(p, mark) <= 0n);
+  return [...rankForAdl(profitable, mark), ...rankForAdl(rest, mark)];
+}
+
 export function selectForceCloses(shorts: Position[], excess: bigint, mark: bigint): Position[] {
   if (excess <= 0n) return [];
 
-  const profitable = shorts.filter((p) => adlScore(p, mark) > 0n);
-  const rest = shorts.filter((p) => adlScore(p, mark) <= 0n);
-  const ordered = [...rankForAdl(profitable, mark), ...rankForAdl(rest, mark)];
+  const ordered = deleveragingOrder(shorts, mark);
 
   const picked: Position[] = [];
   let covered = 0n;
@@ -2114,10 +2142,7 @@ export function selectForceCloses(shorts: Position[], excess: bigint, mark: bigi
 
 /** 1-indexed queue position, shown on every short so the risk is visible in advance. */
 export function queueRank(shorts: Position[], mark: bigint): Map<string, number> {
-  const profitable = shorts.filter((p) => adlScore(p, mark) > 0n);
-  const rest = shorts.filter((p) => adlScore(p, mark) <= 0n);
-  const ordered = [...rankForAdl(profitable, mark), ...rankForAdl(rest, mark)];
-  return new Map(ordered.map((p, i) => [p.id, i + 1]));
+  return new Map(deleveragingOrder(shorts, mark).map((p, i) => [p.id, i + 1]));
 }
 ```
 
