@@ -1456,7 +1456,7 @@ import { describe, it, expect } from "vitest";
 import { USD, PRICE, BPS } from "../../src/core/money.js";
 import { DEFAULT_MARKET_PARAMS } from "../../src/core/config.js";
 import type { Position } from "../../src/core/types.js";
-import { equity, maintenanceMargin } from "../../src/core/position.js";
+import { currentNotional, equity, maintenanceMargin } from "../../src/core/position.js";
 import { evaluateLadder, partialCloseFractionBps, splitPenalty } from "../../src/core/liquidation.js";
 
 const params = DEFAULT_MARKET_PARAMS;
@@ -1522,19 +1522,25 @@ describe("evaluateLadder", () => {
 });
 
 describe("partialCloseFractionBps", () => {
-  it("restores equity to the configured multiple of maintenance margin", () => {
+  it("closes enough that the position is no longer in the warning band", () => {
     const p = longPos();
     const mark = 9_680n * PRICE / 100n;
     const f = partialCloseFractionBps(p, mark, params);
 
-    // After closing fraction f, equity drops by the penalty and maintenance
-    // drops proportionally. Health must reach the target.
-    const eq = equity(p, mark);
-    const mm = maintenanceMargin(p, mark, params.mmBps);
-    const penalty = (((10_000n * USD * mark) / (100n * PRICE)) * f * params.liquidationPenaltyBps) / (BPS * BPS);
-    const eqAfter = eq - penalty;
-    const mmAfter = (mm * (BPS - f)) / BPS;
-    expect(eqAfter * BPS).toBeGreaterThanOrEqual(mmAfter * params.partialCloseTargetMultiple * BPS / BPS - BPS);
+    expect(f).toBeGreaterThan(0n);
+    expect(f).toBeLessThan(BPS);
+
+    // Reconstruct the position as it stands after the close and re-run the
+    // ladder on it. Returning "none" is the whole point of a partial close —
+    // asserting that directly beats asserting an inequality about the maths.
+    const closedNotional = (currentNotional(p, mark) * f) / BPS;
+    const penalty = (closedNotional * params.liquidationPenaltyBps) / BPS;
+    const after: Position = {
+      ...p,
+      notional: p.notional - (p.notional * f) / BPS,
+      collateral: p.collateral - penalty,
+    };
+    expect(evaluateLadder(after, mark, params).kind).toBe("none");
   });
 
   it("returns the full book when no partial close can restore health", () => {
@@ -3027,10 +3033,15 @@ import { runTick } from "../../src/service/tick.js";
 
 const NOW = new Date("2026-09-18T12:00:00Z");
 
+// Collateral tracks notional at 20x. A fixed default would silently make a
+// large-notional position 2000x levered and liquidate it inside tests that are
+// meant to be about something else entirely.
 function pos(over: Partial<Position> & { id: string }): Position {
+  const notional = over.notional ?? 10_000n * USD;
   return {
     accountId: "a", marketId: "SOL", side: "long",
-    collateral: 500n * USD, notional: 10_000n * USD,
+    collateral: notional / 20n,
+    notional,
     entryPrice: 100n * PRICE, fundingOwed: 0n,
     openedAt: new Date("2026-09-18T11:00:00Z"),
     ...over,
@@ -3079,7 +3090,9 @@ describe("runTick", () => {
 
   it("accrues whole elapsed hours and advances the funding marker by exactly that much", async () => {
     // Marker at 10:30, now 12:00 — one whole hour, not one and a half.
-    const { repos } = fakeRepos([pos({ id: "1" })]);
+    // A BALANCED book, so the skew component is zero and this asserts the
+    // borrow charge alone rather than a sum of two rates.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2", side: "short" })]);
     const r = await runTick(update(100n * PRICE), repos, NOW);
     expect(r.effects?.fundingByPosition.get("1")).toBe(950_000n); // 1bp of 9,500 for 1h
     expect(r.effects?.fundingThrough).toEqual(new Date("2026-09-18T11:30:00Z"));
@@ -3089,7 +3102,11 @@ describe("runTick", () => {
     // This is the one that matters: ticks fire several times a SECOND, and
     // re-charging the hour on each would be confiscatory within minutes.
     const lastFunding = new Date("2026-09-18T11:30:00Z");
-    const { repos } = fakeRepos([pos({ id: "1" })], 1_000_000n * USD, lastFunding);
+    const { repos } = fakeRepos(
+      [pos({ id: "1" }), pos({ id: "2", side: "short" })],
+      1_000_000n * USD,
+      lastFunding,
+    );
     const r = await runTick(update(100n * PRICE), repos, NOW);
     expect(r.effects?.fundingByPosition.get("1") ?? 0n).toBe(0n);
     expect(r.effects?.fundingThrough).toEqual(lastFunding);
