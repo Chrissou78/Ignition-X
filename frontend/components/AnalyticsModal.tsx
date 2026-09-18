@@ -24,10 +24,6 @@ export function AnalyticsModal({
   totalMcUsd,
   poolTvlUsd,
   stakingTvlUsd,
-  poolWeth,
-  poolWethUsd,
-  poolTokenUsd,
-  nativeLabel = "ETH",
 }: {
   open: boolean;
   onClose: () => void;
@@ -39,15 +35,6 @@ export function AnalyticsModal({
   // 0, which would mean "confirmed empty."
   poolTvlUsd: number | null;
   stakingTvlUsd: number | null;
-  /** The ETH side of every pool, as an AMOUNT — same asset everywhere, so
-   *  it aggregates meaningfully. */
-  poolWeth?: number | null;
-  poolWethUsd?: number | null;
-  /** The project-token side, in USD only. Adding a count of one token to a
-   *  count of another produces a number that means nothing, so there is no
-   *  platform-wide "tokens in LP" figure to show. */
-  poolTokenUsd?: number | null;
-  nativeLabel?: string;
 }) {
   const [period, setPeriod] = useState<AnalyticsPeriod>("daily");
   const { data, isLoading, isError } = useLaunchpadAnalytics(chain, period, wethUsdPrice, open);
@@ -177,20 +164,7 @@ export function AnalyticsModal({
             label="Staking TVL"
             value={stakingTvlUsd === null ? null : formatCompactUsd(stakingTvlUsd)}
           />
-          <StatCard
-            icon={Droplet}
-            label={`${nativeLabel} in LPs`}
-            value={
-              poolWeth === null || poolWeth === undefined
-                ? null
-                : `${formatNumber(poolWeth, 3)}${poolWethUsd != null ? ` · ${formatCompactUsd(poolWethUsd)}` : ""}`
-            }
-          />
-          <StatCard
-            icon={Coins}
-            label="Tokens in LPs"
-            value={poolTokenUsd === null || poolTokenUsd === undefined ? null : formatCompactUsd(poolTokenUsd)}
-          />
+
         </div>
 
         <BarChart

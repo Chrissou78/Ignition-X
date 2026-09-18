@@ -4,7 +4,8 @@ import Image from "next/image";
 import { Lock, Flame, MessageCircle, Trophy, Droplet, BadgeCheck } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
-import { formatUsd, withProtocol } from "@/lib/format";
+import { formatUsd, formatCompactNumber, withProtocol } from "@/lib/format";
+import { TokenTvlInfo } from "@/hooks/useTvlStats";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -52,11 +53,14 @@ function Badge({ launch }: { launch: EnrichedLaunch }) {
 }
 
 export function TokenCard({
-  chain, launch, wethUsdPrice,
+  chain, launch, wethUsdPrice, tvl,
 }: {
   chain: ChainUiConfig;
   launch: EnrichedLaunch;
   wethUsdPrice?: number;
+  /** This launch's own LP composition. Comes from the page's existing
+   *  useTvlStats call, so showing it here costs no extra reads. */
+  tvl?: TokenTvlInfo;
 }) {
   const subdomain = useSubdomain();
   const logoUrl = launch.launch_metadata?.logo_url;
@@ -118,6 +122,25 @@ export function TokenCard({
             {launch.change24h == null ? "—" : `${up ? "▲" : "▼"} ${Math.abs(launch.change24h).toFixed(1)}%`}
           </span>
         </div>
+
+        {/* This launch's LP, in units. The amounts come straight from the
+            pool's balances and need no price, so they show even for a token
+            with no quote yet — the value alongside them is what disappears in
+            that case, not the composition. */}
+        {(tvl?.wethInPool != null || tvl?.tokenInPool != null) && (
+          <div className="mt-1 flex items-center gap-2 text-[10px] text-muted flex-wrap" title="Liquidity in this project's pool">
+            <span className="uppercase tracking-wide font-bold text-[9px]">LP</span>
+            {tvl?.wethInPool != null && (
+              <span className="font-mono">{formatCompactNumber(tvl.wethInPool, 3)} {chain.nativeCurrencyLabel}</span>
+            )}
+            {tvl?.tokenInPool != null && (
+              <span className="font-mono">· {formatCompactNumber(tvl.tokenInPool, 1)} {launch.symbol}</span>
+            )}
+            {tvl?.poolTvlUsd != null && (
+              <span className="font-mono text-cream/80">· {formatUsd(tvl.poolTvlUsd)}</span>
+            )}
+          </div>
+        )}
 
         {(athUsd != null || volumeUsd != null || dexPaid) && (
           <div className="mt-1 flex items-center gap-2.5 text-[10px] text-muted flex-wrap">

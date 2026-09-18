@@ -114,7 +114,9 @@ export default function ChainListingPage() {
     return map;
   }, [launches]);
 
-  const { platformPoolTvlUsd, platformStakingTvlUsd, platformPoolWeth, platformPoolWethUsd, platformPoolTokenUsd } =
+  // byAddress is already computed for every launch on this page, so the
+  // per-card LP figures below cost no additional reads.
+  const { platformPoolTvlUsd, platformStakingTvlUsd, byAddress: tvlByAddress } =
     useTvlStats(chainConfig, launches, wethUsdPrice, tokenUsdPriceByAddress);
 
   const filtered = useMemo(() => {
@@ -375,7 +377,13 @@ export default function ChainListingPage() {
                     of nesting a scrollbar inside another. */}
                 <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                   {pageItems.map((launch) => (
-                    <TokenCard key={launch.id} chain={chainConfig} launch={launch} wethUsdPrice={wethUsdPrice} />
+                    <TokenCard
+                      key={launch.id}
+                      chain={chainConfig}
+                      launch={launch}
+                      wethUsdPrice={wethUsdPrice}
+                      tvl={tvlByAddress.get(launch.token_address.toLowerCase())}
+                    />
                   ))}
                 </div>
 
@@ -538,10 +546,6 @@ export default function ChainListingPage() {
         totalMcUsd={platformStats.totalMcUsd}
         poolTvlUsd={platformPoolTvlUsd}
         stakingTvlUsd={platformStakingTvlUsd}
-        poolWeth={platformPoolWeth}
-        poolWethUsd={platformPoolWethUsd}
-        poolTokenUsd={platformPoolTokenUsd}
-        nativeLabel={chainConfig.nativeCurrencyLabel}
       />
     </PageChrome>
   );
