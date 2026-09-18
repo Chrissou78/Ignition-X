@@ -1,0 +1,185 @@
+// Persistence edge. Everything here is impure; nothing in core/ imports it.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Market, DepthSample } from "../core/market.js";
+import type { MarketParams } from "../core/config.js";
+import type { Position, Side } from "../core/types.js";
+import type { CloseReason } from "../core/fees.js";
+
+/**
+ * Amounts cross the wire as STRINGS.
+ *
+ * Postgres numeric(78,0) holds values far beyond Number.MAX_SAFE_INTEGER, and
+ * supabase-js will hand back a JS number for a numeric column if you let it —
+ * silently rounding a collateral balance. Strings in both directions, bigint
+ * everywhere inside.
+ */
+export function toDbAmount(v: bigint): string {
+  return v.toString();
+}
+
+export function fromDbAmount(v: string | number): bigint {
+  const s = typeof v === "number" ? v.toString() : v;
+  const trimmed = s.trim();
+  const match = /^(-?\d+)(?:\.0+)?$/.exec(trimmed);
+  if (!match) throw new Error(`fromDbAmount: "${s}" is not an integer amount`);
+  return BigInt(match[1]!);
+}
+
+export interface ClosedPosition {
+  positionId: string;
+  reason: CloseReason;
+  fractionBps: bigint;
+  closePrice: bigint;
+  realisedPnl: bigint;
+  performanceFee: bigint;
+  penalty: bigint;
+}
+
+export interface TickEffects {
+  marketId: string;
+  fundingByPosition: Map<string, bigint>;
+  insuranceDelta: bigint;
+  revenueDelta: bigint;
+  closes: ClosedPosition[];
+  netExposure: bigint;
+  driftSince: Date | null;
+  /** Advances the market's funding marker by exactly the hours charged. */
+  fundingThrough: Date;
+  at: Date;
+}
+
+export interface PerpRepositories {
+  loadOpenPositions(marketId: string): Promise<Position[]>;
+  loadMarket(marketId: string): Promise<Market | null>;
+  loadDepthSamples(marketId: string, since: Date): Promise<DepthSample[]>;
+  loadDriftSince(marketId: string): Promise<Date | null>;
+  insuranceBalance(): Promise<bigint>;
+  applyTick(t: TickEffects): Promise<void>;
+}
+
+interface PositionRow {
+  id: string; account_id: string; market_id: string; side: Side;
+  collateral: string; notional: string; entry_price: string;
+  funding_owed: string; opened_at: string;
+}
+
+export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
+  return {
+    async loadOpenPositions(marketId) {
+      const { data, error } = await client
+        .from("perp_positions")
+        .select("id, account_id, market_id, side, collateral, notional, entry_price, funding_owed, opened_at")
+        .eq("market_id", marketId)
+        .is("closed_at", null);
+      if (error) throw new Error(`loadOpenPositions(${marketId}): ${error.message}`);
+      return (data ?? []).map((r: PositionRow) => ({
+        id: r.id,
+        accountId: r.account_id,
+        marketId: r.market_id,
+        side: r.side,
+        collateral: fromDbAmount(r.collateral),
+        notional: fromDbAmount(r.notional),
+        entryPrice: fromDbAmount(r.entry_price),
+        fundingOwed: fromDbAmount(r.funding_owed),
+        openedAt: new Date(r.opened_at),
+      }));
+    },
+
+    async loadMarket(marketId) {
+      const { data, error } = await client
+        .from("perp_markets")
+        .select("id, max_leverage, params, last_funding_at")
+        .eq("id", marketId)
+        .maybeSingle();
+      if (error) throw new Error(`loadMarket(${marketId}): ${error.message}`);
+      if (!data) return null;
+      return {
+        id: data.id as string,
+        params: reviveParams(data.params as Record<string, string | number>),
+        currentMaxLeverage: data.max_leverage === null ? null : BigInt(data.max_leverage as number),
+        lastFundingAt: new Date(data.last_funding_at as string),
+      };
+    },
+
+    async loadDepthSamples(marketId, since) {
+      const { data, error } = await client
+        .from("perp_depth_samples")
+        .select("depth_usd, at")
+        .eq("market_id", marketId)
+        .gte("at", since.toISOString())
+        .order("at", { ascending: false });
+      if (error) throw new Error(`loadDepthSamples(${marketId}): ${error.message}`);
+      return (data ?? []).map((r: { depth_usd: string; at: string }) => ({
+        depthUsd: fromDbAmount(r.depth_usd),
+        at: new Date(r.at),
+      }));
+    },
+
+    async loadDriftSince(marketId) {
+      const { data, error } = await client
+        .from("perp_markets").select("drift_since").eq("id", marketId).maybeSingle();
+      if (error) throw new Error(`loadDriftSince(${marketId}): ${error.message}`);
+      const raw = data?.drift_since as string | null | undefined;
+      return raw ? new Date(raw) : null;
+    },
+
+    async insuranceBalance() {
+      const { data, error } = await client
+        .from("perp_insurance_fund").select("balance").eq("id", 1).single();
+      if (error) throw new Error(`insuranceBalance: ${error.message}`);
+      return fromDbAmount(data.balance as string);
+    },
+
+    async applyTick(t) {
+      // One RPC, one transaction. Applying funding, closes and the insurance
+      // delta as separate round trips would leave the book inconsistent if the
+      // process died between them — and at 20x, "briefly inconsistent" means
+      // liquidating against numbers that are already wrong.
+      const { error } = await client.rpc("apply_perp_tick", {
+        p_market_id: t.marketId,
+        p_at: t.at.toISOString(),
+        p_funding: Array.from(t.fundingByPosition, ([positionId, amount]) => ({
+          position_id: positionId, amount: toDbAmount(amount),
+        })),
+        p_insurance_delta: toDbAmount(t.insuranceDelta),
+        p_revenue_delta: toDbAmount(t.revenueDelta),
+        p_net_exposure: toDbAmount(t.netExposure),
+        p_drift_since: t.driftSince ? t.driftSince.toISOString() : null,
+        p_funding_through: t.fundingThrough.toISOString(),
+        p_closes: t.closes.map((c) => ({
+          position_id: c.positionId, reason: c.reason,
+          fraction_bps: toDbAmount(c.fractionBps),
+          close_price: toDbAmount(c.closePrice),
+          realised_pnl: toDbAmount(c.realisedPnl),
+          performance_fee: toDbAmount(c.performanceFee),
+          penalty: toDbAmount(c.penalty),
+        })),
+      });
+      if (error) throw new Error(`applyTick(${t.marketId}): ${error.message}`);
+    },
+  };
+}
+
+function reviveParams(raw: Record<string, string | number>): MarketParams {
+  const big = (k: string): bigint => {
+    const v = raw[k];
+    if (v === undefined) throw new Error(`market params missing "${k}"`);
+    return BigInt(v);
+  };
+  return {
+    mmBps: big("mmBps"),
+    borrowRateBpsPerHour: big("borrowRateBpsPerHour"),
+    maxSkewBps: big("maxSkewBps"),
+    skewSlope: big("skewSlope"),
+    skewEscalationFactor: big("skewEscalationFactor"),
+    liquidationPenaltyBps: big("liquidationPenaltyBps"),
+    performanceFeeBps: big("performanceFeeBps"),
+    partialCloseTargetMultiple: big("partialCloseTargetMultiple"),
+    warningMultiple: big("warningMultiple"),
+    impactBps: big("impactBps"),
+    depthHaircutBps: big("depthHaircutBps"),
+    confidenceBreakerBps: big("confidenceBreakerBps"),
+    netShortAllowanceBps: big("netShortAllowanceBps"),
+    driftGraceMs: Number(raw["driftGraceMs"]),
+  };
+}

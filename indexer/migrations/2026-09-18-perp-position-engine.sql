@@ -1,0 +1,220 @@
+-- Position engine tables for the perp venue.
+--
+-- RLS POSTURE — READ THIS BEFORE ADDING A TABLE HERE.
+--
+-- Postgres does not refuse an RLS-filtered read; it returns ZERO ROWS. A table
+-- with RLS enabled and no SELECT policy is not "forbidden" to the anon key the
+-- frontend uses — it is silently, permanently EMPTY, and every diagnostic run
+-- against it honestly reports "0 rows". That already cost this repo real
+-- debugging time once; see 2026-09-02-lock-and-staking-read-grants.sql.
+--
+-- These tables hold user positions and collateral, so the posture here is the
+-- OPPOSITE of the mirror tables in that migration: RLS ON, no anon grants, no
+-- SELECT policy, service-role only. The frontend must NEVER read these with the
+-- anon key — it reads through an API route that holds the service-role key and
+-- filters by the authenticated account. If a frontend query against these
+-- tables ever returns an empty array, that is this policy working, not a bug.
+--
+-- AMOUNTS are numeric(78,0), holding integer wei at the engine's fixed scales:
+-- USD amounts at 6dp, prices at 8dp. They are never float, and they arrive from
+-- the engine as strings so that JS bigint precision survives the round trip.
+
+-- ---------------------------------------------------------------------------
+-- Accounts and markets
+-- ---------------------------------------------------------------------------
+create table if not exists public.perp_accounts (
+  id            uuid primary key default gen_random_uuid(),
+  wallet        text        not null unique,
+  chain         text        not null,
+  kyc_tier      int         not null default 0,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists public.perp_markets (
+  id                 text        primary key,      -- 'SOL', 'ETH', 'BTC'
+  pyth_feed_id       text        not null,
+  max_leverage       int,                          -- null = not listed
+  params             jsonb       not null,
+  halted             boolean     not null default false,
+  drift_since        timestamptz,
+  -- Funding is charged hourly, but a tick fires several times a SECOND. This
+  -- marker is what stops the same hour being charged on every tick.
+  last_funding_at    timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+
+create table if not exists public.perp_depth_samples (
+  id          bigserial   primary key,
+  market_id   text        not null references public.perp_markets(id),
+  depth_usd   numeric(78,0) not null,
+  at          timestamptz not null default now()
+);
+
+create index if not exists perp_depth_samples_market_at
+  on public.perp_depth_samples (market_id, at desc);
+
+-- ---------------------------------------------------------------------------
+-- Positions
+-- ---------------------------------------------------------------------------
+create table if not exists public.perp_positions (
+  id            uuid          primary key default gen_random_uuid(),
+  account_id    uuid          not null references public.perp_accounts(id),
+  market_id     text          not null references public.perp_markets(id),
+  side          text          not null check (side in ('long', 'short')),
+  collateral    numeric(78,0) not null,
+  notional      numeric(78,0) not null,
+  entry_price   numeric(78,0) not null,
+  funding_owed  numeric(78,0) not null default 0,
+  opened_at     timestamptz   not null default now(),
+  closed_at     timestamptz,
+  close_reason  text          check (close_reason in ('trader','liquidation','force_close','adl'))
+);
+
+-- The engine's hottest query: every open position in one market.
+create index if not exists perp_positions_open_by_market
+  on public.perp_positions (market_id) where closed_at is null;
+
+create index if not exists perp_positions_by_account
+  on public.perp_positions (account_id, opened_at desc);
+
+-- ---------------------------------------------------------------------------
+-- Ledgers
+-- ---------------------------------------------------------------------------
+create table if not exists public.perp_funding_accruals (
+  id           bigserial     primary key,
+  position_id  uuid          not null references public.perp_positions(id),
+  amount       numeric(78,0) not null,   -- signed; positive means the trader owes
+  at           timestamptz   not null default now()
+);
+
+create index if not exists perp_funding_accruals_position
+  on public.perp_funding_accruals (position_id, at desc);
+
+create table if not exists public.perp_closes (
+  id               bigserial     primary key,
+  position_id      uuid          not null references public.perp_positions(id),
+  reason           text          not null,
+  fraction_bps     numeric(78,0) not null,
+  close_price      numeric(78,0) not null,
+  realised_pnl     numeric(78,0) not null,
+  performance_fee  numeric(78,0) not null,
+  penalty          numeric(78,0) not null,
+  at               timestamptz   not null default now()
+);
+
+-- Single-row running balance. The insurance fund is accounted SEPARATELY from
+-- fund equity and is NOT distributable — it is not part of the 50/50 split.
+create table if not exists public.perp_insurance_fund (
+  id          int           primary key default 1,
+  balance     numeric(78,0) not null default 0,
+  updated_at  timestamptz   not null default now(),
+  constraint perp_insurance_fund_singleton check (id = 1)
+);
+
+insert into public.perp_insurance_fund (id, balance)
+  values (1, 0) on conflict (id) do nothing;
+
+-- What the execution layer (Spec 2) consumes. This engine publishes; it does
+-- not hedge.
+create table if not exists public.perp_net_exposure (
+  market_id   text          primary key references public.perp_markets(id),
+  net_usd     numeric(78,0) not null,
+  updated_at  timestamptz   not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- RLS: on everywhere, granted to nobody. Service role bypasses RLS regardless.
+-- ---------------------------------------------------------------------------
+alter table public.perp_accounts         enable row level security;
+alter table public.perp_markets          enable row level security;
+alter table public.perp_depth_samples    enable row level security;
+alter table public.perp_positions        enable row level security;
+alter table public.perp_funding_accruals enable row level security;
+alter table public.perp_closes           enable row level security;
+alter table public.perp_insurance_fund   enable row level security;
+alter table public.perp_net_exposure     enable row level security;
+
+revoke all on public.perp_accounts, public.perp_markets, public.perp_depth_samples,
+               public.perp_positions, public.perp_funding_accruals, public.perp_closes,
+               public.perp_insurance_fund, public.perp_net_exposure
+  from anon, authenticated;
+
+-- Verification: anon must have no privilege of any kind on these tables.
+-- Expect zero rows.
+select table_name, privilege_type
+  from information_schema.role_table_grants
+ where grantee = 'anon'
+   and table_schema = 'public'
+   and table_name like 'perp\_%';
+
+-- ---------------------------------------------------------------------------
+-- One tick, one transaction.
+--
+-- Funding, closes and the insurance delta must land together or not at all. At
+-- 20x, a book that is "briefly inconsistent" is a book being liquidated against
+-- numbers that are already wrong.
+-- ---------------------------------------------------------------------------
+create or replace function public.apply_perp_tick(
+  p_market_id       text,
+  p_at              timestamptz,
+  p_funding         jsonb,
+  p_insurance_delta numeric,
+  p_revenue_delta   numeric,
+  p_net_exposure    numeric,
+  p_drift_since     timestamptz,
+  p_funding_through timestamptz,
+  p_closes          jsonb
+) returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  rec jsonb;
+begin
+  for rec in select * from jsonb_array_elements(p_funding) loop
+    update public.perp_positions
+       set funding_owed = funding_owed + (rec->>'amount')::numeric
+     where id = (rec->>'position_id')::uuid;
+
+    insert into public.perp_funding_accruals (position_id, amount, at)
+      values ((rec->>'position_id')::uuid, (rec->>'amount')::numeric, p_at);
+  end loop;
+
+  for rec in select * from jsonb_array_elements(p_closes) loop
+    insert into public.perp_closes
+      (position_id, reason, fraction_bps, close_price, realised_pnl, performance_fee, penalty, at)
+    values
+      ((rec->>'position_id')::uuid, rec->>'reason', (rec->>'fraction_bps')::numeric,
+       (rec->>'close_price')::numeric, (rec->>'realised_pnl')::numeric,
+       (rec->>'performance_fee')::numeric, (rec->>'penalty')::numeric, p_at);
+
+    if (rec->>'fraction_bps')::numeric >= 10000 then
+      update public.perp_positions
+         set closed_at = p_at, close_reason = rec->>'reason'
+       where id = (rec->>'position_id')::uuid;
+    else
+      update public.perp_positions
+         set notional = notional - (notional * (rec->>'fraction_bps')::numeric / 10000)
+       where id = (rec->>'position_id')::uuid;
+    end if;
+  end loop;
+
+  update public.perp_insurance_fund
+     set balance = balance + p_insurance_delta, updated_at = p_at
+   where id = 1;
+
+  insert into public.perp_net_exposure (market_id, net_usd, updated_at)
+       values (p_market_id, p_net_exposure, p_at)
+  on conflict (market_id)
+    do update set net_usd = excluded.net_usd, updated_at = excluded.updated_at;
+
+  update public.perp_markets
+     set drift_since     = p_drift_since,
+         last_funding_at = p_funding_through,
+         updated_at      = p_at
+   where id = p_market_id;
+end;
+$$;
+
+revoke all on function public.apply_perp_tick from anon, authenticated;
