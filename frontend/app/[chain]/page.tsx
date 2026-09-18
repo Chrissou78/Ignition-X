@@ -114,7 +114,8 @@ export default function ChainListingPage() {
     return map;
   }, [launches]);
 
-  const { platformPoolTvlUsd, platformStakingTvlUsd } = useTvlStats(chainConfig, launches, wethUsdPrice, tokenUsdPriceByAddress);
+  const { platformPoolTvlUsd, platformStakingTvlUsd, platformPoolWeth, platformPoolWethUsd, platformPoolTokenUsd } =
+    useTvlStats(chainConfig, launches, wethUsdPrice, tokenUsdPriceByAddress);
 
   const filtered = useMemo(() => {
     let list: EnrichedLaunch[] = launches;
@@ -537,6 +538,10 @@ export default function ChainListingPage() {
         totalMcUsd={platformStats.totalMcUsd}
         poolTvlUsd={platformPoolTvlUsd}
         stakingTvlUsd={platformStakingTvlUsd}
+        poolWeth={platformPoolWeth}
+        poolWethUsd={platformPoolWethUsd}
+        poolTokenUsd={platformPoolTokenUsd}
+        nativeLabel={chainConfig.nativeCurrencyLabel}
       />
     </PageChrome>
   );

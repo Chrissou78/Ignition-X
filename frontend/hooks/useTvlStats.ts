@@ -11,6 +11,14 @@ export interface TvlSource {
 }
 
 export interface TokenTvlInfo {
+  /** WETH sitting in this token's pool, human units. The ETH side of the LP. */
+  wethInPool: number | null;
+  /** Project tokens sitting in the same pool, human units. */
+  tokenInPool: number | null;
+  /** Each side priced, so the split behind poolTvlUsd is visible rather than
+   *  collapsed into one number. */
+  wethSideUsd: number | null;
+  tokenSideUsd: number | null;
   // WETH-side + project-token-side of whatever's actually sitting in this
   // token's own pool right now — every launch seeds an initial LP position
   // there permanently, and anyone can add more via the Pool page, so the
@@ -86,6 +94,13 @@ export function useTvlStats(
     const byAddress = new Map<string, TokenTvlInfo>();
     let platformPoolTvlUsd = 0;
     let platformStakingTvlUsd = 0;
+    // Totalled across launches. The WETH side sums as an AMOUNT because every
+    // pool's ETH side is the same asset; the project-token side is only summed
+    // in USD, because adding a count of MSIMP to a count of ToePix produces a
+    // number that means nothing.
+    let platformPoolWeth = 0;
+    let platformPoolWethUsd = 0;
+    let platformPoolTokenUsd = 0;
     let anyPoolKnown = false;
     let anyStakingKnown = false;
 
@@ -94,13 +109,31 @@ export function useTvlStats(
       const tokenUsdPrice = tokenUsdPriceByAddress.get(key);
 
       let poolTvlUsd: number | null = null;
+      let wethInPool: number | null = null;
+      let tokenInPool: number | null = null;
+      let wethSideUsd: number | null = null;
+      let tokenSideUsd: number | null = null;
       const wethResult = wethBalances?.[i];
       const tokenResult = tokenBalances?.[i];
-      if (wethResult?.status === "success" && tokenResult?.status === "success" && wethUsdPrice && tokenUsdPrice != null) {
-        const wethInPool = Number(formatUnits(wethResult.result as bigint, 18));
-        const tokenInPool = Number(formatUnits(tokenResult.result as bigint, 18));
-        poolTvlUsd = wethInPool * wethUsdPrice + tokenInPool * tokenUsdPrice;
+      // The AMOUNTS are recorded whenever the balance reads succeed, even if a
+      // price is missing — a pool's composition is a fact about the pool, and
+      // withholding it because Dexscreener has no quote for a young token is
+      // the kind of thing that made the APY disappear on exactly the launches
+      // people were asking about.
+      if (wethResult?.status === "success") {
+        wethInPool = Number(formatUnits(wethResult.result as bigint, 18));
+        platformPoolWeth += wethInPool;
+      }
+      if (tokenResult?.status === "success") {
+        tokenInPool = Number(formatUnits(tokenResult.result as bigint, 18));
+      }
+      if (wethInPool !== null && tokenInPool !== null && wethUsdPrice && tokenUsdPrice != null) {
+        wethSideUsd = wethInPool * wethUsdPrice;
+        tokenSideUsd = tokenInPool * tokenUsdPrice;
+        poolTvlUsd = wethSideUsd + tokenSideUsd;
         platformPoolTvlUsd += poolTvlUsd;
+        platformPoolWethUsd += wethSideUsd;
+        platformPoolTokenUsd += tokenSideUsd;
         anyPoolKnown = true;
       }
 
@@ -116,13 +149,19 @@ export function useTvlStats(
         }
       }
 
-      byAddress.set(key, { poolTvlUsd, stakingTvlUsd });
+      byAddress.set(key, { poolTvlUsd, stakingTvlUsd, wethInPool, tokenInPool, wethSideUsd, tokenSideUsd });
     });
 
     return {
       byAddress,
       platformPoolTvlUsd: anyPoolKnown ? platformPoolTvlUsd : null,
       platformStakingTvlUsd: anyStakingKnown ? platformStakingTvlUsd : null,
+      /** Total WETH across every launch's pool, as an amount. Not gated on
+       *  anyPoolKnown: it needs no price at all, so it can be shown while the
+       *  USD figures are still resolving. */
+      platformPoolWeth: wethBalances ? platformPoolWeth : null,
+      platformPoolWethUsd: anyPoolKnown ? platformPoolWethUsd : null,
+      platformPoolTokenUsd: anyPoolKnown ? platformPoolTokenUsd : null,
     };
   }, [items, wethBalances, tokenBalances, totalStakedResults, stakingIndexes, wethUsdPrice, tokenUsdPriceByAddress]);
 }

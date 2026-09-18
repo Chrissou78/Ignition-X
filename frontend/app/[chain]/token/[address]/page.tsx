@@ -299,6 +299,10 @@ export default function TokenDetailPage() {
                 <TokenTvlStats
                   stakingTvlUsd={tokenTvl?.stakingTvlUsd ?? null}
                   poolTvlUsd={tokenTvl?.poolTvlUsd ?? null}
+                  symbol={token.symbol}
+                  wethInPool={tokenTvl?.wethInPool ?? null}
+                  tokenInPool={tokenTvl?.tokenInPool ?? null}
+                  nativeLabel={chainConfig.nativeCurrencyLabel}
                 />
                 <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} />
                 {/* Fee claiming is permissionless under the current
