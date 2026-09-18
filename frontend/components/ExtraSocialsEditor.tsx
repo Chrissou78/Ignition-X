@@ -12,6 +12,7 @@
 // apart the first time either side gained a platform.
 import { SOCIAL_PLATFORMS, ExtraSocial, SocialPlatformId, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
 import { CUSTOM_SOCIAL_ICON_IDS, CustomSocialIcon, type CustomSocialIconId } from "@/components/icons/CustomSocialIcons";
+import { PlatformIcon } from "@/components/icons/PlatformIcons";
 
 export function ExtraSocialsEditor({
   rows, onChange, label = "More socials (optional)",
@@ -34,7 +35,15 @@ export function ExtraSocialsEditor({
             const isCustom = row.platform === CUSTOM_SOCIAL_PLATFORM;
             return (
               <div key={i} className="space-y-1.5 border border-line/60 rounded-lg p-2">
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-center">
+                  {/* A native <option> cannot hold an SVG, so the glyph sits
+                      beside the select instead — it previews exactly what the
+                      token page will show for this row. */}
+                  {!isCustom && (
+                    <span className="text-muted shrink-0 w-5 flex justify-center">
+                      <PlatformIcon platform={row.platform} size={16} />
+                    </span>
+                  )}
                   <select
                     className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
                     value={row.platform}

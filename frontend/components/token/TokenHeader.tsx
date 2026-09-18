@@ -10,6 +10,7 @@ import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
 import { XIcon, TelegramIcon, DiscordIcon, MetaMaskIcon } from "@/components/icons/BrandIcons";
 import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
+import { PlatformIcon } from "@/components/icons/PlatformIcons";
 
 interface Metadata {
   description: string | null;
@@ -334,7 +335,14 @@ export function TokenHeader({
                 title={s.platform === "custom" ? s.label ?? "Link" : platformLabel(s.platform)}
                 className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
               >
-                {s.platform === "custom" ? <CustomSocialIcon id={s.icon ?? "link"} size={14} /> : <Link2 size={14} />}
+                {/* Every known platform had the same generic Link2 here, so a
+                    TikTok, an Instagram and a Reddit link were three identical
+                    chain-link glyphs — decoration rather than information. */}
+                {s.platform === "custom" ? (
+                  <CustomSocialIcon id={s.icon ?? "link"} size={14} />
+                ) : (
+                  <PlatformIcon platform={s.platform} size={14} />
+                )}
               </a>
             ))}
         </div>
