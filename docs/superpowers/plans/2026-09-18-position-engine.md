@@ -3706,7 +3706,7 @@ Create `engine/src/core/open.ts`:
 // Existing positions keep the leverage they opened at — retroactively
 // tightening margin on an open position liquidates a trader for something they
 // did not do.
-import { BPS, mulDiv } from "./money.js";
+import { BPS, mulDivUp } from "./money.js";
 import { canOpenShort } from "./book.js";
 import { maxPositionNotional, type Market } from "./market.js";
 import type { BookState, Side } from "./types.js";
@@ -3753,7 +3753,12 @@ export function validateOpen(
     return { ok: false, reason: "collateral_too_small" };
   }
 
-  const leverageBps = mulDiv(req.notional, BPS, req.collateral);
+  // Rounded UP, deliberately. Truncating the measured ratio would let a
+  // position a hair over the tier through — 10,000 USD on 499,999,999 units of
+  // collateral is 20.000000008x, which floors to exactly 200_000n and passes a
+  // 20x limit. A gate on platform risk should err toward rejection, the same
+  // way every charge in this engine rounds against the trader.
+  const leverageBps = mulDivUp(req.notional, BPS, req.collateral);
   if (leverageBps > market.currentMaxLeverage * BPS) {
     return { ok: false, reason: "leverage_too_high" };
   }
