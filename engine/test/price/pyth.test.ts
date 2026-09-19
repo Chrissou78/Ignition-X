@@ -22,6 +22,15 @@ describe("normalisePythPrice", () => {
   it("rejects a positive exponent, which no supported feed uses", () => {
     expect(() => normalisePythPrice("145", 2)).toThrow(/exponent/i);
   });
+
+  it("defaults to rounding down, truncating a feed finer than 8dp that doesn't divide evenly", () => {
+    // 123456789 * 1e-9 = 0.123456789, which at 8dp truncates to 0.12345678.
+    expect(normalisePythPrice("123456789", -9)).toBe(12_345_678n);
+  });
+
+  it("rounds the same mantissa up when asked, for the confidence band", () => {
+    expect(normalisePythPrice("123456789", -9, "up")).toBe(12_345_679n);
+  });
 });
 
 describe("confidenceBps", () => {

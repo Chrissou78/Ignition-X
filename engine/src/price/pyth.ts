@@ -7,7 +7,7 @@
 // the threshold the market halts new positions and liquidations PAUSE rather
 // than firing on a bad print.
 import { HermesClient } from "@pythnetwork/hermes-client";
-import { BPS, PRICE, mulDiv } from "../core/money.js";
+import { BPS, PRICE, mulDiv, mulDivUp } from "../core/money.js";
 
 export interface PriceUpdate {
   marketId: string;
@@ -18,12 +18,25 @@ export interface PriceUpdate {
   publishedAt: Date;
 }
 
-/** Pyth publishes an integer mantissa plus a negative exponent. Rescale to 8dp. */
-export function normalisePythPrice(price: string, expo: number): bigint {
+/**
+ * Pyth publishes an integer mantissa plus a negative exponent. Rescale to 8dp.
+ *
+ * `round` exists for the confidence band. A feed finer than 8dp truncates, and
+ * truncating a confidence band DOWN reports less uncertainty than Pyth actually
+ * published — a breaker that trips slightly later than it should. The band
+ * rounds up so the error, when there is one, is on the side of halting.
+ */
+export function normalisePythPrice(
+  price: string,
+  expo: number,
+  round: "down" | "up" = "down",
+): bigint {
   if (expo > 0) throw new Error(`normalisePythPrice: unsupported positive exponent ${expo}`);
   const mantissa = BigInt(price);
   const feedScale = 10n ** BigInt(-expo);
-  return mulDiv(mantissa, PRICE, feedScale);
+  return round === "up"
+    ? mulDivUp(mantissa, PRICE, feedScale)
+    : mulDiv(mantissa, PRICE, feedScale);
 }
 
 export function confidenceBps(u: PriceUpdate): bigint {
@@ -66,16 +79,34 @@ export async function subscribe(
   });
 
   stream.onmessage = (event: MessageEvent) => {
-    const payload = JSON.parse(event.data as string) as { parsed?: ParsedPriceEntry[] };
+    // A throw here propagates into the eventsource library's read loop and
+    // tears down the SSE connection (it rejects the in-flight fetch, which
+    // the library handles by reconnecting) — losing live updates on exactly
+    // the kind of feed whose confidence band is the liquidation circuit
+    // breaker. A malformed envelope must skip only this message, and one bad
+    // entry inside an otherwise-valid `parsed[]` must not discard its
+    // siblings, so the two are guarded separately.
+    let payload: { parsed?: ParsedPriceEntry[] };
+    try {
+      payload = JSON.parse(event.data as string) as { parsed?: ParsedPriceEntry[] };
+    } catch (err) {
+      console.error("pyth subscribe: malformed message envelope, skipping", err);
+      return;
+    }
+
     for (const entry of payload.parsed ?? []) {
-      const marketId = byFeed.get(entry.id.replace(/^0x/, "").toLowerCase());
-      if (!marketId) continue;
-      onUpdate({
-        marketId,
-        price: normalisePythPrice(entry.price.price, entry.price.expo),
-        confidence: normalisePythPrice(entry.price.conf, entry.price.expo),
-        publishedAt: new Date(entry.price.publish_time * 1_000),
-      });
+      try {
+        const marketId = byFeed.get(entry.id.replace(/^0x/, "").toLowerCase());
+        if (!marketId) continue;
+        onUpdate({
+          marketId,
+          price: normalisePythPrice(entry.price.price, entry.price.expo),
+          confidence: normalisePythPrice(entry.price.conf, entry.price.expo, "up"),
+          publishedAt: new Date(entry.price.publish_time * 1_000),
+        });
+      } catch (err) {
+        console.error("pyth subscribe: malformed price entry, skipping", entry, err);
+      }
     }
   };
 
