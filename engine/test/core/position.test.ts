@@ -62,9 +62,20 @@ describe("equity", () => {
 });
 
 describe("maintenanceMargin", () => {
-  it("is a fraction of CURRENT notional, and rounds up", () => {
+  it("is a fraction of CURRENT notional", () => {
     // 1.25% of 11,000 = 137.5
     expect(maintenanceMargin(longPos(), 110n * PRICE, MM_BPS)).toBe(137_500_000n);
+  });
+
+  it("rounds UP on a notional that does not divide evenly by the rate", () => {
+    // The case above cannot detect the rounding direction at all: 1.25% of
+    // 11,000 is 137.5 exactly at 6dp, so truncating and rounding up agree.
+    // One wei more of notional makes them differ. Up is the required direction
+    // — maintenance margin is a requirement placed ON the trader, so a wei of
+    // slack is a wei of margin the venue is not actually holding.
+    const p = longPos({ notional: 10_000n * USD + 1n });
+    // 1.25% of 10,000.000001 = 125.00000001250, which truncates to 125.000000.
+    expect(maintenanceMargin(p, 100n * PRICE, MM_BPS)).toBe(125_000_001n);
   });
 });
 
