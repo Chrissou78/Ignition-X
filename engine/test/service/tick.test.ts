@@ -74,6 +74,17 @@ describe("runTick", () => {
     expect(r.effects?.fundingThrough).toEqual(new Date("2026-09-18T11:30:00Z"));
   });
 
+  it("carries the marker it read, so the write can be guarded against a second process", async () => {
+    // fundingThrough alone tells apply_perp_tick where to move the marker but
+    // not what it was allowed to move it FROM. Without the read value there is
+    // nothing to condition the update on, and two processes that both read
+    // 10:30 both advance it to 11:30 and both charge the hour.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2", side: "short" })]);
+    const r = await runTick(update(100n * PRICE), repos, NOW);
+    expect(r.effects?.fundingFrom).toEqual(LAST_FUNDING);
+    expect(r.effects?.fundingThrough).toEqual(new Date("2026-09-18T11:30:00Z"));
+  });
+
   it("accrues nothing on a tick inside the same hour, and leaves the marker alone", async () => {
     // This is the one that matters: ticks fire several times a SECOND, and
     // re-charging the hour on each would be confiscatory within minutes.
@@ -206,5 +217,58 @@ describe("runTick", () => {
     );
     // Explicitly NOT the gross-PnL settlement, which is richer by the fee.
     expect(survivor.collateral).not.toBe(500n * USD + close.realisedPnl - close.penalty);
+  });
+});
+
+describe("runTick shortfall waterfall", () => {
+  // A close below the bankruptcy price leaves a hole: the loser's loss exceeds
+  // the collateral they posted, and under internalisation the winner on the
+  // other side is paid out of something. The first leg of the waterfall is the
+  // insurance fund, and it is the leg that needs nothing external.
+  //
+  // Fixture: a 20x long at entry 100 marked at 94, one hour of funding. The
+  // book is 100% long, so the skew has no light side and lands on the insurance
+  // fund; equity goes to −147.95 USD, all of it shortfall.
+  const gappedLong = () => pos({ id: "1" });
+
+  it("draws the shortfall from the insurance fund, debiting it", async () => {
+    const { repos } = fakeRepos([gappedLong()], 100n * USD);
+    const r = await runTick(update(94n * PRICE), repos, NOW);
+
+    const close = r.effects!.closes.find((c) => c.positionId === "1")!;
+    expect(close.fractionBps).toBe(10_000n);
+    expect(close.shortfallUncovered).toBe(47_950_000n); // 147.95 short, 100 covered
+
+    // 47.00 unmatched skew + 23.50 penalty share − 100.00 drawn on the fund.
+    // NEGATIVE: before this, nothing in the engine could debit the fund at all,
+    // so every hole was booked as income and the fund only ever grew.
+    expect(r.effects!.insuranceDelta).toBe(-29_500_000n);
+  });
+
+  it("records nothing when the close lands above the bankruptcy price", async () => {
+    const { repos } = fakeRepos([gappedLong()], 100n * USD);
+    const r = await runTick(update(96n * PRICE), repos, NOW);
+
+    const close = r.effects!.closes.find((c) => c.positionId === "1")!;
+    expect(close.fractionBps).toBe(10_000n); // a full liquidation, but a clean one
+    expect(close.shortfallUncovered).toBe(0n);
+    expect(r.effects!.insuranceDelta).toBeGreaterThan(0n);
+  });
+
+  it("drains the balance across several closes rather than letting each see the original", async () => {
+    // The balance is loaded once per tick. Two gapped positions each 147.95
+    // short against a 100 USD fund: the first takes all of it, the second must
+    // find it empty. Letting both read the stale figure would draw 200 from a
+    // fund holding 100 and report 47.95 uncovered when 147.95 actually is.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2" })], 100n * USD);
+    const r = await runTick(update(94n * PRICE), repos, NOW);
+
+    const first = r.effects!.closes.find((c) => c.positionId === "1")!;
+    const second = r.effects!.closes.find((c) => c.positionId === "2")!;
+    expect(first.shortfallUncovered).toBe(47_950_000n);
+    expect(second.shortfallUncovered).toBe(147_950_000n);
+
+    // 94.00 unmatched skew + 2 x 23.50 penalty share − 100.00, drawn once.
+    expect(r.effects!.insuranceDelta).toBe(41_000_000n);
   });
 });

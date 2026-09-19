@@ -8,12 +8,13 @@
 //   5. Publish net exposure for the execution layer.
 //
 // Everything here is orchestration. Every number comes from core/.
-import { BPS } from "../core/money.js";
+import { BPS, minBig } from "../core/money.js";
 import { buildBook, netExposure } from "../core/book.js";
 import { assessDrift, netShortAllowance, selectForceCloses } from "../core/drift.js";
 import { closePosition } from "../core/fees.js";
 import { accrueFunding } from "../core/funding.js";
 import { evaluateLadder, splitPenalty } from "../core/liquidation.js";
+import { shortfallAmount } from "../core/shortfall.js";
 import type { Position } from "../core/types.js";
 import type { ClosedPosition, PerpRepositories, TickEffects } from "../db/repositories.js";
 import { shouldHalt, type PriceUpdate } from "../price/pyth.js";
@@ -67,6 +68,13 @@ export async function runTick(
     : market.lastFundingAt;
 
   let insuranceDelta = funding.toInsuranceFund;
+  // The fund balance is read ONCE per tick, but several closes can draw on it.
+  // Each must see what the ones before it left, or a tick with two gapped
+  // positions withdraws the balance twice and reports the second hole as
+  // covered. Seeded from the loaded balance and NOT credited with this tick's
+  // own inflows: money arriving in the same tick is the conservative thing to
+  // leave out.
+  let insuranceRemaining = insurance > 0n ? insurance : 0n;
   const revenueBySource = {
     borrow: funding.totalBorrowRevenue,
     performanceFee: 0n,
@@ -99,10 +107,30 @@ export async function runTick(
     revenueBySource.penaltyShare += split.toRevenue;
     revenueBySource.performanceFee += outcome.performanceFee;
 
+    // The waterfall's first leg, on a full close only.
+    //
+    // `evaluateLadder` returns "full" for any equity at or below maintenance —
+    // INCLUDING equity below zero, which is a position closing past its own
+    // bankruptcy price. Under internalisation the counterparty's profit has no
+    // source in that case, and booking the penalty as income while saying
+    // nothing about the hole is how a fund that only ever grows hides an
+    // insolvency. The fund absorbs what it can; the rest is recorded on the
+    // close for the ADL leg, which a later spec executes.
+    let shortfallUncovered = 0n;
+    if (action.kind === "full") {
+      const shortfall = shortfallAmount(p, u.price);
+      if (shortfall > 0n) {
+        const covered = minBig(shortfall, insuranceRemaining);
+        insuranceRemaining -= covered;
+        insuranceDelta -= covered;
+        shortfallUncovered = shortfall - covered;
+      }
+    }
+
     closes.push({
       positionId: p.id, reason, fractionBps: fraction, closePrice: u.price,
       realisedPnl: outcome.realisedPnl, performanceFee: outcome.performanceFee,
-      penalty: action.penalty,
+      penalty: action.penalty, shortfallUncovered,
     });
 
     if (action.kind === "partial") {
@@ -144,7 +172,7 @@ export async function runTick(
       closes.push({
         positionId: p.id, reason: "force_close", fractionBps: BPS, closePrice: u.price,
         realisedPnl: outcome.realisedPnl, performanceFee: outcome.performanceFee,
-        penalty: 0n,
+        penalty: 0n, shortfallUncovered: 0n,
       });
     }
   }
@@ -171,6 +199,9 @@ export async function runTick(
     closes,
     netExposure: netExposure(finalBook),
     driftSince: drift.kind === "within" ? null : drift.since,
+    // The marker as it was READ, so the write can refuse to land if another
+    // process has moved it in the meantime.
+    fundingFrom: market.lastFundingAt,
     fundingThrough,
     at: now,
   };

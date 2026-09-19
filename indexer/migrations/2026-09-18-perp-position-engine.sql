@@ -99,8 +99,21 @@ create table if not exists public.perp_closes (
   realised_pnl     numeric(78,0) not null,
   performance_fee  numeric(78,0) not null,
   penalty          numeric(78,0) not null,
+  -- The part of this close's shortfall the insurance fund could not absorb.
+  --
+  -- A close below the bankruptcy price leaves a hole: under internalisation the
+  -- counterparty's profit has no source. The fund covers what it can and the
+  -- REMAINDER IS RECORDED HERE, not dropped — ADL execution is deferred to a
+  -- later spec, and a hole that exists only as a smaller fund balance is one
+  -- nobody can find afterwards.
+  shortfall_uncovered numeric(78,0) not null default 0,
   at               timestamptz   not null default now()
 );
+
+-- The table above is created `if not exists`, so a re-run against a database
+-- that already has it would silently skip the column.
+alter table public.perp_closes
+  add column if not exists shortfall_uncovered numeric(78,0) not null default 0;
 
 -- Single-row running balance. The insurance fund is accounted SEPARATELY from
 -- fund equity and is NOT distributable — it is not part of the 50/50 split.
@@ -193,6 +206,15 @@ select grantee, table_name, privilege_type
 -- 20x, a book that is "briefly inconsistent" is a book being liquidated against
 -- numbers that are already wrong.
 -- ---------------------------------------------------------------------------
+-- `create or replace` matches on the full argument list, so adding
+-- p_expected_funding_from would leave the previous 9-argument version in place
+-- as a second overload rather than replacing it. Two overloads make both the
+-- unqualified `revoke all on function` below and PostgREST's RPC resolution
+-- ambiguous — and the old one is precisely the version without the guard.
+drop function if exists public.apply_perp_tick(
+  text, timestamptz, jsonb, numeric, jsonb, numeric, timestamptz, timestamptz, jsonb
+);
+
 create or replace function public.apply_perp_tick(
   p_market_id       text,
   p_at              timestamptz,
@@ -201,6 +223,7 @@ create or replace function public.apply_perp_tick(
   p_revenue         jsonb,
   p_net_exposure    numeric,
   p_drift_since     timestamptz,
+  p_expected_funding_from timestamptz,
   p_funding_through timestamptz,
   p_closes          jsonb
 ) returns void
@@ -210,6 +233,7 @@ set search_path = public
 as $$
 declare
   rec jsonb;
+  v_rows int;
 begin
   for rec in select * from jsonb_array_elements(p_funding) loop
     update public.perp_positions
@@ -222,11 +246,13 @@ begin
 
   for rec in select * from jsonb_array_elements(p_closes) loop
     insert into public.perp_closes
-      (position_id, reason, fraction_bps, close_price, realised_pnl, performance_fee, penalty, at)
+      (position_id, reason, fraction_bps, close_price, realised_pnl, performance_fee,
+       penalty, shortfall_uncovered, at)
     values
       ((rec->>'position_id')::uuid, rec->>'reason', (rec->>'fraction_bps')::numeric,
        (rec->>'close_price')::numeric, (rec->>'realised_pnl')::numeric,
-       (rec->>'performance_fee')::numeric, (rec->>'penalty')::numeric, p_at);
+       (rec->>'performance_fee')::numeric, (rec->>'penalty')::numeric,
+       coalesce((rec->>'shortfall_uncovered')::numeric, 0), p_at);
 
     if (rec->>'fraction_bps')::numeric >= 10000 then
       update public.perp_positions
@@ -265,11 +291,43 @@ begin
   on conflict (market_id)
     do update set net_usd = excluded.net_usd, updated_at = excluded.updated_at;
 
+  -- OPTIMISTIC CONCURRENCY on the funding marker.
+  --
+  -- Setting last_funding_at unconditionally makes this function safe only for
+  -- as long as exactly one process ever calls it. Two — a pm2 restart with
+  -- overlap, a blue/green deploy, someone running `npm start` locally against
+  -- prod — read the same marker, compute the same elapsed hours, and both
+  -- apply them. The engine's own comment calls re-charging the same hour
+  -- confiscatory, and the in-process guard that prevents it cannot see a
+  -- second process.
+  --
+  -- The guard is the marker itself: the update lands only if it still holds
+  -- the value the caller read. The loser of the race updates zero rows.
   update public.perp_markets
      set drift_since     = p_drift_since,
          last_funding_at = p_funding_through,
          updated_at      = p_at
-   where id = p_market_id;
+   where id = p_market_id
+     and last_funding_at = p_expected_funding_from;
+
+  get diagnostics v_rows = row_count;
+  if v_rows = 0 then
+    -- RAISE, not return. Everything above — the funding accruals, the closes,
+    -- the revenue rows, the insurance delta — was written by this same
+    -- transaction, and a tick whose marker moved under it must land NONE of
+    -- it. The exception propagates out of the function uncaught (there is
+    -- deliberately no begin/exception block wrapping this body: catching it
+    -- would open a subtransaction and roll back only the part inside it), so
+    -- the whole statement, and with it the transaction, aborts.
+    --
+    -- 40001 serialization_failure: the caller sees a retriable conflict rather
+    -- than a silent double-charge, and standard client retry logic recognises
+    -- the code.
+    raise exception
+      'apply_perp_tick(%): funding marker moved, expected % — tick discarded',
+      p_market_id, p_expected_funding_from
+      using errcode = '40001';
+  end if;
 end;
 $$;
 

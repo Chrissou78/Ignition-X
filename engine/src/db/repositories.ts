@@ -33,6 +33,15 @@ export interface ClosedPosition {
   realisedPnl: bigint;
   performanceFee: bigint;
   penalty: bigint;
+  /**
+   * The part of this close's shortfall the insurance fund could not absorb.
+   *
+   * Recorded rather than dropped because it is the hand-off point to ADL, which
+   * is deferred to a later spec. A hole that exists only as a smaller insurance
+   * balance is a hole nobody can find afterwards; this is the row that says how
+   * much value the book owes and which close created it.
+   */
+  shortfallUncovered: bigint;
 }
 
 /**
@@ -58,6 +67,18 @@ export interface TickEffects {
   closes: ClosedPosition[];
   netExposure: bigint;
   driftSince: Date | null;
+  /**
+   * The funding marker this tick READ, used as an optimistic-concurrency guard
+   * on the write.
+   *
+   * Two engine processes — a pm2 restart with overlap, a blue/green deploy,
+   * someone running `npm start` locally against prod — read the same marker,
+   * compute the same elapsed hours and both apply them. The in-process Set in
+   * main.ts serialises ticks within ONE process and cannot see a second. The
+   * update is conditioned on the marker still holding this value, so the loser
+   * of the race fails loudly instead of charging the hour twice.
+   */
+  fundingFrom: Date;
   /** Advances the market's funding marker by exactly the hours charged. */
   fundingThrough: Date;
   at: Date;
@@ -170,6 +191,7 @@ export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
           .map(([source, amount]) => ({ source, amount: toDbAmount(amount) })),
         p_net_exposure: toDbAmount(t.netExposure),
         p_drift_since: t.driftSince ? t.driftSince.toISOString() : null,
+        p_expected_funding_from: t.fundingFrom.toISOString(),
         p_funding_through: t.fundingThrough.toISOString(),
         p_closes: t.closes.map((c) => ({
           position_id: c.positionId, reason: c.reason,
@@ -178,6 +200,7 @@ export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
           realised_pnl: toDbAmount(c.realisedPnl),
           performance_fee: toDbAmount(c.performanceFee),
           penalty: toDbAmount(c.penalty),
+          shortfall_uncovered: toDbAmount(c.shortfallUncovered),
         })),
       });
       if (error) throw new Error(`applyTick(${t.marketId}): ${error.message}`);
