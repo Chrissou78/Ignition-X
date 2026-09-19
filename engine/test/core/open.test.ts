@@ -93,4 +93,98 @@ describe("validateOpen", () => {
     );
     expect(d).toEqual({ ok: false, reason: "market_not_listed" });
   });
+
+  // Pin adjacent pairs in the check order: each test violates exactly two checks,
+  // verifying the more fundamental one is returned.
+
+  it("halted beats collateral: halted market with dust → market_halted not collateral_too_small", () => {
+    const d = validateOpen(
+      req({ collateral: 1n * USD }), // dust, but halted takes precedence
+      market(), book(0n, 0n), DEPTH, true, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "market_halted" });
+  });
+
+  it("collateral beats leverage: dust collateral with high leverage → collateral_too_small not leverage_too_high", () => {
+    const d = validateOpen(
+      req({ collateral: 1n * USD, notional: 10_000n * USD }), // collateral below min
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "collateral_too_small" });
+  });
+
+  it("leverage beats size: high leverage with position at max → leverage_too_high not position_too_large", () => {
+    // 2_500_000n * USD notional on 200n collateral = 125,000x leverage (way over 20x)
+    const d = validateOpen(
+      req({ collateral: 200n * USD, notional: 2_500_000n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "leverage_too_high" });
+  });
+
+  it("size beats short-capacity: position over max with no long OI → position_too_large not short_capacity_exhausted", () => {
+    // This is a long, not a short, so short-capacity is not evaluated.
+    // But we test that size is checked before short-capacity by using a long
+    // with position that exceeds the max.
+    const d = validateOpen(
+      req({ collateral: 200_000n * USD, notional: 2_500_001n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "position_too_large" });
+  });
+
+  it("size beats short-capacity for shorts: position over max with insufficient long → position_too_large not short_capacity_exhausted", () => {
+    // With a short, short-capacity is normally checked. But if position size is
+    // over the limit, that should be caught first.
+    const d = validateOpen(
+      req({ side: "short", collateral: 200_000n * USD, notional: 2_500_001n * USD }),
+      market(), book(100_000n * USD, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "position_too_large" });
+  });
+
+  it("position size exactly at max is accepted", () => {
+    expect(validateOpen(
+      req({ collateral: 200_000n * USD, notional: 2_500_000n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    )).toEqual({ ok: true });
+  });
+
+  it("position size one unit over max is rejected", () => {
+    const d = validateOpen(
+      req({ collateral: 200_000n * USD, notional: 2_500_001n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "position_too_large" });
+  });
+
+  it("collateral exactly at min is accepted", () => {
+    expect(validateOpen(
+      req({ collateral: MIN_COLLATERAL, notional: 200n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    )).toEqual({ ok: true });
+  });
+
+  it("collateral one unit below min is rejected", () => {
+    const d = validateOpen(
+      req({ collateral: MIN_COLLATERAL - 1n, notional: 200n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "collateral_too_small" });
+  });
+
+  it("leverage rounding up: 499,999,999 collateral is 20.000000008x at 10,000 USD notional, should fail with 20x limit", () => {
+    // This will become the proof that mulDivUp is necessary. With mulDiv (truncate),
+    // leverageBps = mulDiv(10_000_000_000, 10_000, 499_999_999) = 200_000 (exactly 20x),
+    // which passes. With mulDivUp, it should round to 200_001, which fails.
+    const d = validateOpen(
+      req({ collateral: 499_999_999n, notional: 10_000n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    // Before fix: expect this to pass (mulDiv truncates)
+    // After fix: expect this to fail (mulDivUp rounds up)
+    // The test is written to expect the correct behavior (failure).
+    // We'll see the RED first, then fix.
+    expect(d).toEqual({ ok: false, reason: "leverage_too_high" });
+  });
 });
