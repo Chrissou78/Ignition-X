@@ -14,6 +14,18 @@ export interface Market {
   /** null means the market is not listed at all. */
   currentMaxLeverage: bigint | null;
   /**
+   * Set by the tick when Pyth's confidence band exceeds the breaker, cleared
+   * when it narrows again.
+   *
+   * A wide band halts new positions AND pauses liquidations. The pause is a
+   * decision the tick makes and discards within one call; the halt has to
+   * OUTLIVE the tick, because whatever serves an open request runs in a
+   * different process and has no other way to learn the band was wide. Without
+   * this field `validateOpen`'s `halted` argument has no supplier and the
+   * "halts new positions" half of the breaker does not exist.
+   */
+  halted: boolean;
+  /**
    * When funding was last accrued THROUGH. Funding is an hourly charge, but a
    * tick fires on every price push — several times a second. Without a marker
    * of its own the engine would re-accrue the same hour on every tick and turn

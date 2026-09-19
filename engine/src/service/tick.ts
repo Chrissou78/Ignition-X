@@ -45,9 +45,25 @@ export async function runTick(
   const market = await repos.loadMarket(u.marketId);
   if (!market) throw new Error(`runTick: unknown market ${u.marketId}`);
 
-  if (shouldHalt(u, market.params.confidenceBreakerBps)) {
-    // Nothing is read, nothing is written. Liquidating on a print Pyth itself
-    // is unsure about is how a wide spread becomes a wrongful liquidation.
+  const halt = shouldHalt(u, market.params.confidenceBreakerBps);
+  if (halt !== market.halted) {
+    // The halt is PERSISTED, not just returned. Pausing liquidations is a
+    // decision this function makes and forgets; refusing new positions happens
+    // somewhere else entirely, and validateOpen's `halted` argument has no
+    // other supplier. It is written as its own small update rather than routed
+    // through apply_perp_tick, because the halt path reads nothing and writes
+    // nothing else — sending an empty tick payload to flip one boolean would
+    // give that transaction a second, unrelated meaning.
+    //
+    // Only on a CHANGE. Ticks fire several times a second against a row every
+    // other query reads.
+    await repos.setHalted(u.marketId, halt);
+  }
+
+  if (halt) {
+    // Beyond the flag, nothing is read and nothing is written. Liquidating on a
+    // print Pyth itself is unsure about is how a wide spread becomes a wrongful
+    // liquidation.
     return { halted: true, effects: null, remaining: null };
   }
 

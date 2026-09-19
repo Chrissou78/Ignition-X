@@ -39,9 +39,17 @@ export function normalisePythPrice(
     : mulDiv(mantissa, PRICE, feedScale);
 }
 
+/**
+ * The band as a fraction of price, rounded UP.
+ *
+ * `mulDiv` here would undo the round-up normalisePythPrice performs: the band
+ * is widened on the way in precisely so the breaker errs toward halting, and
+ * truncating the ratio immediately afterwards gives back up to a full bps —
+ * 1% of the default 100 bps threshold, every print.
+ */
 export function confidenceBps(u: PriceUpdate): bigint {
   if (u.price <= 0n) return BPS;
-  return mulDiv(u.confidence, BPS, u.price);
+  return mulDivUp(u.confidence, BPS, u.price);
 }
 
 export function shouldHalt(u: PriceUpdate, breakerBps: bigint): boolean {
@@ -56,27 +64,33 @@ interface ParsedPriceEntry {
   price: { price: string; conf: string; expo: number; publish_time: number };
 }
 
-/**
- * Subscribe to a set of feeds. Returns an unsubscribe function.
- *
- * `feedIds` maps market id -> Pyth feed id, so the caller never has to know a
- * feed id and the engine never has to know a market symbol. Feed ids may or
- * may not carry a `0x` prefix; normalise on both sides of the lookup.
- */
-export async function subscribe(
-  feedIds: Map<string, string>,
-  onUpdate: (u: PriceUpdate) => void,
-): Promise<() => void> {
-  const client = new HermesClient(HERMES_URL);
-  const byFeed = new Map(
-    Array.from(feedIds, ([market, feed]) => [feed.replace(/^0x/, "").toLowerCase(), market]),
-  );
+/** The slice of EventSource this module drives. Structural, so it is fakeable. */
+export interface PriceStream {
+  onmessage: ((event: MessageEvent) => void) | null;
+  onerror: ((event: unknown) => void) | null;
+}
 
-  // `parsed: true` is required — without it Hermes only sends the binary
-  // update payload, and `payload.parsed` is always undefined.
-  const stream = await client.getPriceUpdatesStream(Array.from(feedIds.values()), {
-    parsed: true,
-  });
+/**
+ * Wire a stream up to a callback.
+ *
+ * Split out from `subscribe` so the handlers can be exercised without a live
+ * Hermes connection — `subscribe` itself is a constructor call and a network
+ * round trip, and untested handlers on a feed that gates liquidations is how
+ * the failure below went unnoticed in the first place.
+ */
+export function attachStreamHandlers(
+  stream: PriceStream,
+  byFeed: Map<string, string>,
+  onUpdate: (u: PriceUpdate) => void,
+): void {
+  // An unset onerror is a SILENT failure. The eventsource library reconnects on
+  // its own, so a dropped connection, a DNS failure or Hermes returning 5xx all
+  // present as simply no more price updates — indistinguishable from a quiet
+  // market, while the engine stops liquidating entirely. Logging is the
+  // minimum; it is the only thing that makes the outage visible at all.
+  stream.onerror = (event: unknown) => {
+    console.error("pyth subscribe: stream error, the library will reconnect", event);
+  };
 
   stream.onmessage = (event: MessageEvent) => {
     // A throw here propagates into the eventsource library's read loop and
@@ -109,6 +123,35 @@ export async function subscribe(
       }
     }
   };
+}
+
+/**
+ * Subscribe to a set of feeds. Returns an unsubscribe function.
+ *
+ * `feedIds` maps market id -> Pyth feed id, so the caller never has to know a
+ * feed id and the engine never has to know a market symbol. Feed ids may or
+ * may not carry a `0x` prefix; normalise on both sides of the lookup.
+ */
+export async function subscribe(
+  feedIds: Map<string, string>,
+  onUpdate: (u: PriceUpdate) => void,
+): Promise<() => void> {
+  const client = new HermesClient(HERMES_URL);
+  const byFeed = new Map(
+    Array.from(feedIds, ([market, feed]) => [feed.replace(/^0x/, "").toLowerCase(), market]),
+  );
+
+  // `parsed: true` is required — without it Hermes only sends the binary
+  // update payload, and `payload.parsed` is always undefined.
+  const stream = await client.getPriceUpdatesStream(Array.from(feedIds.values()), {
+    parsed: true,
+  });
+
+  // The cast is structural only: EventSource types both handlers against the
+  // `eventsource` package's own nominal ErrorEvent class, which reaches this
+  // project as a transitive dependency of hermes-client and is not something
+  // this module should import or inspect — it is logged, not read.
+  attachStreamHandlers(stream as unknown as PriceStream, byFeed, onUpdate);
 
   return () => stream.close();
 }

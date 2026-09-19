@@ -15,6 +15,7 @@ function market(over: Partial<Market> = {}): Market {
     id: "SOL",
     params: DEFAULT_MARKET_PARAMS,
     currentMaxLeverage: 20n,
+    halted: false,
     lastFundingAt: new Date("2026-09-18T11:00:00Z"),
     ...over,
   };

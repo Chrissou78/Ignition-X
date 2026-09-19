@@ -89,6 +89,8 @@ export interface PerpRepositories {
   loadMarket(marketId: string): Promise<Market | null>;
   loadDepthSamples(marketId: string, since: Date): Promise<DepthSample[]>;
   loadDriftSince(marketId: string): Promise<Date | null>;
+  /** Flip the market's halt flag. See Market.halted for why it is persisted. */
+  setHalted(marketId: string, halted: boolean): Promise<void>;
   insuranceBalance(): Promise<bigint>;
   applyTick(t: TickEffects): Promise<void>;
 }
@@ -124,7 +126,7 @@ export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
     async loadMarket(marketId) {
       const { data, error } = await client
         .from("perp_markets")
-        .select("id, max_leverage, params, last_funding_at")
+        .select("id, max_leverage, params, halted, last_funding_at")
         .eq("id", marketId)
         .maybeSingle();
       if (error) throw new Error(`loadMarket(${marketId}): ${error.message}`);
@@ -133,8 +135,22 @@ export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
         id: data.id as string,
         params: reviveParams(data.params as Record<string, string | number>),
         currentMaxLeverage: data.max_leverage === null ? null : BigInt(data.max_leverage as number),
+        halted: data.halted === true,
         lastFundingAt: new Date(data.last_funding_at as string),
       };
+    },
+
+    async setHalted(marketId, halted) {
+      // Deliberately NOT routed through apply_perp_tick. The halt path reads
+      // nothing and writes nothing else — no funding, no closes, no exposure —
+      // so pushing it through the tick RPC would mean passing that whole
+      // payload as empty just to flip one boolean, and giving the transaction a
+      // second meaning. One column, one statement.
+      const { error } = await client
+        .from("perp_markets")
+        .update({ halted, updated_at: new Date().toISOString() })
+        .eq("id", marketId);
+      if (error) throw new Error(`setHalted(${marketId}, ${halted}): ${error.message}`);
     },
 
     async loadDepthSamples(marketId, since) {
