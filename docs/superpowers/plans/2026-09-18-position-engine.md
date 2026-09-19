@@ -3447,7 +3447,18 @@ export async function runTick(
     }
   }
 
-  const remaining = survivors.filter((p) => !closes.some((c) => c.positionId === p.id));
+  // Only FULLY closed positions leave the book.
+  //
+  // A partial liquidation records a close for the portion it shed while the
+  // position itself survives with a reduced notional. Filtering on "appears in
+  // closes" would therefore drop it entirely, and the net exposure published
+  // below would omit every position deleveraged this tick — leaving the
+  // execution layer to under-hedge by exactly that amount, silently, at the
+  // precise moment the book is under stress.
+  const fullyClosed = new Set(
+    closes.filter((c) => c.fractionBps >= BPS).map((c) => c.positionId),
+  );
+  const remaining = survivors.filter((p) => !fullyClosed.has(p.id));
   const finalBook = buildBook(u.marketId, remaining, u.price);
 
   const effects: TickEffects = {
