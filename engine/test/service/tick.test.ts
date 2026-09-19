@@ -1,0 +1,128 @@
+import { describe, it, expect } from "vitest";
+import { USD, PRICE } from "../../src/core/money.js";
+import { DEFAULT_MARKET_PARAMS } from "../../src/core/config.js";
+import type { Position } from "../../src/core/types.js";
+import type { PerpRepositories, TickEffects } from "../../src/db/repositories.js";
+import { runTick } from "../../src/service/tick.js";
+
+const NOW = new Date("2026-09-18T12:00:00Z");
+
+// Collateral tracks notional at 20x. A fixed default would silently make a
+// large-notional position 2000x levered and liquidate it inside tests that are
+// meant to be about something else entirely.
+function pos(over: Partial<Position> & { id: string }): Position {
+  const notional = over.notional ?? 10_000n * USD;
+  return {
+    accountId: "a", marketId: "SOL", side: "long",
+    collateral: notional / 20n,
+    notional,
+    entryPrice: 100n * PRICE, fundingOwed: 0n,
+    openedAt: new Date("2026-09-18T11:00:00Z"),
+    ...over,
+  };
+}
+
+const LAST_FUNDING = new Date("2026-09-18T10:30:00Z");
+
+function fakeRepos(positions: Position[], insurance = 1_000_000n * USD, lastFundingAt = LAST_FUNDING) {
+  const applied: TickEffects[] = [];
+  const repos: PerpRepositories = {
+    loadOpenPositions: async () => positions,
+    loadMarket: async () => ({
+      id: "SOL", params: DEFAULT_MARKET_PARAMS, currentMaxLeverage: 20n, lastFundingAt,
+    }),
+    loadDepthSamples: async () => [],
+    loadDriftSince: async () => null,
+    insuranceBalance: async () => insurance,
+    applyTick: async (t) => { applied.push(t); },
+  };
+  return { repos, applied };
+}
+
+const update = (price: bigint, confidence = 0n) => ({
+  marketId: "SOL", price, confidence, publishedAt: NOW,
+});
+
+describe("runTick", () => {
+  it("halts without applying anything when the confidence band is too wide", async () => {
+    const { repos, applied } = fakeRepos([pos({ id: "1" })]);
+    const r = await runTick(update(100n * PRICE, 5n * PRICE), repos, NOW);
+    expect(r.halted).toBe(true);
+    expect(r.effects).toBeNull();
+    expect(applied).toHaveLength(0);
+  });
+
+  it("publishes net exposure for the execution layer to hedge", async () => {
+    const { repos, applied } = fakeRepos([
+      pos({ id: "1", notional: 1_000_000n * USD }),
+      pos({ id: "2", side: "short", notional: 700_000n * USD }),
+    ]);
+    const r = await runTick(update(100n * PRICE), repos, NOW);
+    expect(r.effects?.netExposure).toBe(300_000n * USD);
+    expect(applied).toHaveLength(1);
+  });
+
+  it("accrues whole elapsed hours and advances the funding marker by exactly that much", async () => {
+    // Marker at 10:30, now 12:00 — one whole hour, not one and a half.
+    // A BALANCED book, so the skew component is zero and this asserts the
+    // borrow charge alone rather than a sum of two rates.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2", side: "short" })]);
+    const r = await runTick(update(100n * PRICE), repos, NOW);
+    expect(r.effects?.fundingByPosition.get("1")).toBe(950_000n); // 1bp of 9,500 for 1h
+    expect(r.effects?.fundingThrough).toEqual(new Date("2026-09-18T11:30:00Z"));
+  });
+
+  it("accrues nothing on a tick inside the same hour, and leaves the marker alone", async () => {
+    // This is the one that matters: ticks fire several times a SECOND, and
+    // re-charging the hour on each would be confiscatory within minutes.
+    const lastFunding = new Date("2026-09-18T11:30:00Z");
+    const { repos } = fakeRepos(
+      [pos({ id: "1" }), pos({ id: "2", side: "short" })],
+      1_000_000n * USD,
+      lastFunding,
+    );
+    const r = await runTick(update(100n * PRICE), repos, NOW);
+    expect(r.effects?.fundingByPosition.get("1") ?? 0n).toBe(0n);
+    expect(r.effects?.fundingThrough).toEqual(lastFunding);
+  });
+
+  it("closes a position that has fallen through maintenance margin", async () => {
+    const { repos } = fakeRepos([pos({ id: "1" })]);
+    const r = await runTick(update(95n * PRICE), repos, NOW);
+    const close = r.effects?.closes.find((c) => c.positionId === "1");
+    expect(close?.reason).toBe("liquidation");
+    expect(close?.penalty).toBeGreaterThan(0n);
+  });
+
+  it("splits the liquidation penalty, sending half to the insurance fund", async () => {
+    const { repos } = fakeRepos([pos({ id: "1" })]);
+    const r = await runTick(update(95n * PRICE), repos, NOW);
+    expect(r.effects!.insuranceDelta).toBeGreaterThan(0n);
+    expect(r.effects!.revenueBySource.penaltyShare).toBeGreaterThan(0n);
+  });
+
+  it("books revenue against its source rather than as one opaque total", async () => {
+    // Borrow accrues on a quiet tick; the penalty share only appears when
+    // something is actually liquidated. Conflating them would make the fund's
+    // net-of-costs split uncomputable.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2", side: "short" })]);
+    const quiet = await runTick(update(100n * PRICE), repos, NOW);
+    expect(quiet.effects!.revenueBySource.borrow).toBeGreaterThan(0n);
+    expect(quiet.effects!.revenueBySource.penaltyShare).toBe(0n);
+    expect(quiet.effects!.revenueBySource.performanceFee).toBe(0n);
+  });
+
+  it("leaves a healthy book untouched but still publishes exposure", async () => {
+    const { repos } = fakeRepos([pos({ id: "1" })]);
+    const r = await runTick(update(100n * PRICE), repos, NOW);
+    expect(r.effects?.closes).toHaveLength(0);
+    expect(r.effects?.netExposure).toBe(10_000n * USD);
+  });
+
+  it("starts the drift timer when the book goes net short past the allowance", async () => {
+    // Insurance of 0 means the allowance is 0, so any net short is excess.
+    const { repos } = fakeRepos([pos({ id: "1", side: "short" })], 0n);
+    const r = await runTick(update(100n * PRICE), repos, NOW);
+    expect(r.effects?.driftSince).toEqual(NOW);
+  });
+});
