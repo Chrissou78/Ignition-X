@@ -3755,7 +3755,7 @@ export function validateOpen(
 
   // Rounded UP, deliberately. Truncating the measured ratio would let a
   // position a hair over the tier through — 10,000 USD on 499,999,999 units of
-  // collateral is 20.000000008x, which floors to exactly 200_000n and passes a
+  // collateral is ~20.00000004x, which floors to exactly 200_000n and passes a
   // 20x limit. A gate on platform risk should err toward rejection, the same
   // way every charge in this engine rounds against the trader.
   const leverageBps = mulDivUp(req.notional, BPS, req.collateral);
