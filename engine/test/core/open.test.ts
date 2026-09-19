@@ -80,6 +80,61 @@ describe("validateOpen", () => {
     expect(d).toEqual({ ok: false, reason: "short_capacity_exhausted" });
   });
 
+  // A non-positive notional slipped through every gate. The leverage check
+  // computes a NEGATIVE ratio, which is not `>` the limit; the size check is
+  // not `>` the max; and the short branch never runs for a long. The venue's
+  // only positivity check lived inside canOpenShort, covering one side of two.
+
+  it("refuses a negative notional, which passes every comparison-based limit", () => {
+    const d = validateOpen(
+      req({ notional: -1_000n * USD }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "notional_not_positive" });
+  });
+
+  it("refuses a zero notional, which is a position in nothing", () => {
+    const d = validateOpen(
+      req({ notional: 0n }), market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "notional_not_positive" });
+  });
+
+  it("refuses a negative notional on a short too, not only via short capacity", () => {
+    // The short side happened to survive because canOpenShort carries a
+    // `size > 0n`. It must be rejected for the right reason, and on a book
+    // with capacity to spare, so that check cannot be what catches it.
+    const d = validateOpen(
+      req({ side: "short", notional: -1_000n * USD }),
+      market(), book(50_000n * USD, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "notional_not_positive" });
+  });
+
+  it("refuses a zero notional on a short", () => {
+    const d = validateOpen(
+      req({ side: "short", notional: 0n }),
+      market(), book(50_000n * USD, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "notional_not_positive" });
+  });
+
+  it("accepts the smallest positive notional, so the boundary is at zero and not above it", () => {
+    expect(validateOpen(
+      req({ notional: 1n }), market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    )).toEqual({ ok: true });
+  });
+
+  it("collateral beats notional positivity: dust collateral with a zero notional", () => {
+    // Pins the new check's place in the order — it is a SIZE check, so it sits
+    // after the account-level ones and before leverage.
+    const d = validateOpen(
+      req({ collateral: 1n * USD, notional: 0n }),
+      market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
+    );
+    expect(d).toEqual({ ok: false, reason: "collateral_too_small" });
+  });
+
   it("refuses dust collateral, which cannot be liquidated economically", () => {
     const d = validateOpen(
       req({ collateral: 1n * USD, notional: 20n * USD }),
@@ -177,18 +232,14 @@ describe("validateOpen", () => {
     expect(d).toEqual({ ok: false, reason: "collateral_too_small" });
   });
 
-  it("leverage rounding up: 499,999,999 collateral is 20.000000008x at 10,000 USD notional, should fail with 20x limit", () => {
-    // This will become the proof that mulDivUp is necessary. With mulDiv (truncate),
-    // leverageBps = mulDiv(10_000_000_000, 10_000, 499_999_999) = 200_000 (exactly 20x),
-    // which passes. With mulDivUp, it should round to 200_001, which fails.
+  it("leverage rounding up: 499,999,999 collateral is ~20.00000004x at 10,000 USD notional, so the 20x limit refuses it", () => {
+    // The proof that mulDivUp is necessary. With mulDiv (truncating),
+    // leverageBps = mulDiv(10_000_000_000, 10_000, 499_999_999) = 200_000 —
+    // exactly 20x, and it passes. mulDivUp gives 200_001, which does not.
     const d = validateOpen(
       req({ collateral: 499_999_999n, notional: 10_000n * USD }),
       market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
     );
-    // Before fix: expect this to pass (mulDiv truncates)
-    // After fix: expect this to fail (mulDivUp rounds up)
-    // The test is written to expect the correct behavior (failure).
-    // We'll see the RED first, then fix.
     expect(d).toEqual({ ok: false, reason: "leverage_too_high" });
   });
 });

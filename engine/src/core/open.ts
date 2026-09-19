@@ -24,6 +24,7 @@ export interface OpenRequest {
 export type OpenRejection =
   | "market_not_listed"
   | "market_halted"
+  | "notional_not_positive"
   | "leverage_too_high"
   | "position_too_large"
   | "short_capacity_exhausted"
@@ -54,6 +55,16 @@ export function validateOpen(
     // Below this a liquidation costs more in gas and slippage than the
     // collateral is worth, so the position can never be closed economically.
     return { ok: false, reason: "collateral_too_small" };
+  }
+
+  // FIRST of the size checks, because every one that follows is a comparison
+  // that a non-positive notional wins by default. The leverage ratio comes out
+  // NEGATIVE and so is not `>` the limit; the size cap is not `>` the max; the
+  // short-capacity branch does not run for a long at all. The only positivity
+  // check the venue had was the `size > 0n` inside canOpenShort, which covers
+  // one side of two and reports the wrong reason when it does fire.
+  if (req.notional <= 0n) {
+    return { ok: false, reason: "notional_not_positive" };
   }
 
   // Rounded UP, deliberately. Truncating the measured ratio would let a
