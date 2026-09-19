@@ -303,12 +303,20 @@ begin
   --
   -- The guard is the marker itself: the update lands only if it still holds
   -- the value the caller read. The loser of the race updates zero rows.
+  --
+  -- Compared at MILLISECOND precision, which is not a nicety. timestamptz keeps
+  -- microseconds and a JS Date does not, so a marker written by `default now()`
+  -- comes back to the engine truncated and would never compare equal to the
+  -- stored value — the guard would reject every tick forever, starting with the
+  -- first one after a market is inserted, and there would be no path out of it.
+  -- The engine only ever writes whole milliseconds, so nothing is lost.
   update public.perp_markets
      set drift_since     = p_drift_since,
          last_funding_at = p_funding_through,
          updated_at      = p_at
    where id = p_market_id
-     and last_funding_at = p_expected_funding_from;
+     and date_trunc('milliseconds', last_funding_at)
+       = date_trunc('milliseconds', p_expected_funding_from);
 
   get diagnostics v_rows = row_count;
   if v_rows = 0 then
