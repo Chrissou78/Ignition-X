@@ -3035,7 +3035,7 @@ Create `engine/src/price/pyth.ts`:
 // the threshold the market halts new positions and liquidations PAUSE rather
 // than firing on a bad print.
 import { HermesClient } from "@pythnetwork/hermes-client";
-import { BPS, PRICE, mulDiv } from "../core/money.js";
+import { BPS, PRICE, mulDiv, mulDivUp } from "../core/money.js";
 
 export interface PriceUpdate {
   marketId: string;
@@ -3046,12 +3046,25 @@ export interface PriceUpdate {
   publishedAt: Date;
 }
 
-/** Pyth publishes an integer mantissa plus a negative exponent. Rescale to 8dp. */
-export function normalisePythPrice(price: string, expo: number): bigint {
+/**
+ * Pyth publishes an integer mantissa plus a negative exponent. Rescale to 8dp.
+ *
+ * `round` exists for the confidence band. A feed finer than 8dp truncates, and
+ * truncating a confidence band DOWN reports less uncertainty than Pyth actually
+ * published — a breaker that trips slightly later than it should. The band
+ * rounds up so the error, when there is one, is on the side of halting.
+ */
+export function normalisePythPrice(
+  price: string,
+  expo: number,
+  round: "down" | "up" = "down",
+): bigint {
   if (expo > 0) throw new Error(`normalisePythPrice: unsupported positive exponent ${expo}`);
   const mantissa = BigInt(price);
   const feedScale = 10n ** BigInt(-expo);
-  return mulDiv(mantissa, PRICE, feedScale);
+  return round === "up"
+    ? mulDivUp(mantissa, PRICE, feedScale)
+    : mulDiv(mantissa, PRICE, feedScale);
 }
 
 export function confidenceBps(u: PriceUpdate): bigint {
