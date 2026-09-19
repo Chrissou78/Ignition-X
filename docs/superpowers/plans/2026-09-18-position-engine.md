@@ -2510,7 +2510,18 @@ revoke all on public.perp_accounts, public.perp_markets, public.perp_depth_sampl
 
 -- Sequences too. A bigserial's sequence carries its own grants, so revoking
 -- the table alone can still leave nextval() and the current counter reachable.
-revoke all on all sequences in schema public from anon, authenticated;
+--
+-- NAMED, never `all sequences in schema public`. This database already holds
+-- the launchpad's tables, and a schema-wide revoke would strip anon and
+-- authenticated of USAGE on sequences backing those tables — silently breaking
+-- any insert path the frontend legitimately has. Only the four sequences this
+-- migration creates belong to it.
+revoke all on sequence
+  public.perp_depth_samples_id_seq,
+  public.perp_funding_accruals_id_seq,
+  public.perp_closes_id_seq,
+  public.perp_revenue_id_seq
+  from public, anon, authenticated;
 
 -- Verification: NEITHER anon NOR authenticated may hold any privilege on these
 -- tables. Expect zero rows.
