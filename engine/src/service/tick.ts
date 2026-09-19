@@ -21,6 +21,17 @@ import { shouldHalt, type PriceUpdate } from "../price/pyth.js";
 export interface TickResult {
   halted: boolean;
   effects: TickEffects | null;
+  /**
+   * The book as it stands after this tick: survivors of the ladder, with a
+   * partial's reduced notional and SETTLED collateral already applied. Null on
+   * a halt, when nothing was read.
+   *
+   * Exposed because a partially-liquidated position's settled collateral is
+   * otherwise unobservable from outside — the close row carries the PnL and the
+   * penalty, but only the survivor carries the result of applying them, and
+   * that result is the one number the ladder's own derivation depends on.
+   */
+  remaining: Position[] | null;
 }
 
 const HOUR_MS = 3_600_000;
@@ -36,7 +47,7 @@ export async function runTick(
   if (shouldHalt(u, market.params.confidenceBreakerBps)) {
     // Nothing is read, nothing is written. Liquidating on a print Pyth itself
     // is unsure about is how a wide spread becomes a wrongful liquidation.
-    return { halted: true, effects: null };
+    return { halted: true, effects: null, remaining: null };
   }
 
   const positions = await repos.loadOpenPositions(u.marketId);
@@ -95,7 +106,26 @@ export async function runTick(
     });
 
     if (action.kind === "partial") {
-      survivors.push({ ...p, notional: p.notional - (p.notional * fraction) / BPS });
+      // SETTLE the survivor, do not merely shrink it.
+      //
+      // The fraction the ladder chose solves E − f·P = T·M·(1 − f), and that
+      // identity only holds if post-close collateral is C + f·PnL − penalty.
+      // Leaving collateral untouched erases the trader's realised loss and
+      // funds the penalty — already credited to revenue and the insurance fund
+      // above — out of nothing.
+      //
+      // `netToTrader`, not `realisedPnl`: a position can sit in the warning
+      // band while marginally PROFITABLE, when funding rather than price has
+      // eaten its collateral. Crediting the gross PnL there would hand the
+      // trader back the performance fee that was simultaneously booked as
+      // revenue. (On such a close total equity falls by penalty AND fee, so the
+      // survivor lands a little under the target rather than on it — the
+      // conservative side, and the next tick closes the remainder.)
+      survivors.push({
+        ...p,
+        notional: p.notional - (p.notional * fraction) / BPS,
+        collateral: p.collateral + outcome.netToTrader - action.penalty,
+      });
     }
   }
 
@@ -146,7 +176,7 @@ export async function runTick(
   };
 
   await repos.applyTick(effects);
-  return { halted: false, effects };
+  return { halted: false, effects, remaining };
 }
 
 /**

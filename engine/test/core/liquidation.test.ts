@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { USD, PRICE, BPS } from "../../src/core/money.js";
+import { USD, PRICE, BPS, applyBpsUp } from "../../src/core/money.js";
 import { DEFAULT_MARKET_PARAMS } from "../../src/core/config.js";
 import type { Position } from "../../src/core/types.js";
+import { closePosition } from "../../src/core/fees.js";
 import { currentNotional, equity, maintenanceMargin } from "../../src/core/position.js";
 import { evaluateLadder, partialCloseFractionBps, splitPenalty } from "../../src/core/liquidation.js";
 
@@ -67,26 +68,61 @@ describe("evaluateLadder", () => {
   });
 });
 
+/**
+ * The survivor of a partial close, settled the way tick.ts settles it:
+ * notional reduced by f, collateral moved by the realised PnL net of the
+ * performance fee and by the penalty. Anything less is a position holding
+ * collateral the close already spent.
+ */
+function settle(p: Position, mark: bigint, f: bigint): Position {
+  const penalty = applyBpsUp((currentNotional(p, mark) * f) / BPS, params.liquidationPenaltyBps);
+  const outcome = closePosition(p, mark, f, "liquidation", params);
+  return {
+    ...p,
+    notional: p.notional - (p.notional * f) / BPS,
+    collateral: p.collateral + outcome.netToTrader - penalty,
+  };
+}
+
+/** T·M on the post-close position — what the ladder solved the fraction for. */
+function targetEquity(after: Position, mark: bigint): bigint {
+  return maintenanceMargin(after, mark, params.mmBps) * params.partialCloseTargetMultiple;
+}
+
 describe("partialCloseFractionBps", () => {
-  it("closes enough that the position is no longer in the warning band", () => {
+  it("closes exactly enough to land post-close equity on the target multiple", () => {
     const p = longPos();
     const mark = 9_680n * PRICE / 100n;
     const f = partialCloseFractionBps(p, mark, params);
 
     expect(f).toBeGreaterThan(0n);
     expect(f).toBeLessThan(BPS);
+    expect(f).toBe(5_816n);
 
-    // Reconstruct the position as it stands after the close and re-run the
-    // ladder on it. Returning "none" is the whole point of a partial close —
-    // asserting that directly beats asserting an inequality about the maths.
-    const closedNotional = (currentNotional(p, mark) * f) / BPS;
-    const penalty = (closedNotional * params.liquidationPenaltyBps) / BPS;
-    const after: Position = {
-      ...p,
-      notional: p.notional - (p.notional * f) / BPS,
-      collateral: p.collateral - penalty,
-    };
-    expect(evaluateLadder(after, mark, params).kind).toBe("none");
+    // The post-close equity is the whole assertion, and "the ladder now returns
+    // none" is far too weak to carry it: reconstructing the survivor as merely
+    // `collateral - penalty` — omitting the realised PnL the close crystallises
+    // — leaves ~5x slack. Every f from 1,208 to 9,999 satisfies that version
+    // against a true answer of 5,816, so it cannot detect a materially wrong
+    // fraction. Settle the survivor the way tick.ts does, then check the number
+    // the derivation actually solved for.
+    const eAfter = equity(settle(p, mark, f), mark);
+    const target = targetEquity(settle(p, mark, f), mark);
+
+    expect(eAfter).toBe(151_850_560n);
+    expect(target).toBe(151_879_200n);
+    expect(eAfter).toBeLessThanOrEqual(target);
+
+    // f is truncated to whole bps, so it lands just SHORT of the target rather
+    // than on it — one bps more and the close overshoots. That pair of bounds
+    // is what pins the fraction: 5,816 satisfies both and no other value does.
+    // (Undershooting is the safe side. The ladder's "none" threshold is 2x
+    // maintenance, not the 3x it aims for, so a wei short of target is still
+    // comfortably out of the warning band.)
+    const oneMore = settle(p, mark, f + 1n);
+    expect(equity(oneMore, mark)).toBeGreaterThan(targetEquity(oneMore, mark));
+
+    expect(evaluateLadder(settle(p, mark, f), mark, params).kind).toBe("none");
   });
 
   it("returns the full book when no partial close can restore health", () => {

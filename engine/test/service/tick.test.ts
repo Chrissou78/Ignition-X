@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { USD, PRICE } from "../../src/core/money.js";
 import { DEFAULT_MARKET_PARAMS } from "../../src/core/config.js";
+import { equity, maintenanceMargin } from "../../src/core/position.js";
+import { evaluateLadder } from "../../src/core/liquidation.js";
 import type { Position } from "../../src/core/types.js";
 import type { PerpRepositories, TickEffects } from "../../src/db/repositories.js";
 import { runTick } from "../../src/service/tick.js";
@@ -145,5 +147,64 @@ describe("runTick", () => {
     // Long survivor notional (10,000 - 5,224bps of 10,000 = 4,776 USD) marked
     // at 97, minus the short's full 10,000 USD marked at 97.
     expect(r.effects?.netExposure).toBe(-5_067_280_000n);
+  });
+
+  it("settles the survivor's collateral, landing its equity on the ladder's target", async () => {
+    // The fraction the ladder picks solves E − f·P = T·M·(1 − f), which only
+    // holds if the closed portion's realised PnL and the penalty are actually
+    // DEBITED from the survivor. Shrinking notional alone leaves the trader
+    // holding collateral they no longer have: at this fixture the realised loss
+    // is 156.72 USD and the penalty 25.34 USD, so a survivor that keeps its
+    // 500 USD collateral is 182.06 USD richer than the maths says it is, and
+    // the penalty booked to revenue and the insurance fund came from nobody.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2", side: "short" })]);
+    const r = await runTick(update(97n * PRICE), repos, NOW);
+
+    const close = r.effects!.closes.find((c) => c.positionId === "1")!;
+    expect(close.fractionBps).toBe(5_224n);
+
+    const survivor = r.remaining!.find((p) => p.id === "1")!;
+    // 500 collateral + (−156.72 realised, no fee on a loss) − 25.3364 penalty.
+    expect(survivor.collateral).toBe(317_943_600n);
+
+    // And that lands exactly where the ladder solved for: post-close equity at
+    // the target multiple of post-close maintenance margin, short only by the
+    // truncation of f to whole bps.
+    const eAfter = equity(survivor, 97n * PRICE);
+    const target =
+      maintenanceMargin(survivor, 97n * PRICE, DEFAULT_MARKET_PARAMS.mmBps) *
+      DEFAULT_MARKET_PARAMS.partialCloseTargetMultiple;
+    expect(eAfter).toBe(173_713_600n);
+    expect(target).toBe(173_727_000n);
+    expect(eAfter).toBeLessThanOrEqual(target);
+
+    // Nothing was conjured: the position no longer needs liquidating.
+    expect(evaluateLadder(survivor, 97n * PRICE, DEFAULT_MARKET_PARAMS).kind).toBe("none");
+  });
+
+  it("credits a winning partial NET of the performance fee, not gross", async () => {
+    // The warning band is not only reached by losing. A position can be
+    // marginally PROFITABLE and still fall into it when funding, rather than
+    // price, has eaten its collateral — here 400 USD of accrued funding against
+    // a +100 USD unrealised gain. Settling the survivor with gross realised PnL
+    // would hand the trader back the performance fee that the same close books
+    // as revenue: the fee would be collected and refunded in one step.
+    const { repos } = fakeRepos([
+      pos({ id: "1", fundingOwed: 400n * USD }),
+      pos({ id: "2", side: "short" }),
+    ]);
+    const r = await runTick(update(101n * PRICE), repos, NOW);
+
+    const close = r.effects!.closes.find((c) => c.positionId === "1")!;
+    expect(close.fractionBps).toBeLessThan(10_000n);
+    expect(close.realisedPnl).toBeGreaterThan(0n);
+    expect(close.performanceFee).toBeGreaterThan(0n); // the fee path is live here
+
+    const survivor = r.remaining!.find((p) => p.id === "1")!;
+    expect(survivor.collateral).toBe(
+      500n * USD + close.realisedPnl - close.performanceFee - close.penalty,
+    );
+    // Explicitly NOT the gross-PnL settlement, which is richer by the fee.
+    expect(survivor.collateral).not.toBe(500n * USD + close.realisedPnl - close.penalty);
   });
 });

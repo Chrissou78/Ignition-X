@@ -233,8 +233,20 @@ begin
          set closed_at = p_at, close_reason = rec->>'reason'
        where id = (rec->>'position_id')::uuid;
     else
+      -- A partial SETTLES, it does not merely shrink.
+      --
+      -- The ladder picks the fraction by solving E − f·P = T·M·(1 − f), and
+      -- that identity only holds if post-close collateral is
+      -- C + realised_pnl − performance_fee − penalty. Updating notional alone
+      -- erases the trader's realised loss and pays the penalty — which the same
+      -- tick credits to perp_revenue and perp_insurance_fund — out of nothing.
+      -- All three values are already on this close row.
       update public.perp_positions
-         set notional = notional - (notional * (rec->>'fraction_bps')::numeric / 10000)
+         set notional   = notional - (notional * (rec->>'fraction_bps')::numeric / 10000),
+             collateral = collateral
+                        + (rec->>'realised_pnl')::numeric
+                        - (rec->>'performance_fee')::numeric
+                        - (rec->>'penalty')::numeric
        where id = (rec->>'position_id')::uuid;
     end if;
   end loop;
