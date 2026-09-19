@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { USD, PRICE } from "../../src/core/money.js";
 import {
-  toDbAmount, fromDbAmount, supabaseRepositories, type TickEffects,
+  toDbAmount, fromDbAmount, supabaseRepositories, reviveParams, type TickEffects,
 } from "../../src/db/repositories.js";
 
 describe("amount round-tripping", () => {
@@ -25,6 +25,37 @@ describe("amount round-tripping", () => {
 
   it("throws on a value that is not an integer amount rather than truncating silently", () => {
     expect(() => fromDbAmount("1000.5")).toThrow(/integer/i);
+  });
+});
+
+describe("reviveParams", () => {
+  const complete: Record<string, string | number> = {
+    mmBps: 125, borrowRateBpsPerHour: 1, maxSkewBps: 50, skewSlope: 100,
+    skewEscalationFactor: 5, liquidationPenaltyBps: 50, performanceFeeBps: 500,
+    partialCloseTargetMultiple: 3, warningMultiple: 2, impactBps: 50,
+    depthHaircutBps: 3_000, confidenceBreakerBps: 100, netShortAllowanceBps: 2_000,
+    driftGraceMs: 600_000,
+  };
+
+  it("revives a complete params blob", () => {
+    const p = reviveParams(complete);
+    expect(p.mmBps).toBe(125n);
+    expect(p.driftGraceMs).toBe(600_000);
+  });
+
+  it("throws on a missing driftGraceMs instead of handing back NaN", () => {
+    // Number(undefined) is NaN, and NaN disables the drift grace period
+    // SILENTLY: `now - start > NaN` is false forever, so assessDrift never
+    // reaches "reducing", no short is ever force-closed, and the book sits
+    // unhedgeably net short with nothing anywhere saying so. Every other key
+    // goes through a helper that throws; this one bypassed it.
+    const { driftGraceMs: _omitted, ...without } = complete;
+    expect(() => reviveParams(without)).toThrow(/driftGraceMs/);
+  });
+
+  it("throws on a non-numeric driftGraceMs", () => {
+    expect(() => reviveParams({ ...complete, driftGraceMs: "ten minutes" }))
+      .toThrow(/driftGraceMs/);
   });
 });
 

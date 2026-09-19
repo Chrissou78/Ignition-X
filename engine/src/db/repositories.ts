@@ -224,11 +224,30 @@ export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
   };
 }
 
-function reviveParams(raw: Record<string, string | number>): MarketParams {
+export function reviveParams(raw: Record<string, string | number>): MarketParams {
   const big = (k: string): bigint => {
     const v = raw[k];
     if (v === undefined) throw new Error(`market params missing "${k}"`);
     return BigInt(v);
+  };
+
+  /**
+   * The one non-bigint param, and the one that used to bypass `big`'s
+   * missing-key throw.
+   *
+   * `Number(undefined)` is NaN, and NaN poisons the comparison it feeds
+   * silently: `now - start > NaN` is false forever, so assessDrift can never
+   * reach "reducing" and no short is ever force-closed. The book then sits
+   * unhedgeably net short with nothing in any log to say why. A params JSON
+   * that is missing this key, or carries a non-numeric value, must fail loudly
+   * at load rather than disable a safety mechanism at runtime.
+   */
+  const num = (k: string): number => {
+    const v = raw[k];
+    if (v === undefined) throw new Error(`market params missing "${k}"`);
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error(`market params "${k}" is not a finite number: ${v}`);
+    return n;
   };
   return {
     mmBps: big("mmBps"),
@@ -244,6 +263,6 @@ function reviveParams(raw: Record<string, string | number>): MarketParams {
     depthHaircutBps: big("depthHaircutBps"),
     confidenceBreakerBps: big("confidenceBreakerBps"),
     netShortAllowanceBps: big("netShortAllowanceBps"),
-    driftGraceMs: Number(raw["driftGraceMs"]),
+    driftGraceMs: num("driftGraceMs"),
   };
 }
