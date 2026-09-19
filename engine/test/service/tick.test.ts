@@ -125,4 +125,25 @@ describe("runTick", () => {
     const r = await runTick(update(100n * PRICE), repos, NOW);
     expect(r.effects?.driftSince).toEqual(NOW);
   });
+
+  it("keeps a partially-liquidated position's survivor notional in published net exposure", async () => {
+    // Mark found empirically (see the paired liquidation test below): with the
+    // default long/short pair and one whole hour of funding accrued, 97 lands
+    // equity strictly between maintenance margin and the warning multiple, so
+    // evaluateLadder returns "partial" rather than "full" for position "1".
+    // A prior bug filtered any position appearing in `closes` out of the final
+    // book — including a partial's SURVIVING remainder, not just full closes —
+    // so netExposure silently dropped the deleveraged position's residual
+    // notional. This asserts the survivor's reduced notional is still counted.
+    const { repos } = fakeRepos([pos({ id: "1" }), pos({ id: "2", side: "short" })]);
+    const r = await runTick(update(97n * PRICE), repos, NOW);
+
+    const close = r.effects?.closes.find((c) => c.positionId === "1");
+    expect(close?.reason).toBe("liquidation");
+    expect(close?.fractionBps).toBeLessThan(10_000n); // a genuine partial, not a full close
+
+    // Long survivor notional (10,000 - 5,224bps of 10,000 = 4,776 USD) marked
+    // at 97, minus the short's full 10,000 USD marked at 97.
+    expect(r.effects?.netExposure).toBe(-5_067_280_000n);
+  });
 });
