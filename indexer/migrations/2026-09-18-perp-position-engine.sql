@@ -114,6 +114,25 @@ create table if not exists public.perp_insurance_fund (
 insert into public.perp_insurance_fund (id, balance)
   values (1, 0) on conflict (id) do nothing;
 
+-- Platform revenue, recorded per accrual WITH ITS SOURCE rather than as a
+-- single running total.
+--
+-- The source breakdown is not bookkeeping nicety: the fund's 50% is net of
+-- direct trading costs, so the split cannot be computed from one opaque
+-- number, and an investor is entitled to know whether the return came from
+-- borrow interest, performance fees or liquidation penalties. Those three
+-- lines behave completely differently across a market cycle.
+create table if not exists public.perp_revenue (
+  id         bigserial     primary key,
+  market_id  text          not null references public.perp_markets(id),
+  source     text          not null check (source in ('borrow', 'performance_fee', 'penalty_share')),
+  amount     numeric(78,0) not null,
+  at         timestamptz   not null default now()
+);
+
+create index if not exists perp_revenue_market_source
+  on public.perp_revenue (market_id, source, at desc);
+
 -- What the execution layer (Spec 2) consumes. This engine publishes; it does
 -- not hedge.
 create table if not exists public.perp_net_exposure (
@@ -133,17 +152,26 @@ alter table public.perp_funding_accruals enable row level security;
 alter table public.perp_closes           enable row level security;
 alter table public.perp_insurance_fund   enable row level security;
 alter table public.perp_net_exposure     enable row level security;
+alter table public.perp_revenue          enable row level security;
 
 revoke all on public.perp_accounts, public.perp_markets, public.perp_depth_samples,
                public.perp_positions, public.perp_funding_accruals, public.perp_closes,
-               public.perp_insurance_fund, public.perp_net_exposure
-  from anon, authenticated;
+               public.perp_insurance_fund, public.perp_net_exposure, public.perp_revenue
+  from public, anon, authenticated;
 
--- Verification: anon must have no privilege of any kind on these tables.
--- Expect zero rows.
-select table_name, privilege_type
+-- Sequences too. A bigserial's sequence carries its own grants, so revoking
+-- the table alone can still leave nextval() and the current counter reachable.
+revoke all on all sequences in schema public from anon, authenticated;
+
+-- Verification: NEITHER anon NOR authenticated may hold any privilege on these
+-- tables. Expect zero rows.
+--
+-- Checking only 'anon' would miss exactly the failure this file exists to
+-- prevent: the revoke above names both roles, so a verification that inspects
+-- one of them cannot detect the other being granted back.
+select grantee, table_name, privilege_type
   from information_schema.role_table_grants
- where grantee = 'anon'
+ where grantee in ('anon', 'authenticated')
    and table_schema = 'public'
    and table_name like 'perp\_%';
 
@@ -159,7 +187,7 @@ create or replace function public.apply_perp_tick(
   p_at              timestamptz,
   p_funding         jsonb,
   p_insurance_delta numeric,
-  p_revenue_delta   numeric,
+  p_revenue         jsonb,
   p_net_exposure    numeric,
   p_drift_since     timestamptz,
   p_funding_through timestamptz,
@@ -200,6 +228,11 @@ begin
     end if;
   end loop;
 
+  for rec in select * from jsonb_array_elements(p_revenue) loop
+    insert into public.perp_revenue (market_id, source, amount, at)
+      values (p_market_id, rec->>'source', (rec->>'amount')::numeric, p_at);
+  end loop;
+
   update public.perp_insurance_fund
      set balance = balance + p_insurance_delta, updated_at = p_at
    where id = 1;
@@ -217,4 +250,20 @@ begin
 end;
 $$;
 
-revoke all on function public.apply_perp_tick from anon, authenticated;
+-- PUBLIC, not just the two named roles.
+--
+-- CREATE FUNCTION grants EXECUTE to PUBLIC by default, and every role is
+-- implicitly a member of PUBLIC — so revoking from anon and authenticated
+-- alone leaves the grant they inherit through PUBLIC intact. This function is
+-- SECURITY DEFINER with unrestricted write access to positions, collateral and
+-- the insurance fund, and PostgREST exposes it as an RPC endpoint. Revoking the
+-- tables and leaving this reachable would hand the anon key a writable door
+-- into everything the tables were locked down to protect.
+revoke all on function public.apply_perp_tick from public, anon, authenticated;
+
+-- Verification: neither role may execute it, by any route. Expect zero rows.
+select grantee, privilege_type
+  from information_schema.role_routine_grants
+ where routine_schema = 'public'
+   and routine_name = 'apply_perp_tick'
+   and grantee in ('public', 'PUBLIC', 'anon', 'authenticated');

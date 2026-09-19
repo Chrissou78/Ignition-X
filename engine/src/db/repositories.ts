@@ -35,11 +35,26 @@ export interface ClosedPosition {
   penalty: bigint;
 }
 
+/**
+ * Platform revenue, broken out by where it came from.
+ *
+ * Not one aggregate: the fund's 50% is net of direct trading costs, so the
+ * split cannot be computed from a single opaque number, and these three lines
+ * behave completely differently across a cycle. Borrow interest is steady,
+ * performance fees follow trader outcomes, penalty share spikes exactly when
+ * the other two are under stress.
+ */
+export interface RevenueBySource {
+  borrow: bigint;
+  performanceFee: bigint;
+  penaltyShare: bigint;
+}
+
 export interface TickEffects {
   marketId: string;
   fundingByPosition: Map<string, bigint>;
   insuranceDelta: bigint;
-  revenueDelta: bigint;
+  revenueBySource: RevenueBySource;
   closes: ClosedPosition[];
   netExposure: bigint;
   driftSince: Date | null;
@@ -142,7 +157,17 @@ export function supabaseRepositories(client: SupabaseClient): PerpRepositories {
           position_id: positionId, amount: toDbAmount(amount),
         })),
         p_insurance_delta: toDbAmount(t.insuranceDelta),
-        p_revenue_delta: toDbAmount(t.revenueDelta),
+        // Zero-amount lines are dropped rather than written: a tick with no
+        // liquidations should not leave a row saying it earned nothing.
+        p_revenue: (
+          [
+            ["borrow", t.revenueBySource.borrow],
+            ["performance_fee", t.revenueBySource.performanceFee],
+            ["penalty_share", t.revenueBySource.penaltyShare],
+          ] as const
+        )
+          .filter(([, amount]) => amount !== 0n)
+          .map(([source, amount]) => ({ source, amount: toDbAmount(amount) })),
         p_net_exposure: toDbAmount(t.netExposure),
         p_drift_since: t.driftSince ? t.driftSince.toISOString() : null,
         p_funding_through: t.fundingThrough.toISOString(),
