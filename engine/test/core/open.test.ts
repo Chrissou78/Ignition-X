@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { USD } from "../../src/core/money.js";
 import { DEFAULT_MARKET_PARAMS } from "../../src/core/config.js";
+import { maxPositionNotional } from "../../src/core/market.js";
 import type { Market } from "../../src/core/market.js";
 import type { BookState } from "../../src/core/types.js";
 import { validateOpen } from "../../src/core/open.js";
 
 const DEPTH = 5_000_000n * USD;          // supports 20x, max position 2.5M at 0.5% impact
 const MIN_COLLATERAL = 10n * USD;
+const MAX_NOTIONAL = maxPositionNotional(DEPTH, DEFAULT_MARKET_PARAMS.impactBps);
 
 function market(over: Partial<Market> = {}): Market {
   return {
@@ -113,10 +115,12 @@ describe("validateOpen", () => {
     expect(d).toEqual({ ok: false, reason: "collateral_too_small" });
   });
 
-  it("leverage beats size: high leverage with position at max → leverage_too_high not position_too_large", () => {
-    // 2_500_000n * USD notional on 200n collateral = 125,000x leverage (way over 20x)
+  it("leverage beats size: high leverage with position over max → leverage_too_high not position_too_large", () => {
+    // Position over the max (3M > 2.5M) AND leverage too high (3M / 200 = 15,000x > 20x).
+    // Leverage check comes first, so returns leverage_too_high.
+    // If the checks were swapped, this would instead return position_too_large.
     const d = validateOpen(
-      req({ collateral: 200n * USD, notional: 2_500_000n * USD }),
+      req({ collateral: 200n * USD, notional: MAX_NOTIONAL + 500_000n * USD }),
       market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
     );
     expect(d).toEqual({ ok: false, reason: "leverage_too_high" });
@@ -127,7 +131,7 @@ describe("validateOpen", () => {
     // But we test that size is checked before short-capacity by using a long
     // with position that exceeds the max.
     const d = validateOpen(
-      req({ collateral: 200_000n * USD, notional: 2_500_001n * USD }),
+      req({ collateral: 200_000n * USD, notional: MAX_NOTIONAL + 1n }),
       market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
     );
     expect(d).toEqual({ ok: false, reason: "position_too_large" });
@@ -137,7 +141,7 @@ describe("validateOpen", () => {
     // With a short, short-capacity is normally checked. But if position size is
     // over the limit, that should be caught first.
     const d = validateOpen(
-      req({ side: "short", collateral: 200_000n * USD, notional: 2_500_001n * USD }),
+      req({ side: "short", collateral: 200_000n * USD, notional: MAX_NOTIONAL + 1n }),
       market(), book(100_000n * USD, 0n), DEPTH, false, MIN_COLLATERAL,
     );
     expect(d).toEqual({ ok: false, reason: "position_too_large" });
@@ -145,14 +149,14 @@ describe("validateOpen", () => {
 
   it("position size exactly at max is accepted", () => {
     expect(validateOpen(
-      req({ collateral: 200_000n * USD, notional: 2_500_000n * USD }),
+      req({ collateral: 200_000n * USD, notional: MAX_NOTIONAL }),
       market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
     )).toEqual({ ok: true });
   });
 
   it("position size one unit over max is rejected", () => {
     const d = validateOpen(
-      req({ collateral: 200_000n * USD, notional: 2_500_001n * USD }),
+      req({ collateral: 200_000n * USD, notional: MAX_NOTIONAL + 1n }),
       market(), book(0n, 0n), DEPTH, false, MIN_COLLATERAL,
     );
     expect(d).toEqual({ ok: false, reason: "position_too_large" });
