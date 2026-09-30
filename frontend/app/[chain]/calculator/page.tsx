@@ -239,7 +239,7 @@ export default function CalculatorPage() {
             step={Math.max(1, Math.round(sliderMax / 500))}
             value={effectiveTargetUsd}
             onChange={(e) => handleTargetChange(Number(e.target.value))}
-            className="w-full accent-[#66A983]"
+            className="w-full accent-[#46E08A]"
           />
           {graduationMarketCapUsd != null && (
             <button
@@ -279,7 +279,7 @@ export default function CalculatorPage() {
                 type="checkbox"
                 checked={includeStaking}
                 onChange={(e) => setIncludeStaking(e.target.checked)}
-                className="accent-[#66A983]"
+                className="accent-[#46E08A]"
               />
               Add estimated staking yield if held {holdDays} days
             </label>
@@ -291,7 +291,7 @@ export default function CalculatorPage() {
                   max={365}
                   value={holdDays}
                   onChange={(e) => setHoldDays(Number(e.target.value))}
-                  className="w-full accent-[#66A983]"
+                  className="w-full accent-[#46E08A]"
                 />
                 <StakingYieldOverlay
                   chain={chainConfig}

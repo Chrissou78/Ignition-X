@@ -28,7 +28,7 @@ export function CreatorServicesPanel() {
               href={service.fulfillment.href}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 font-extrabold rounded-full transition-all duration-200 hover:-translate-y-0.5 px-4 py-2 text-sm bg-grad-green text-[#04160C] shadow-greenGlow hover:brightness-110"
+              className="inline-flex items-center justify-center gap-2 font-extrabold rounded-full transition-all duration-200 hover:-translate-y-0.5 px-4 py-2 text-sm bg-grad-green text-[#06110B] shadow-greenGlow hover:brightness-110"
             >
               {service.fulfillment.label}
             </a>

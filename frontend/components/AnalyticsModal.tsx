@@ -122,7 +122,7 @@ export function AnalyticsModal({
               onClick={() => setPeriod(p.key)}
               className={`px-3.5 py-1.5 rounded-full text-sm font-bold border transition-colors ${
                 period === p.key
-                  ? "bg-grad-green text-[#04160C] border-transparent shadow-greenGlow"
+                  ? "bg-grad-green text-[#06110B] border-transparent shadow-greenGlow"
                   : "border-line text-muted hover:text-cream hover:border-green/50"
               }`}
             >

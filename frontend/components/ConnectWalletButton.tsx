@@ -67,7 +67,7 @@ export function ConnectWalletButton({
             <button
               type="button"
               onClick={() => handleConnect(openConnectModal)}
-              className={`inline-flex items-center justify-center rounded-full font-extrabold text-cream bg-grad-metal border border-green/30 shadow-metalGloss transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 ${pad} ${full ? "w-full" : ""}`}
+              className={`inline-flex items-center justify-center rounded-full font-extrabold text-[#0A0D11] bg-grad-metal border border-silver/40 shadow-metalGloss transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 ${pad} ${full ? "w-full" : ""}`}
             >
               <Wallet size={icon} strokeWidth={2.4} />
               Connect<span className="hidden sm:inline"> Wallet</span>

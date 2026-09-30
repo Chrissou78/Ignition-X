@@ -128,7 +128,7 @@ export default function LeaderboardPage() {
           <button
             onClick={() => setTab("projects")}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wide rounded-full border transition-colors ${
-              tab === "projects" ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
+              tab === "projects" ? "bg-grad-green text-[#06110B] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}
           >
             Projects
@@ -136,7 +136,7 @@ export default function LeaderboardPage() {
           <button
             onClick={() => setTab("builders")}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wide rounded-full border transition-colors ${
-              tab === "builders" ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
+              tab === "builders" ? "bg-grad-green text-[#06110B] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}
           >
             Builders

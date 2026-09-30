@@ -156,7 +156,7 @@ export function TokenHeader({
           This replaces a -z-10 on the image, which did not work: the wrapper is
           `relative` with no z-index and therefore creates no stacking context,
           so a negative z-index escaped past it entirely and put the banner
-          behind PageChrome's full-page bg-forest/bg-glow layers — loaded,
+          behind PageChrome's full-page bg-board/bg-grain layers — loaded,
           sized, and invisible. Raising the content is the fix; pushing the
           image down was never going to be. */}
       <div className="relative p-6">

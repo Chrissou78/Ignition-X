@@ -57,8 +57,8 @@ export function PriceChart({
     if (!containerRef.current || !wethUsdPrice || !candles) return;
 
     const chart = createChart(containerRef.current, {
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#8D9D92", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
-      grid: { vertLines: { color: "rgba(102,169,131,0.08)" }, horzLines: { color: "rgba(102,169,131,0.08)" } },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#8B949C", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
+      grid: { vertLines: { color: "rgba(201,208,214,0.06)" }, horzLines: { color: "rgba(201,208,214,0.06)" } },
       width: containerRef.current.clientWidth,
       height: 320,
       // lightweight-charts renders timestamps in UTC by default, while the
@@ -87,9 +87,9 @@ export function PriceChart({
     chartRef.current = chart;
 
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#66A983", downColor: "#FF5A6E",
-      borderUpColor: "#66A983", borderDownColor: "#FF5A6E",
-      wickUpColor: "#66A983", wickDownColor: "#FF5A6E",
+      upColor: "#46E08A", downColor: "#FF5A6E",
+      borderUpColor: "#46E08A", borderDownColor: "#FF5A6E",
+      wickUpColor: "#46E08A", wickDownColor: "#FF5A6E",
     });
 
     // Real candles only — no synthetic "flat" filler for quiet periods.
@@ -111,7 +111,7 @@ export function PriceChart({
     // technique for a sub-pane without needing a fully separate chart
     // instance.
     const volumeSeries = chart.addSeries(HistogramSeries, {
-      color: "#66A98366",
+      color: "#46E08A66",
       priceFormat: { type: "volume" },
       priceScaleId: "volume",
     });
@@ -119,7 +119,7 @@ export function PriceChart({
     const volumeData: HistogramData[] = candles.map((c) => ({
       time: Math.floor(c.bucketStart / 1000) as Time,
       value: c.volumeWeth * wethUsdPrice,
-      color: c.close >= c.open ? "#66A98366" : "#FF5A6E66",
+      color: c.close >= c.open ? "#46E08A66" : "#FF5A6E66",
     }));
     volumeSeries.setData(volumeData);
 
@@ -175,7 +175,7 @@ export function PriceChart({
         {CANDLE_INTERVALS.map((iv) => (
           <button key={iv} onClick={() => setInterval(iv)}
             className={`px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
-              interval === iv ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
+              interval === iv ? "bg-grad-green text-[#06110B] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}>
             {iv}
           </button>

@@ -281,7 +281,7 @@ export function BuySellPanel({
       <div className="flex gap-1 mb-4 bg-bg/70 border border-line rounded-2xl p-1">
         <button
           onClick={() => handleSideChange("buy")}
-          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "buy" ? "bg-grad-green text-[#04160C] shadow-greenGlow" : "text-muted"}`}
+          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "buy" ? "bg-grad-green text-[#06110B] shadow-greenGlow" : "text-muted"}`}
         >
           Buy
         </button>

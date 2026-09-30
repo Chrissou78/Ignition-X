@@ -295,13 +295,13 @@ export default function DisperseTokensPage() {
         <Panel>
           <div className="flex gap-3 mb-4">
             <button
-              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "eth" ? "bg-grad-green text-[#04160C] font-bold" : "text-muted"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "eth" ? "bg-grad-green text-[#06110B] font-bold" : "text-muted"}`}
               onClick={() => setMode("eth")}
             >
               {chainConfig.nativeCurrencyLabel}
             </button>
             <button
-              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "token" ? "bg-grad-green text-[#04160C] font-bold" : "text-muted"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "token" ? "bg-grad-green text-[#06110B] font-bold" : "text-muted"}`}
               onClick={() => setMode("token")}
             >
               ERC-20 token

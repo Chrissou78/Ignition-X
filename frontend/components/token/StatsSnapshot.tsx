@@ -16,12 +16,13 @@ import { useCallback, useState } from "react";
 import { Camera, Check } from "lucide-react";
 
 const C = {
-  bg: "#05130C",
-  line: "#28523C",
-  green: "#66A983",
-  greenLite: "#8FD4A8",
-  cream: "#F1F7F3",
-  muted: "#8D9D92",
+  bg: "#12161B",
+  line: "#2A3138",
+  green: "#46E08A",
+  greenLite: "#8FF5BA",
+  cream: "#E6EAED",
+  silver: "#C9D0D6",
+  muted: "#8B949C",
   down: "#FF5A6E",
 };
 
@@ -94,13 +95,13 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
 
   // A soft wash so it does not read as a flat rectangle.
   const wash = g.createRadialGradient(W * 0.5, -80, 0, W * 0.5, -80, 620);
-  wash.addColorStop(0, "rgba(102,169,131,0.16)");
-  wash.addColorStop(1, "rgba(102,169,131,0)");
+  wash.addColorStop(0, "rgba(201,208,214,0.12)");
+  wash.addColorStop(1, "rgba(201,208,214,0)");
   g.fillStyle = wash;
   g.fillRect(0, 0, W, H);
 
   // --- header -------------------------------------------------------------
-  g.fillStyle = C.green;
+  g.fillStyle = C.silver;
   g.font = sans(13, 700);
   g.letterSpacing = "3px";
   g.fillText((d.eyebrow ?? "HOODXCHANGE").toUpperCase(), PAD, 56);
@@ -146,7 +147,7 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
   // week later as though it were current.
   g.fillText(new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }), PAD, fy);
   g.textAlign = "right";
-  g.fillStyle = C.green;
+  g.fillStyle = C.silver;
   g.font = sans(13, 700);
   g.fillText("hoodxchange.com", W - PAD, fy);
   g.textAlign = "left";

@@ -182,7 +182,7 @@ export function ClaimFeesPanel({
           </div>
           <div className="flex h-3 rounded-full overflow-hidden border border-line">
             <div className="bg-burn" style={{ width: `${burnPct}%` }} />
-            <div className="bg-grad-gold" style={{ width: `${100 - burnPct}%` }} />
+            <div className="bg-grad-green" style={{ width: `${100 - burnPct}%` }} />
           </div>
         </div>
       )}
@@ -192,8 +192,9 @@ export function ClaimFeesPanel({
             <span>WETH · staking vs. platform</span>
           </div>
           <div className="flex h-3 rounded-full overflow-hidden border border-line">
-            <div className="bg-grad-gold" style={{ width: `${wethStakingPct}%` }} />
-            <div className="bg-grad-green" style={{ width: `${100 - wethStakingPct}%` }} />
+            {/* Same colours as FeeSplitBand: rewards green, platform chrome. */}
+            <div className="bg-grad-green" style={{ width: `${wethStakingPct}%` }} />
+            <div className="bg-grad-chrome" style={{ width: `${100 - wethStakingPct}%` }} />
           </div>
         </div>
       )}

@@ -53,8 +53,8 @@ export function KingOfTheHood({
       }`}
       style={{
         background: bannerUrl
-          ? `linear-gradient(135deg, rgba(111,184,141,.20), rgba(102,169,131,.08)), linear-gradient(180deg, rgba(13,31,22,.88), rgba(5,19,12,.94)), url(${withProtocol(bannerUrl)}) center/cover`
-          : "linear-gradient(135deg, rgba(111,184,141,.12), rgba(102,169,131,.04)), linear-gradient(180deg, #0D1F16, #05130C)",
+          ? `linear-gradient(135deg, rgba(201,208,214,.20), rgba(70,224,138,.08)), linear-gradient(180deg, rgba(24,29,35,.88), rgba(18,22,27,.94)), url(${withProtocol(bannerUrl)}) center/cover`
+          : "linear-gradient(135deg, rgba(201,208,214,.12), rgba(70,224,138,.04)), linear-gradient(180deg, #181D23, #12161B)",
       }}
     >
       <span className="absolute top-3 right-4 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold" title="King of the Hood">

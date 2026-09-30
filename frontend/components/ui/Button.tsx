@@ -24,7 +24,7 @@ export function Button({
   const sizing = size === "sm" ? "px-4 py-2 text-sm" : "px-6 py-3 text-base";
   const variantClass =
     variant === "green"
-      ? "bg-grad-green text-[#04160C] shadow-greenGlow hover:brightness-110"
+      ? "bg-grad-green text-[#06110B] shadow-greenGlow hover:brightness-110"
       : variant === "gold"
       ? "bg-grad-gold text-[#26180a] shadow-goldGlow hover:brightness-110"
       : variant === "danger"
