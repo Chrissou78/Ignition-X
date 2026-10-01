@@ -66,7 +66,7 @@ export async function settleProbetsMarket(
     // — there is no pool to divide, just money to return.
     payouts = open.map((b) => ({ bet_id: b.betId, payout_eth: roundEth(b.stakeEth), fee_eth: 0 }));
     refunded = true;
-    totalPoolEth = open.reduce((s, b) => s + b.stakeEth, 0);
+    totalPoolEth = roundEth(open.reduce((s, b) => s + b.stakeEth, 0));
     totalFeeEth = 0;
   } else {
     const settlement = settleMarket(open, winningOutcomeId);
@@ -86,8 +86,11 @@ export async function settleProbetsMarket(
     p_source: source,
     p_payouts: payouts,
     p_refunded: refunded,
-    // The function refuses on a count mismatch (a bet landed between our read
-    // and its transaction); re-reading and retrying is the whole fix.
+    // The bets were read a moment ago, outside the transaction that applies
+    // this. If one landed in between — possible while a market is still open
+    // — it would be missing from the payouts and wrongly marked lost. The
+    // function refuses on a count mismatch; re-reading and retrying is the
+    // whole fix, because the second read includes the late bet.
     p_expected_open_bets: open.length,
   });
 

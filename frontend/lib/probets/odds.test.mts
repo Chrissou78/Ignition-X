@@ -11,7 +11,7 @@ const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) < tol;
 
 console.log("\nOdds come from the pool split");
 {
-  // $700 on home, $300 on away. Home is the 70% favourite.
+  // 700 on home, 300 on away. Home is the 70% favourite.
   const odds = computeOdds([
     { outcomeId: 1, label: "Home", stakeEth: 700 },
     { outcomeId: 2, label: "Away", stakeEth: 300 },
@@ -47,7 +47,7 @@ console.log("\nThe quoted payout is net of the 10% fee on profit");
     { outcomeId: 1, label: "Home", stakeEth: 500 },
     { outcomeId: 2, label: "Away", stakeEth: 500 },
   ]);
-  // Even pool: $100 wins $100 profit, minus 10% = $90 profit, $190 back.
+  // Even pool: 100 wins 100 profit, minus 10% = 90 profit, 190 back.
   check("even money returns 190 per 100", near(odds[0].payoutPer100!, 190), String(odds[0].payoutPer100));
 }
 
@@ -141,7 +141,7 @@ console.log("\nA three-way market");
 
 console.log("\nA boosted stake takes a bigger slice of the SAME pot");
 {
-  // Two identical $100 winners, one boosted 1.5x, plus $200 that lost.
+  // Two identical 100 winners, one boosted 1.5x, plus 200 that lost.
   const bets = [
     { betId: 1, outcomeId: 1, stakeEth: 100, weightMultiplier: 1.5 },
     { betId: 2, outcomeId: 1, stakeEth: 100 },
@@ -210,7 +210,8 @@ console.log("\nA boosted bet on a losing side is still a losing bet");
 
 console.log("\nRounding to gwei doesn't lose or invent money");
 {
-  // Three-way split of an awkward pool: a third of an ETH does not divide into gwei.
+  // Three winners dividing a pool that doesn't split evenly: the residue
+  // correction ensures the sum of payouts + fees matches the pool exactly.
   const bets = [
     { betId: 1, outcomeId: 1, stakeEth: 0.333333333 },
     { betId: 2, outcomeId: 1, stakeEth: 0.333333333 },
@@ -220,14 +221,32 @@ console.log("\nRounding to gwei doesn't lose or invent money");
   const s = settleMarket(bets, 1);
   const g = roundSettlementToGwei(s);
   const units = (x: number) => Math.round(x * 1e9);
+  const isWholeGwei = (x: number) => {
+    const inGwei = x * 1e9;
+    return Math.abs(inGwei - Math.round(inGwei)) < 1e-6 && Math.round(inGwei) / 1e9 === x;
+  };
 
-  check(
-    "every figure is whole gwei",
-    g.every((p) => Math.abs(p.payoutEth * 1e9 - units(p.payoutEth)) < 1e-3 && Math.abs(p.feeEth * 1e9 - units(p.feeEth)) < 1e-3)
-  );
+  check("every payout is whole gwei", g.every((p) => isWholeGwei(p.payoutEth)));
+  check("every fee is whole gwei", g.every((p) => isWholeGwei(p.feeEth)));
   const total = g.reduce((sum, p) => sum + units(p.payoutEth) + units(p.feeEth), 0);
   check("payouts plus fees equal the pool to the gwei", total === units(s.totalPoolEth), `${total} vs ${units(s.totalPoolEth)}`);
   check("nobody is paid more than the pool", g.every((p) => p.payoutEth <= s.totalPoolEth));
+
+  // Three equal winners with boosted weights (1.25x and 1.1667x): the residue
+  // correction forces their shares to sum exactly to the pool.
+  const boosted = settleMarket(
+    [
+      { betId: 1, outcomeId: 1, stakeEth: 0.333333333, weightMultiplier: 1.25 },
+      { betId: 2, outcomeId: 1, stakeEth: 0.333333333, weightMultiplier: 1.1667 },
+      { betId: 3, outcomeId: 1, stakeEth: 0.333333334 },
+      { betId: 4, outcomeId: 2, stakeEth: 1 },
+    ],
+    1
+  );
+  const boostedG = roundSettlementToGwei(boosted);
+  const boostedTotal = boostedG.reduce((sum, p) => sum + units(p.payoutEth) + units(p.feeEth), 0);
+  check("boosted winners with residue still reconcile exactly", boostedTotal === units(boosted.totalPoolEth), `${boostedTotal} vs ${units(boosted.totalPoolEth)}`);
+  check("every boosted payout is whole gwei", boostedG.every((p) => isWholeGwei(p.payoutEth)));
 
   // A lone winner with an odd pool: the residue has nowhere else to go.
   const solo = settleMarket(

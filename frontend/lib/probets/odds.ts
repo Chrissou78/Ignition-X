@@ -135,6 +135,8 @@ export function settleMarket(
   const payouts = winners.map((b) => {
     const share = weightOf(b) / winnersWeight;
     const gross = totalPoolEth * share;
+    // Profit can be zero when every bet was on the winning side; the fee is
+    // then zero too rather than eating into returned stake.
     const profit = Math.max(0, gross - b.stakeEth);
     const feeEth = (profit * PLATFORM_FEE_BPS) / BPS;
     totalFeeEth += feeEth;
