@@ -6,7 +6,9 @@
     "start": "tsx src/indexer.ts",
     "dev": "tsx watch src/indexer.ts",
     "bot": "tsx src/telegramBot.ts",
-    "bot:dev": "tsx watch src/telegramBot.ts"
+    "bot:dev": "tsx watch src/telegramBot.ts",
+    "probets": "tsx src/probets/worker.ts",
+    "test:probets": "cd ../frontend && tsx lib/probets/odds.test.mts && tsx lib/probets/rules.test.mts && tsx lib/probets/schedule.test.mts && tsx lib/probets/espn.test.mts && tsx lib/probets/lifecycle.test.mts && tsx lib/probets/resolve.test.mts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.3",
