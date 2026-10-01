@@ -78,40 +78,43 @@ crontab -l | grep -v probets-sync | crontab -
 
 ## ETH accounting (Plan 2a)
 
-Every PROBETS amount is ETH. To switch an environment over:
+Every PROBETS amount is ETH. To switch an environment over, in this order:
 
 1. Set the boost tokens in `frontend/.env.local` (STAG and BRACKETS on
-   mainnet), then rebuild the frontend — the value is read at build time:
+   mainnet). The value is read at build time, so it must be set before the
+   build in step 2:
 
    ```
    NEXT_PUBLIC_PROBETS_BOOST_TOKENS=0xcC142366735c882F7885d3c747db99e45E13E453,0x5E453647539D4DD766D7C4c3D6CE589900D39415
    ```
 
-2. Before applying the migration, run the SQL suite locally to exercise every
-   PROBETS money function:
+2. Pull and build the new frontend WITHOUT restarting it. The running old
+   build keeps serving from memory while the new one is prepared:
 
    ```bash
-   cd indexer && npm run test:probets
+   cd ~/hoodxchange && git pull && cd frontend && npm run build
    ```
 
-3. Run `indexer/migrations/2026-10-02-probets-eth.sql` in the Supabase SQL
-   editor. It refuses to run if any USD money exists. The migration also fixes
-   `apply_probets_ledger`, which previously failed every debit (bet, withdrawal
-   request, fee sweep) on the balance check because Postgres checks the
-   proposed insert row of an upsert.
+3. Run the SQL suite locally if you have not (`cd indexer && npm run test:probets`),
+   then apply `indexer/migrations/2026-10-02-probets-eth.sql` in the Supabase
+   SQL editor. It refuses to run if any USD money exists, and gives up after
+   5 seconds if it cannot take its table locks. It also fixes
+   `apply_probets_ledger`, which previously failed every debit (bet,
+   withdrawal request, fee sweep) on the balance check because Postgres checks
+   the proposed insert row of an upsert.
 
-4. Immediately rebuild and restart the frontend, and restart the worker — the
-   old build reads the USD columns the migration renames:
+4. Immediately restart both processes. The old build reads the USD columns the
+   migration renames, so the gap between steps 3 and 4 should be seconds:
 
    ```bash
-   cd ~/hoodxchange && git pull && cd frontend && npm run build && pm2 restart hoodxchange && pm2 restart hoodxchange-probets
+   pm2 restart hoodxchange && pm2 restart hoodxchange-probets
    ```
 
-   Note: The PM2 process names are `hoodxchange` (frontend) and
-   `hoodxchange-probets` (worker). Never `hoodxchange-frontend`.
-
-5. PROBETS money routes accept mainnet only; testnet deposits, bets and
-   withdrawals are refused.
+Notes:
+- The PM2 process names are `hoodxchange` (frontend) and
+  `hoodxchange-probets` (worker). Never `hoodxchange-frontend`.
+- Mainnet only: PROBETS money routes refuse testnet deposits, bets and
+  withdrawals.
 
 **The holder boost:** STAG and BRACKETS holdings add together and boost the
 part of a stake they cover. Cover already backing a wallet's open bets doesn't
@@ -128,6 +131,20 @@ queued withdrawals. Recording a conversion or a fee sweep asks the operator's
 wallet to sign that specific action, and the server checks the transaction
 on-chain: it succeeded, was sent from the PROBETS wallet, and (for a sweep)
 paid the fee wallet 0x72388d2b7ABaC743107a3251C6652B9d49C215C4.
+
+Two more actions are now proven on-chain before the ledger changes:
+- **Recording a conversion** must point at a transaction in which the PROBETS
+  wallet sold that deposit's token, and the ETH credited can be no more than
+  the ETH the transaction brought in (WETH received plus WETH unwrapped).
+- **Marking a payout paid** must point at a transaction from the PROBETS wallet
+  that paid the requested address exactly the requested amount, in native ETH or
+  as a WETH transfer. One payout transaction closes one request.
+
+**Reading the surplus:** the console's surplus is what custody holds minus what
+the ledger owes. Gas spent from the PROBETS wallet, and deposits that were sent
+but never submitted to the app, are not on the ledger, so the surplus drifts
+down as gas is spent and is inflated by deposits not yet submitted. A small
+steady drift is expected; a sudden gap is not.
 
 ## Alerts
 

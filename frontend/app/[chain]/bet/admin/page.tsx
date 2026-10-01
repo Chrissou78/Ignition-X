@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { notFound, useParams } from "next/navigation";
 import { useAccount, useSignMessage } from "wagmi";
-import { getChainConfig } from "@/config/chains";
+import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -95,7 +95,7 @@ export default function ProbetsAdminPage() {
             <SyncPanel auth={auth} />
             <CreateMarketPanel auth={auth} />
             <SettlePanel auth={auth} />
-            <PayoutPanel auth={auth} />
+            <PayoutPanel chain={chainConfig} auth={auth} />
             <CustodyPanel chain={chainConfig} auth={auth} />
           </>
         )}
@@ -502,7 +502,7 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
 
 // ---------------------------------------------------------------------------
 
-function PayoutPanel({ auth }: { auth: Auth }) {
+function PayoutPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
   const queue = useQuery<{
     withdrawals: any[];
     owedToUsersEth: number;
@@ -529,7 +529,7 @@ function PayoutPanel({ auth }: { auth: Auth }) {
   async function act(id: number, action: "paid" | "reject") {
     setError(null);
     try {
-      await post("/api/probets/admin/withdrawals", { ...auth, id, action, txHash: hashes[id] });
+      await post("/api/probets/admin/withdrawals", { ...auth, chainId: chain.chainId, id, action, txHash: hashes[id] });
       queue.refetch();
     } catch (err: any) {
       setError(err.message);
@@ -543,7 +543,7 @@ function PayoutPanel({ auth }: { auth: Auth }) {
       <h2 className="text-sm font-black uppercase tracking-wide text-white">Payout queue</h2>
       <p className="text-[11px]" style={{ color: PB.ink }}>
         {fmtEth(queue.data?.owedToUsersEth ?? 0)} owed to players. Send each payout in ETH, the exact amount, from the PROBETS wallet, then record
-        the hash — the balance was already debited when it was requested. Custody is reconciled below.
+        the hash — the transaction is checked on-chain against the amount and address, and the balance was already debited when it was requested. Custody is reconciled below.
       </p>
 
       {error && <p className="text-xs text-red-400">{error}</p>}

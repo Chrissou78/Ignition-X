@@ -6,7 +6,7 @@ import * as shared from "./shared.js";
 
 const names = [
   "bettingClosesAt", "checkSkew", "decideSync", "describeNextDue", "fetchAllFixtures",
-  "isAutoOpenEligible", "planCloseTime", "resolveMarket", "settleProbetsMarket",
+  "isAutoOpenEligible", "planCloseTime", "resolveMarket", "roundEth", "settleProbetsMarket",
 ] as const;
 let failures = 0;
 for (const n of names) {

@@ -71,6 +71,7 @@ Docs:
   - view `probets_market_pools` with `stake_eth`
   - table `probets_deposits (id, wallet_address, tx_hash, log_index, token_address, token_symbol, token_amount, status, eth_credited, conversion_tx_hash, converted_by, created_at, credited_at)`; status ∈ `credited | pending_conversion | converted`
   - `place_probets_bet(p_wallet text, p_market_id bigint, p_outcome_id bigint, p_stake_eth numeric, p_weight_multiplier numeric) returns bigint`
+    - Superseded: see Global Constraints — holder boost; the function is `(p_wallet, p_market_id, p_outcome_id, p_stake_eth, p_boost_holdings_eth, p_boost_multiplier) returns jsonb`.
   - `apply_probets_settlement(...)` — same signature; payouts JSON keys `bet_id`, `payout_eth`, `fee_eth`
   - `request_probets_withdrawal(p_wallet text, p_amount_eth numeric, p_payout_address text) returns bigint`
   - `reject_probets_withdrawal(p_id bigint, p_admin text, p_note text)` — same signature
@@ -1444,6 +1445,8 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ betId: data, stakeEth: stake, weightMultiplier });
 }
 ```
+
+> Superseded: see Global Constraints — holder boost. The RPC is `place_probets_bet(p_wallet, p_market_id, p_outcome_id, p_stake_eth, p_boost_holdings_eth, p_boost_multiplier)` and returns `jsonb` (`bet_id`, `weight_multiplier`, `boost_cover_eth`); the code above predates that.
 
 - [ ] **Step 2: Deposit route**
 

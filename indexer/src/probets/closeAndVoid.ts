@@ -7,7 +7,7 @@
 // moment of closing: a check that fails is retried on the next tick, and
 // settleMarkets will not pay a closed market until it has passed.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkSkew, MAX_OUTCOME_SHARE, settleProbetsMarket, type WorkerReport } from "./shared.js";
+import { checkSkew, MAX_OUTCOME_SHARE, roundEth, settleProbetsMarket, type WorkerReport } from "./shared.js";
 
 export async function closeAndVoid(
   db: SupabaseClient,
@@ -60,7 +60,7 @@ export async function closeAndVoid(
 
     const source =
       `auto-void: ${skew.topLabel} held ${(skew.topShare! * 100).toFixed(1)}% of a ` +
-      `${skew.poolEth} ETH pool at close, over the ${MAX_OUTCOME_SHARE * 100}% limit`;
+      `${roundEth(skew.poolEth)} ETH pool at close, over the ${MAX_OUTCOME_SHARE * 100}% limit`;
     const result = await settleProbetsMarket(db, m.id, null, source);
     if (!result.ok) {
       problems.push(`Market ${m.id} void failed: ${result.error}`);

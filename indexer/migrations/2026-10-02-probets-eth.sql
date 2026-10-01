@@ -11,6 +11,10 @@
 
 begin;
 
+-- A queued ACCESS EXCLUSIVE lock blocks every read of the pools while it
+-- waits behind a long-running query; give up after 5s instead of stalling them.
+set local lock_timeout = '5s';
+
 -- The old build keeps running until the redeploy, so nothing may write money
 -- between the check and the renames.
 lock table public.probets_ledger, public.probets_bets, public.probets_withdrawals, public.probets_balances in access exclusive mode;
@@ -79,6 +83,11 @@ alter table public.probets_balances add constraint probets_balances_asset_check 
 -- ---------------------------------------------------------------------------
 alter table public.probets_withdrawals rename column amount_usd to amount_eth;
 alter table public.probets_withdrawals drop column if exists payout_asset;
+
+-- One payout transaction closes one request: the same on-chain transfer can
+-- never be recorded as the payment of two withdrawals.
+create unique index if not exists probets_withdrawals_paid_tx_idx
+  on public.probets_withdrawals (lower(tx_hash)) where status = 'paid';
 
 -- ---------------------------------------------------------------------------
 -- Every deposit, as it arrived. ETH (native or WETH) is credited at once;
@@ -318,6 +327,13 @@ declare
   v_status text;
   v_fee_total numeric := 0;
   v_open_now int;
+  v_listed bigint;
+  v_distinct bigint;
+  v_malformed bigint;
+  v_sum_payout numeric;
+  v_sum_fee numeric;
+  v_stake_total numeric;
+  v_stray bigint;
 begin
   select * into v_market from public.probets_markets where id = p_market_id for update;
   if not found then
@@ -335,6 +351,78 @@ begin
   if v_open_now <> p_expected_open_bets then
     raise exception 'probets: bets changed while settling market % (% open, expected %)',
       p_market_id, v_open_now, p_expected_open_bets;
+  end if;
+
+  -- The identity this function exists to protect: what is paid out plus what
+  -- is taken as fee equals what was staked, to the gwei. The caller computes
+  -- the payouts; nothing below trusts them until they have been checked here,
+  -- before any money moves.
+  select count(*),
+         count(distinct x.bet_id),
+         count(*) filter (where x.bet_id is null or x.payout_eth is null
+                             or x.payout_eth < 0 or coalesce(x.fee_eth, 0) < 0),
+         coalesce(sum(x.payout_eth), 0),
+         coalesce(sum(coalesce(x.fee_eth, 0)), 0)
+    into v_listed, v_distinct, v_malformed, v_sum_payout, v_sum_fee
+    from jsonb_to_recordset(coalesce(p_payouts, '[]'::jsonb))
+         as x(bet_id bigint, payout_eth numeric, fee_eth numeric);
+  if v_malformed > 0 then
+    raise exception 'probets: every payout needs a bet_id and a payout_eth and fee_eth of zero or more';
+  end if;
+  if v_distinct <> v_listed then
+    raise exception 'probets: a bet appears more than once in the payouts for market %', p_market_id;
+  end if;
+
+  select x.bet_id into v_stray
+    from jsonb_to_recordset(coalesce(p_payouts, '[]'::jsonb))
+         as x(bet_id bigint, payout_eth numeric, fee_eth numeric)
+   where not exists (
+     select 1 from public.probets_bets b
+      where b.id = x.bet_id and b.market_id = p_market_id and b.status = 'open')
+   limit 1;
+  if found then
+    raise exception 'probets: payout references bet % which is not an open bet of market %', v_stray, p_market_id;
+  end if;
+
+  select coalesce(sum(stake_eth), 0) into v_stake_total
+    from public.probets_bets where market_id = p_market_id and status = 'open';
+
+  if p_winning_outcome_id is null or p_refunded then
+    -- A void or refund hands every stake back untouched: every open bet is
+    -- listed, at exactly its stake, with no fee.
+    if exists (
+      select 1 from public.probets_bets b
+       where b.market_id = p_market_id and b.status = 'open'
+         and not exists (
+           select 1 from jsonb_to_recordset(coalesce(p_payouts, '[]'::jsonb))
+                  as x(bet_id bigint, payout_eth numeric, fee_eth numeric)
+            where x.bet_id = b.id)
+    ) then
+      raise exception 'probets: a void or refund must list every open bet of market %', p_market_id;
+    end if;
+    if exists (
+      select 1
+        from jsonb_to_recordset(coalesce(p_payouts, '[]'::jsonb))
+             as x(bet_id bigint, payout_eth numeric, fee_eth numeric)
+        join public.probets_bets b on b.id = x.bet_id
+       where x.payout_eth <> b.stake_eth or coalesce(x.fee_eth, 0) <> 0
+    ) then
+      raise exception 'probets: a void or refund must return each stake in full with no fee';
+    end if;
+  else
+    if v_sum_payout + v_sum_fee <> v_stake_total then
+      raise exception 'probets: payouts % + fees % do not add up to the % ETH staked on market %',
+        v_sum_payout, v_sum_fee, v_stake_total, p_market_id;
+    end if;
+    if exists (
+      select 1
+        from jsonb_to_recordset(coalesce(p_payouts, '[]'::jsonb))
+             as x(bet_id bigint, payout_eth numeric, fee_eth numeric)
+        join public.probets_bets b on b.id = x.bet_id
+       where b.outcome_id <> p_winning_outcome_id
+    ) then
+      raise exception 'probets: a payout is for a bet that is not on the winning outcome';
+    end if;
   end if;
 
   v_status := case
@@ -505,10 +593,14 @@ begin
   values ('fee_sweep', p_eth_amount, p_destination, p_tx_hash, p_operator, p_note)
   returning id into v_id;
 
-  perform public.apply_probets_ledger(
+  -- apply_probets_ledger returns false if (tx_hash, log_index) already exists,
+  -- which would log a sweep without debiting PLATFORM. Raise loudly.
+  if not public.apply_probets_ledger(
     'PLATFORM', 'ETH', -p_eth_amount, 'fee_sweep', null, p_tx_hash, -1,
     format('swept to %s', p_destination)
-  );
+  ) then
+    raise exception 'probets: fee sweep % was already recorded', p_tx_hash;
+  end if;
 
   return v_id;
 end;

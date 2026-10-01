@@ -385,5 +385,93 @@ await section("12. Only the service role can call the money functions", async ()
   check("no PROBETS function at all is executable by anon", open.length === 0, JSON.stringify(open));
 });
 
+await section("13. Settlement refuses payouts that do not add up to the stakes", async () => {
+  const db = await fullDb();
+  await deposit(db, ALICE, 10); await deposit(db, BOB, 10);
+  const owed = async () => (await one(db, `select public.probets_custody_owed() as o`)).o as Record<string, number>;
+  const total = async () => { const o = await owed(); return o.owed_to_players + o.platform_fees + o.open_stakes + o.pending_withdrawals; };
+  const attempt = async (marketId: number, winner: number | null, payouts: unknown[], refunded = false) => {
+    const before = [await total(), await balance(db, ALICE), await balance(db, BOB), await balance(db, "PLATFORM")];
+    const msg = await raises(() => settle(db, marketId, winner, payouts, refunded));
+    const status = (await one(db, `select status from public.probets_markets where id=$1`, [marketId])).status;
+    const after = [await total(), await balance(db, ALICE), await balance(db, BOB), await balance(db, "PLATFORM")];
+    return { msg, untouched: status === "open" && before.every((x, i) => near(x, after[i])) };
+  };
+
+  // Won market: Alice 1 on home, Bob 1 on away, Alice 0.5 more on home. Pool 2.5.
+  const m = await openMarket(db);
+  const a1 = await bet(db, ALICE, m, m.home, 1);
+  const b1 = await bet(db, BOB, m, m.away, 1);
+  const a2 = await bet(db, ALICE, m, m.home, 0.5);
+
+  const missing = await attempt(m.id, m.home, [{ bet_id: a1.bet_id, fee_eth: 0.1 }, { bet_id: a2.bet_id, payout_eth: 0.5, fee_eth: 0 }]);
+  check("a payout row with no payout_eth raises", !!missing.msg && /probets: every payout needs/.test(missing.msg), missing.msg ?? "no error");
+  const negative = await attempt(m.id, m.home, [{ bet_id: a1.bet_id, payout_eth: 2.1, fee_eth: 0 }, { bet_id: a2.bet_id, payout_eth: 0.5, fee_eth: -0.1 }]);
+  check("a negative fee raises", !!negative.msg && /probets: every payout needs/.test(negative.msg), negative.msg ?? "no error");
+  const dup = await attempt(m.id, m.home, [{ bet_id: a1.bet_id, payout_eth: 1.25, fee_eth: 0 }, { bet_id: a1.bet_id, payout_eth: 1.25, fee_eth: 0 }]);
+  check("the same bet listed twice raises", !!dup.msg && /probets: a bet appears more than once/.test(dup.msg), dup.msg ?? "no error");
+  const over = await attempt(m.id, m.home, [{ bet_id: a1.bet_id, payout_eth: 1.9, fee_eth: 0.1 }, { bet_id: a2.bet_id, payout_eth: 0.500000001, fee_eth: 0 }]);
+  check("payouts + fees one gwei over the pool raise", !!over.msg && /do not add up/.test(over.msg), over.msg ?? "no error");
+  const under = await attempt(m.id, m.home, [{ bet_id: a1.bet_id, payout_eth: 1.9, fee_eth: 0.1 }, { bet_id: a2.bet_id, payout_eth: 0.499999999, fee_eth: 0 }]);
+  check("payouts + fees one gwei under the pool raise", !!under.msg && /do not add up/.test(under.msg), under.msg ?? "no error");
+  const wrongSide = await attempt(m.id, m.home, [{ bet_id: a1.bet_id, payout_eth: 1.25, fee_eth: 0 }, { bet_id: b1.bet_id, payout_eth: 1.25, fee_eth: 0 }]);
+  check("a payout for a bet on the losing outcome raises", !!wrongSide.msg && /not on the winning outcome/.test(wrongSide.msg), wrongSide.msg ?? "no error");
+  check("none of the refused attempts moved anything", missing.untouched && negative.untouched && dup.untouched && over.untouched && under.untouched && wrongSide.untouched);
+  const ok = await raises(() => settle(db, m.id, m.home, [{ bet_id: a1.bet_id, payout_eth: 1.9, fee_eth: 0.1 }, { bet_id: a2.bet_id, payout_eth: 0.5, fee_eth: 0 }]));
+  check("the exact settlement still passes", ok === null, ok ?? "");
+
+  // Void: every open bet, at its stake, no fee.
+  const v = await openMarket(db, "total_touchdowns");
+  const va = await bet(db, ALICE, v, v.home, 0.7);
+  const vb = await bet(db, BOB, v, v.away, 1.3);
+  const omit = await attempt(v.id, null, [{ bet_id: va.bet_id, payout_eth: 0.7, fee_eth: 0 }], true);
+  check("a void that omits a bet raises", !!omit.msg && /must list every open bet/.test(omit.msg), omit.msg ?? "no error");
+  const short = await attempt(v.id, null, [{ bet_id: va.bet_id, payout_eth: 0.7, fee_eth: 0 }, { bet_id: vb.bet_id, payout_eth: 1.299999999, fee_eth: 0 }], true);
+  check("a void that returns a stake short raises", !!short.msg && /each stake in full/.test(short.msg), short.msg ?? "no error");
+  const taxed = await attempt(v.id, null, [{ bet_id: va.bet_id, payout_eth: 0.6, fee_eth: 0.1 }, { bet_id: vb.bet_id, payout_eth: 1.3, fee_eth: 0 }], true);
+  check("a void that takes a fee raises", !!taxed.msg && /each stake in full/.test(taxed.msg), taxed.msg ?? "no error");
+  const voidOk = await raises(() => settle(db, v.id, null, [{ bet_id: va.bet_id, payout_eth: 0.7, fee_eth: 0 }, { bet_id: vb.bet_id, payout_eth: 1.3, fee_eth: 0 }], true));
+  check("a complete void still passes", voidOk === null, voidOk ?? "");
+
+  // Nobody backed the winner: the refunded path lists everything at stake.
+  const r = await openMarket(db, "moneyline", await seedEvent(db));
+  const ra = await bet(db, ALICE, r, r.home, 0.3);
+  const rb = await bet(db, BOB, r, r.home, 0.2);
+  const partial = await attempt(r.id, r.away, [{ bet_id: ra.bet_id, payout_eth: 0.3, fee_eth: 0 }], true);
+  check("a refund (nobody on the winner) that omits a bet raises", !!partial.msg && /must list every open bet/.test(partial.msg), partial.msg ?? "no error");
+  const refOk = await raises(() => settle(db, r.id, r.away, [{ bet_id: ra.bet_id, payout_eth: 0.3, fee_eth: 0 }, { bet_id: rb.bet_id, payout_eth: 0.2, fee_eth: 0 }], true));
+  check("a complete refund still passes", refOk === null, refOk ?? "");
+
+  // Empty market: a void with no bets lists nothing and passes.
+  const e = await openMarket(db, "first_score");
+  check("a void of a market with no bets passes", (await raises(() => settle(db, e.id, null, [], true))) === null);
+});
+
+await section("14. One payout transaction closes one withdrawal", async () => {
+  const db = await fullDb();
+  await deposit(db, ALICE, 2);
+  const w1 = (await one(db, `select public.request_probets_withdrawal($1,0.3,$1) as id`, [ALICE])).id as number;
+  const w2 = (await one(db, `select public.request_probets_withdrawal($1,0.4,$1) as id`, [ALICE])).id as number;
+  const H = tx();
+  const markPaid = (id: number, hash: string) =>
+    db.query(`update public.probets_withdrawals set status='paid', tx_hash=$2, resolved_at=now(), resolved_by='op' where id=$1 and status='pending'`, [id, hash]);
+  await markPaid(w1, H);
+  const dup = await raises(() => markPaid(w2, H.toUpperCase().replace("0X", "0x")));
+  check("marking a second withdrawal paid with the same hash raises on the unique index", !!dup && /probets_withdrawals_paid_tx_idx/.test(dup), dup ?? "no error");
+  check("and the second stays pending", (await one(db, `select status from public.probets_withdrawals where id=$1`, [w2])).status === "pending");
+  check("a different hash is fine", (await raises(() => markPaid(w2, tx()))) === null);
+});
+
+await section("15. A fee sweep whose ledger entry already exists raises", async () => {
+  const db = await fullDb();
+  await db.query(`select public.apply_probets_ledger('PLATFORM','ETH',0.5,'fee',null,null,null,'seed')`);
+  const H = tx();
+  // A ledger row already holding (H, -1): the sweep's debit cannot be written.
+  await db.query(`select public.apply_probets_ledger($1,'ETH',1,'deposit',null,$2,-1,'native')`, [ALICE, H]);
+  const msg = await raises(() => db.query(`select public.record_probets_fee_sweep(0.2,'0xfee',$1,'op','n')`, [H]));
+  check("the sweep raises rather than logging without debiting", !!msg && /probets: fee sweep .* was already recorded/.test(msg), msg ?? "no error");
+  check("PLATFORM is unchanged", near(await balance(db, "PLATFORM"), 0.5));
+});
+
 if (failures) { console.log(`\n${failures} SQL check(s) failed.`); process.exit(1); }
 console.log("\nAll SQL checks passed.");

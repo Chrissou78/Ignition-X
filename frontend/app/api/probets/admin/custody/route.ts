@@ -11,12 +11,13 @@
 //   FEE SWEEP — the platform's accrued ETH sent to the fee wallet.
 // Neither is performed here; this app holds no key that can spend custody.
 import { NextRequest, NextResponse } from "next/server";
-import { createPublicClient, http, formatUnits, parseAbi, decodeEventLog } from "viem";
+import { createPublicClient, http, formatUnits, parseAbi } from "viem";
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
 import { verifyAdmin, verifyAdminAction, AdminAction } from "@/lib/adminAuth";
 import { probetsDb, custodialAddress } from "@/lib/probets/db";
 import { fetchDexPrice } from "@/lib/probets/pricing";
 import { roundEth, weiToEth } from "@/lib/probets/odds";
+import { toGwei, transfersOf, tokenSoldFrom, ethInflowWei } from "@/lib/probets/proof";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -24,10 +25,6 @@ export const maxDuration = 60;
 const ERC20_ABI = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function decimals() view returns (uint8)",
-]);
-
-const WETH_TRANSFER_ABI = parseAbi([
-  "event Transfer(indexed address from, indexed address to, uint256 value)",
 ]);
 
 export async function GET(req: NextRequest) {
@@ -73,7 +70,9 @@ export async function GET(req: NextRequest) {
   const platformFeesEth = Number(owed?.platform_fees ?? 0);
   const openStakesEth = Number(owed?.open_stakes ?? 0);
   const pendingWithdrawalsEth = Number(owed?.pending_withdrawals ?? 0);
-  const requiredEth = owedToUsersEth + platformFeesEth + openStakesEth + pendingWithdrawalsEth;
+  // Summed in whole gwei: a float sum of four ETH figures is off by a few ulps,
+  // and a balanced book would then read as a shortfall about one time in seven.
+  const requiredEth = Number(toGwei(owedToUsersEth) + toGwei(platformFeesEth) + toGwei(openStakesEth) + toGwei(pendingWithdrawalsEth)) / 1e9;
 
   const pendingConversions = (pendingRes.data ?? []).map((d: any) => ({
     id: d.id,
@@ -165,7 +164,7 @@ export async function GET(req: NextRequest) {
     openStakesEth,
     pendingWithdrawalsEth,
     requiredEth,
-    surplusEth: heldEth === null ? null : heldEth - requiredEth,
+    surplusEth: heldEth === null ? null : Number(toGwei(heldEth) - toGwei(requiredEth)) / 1e9,
     pendingConversions,
     recentConversions,
     actions: actionsRes.data ?? [],
@@ -234,6 +233,37 @@ export async function POST(req: NextRequest) {
     const depositIdNum = Number(depositId);
     if (!Number.isFinite(depositIdNum)) return NextResponse.json({ error: "Missing deposit" }, { status: 400 });
 
+    // The credit must be exactly what the conversion returned, so it is tied to
+    // the deposit it settles and capped at what the chain says came in. The
+    // signature only proves an operator meant these numbers; this caps an
+    // operator's mistake (or a reused hash) at the chain's truth.
+    const { data: dep, error: depError } = await probetsDb
+      .from("probets_deposits")
+      .select("token_address, status")
+      .eq("id", depositIdNum)
+      .maybeSingle();
+    if (depError) return NextResponse.json({ error: depError.message }, { status: 500 });
+    if (!dep) return NextResponse.json({ error: "That deposit doesn't exist." }, { status: 404 });
+    if (dep.status !== "pending_conversion" || !dep.token_address) {
+      return NextResponse.json({ error: "That deposit isn't waiting for conversion." }, { status: 400 });
+    }
+
+    if (!tokenSoldFrom(receipt.logs ?? [], dep.token_address, custodial)) {
+      return NextResponse.json(
+        { error: "That transaction didn't sell this deposit's token from the PROBETS wallet." },
+        { status: 400 }
+      );
+    }
+
+    const inflowWei = ethInflowWei(receipt.logs ?? [], chain.wethAddress, custodial);
+    const inflowGwei = inflowWei / 1_000_000_000n;
+    if (inflowGwei <= 0n || toGwei(roundedEthAmount) > inflowGwei) {
+      return NextResponse.json(
+        { error: `The swap brought in ${weiToEth(inflowWei)} ETH; you can't credit more than that.` },
+        { status: 400 }
+      );
+    }
+
     const { error } = await probetsDb.rpc("credit_probets_conversion", {
       p_deposit_id: depositIdNum,
       p_eth_amount: roundedEthAmount,
@@ -249,21 +279,9 @@ export async function POST(req: NextRequest) {
 
     // Verify the tx paid the fee wallet: either native transfer or WETH Transfer log
     const isNativePay = tx.to?.toLowerCase() === destination.toLowerCase() && (tx.value ?? 0n) > 0n;
-    const hasWethLog = isNativePay ? false : receipt.logs?.some((log) => {
-      try {
-        if (log.address?.toLowerCase() !== chain.wethAddress.toLowerCase()) return false;
-        const decoded = decodeEventLog({ abi: WETH_TRANSFER_ABI, data: log.data, topics: log.topics });
-        const args = decoded.args as any;
-        return (
-          decoded.eventName === "Transfer" &&
-          args.from?.toLowerCase() === custodial.toLowerCase() &&
-          args.to?.toLowerCase() === destination.toLowerCase() &&
-          args.value > 0n
-        );
-      } catch {
-        return false;
-      }
-    });
+    const hasWethLog = isNativePay ? false : transfersOf(receipt.logs ?? [], chain.wethAddress).some(
+      (t) => t.from === custodial.toLowerCase() && t.to === destination.toLowerCase() && t.value > 0n
+    );
 
     if (!isNativePay && !hasWethLog) {
       return NextResponse.json({ error: "That transaction didn't pay the fee wallet." }, { status: 400 });

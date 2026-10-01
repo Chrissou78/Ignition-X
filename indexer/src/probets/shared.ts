@@ -9,6 +9,7 @@ export { bettingClosesAt, checkSkew, MAX_OUTCOME_SHARE } from "../../../frontend
 export { decideSync, describeNextDue } from "../../../frontend/lib/probets/schedule.js";
 export { fetchAllFixtures } from "../../../frontend/lib/probets/espn.js";
 export { isAutoOpenEligible, planCloseTime } from "../../../frontend/lib/probets/lifecycle.js";
+export { roundEth } from "../../../frontend/lib/probets/odds.js";
 export { resolveMarket } from "../../../frontend/lib/probets/resolve.js";
 export { settleProbetsMarket } from "../../../frontend/lib/probets/settle.js";
 export type { WorkerReport } from "../../../frontend/lib/probets/types.js";
