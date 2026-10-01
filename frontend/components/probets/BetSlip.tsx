@@ -116,13 +116,17 @@ export function BetSlip({
         <span className="text-sm font-bold text-white">ETH</span>
         <button
           type="button"
-          onClick={() => setAmount(String(balanceEth))}
+          onClick={() => setAmount(balanceEth.toFixed(9).replace(/\.?0+$/, ""))}
           disabled={balanceEth <= 0}
           className="px-2.5 py-1 rounded-full text-xs font-bold border disabled:opacity-40"
           style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
         >
           Max
         </button>
+      </div>
+
+      <div className="text-xs" style={{ color: PB.ink }}>
+        Minimum stake: $1 worth of ETH.
       </div>
 
       <div className="flex gap-2">
@@ -146,22 +150,23 @@ export function BetSlip({
       <div className="text-xs space-y-1" style={{ color: PB.ink }}>
         <div>
           Stake <span className="text-white font-bold">{fmtEth(stakeEth)}</span>
-          {asUsd(stakeEth)}
+          {stakeEth !== null && ethUsd ? ` ≈ ${fmtUsd(stakeEth * ethUsd)} at today's ETH price` : ""}
         </div>
         {projected !== null && (
           <div>
             Returns <span className="text-white font-bold">{fmtEth(projected)}</span>
-            {asUsd(projected)} if it wins, at the pool as it stands. More ETH on this side before kickoff means less
-            each.
+            {ethUsd ? ` (≈ ${fmtUsd(projected * ethUsd)} at today's ETH price)` : ""} if it wins, at the pool as it
+            stands, after the 10% fee on winnings and before any holder boost. More ETH on this side before kickoff
+            means less each.
           </div>
         )}
         {boostOffered && (
           <div style={{ color: PB.gold }}>
-            ★ Hold STAG and BRACKETS (they add together) worth your stake and this bet counts{" "}
-            <b>{BOOST_MULTIPLIER}&times;</b> when the winnings are divided; worth half your stake, half of it is
-            boosted ({1 + (BOOST_MULTIPLIER - 1) / 2}&times;). Holdings already backing your other open bets
-            don&rsquo;t count twice. Checked when it lands. The extra comes out of the other winners&rsquo; share, not
-            from the platform.
+            ★ Hold {boostTokenAddresses().length >= 2 ? "STAG and BRACKETS (they add together)" : "STAG"} worth your
+            stake and this bet counts <b>{BOOST_MULTIPLIER}&times;</b> when the winnings are divided; worth half your
+            stake, half of it is boosted ({1 + (BOOST_MULTIPLIER - 1) / 2}&times;). Holdings already backing your
+            other open bets don&rsquo;t count twice. Checked when it lands. The extra comes out of the other
+            winners&rsquo; share, not from the platform.
           </div>
         )}
       </div>

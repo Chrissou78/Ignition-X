@@ -208,7 +208,7 @@ function WithdrawForm({
         <span className="font-bold text-white">ETH</span>
         <button
           type="button"
-          onClick={() => setAmount(String(balance))}
+          onClick={() => setAmount(balance.toFixed(9).replace(/\.?0+$/, ""))}
           className="px-3 py-2 rounded-full font-bold border"
           style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
         >
@@ -223,6 +223,10 @@ function WithdrawForm({
         className="w-full bg-transparent border rounded-lg px-3 py-2 text-white font-mono"
         style={{ borderColor: `${PB.gold}44` }}
       />
+
+      <div className="text-xs" style={{ color: PB.ink }}>
+        Minimum $10 worth of ETH, unless you withdraw your whole balance.
+      </div>
 
       <button
         type="button"
@@ -251,8 +255,8 @@ function WithdrawForm({
 
       <p className="pt-2 border-t leading-relaxed" style={{ color: PB.ink, borderColor: `${PB.gold}22` }}>
         Payouts are made in ETH, exactly the amount you request — the network fee is paid by PROBETS, never taken
-        from it. Your balance is debited when you request, not when it lands; if a request is rejected the ETH goes
-        straight back.
+        from it. Payouts aren&rsquo;t instant: an operator sends each one from the PROBETS wallet. Your balance is
+        debited when you request, not when it lands; if a request is rejected the ETH goes straight back.
       </p>
     </div>
   );

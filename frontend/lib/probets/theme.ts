@@ -27,10 +27,15 @@ export function fmtUsd(n: number | null | undefined, dp = 2): string {
 }
 
 /** ETH the way PROBETS shows it: the unit of account, so it is the headline
- *  figure, with dollars beside it only as a conversion. */
+ *  figure, with dollars beside it only as a conversion. A balance must never
+ *  read as zero if it is nonzero, and must never read as more than it is: for
+ *  small amounts, decimals widen to show the first significant digits. */
 export function fmtEth(n: number | null | undefined, dp = 4): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return "—";
-  return `${n.toLocaleString(undefined, { minimumFractionDigits: Math.min(dp, 2), maximumFractionDigits: dp })} ETH`;
+  if (n === 0) return "0 ETH";
+  const need = Math.abs(n) < 1 ? Math.ceil(-Math.log10(Math.abs(n))) + 2 : 0;
+  const max = Math.min(9, Math.max(dp, need));
+  return `${n.toLocaleString(undefined, { minimumFractionDigits: Math.min(2, max), maximumFractionDigits: max })} ETH`;
 }
 
 /** American odds the way a sportsbook prints them: +250, -180. */
