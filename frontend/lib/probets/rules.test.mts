@@ -1,6 +1,6 @@
 // Run: npx tsx lib/probets/rules.test.mts
 // No frontend test framework in this repo, so this is a standalone script.
-import { checkSkew, bettingClosesAt, MAX_OUTCOME_SHARE, BETTING_CLOSES_BEFORE_KICKOFF_MS, boostTokenAddresses, isBoostToken, boostMultiplierFor } from "./rules.js";
+import { checkSkew, bettingClosesAt, MAX_OUTCOME_SHARE, BETTING_CLOSES_BEFORE_KICKOFF_MS, boostTokenAddresses, isBoostToken } from "./rules.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, extra = "") {
@@ -109,15 +109,6 @@ console.log("\nBoost tokens and eligibility");
   check("the older single-token setting is still read", boostTokenAddresses().length === 1);
   delete process.env.NEXT_PUBLIC_PROBETS_BOOST_TOKEN;
   check("nothing configured means no boost tokens", boostTokenAddresses().length === 0);
-
-  check("holdings worth the stake give the full boost", boostMultiplierFor(100, 100) === 1.5);
-  check("holdings worth more are capped at the full boost", boostMultiplierFor(250, 100) === 1.5);
-  check("holdings worth half the stake boost half of it", boostMultiplierFor(50, 100) === 1.25, String(boostMultiplierFor(50, 100)));
-  check("a quarter covered", boostMultiplierFor(25, 100) === 1.125, String(boostMultiplierFor(25, 100)));
-  check("stored to four decimals", boostMultiplierFor(1, 3) === 1.1667, String(boostMultiplierFor(1, 3)));
-  check("nothing held is an ordinary bet", boostMultiplierFor(0, 100) === 1);
-  check("a zero stake is an ordinary bet", boostMultiplierFor(100, 0) === 1);
-  check("an unpriced holding is an ordinary bet", boostMultiplierFor(NaN, 10) === 1);
 }
 
 console.log(failures === 0 ? "\nAll rule checks passed." : `\n${failures} check(s) FAILED.`);

@@ -43,6 +43,13 @@ alter table public.probets_bets
   drop column if exists token_amount,
   drop column if exists token_usd_price;
 
+-- How much of the stake the boost tokens covered, in ETH. Holdings cover a
+-- wallet's open bets once, not once per bet: a new bet is boosted only on the
+-- cover its earlier open bets have not already used. Released when a bet
+-- settles, because only status = 'open' bets count.
+alter table public.probets_bets
+  add column if not exists boost_cover_eth numeric not null default 0 check (boost_cover_eth >= 0);
+
 comment on column public.probets_bets.weight_multiplier is
   'Share weight at settlement = stake_eth * this. 1 for an ordinary bet. Frozen at bet time.';
 
@@ -107,6 +114,12 @@ grant all on public.probets_deposits to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Place a bet: debit ETH and record the bet, or do neither.
+--
+-- Boost holdings cover a wallet's open bets once, shared across them: a new
+-- bet is boosted only by the unused portion of the wallet's boost-token
+-- holdings. The boost weight is computed here from the holdings and used
+-- open-bets cover, then stored on the bet and never changed. It is released
+-- when the bet settles (only status = 'open' bets are counted as using cover).
 -- ---------------------------------------------------------------------------
 drop function if exists public.place_probets_bet(text, bigint, bigint, numeric, text, text, numeric, numeric, numeric);
 
@@ -115,14 +128,18 @@ create or replace function public.place_probets_bet(
   p_market_id bigint,
   p_outcome_id bigint,
   p_stake_eth numeric,
-  p_weight_multiplier numeric
-) returns bigint
+  p_boost_holdings_eth numeric,
+  p_boost_multiplier numeric
+) returns jsonb
 language plpgsql
 as $$
 declare
   v_market public.probets_markets%rowtype;
   v_balance numeric;
   v_bet_id bigint;
+  v_used numeric;
+  v_cover numeric;
+  v_weight numeric;
 begin
   if p_stake_eth is null or p_stake_eth <= 0 then
     raise exception 'probets: stake must be positive';
@@ -157,8 +174,15 @@ begin
     raise exception 'probets: insufficient balance (have % ETH, need % ETH)', coalesce(v_balance, 0), p_stake_eth;
   end if;
 
-  insert into public.probets_bets (market_id, outcome_id, wallet_address, stake_eth, weight_multiplier, status)
-  values (p_market_id, p_outcome_id, p_wallet, p_stake_eth, coalesce(p_weight_multiplier, 1), 'open')
+  -- Cover already backing this wallet's open bets; only the rest is free.
+  select coalesce(sum(boost_cover_eth), 0) into v_used
+    from public.probets_bets
+   where lower(wallet_address) = lower(p_wallet) and status = 'open';
+  v_cover := least(p_stake_eth, greatest(0, coalesce(p_boost_holdings_eth, 0) - v_used));
+  v_weight := round(1 + (coalesce(p_boost_multiplier, 1) - 1) * v_cover / p_stake_eth, 4);
+
+  insert into public.probets_bets (market_id, outcome_id, wallet_address, stake_eth, boost_cover_eth, weight_multiplier, status)
+  values (p_market_id, p_outcome_id, p_wallet, p_stake_eth, v_cover, v_weight, 'open')
   returning id into v_bet_id;
 
   perform public.apply_probets_ledger(
@@ -166,7 +190,7 @@ begin
     format('bet %s on market %s', v_bet_id, p_market_id)
   );
 
-  return v_bet_id;
+  return jsonb_build_object('bet_id', v_bet_id, 'weight_multiplier', v_weight, 'boost_cover_eth', v_cover);
 end;
 $$;
 

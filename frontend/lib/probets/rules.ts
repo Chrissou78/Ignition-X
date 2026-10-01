@@ -32,9 +32,11 @@ export const MAX_OUTCOME_SHARE = 0.8;
 export const MIN_COUNTERPART_SHARE = 1 - MAX_OUTCOME_SHARE;
 
 /**
- * Holding the platform's boost tokens makes a bet count for more when the
- * winnings are divided: a 1 ETH bet takes the same share of the pot as a
- * 1.5 ETH bet without the boost.
+ * Holding the platform's boost tokens (STAG + BRACKETS together) boosts the
+ * part of the stake they cover. Cover is used up by the wallet's open bets,
+ * shared across them (one wallet's holdings boost multiple bets only until
+ * the holdings are exhausted). The weight is computed in place_probets_bet
+ * (indexer/migrations/2026-10-02-probets-eth.sql) under the balance lock.
  *
  * WHERE THE EXTRA COMES FROM, because this must not be misread as free money:
  * it comes out of the OTHER winners' share, not from the platform. The pot is
@@ -65,25 +67,6 @@ export function boostTokenAddresses(): string[] {
 
 export function isBoostToken(tokenAddress: string): boolean {
   return boostTokenAddresses().includes(tokenAddress.toLowerCase());
-}
-
-/**
- * The weight a bet is placed at, from the wallet's combined holdings of the
- * boost tokens (STAG and BRACKETS add together), both sides valued in dollars
- * at bet time on the server.
- *
- * The boost covers the part of the stake the holdings are worth: holdings
- * worth the whole stake or more give the full BOOST_MULTIPLIER; holdings worth
- * half the stake boost half of it, so the bet counts 1 + 0.5 × 0.5 = 1.25×.
- * Nothing held, nothing priced, or no stake gives 1 — an ordinary bet.
- *
- * Rounded to 4 decimals: it is stored on the bet and must read back exactly
- * the value the settlement maths uses.
- */
-export function boostMultiplierFor(holdingsUsd: number, stakeUsd: number): number {
-  if (!Number.isFinite(holdingsUsd) || !Number.isFinite(stakeUsd) || stakeUsd <= 0 || holdingsUsd <= 0) return 1;
-  const covered = Math.min(1, holdingsUsd / stakeUsd);
-  return Math.round((1 + (BOOST_MULTIPLIER - 1) * covered) * 10000) / 10000;
 }
 
 export interface SkewCheck {

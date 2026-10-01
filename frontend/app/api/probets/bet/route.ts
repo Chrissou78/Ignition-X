@@ -15,7 +15,7 @@ import { probetsDb } from "@/lib/probets/db";
 import { verifyProbetsSignature } from "@/lib/probets/auth";
 import { quoteToken, isRefusal } from "@/lib/probets/pricing";
 import { isProbetsAllowedWallet, PROBETS_CLOSED_MESSAGE } from "@/lib/probets/access";
-import { boostTokenAddresses, boostMultiplierFor } from "@/lib/probets/rules";
+import { boostTokenAddresses, BOOST_MULTIPLIER } from "@/lib/probets/rules";
 import { roundEth } from "@/lib/probets/odds";
 
 const ERC20_ABI = parseAbi([
@@ -42,6 +42,10 @@ export async function POST(req: NextRequest) {
   const chain = getChainConfigByChainId(Number(chainId));
   if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
 
+  // Balances carry no chain: testnet ETH credited here would be paid out as
+  // real ETH. PROBETS takes money on mainnet only.
+  if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
+
   const ok = await verifyProbetsSignature(
     wallet,
     { kind: "bet", marketId: Number(marketId), outcomeId: Number(outcomeId), stakeEth: String(stakeEth) },
@@ -63,18 +67,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Minimum stake is $${MIN_STAKE_USD} worth of ETH.` }, { status: 400 });
   }
 
-  // --- boost, decided here and only here -----------------------------------
-  // The wallet's combined holdings of the boost tokens, valued on the server,
-  // boost the part of the stake they are worth (boostMultiplierFor). Read
-  // on-chain, never taken from the request; an RPC or price failure leaves the
-  // bet at ordinary weight rather than either handing out the boost or
-  // blocking the bet.
-  let weightMultiplier = 1;
+  // --- boost holdings, read on-chain and sent to the SQL function ----------
+  // The wallet's combined holdings of the boost tokens are valued on the
+  // server. On any RPC or price failure, holdings = 0 and the bet stays at
+  // ordinary weight — never block the bet. The boost weight is computed in
+  // SQL from holdings and open bets' already-used cover.
+  let holdingsUsd = 0;
   const boostTokens = boostTokenAddresses();
   if (boostTokens.length) {
     try {
       const client = createPublicClient({ chain: toViemChain(chain), transport: http(chain.rpcUrl) });
-      let holdingsUsd = 0;
       for (const token of boostTokens) {
         const [held, decimals] = await Promise.all([
           client.readContract({ address: token as `0x${string}`, abi: ERC20_ABI, functionName: "balanceOf", args: [wallet as `0x${string}`] }) as Promise<bigint>,
@@ -85,18 +87,19 @@ export async function POST(req: NextRequest) {
         if (isRefusal(quote)) continue;
         holdingsUsd += Number(formatUnits(held, decimals)) * quote.priceUsd;
       }
-      weightMultiplier = boostMultiplierFor(holdingsUsd, stakeUsd);
     } catch {
-      weightMultiplier = 1;
+      holdingsUsd = 0;
     }
   }
+  const boostHoldingsEth = holdingsUsd > 0 ? roundEth(holdingsUsd / eth.priceUsd) : 0;
 
   const { data, error } = await probetsDb.rpc("place_probets_bet", {
     p_wallet: wallet,
     p_market_id: Number(marketId),
     p_outcome_id: Number(outcomeId),
     p_stake_eth: stake,
-    p_weight_multiplier: weightMultiplier,
+    p_boost_holdings_eth: boostHoldingsEth,
+    p_boost_multiplier: BOOST_MULTIPLIER,
   });
 
   if (error) {
@@ -105,5 +108,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message.replace(/^.*probets: /, "") }, { status: 400 });
   }
 
-  return NextResponse.json({ betId: data, stakeEth: stake, weightMultiplier });
+  return NextResponse.json({ betId: data.bet_id, stakeEth: stake, weightMultiplier: Number(data.weight_multiplier) });
 }

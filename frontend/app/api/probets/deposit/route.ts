@@ -54,6 +54,10 @@ export async function POST(req: NextRequest) {
   const chain = getChainConfigByChainId(Number(chainId));
   if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
 
+  // Balances carry no chain: testnet ETH credited here would be paid out as
+  // real ETH. PROBETS takes money on mainnet only.
+  if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
+
   const custodial = custodialAddress();
   if (!custodial) {
     return NextResponse.json({ error: "Deposits are turned off — no PROBETS wallet is configured." }, { status: 503 });

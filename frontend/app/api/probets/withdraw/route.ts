@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
   const chain = getChainConfigByChainId(Number(chainId));
   if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
 
+  // Balances carry no chain: testnet ETH credited here would be paid out as
+  // real ETH. PROBETS takes money on mainnet only.
+  if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
+
   const amount = roundEth(Number(amountEth));
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "Invalid amount" }, { status: 400 });
@@ -41,9 +45,26 @@ export async function POST(req: NextRequest) {
   );
   if (!ok) return NextResponse.json({ error: "Signature doesn't match this withdrawal" }, { status: 403 });
 
+  // Read the wallet's balance.
+  const balanceRes = await probetsDb
+    .from("probets_balances")
+    .select("amount")
+    .ilike("wallet_address", wallet)
+    .eq("asset", "ETH")
+    .maybeSingle();
+
+  if (balanceRes.error) {
+    return NextResponse.json({ error: balanceRes.error.message }, { status: 500 });
+  }
+
+  const wholeBalance = roundEth(Number(balanceRes.data?.amount ?? 0)) === amount;
   const eth = await quoteToken(chain, chain.wethAddress);
-  if (isRefusal(eth)) return NextResponse.json({ error: eth.reason }, { status: 400 });
-  if (amount * eth.priceUsd < MIN_WITHDRAWAL_USD) {
+
+  // Withdrawing everything is always allowed (a balance under $10 must still be
+  // able to leave). A price outage must not block withdrawals — the request is
+  // only queued for an operator. Enforce the minimum only when neither condition
+  // is true.
+  if (!wholeBalance && !isRefusal(eth) && amount * eth.priceUsd < MIN_WITHDRAWAL_USD) {
     return NextResponse.json({ error: `Minimum withdrawal is $${MIN_WITHDRAWAL_USD} worth of ETH.` }, { status: 400 });
   }
 
