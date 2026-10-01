@@ -9,6 +9,12 @@
 -- Amounts are numeric ETH, written to 9 decimal places (whole gwei) by the
 -- callers — see lib/probets/odds.ts roundEth / roundSettlementToGwei.
 
+begin;
+
+-- The old build keeps running until the redeploy, so nothing may write money
+-- between the check and the renames.
+lock table public.probets_ledger, public.probets_bets, public.probets_withdrawals, public.probets_balances in access exclusive mode;
+
 -- There must be no USD money to strand. There is none today; this makes sure
 -- of it rather than assuming.
 do $$
@@ -455,10 +461,14 @@ begin
     return 'pending_conversion';
   end if;
 
-  perform public.apply_probets_ledger(
+  -- apply_probets_ledger returns false if (tx_hash, log_index) already exists,
+  -- which would mark a deposit credited without moving any balance. Raise loudly.
+  if not public.apply_probets_ledger(
     p_wallet, 'ETH', p_eth_amount, 'deposit', null, lower(p_tx_hash), p_log_index,
     format('deposit %s', v_id)
-  );
+  ) then
+    raise exception 'probets: deposit % was already credited', v_id;
+  end if;
   return 'credited';
 end;
 $$;
@@ -532,3 +542,5 @@ end;
 $$;
 
 notify pgrst, 'reload schema';
+
+commit;
