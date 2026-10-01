@@ -1051,7 +1051,7 @@ export default function SwapPage() {
           <button
             onClick={() => setTab("swap")}
             className={`px-4 py-1.5 rounded-full text-sm font-bold border transition-colors ${
-              tab === "swap" ? "border-green text-green-lite bg-green/10" : "border-line text-muted hover:border-green/50"
+              tab === "swap" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:border-silver/50"
             }`}
           >
             Swap
@@ -1059,7 +1059,7 @@ export default function SwapPage() {
           <button
             onClick={() => setTab("buy")}
             className={`px-4 py-1.5 rounded-full text-sm font-bold border transition-colors ${
-              tab === "buy" ? "border-green text-green-lite bg-green/10" : "border-line text-muted hover:border-green/50"
+              tab === "buy" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:border-silver/50"
             }`}
           >
             Buy with card
@@ -1157,7 +1157,7 @@ export default function SwapPage() {
                       type="button"
                       onClick={() => setCcPercentAmount(pct)}
                       disabled={!ccTokenIn || ccTokenInBalance === 0n}
-                      className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                      className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
                     >
                       {pct}%
                     </button>
@@ -1166,7 +1166,7 @@ export default function SwapPage() {
                     type="button"
                     onClick={() => setCcPercentAmount(100)}
                     disabled={!ccTokenIn || ccTokenInBalance === 0n}
-                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
                   >
                     MAX
                   </button>
@@ -1240,7 +1240,7 @@ export default function SwapPage() {
                     type="button"
                     onClick={() => setPercentAmount(pct)}
                     disabled={!tokenIn || tokenInBalance === 0n}
-                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
                   >
                     {pct}%
                   </button>
@@ -1249,7 +1249,7 @@ export default function SwapPage() {
                   type="button"
                   onClick={() => setPercentAmount(100)}
                   disabled={!tokenIn || tokenInBalance === 0n}
-                  className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
+                  className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
                 >
                   MAX
                 </button>
@@ -1267,7 +1267,7 @@ export default function SwapPage() {
               type="button"
               onClick={flipTokens}
               disabled={!fromSideReady || !toSideReady}
-              className="bg-bg border border-line rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
+              className="bg-bg border border-line rounded-full p-2 hover:border-silver hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
               <ArrowUpDown size={16} />

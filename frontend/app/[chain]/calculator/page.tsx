@@ -206,7 +206,7 @@ export default function CalculatorPage() {
                 key={v}
                 type="button"
                 onClick={() => setEthAmountStr(String(v))}
-                className="text-xs px-2.5 py-1 rounded-full border border-line hover:border-green hover:text-green-lite transition-colors"
+                className="text-xs px-2.5 py-1 rounded-full border border-line hover:border-silver hover:text-chrome transition-colors"
               >
                 {v} ETH
               </button>
@@ -239,13 +239,13 @@ export default function CalculatorPage() {
             step={Math.max(1, Math.round(sliderMax / 500))}
             value={effectiveTargetUsd}
             onChange={(e) => handleTargetChange(Number(e.target.value))}
-            className="w-full accent-[#46E08A]"
+            className="w-full accent-[#C9D0D6]"
           />
           {graduationMarketCapUsd != null && (
             <button
               type="button"
               onClick={() => handleTargetChange(graduationMarketCapUsd)}
-              className="text-[11px] text-green-lite hover:text-green underline mt-1"
+              className="text-[11px] text-green-lite hover:text-chrome underline mt-1"
             >
               Jump to graduation market cap ({formatUsd(graduationMarketCapUsd)})
             </button>
@@ -279,7 +279,7 @@ export default function CalculatorPage() {
                 type="checkbox"
                 checked={includeStaking}
                 onChange={(e) => setIncludeStaking(e.target.checked)}
-                className="accent-[#46E08A]"
+                className="accent-[#C9D0D6]"
               />
               Add estimated staking yield if held {holdDays} days
             </label>
@@ -291,7 +291,7 @@ export default function CalculatorPage() {
                   max={365}
                   value={holdDays}
                   onChange={(e) => setHoldDays(Number(e.target.value))}
-                  className="w-full accent-[#46E08A]"
+                  className="w-full accent-[#C9D0D6]"
                 />
                 <StakingYieldOverlay
                   chain={chainConfig}

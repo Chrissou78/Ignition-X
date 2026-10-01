@@ -31,7 +31,7 @@ export function FilterTabs({
             key={t.key}
             onClick={() => onFilter(t.key)}
             className={`px-3.5 py-1.5 rounded-full text-sm font-bold border transition-colors ${
-              filter === t.key ? "bg-grad-green text-[#06110B] border-transparent shadow-greenGlow" : "border-line text-muted hover:text-cream hover:border-green/50"
+              filter === t.key ? "bg-grad-chrome text-[#06110B] border-transparent shadow-goldGlow" : "border-line text-muted hover:text-cream hover:border-silver/50"
             }`}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -47,7 +47,7 @@ export function FilterTabs({
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Search name, ticker, or address…"
-          className="w-full bg-bg/70 border border-line rounded-full px-4 py-1.5 text-sm outline-none focus:border-green"
+          className="w-full bg-bg/70 border border-line rounded-full px-4 py-1.5 text-sm outline-none focus:border-silver"
         />
       </div>
 
@@ -56,7 +56,7 @@ export function FilterTabs({
         <select
           value={sort}
           onChange={(e) => onSort(e.target.value as SortKey)}
-          className="bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-cream outline-none focus:border-green"
+          className="bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-cream outline-none focus:border-silver"
         >
           <option value="mc">Market cap</option>
           <option value="age">Newest</option>

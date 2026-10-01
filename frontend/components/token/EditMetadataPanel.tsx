@@ -171,7 +171,7 @@ export function EditMetadataPanel({
           type="button"
           onClick={() => (canEdit ? setOpen(true) : undefined)}
           disabled={!canEdit}
-          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted border border-line rounded-full px-3 py-1.5 hover:border-green hover:text-green transition-colors disabled:opacity-50 disabled:hover:border-line disabled:hover:text-muted disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted border border-line rounded-full px-3 py-1.5 hover:border-silver hover:text-chrome transition-colors disabled:opacity-50 disabled:hover:border-line disabled:hover:text-muted disabled:cursor-not-allowed"
         >
           <Pencil size={12} /> Edit info
         </button>
@@ -180,7 +180,7 @@ export function EditMetadataPanel({
             type="button"
             onClick={handleAdminUnlock}
             disabled={adminUnlocking}
-            className="text-[11px] text-muted hover:text-green underline"
+            className="text-[11px] text-muted hover:text-chrome underline"
           >
             {adminUnlocking ? "Confirm in wallet…" : "Sign in as admin"}
           </button>

@@ -44,8 +44,8 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
             style={{
               padding: "8px 16px",
               borderRadius: "8px",
-              border: "1px solid #46E08A",
-              color: "#46E08A",
+              border: "1px solid #C9D0D6",
+              color: "#E3E8EC",
               background: "transparent",
             }}
           >

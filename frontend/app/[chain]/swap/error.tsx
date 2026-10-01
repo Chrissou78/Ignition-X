@@ -26,7 +26,7 @@ export default function SwapError({ error, reset }: { error: Error & { digest?: 
       </p>
       <button
         onClick={reset}
-        className="px-4 py-2 rounded-lg border border-green text-green"
+        className="px-4 py-2 rounded-lg border border-silver text-chrome"
       >
         Try again
       </button>

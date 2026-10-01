@@ -122,14 +122,14 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           are places you go to see where you stand, not utilities you use on
           a token. */}
       {subdomain !== "stake" && (
-        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
+        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-chrome">Stake</FeatureLink>
       )}
       {subdomain !== "leaderboard" && (
-        <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
+        <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-chrome">Leaderboard</FeatureLink>
       )}
       {/* Chain-agnostic — always the root domain's /docs, not a FeatureLink
           (there's no chainSlug-scoped or subdomain version of it). */}
-      <a href={docsHref(subdomain)} className="transition-colors hover:text-green">Docs</a>
+      <a href={docsHref(subdomain)} className="transition-colors hover:text-chrome">Docs</a>
       {/* PROBETS. Its own product with its own identity, so it gets the one
           coloured entry in the bar rather than blending into the launchpad's
           green — it is a different thing, and the nav should say so. */}
@@ -177,7 +177,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                   type="button"
                   onClick={() => setOpenMenu((v) => (v === menu.key ? null : menu.key))}
                   aria-expanded={openMenu === menu.key}
-                  className={`inline-flex items-center gap-1 transition-colors hover:text-green ${
+                  className={`inline-flex items-center gap-1 transition-colors hover:text-chrome ${
                     openMenu === menu.key ? "text-green" : ""
                   }`}
                 >
@@ -195,7 +195,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                           key={item.feature}
                           feature={item.feature}
                           chainSlug={activeChainSlug}
-                          className="block px-3 py-1.5 transition-colors hover:text-green hover:bg-raise/40"
+                          className="block px-3 py-1.5 transition-colors hover:text-chrome hover:bg-raise/40"
                         >
                           {item.label}
                         </FeatureLink>
@@ -241,7 +241,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                   key={item.feature}
                   feature={item.feature}
                   chainSlug={activeChainSlug}
-                  className="pl-3 transition-colors hover:text-green"
+                  className="pl-3 transition-colors hover:text-chrome"
                 >
                   {item.label}
                 </FeatureLink>

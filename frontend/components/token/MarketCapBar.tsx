@@ -26,8 +26,8 @@ export function MarketCapBar({
   // this still here."
   if (graduated) {
     return (
-      <div className="mb-6 rounded-panel border border-green/28 bg-grad-panel p-4">
-        <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-green bg-green/10 border border-green/30 rounded-full px-3 py-1">
+      <div className="mb-6 rounded-panel border border-line bg-grad-panel p-4">
+        <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-silver bg-white/[0.04] border border-silver/25 rounded-full px-3 py-1">
           <GraduationCap size={13} /> Graduated
         </div>
         <div className="flex justify-between items-center text-sm mb-1">

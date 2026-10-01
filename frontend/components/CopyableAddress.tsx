@@ -19,7 +19,7 @@ export function CopyIconButton({ value, title = "Copy address" }: { value: strin
       type="button"
       onClick={handleCopy}
       title={title}
-      className="inline-flex items-center text-muted hover:text-green transition-colors"
+      className="inline-flex items-center text-muted hover:text-chrome transition-colors"
     >
       {copied ? <Check size={11} /> : <Copy size={11} />}
     </button>

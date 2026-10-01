@@ -229,7 +229,7 @@ export function StatsSnapshotButton({
       onClick={take}
       disabled={disabled || !data}
       title="Copy these stats as an image — falls back to downloading a PNG"
-      className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors disabled:opacity-40 disabled:pointer-events-none"
+      className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors disabled:opacity-40 disabled:pointer-events-none"
     >
       {state === "idle" || state === "error" ? <Camera size={12} /> : <Check size={12} className="text-green" />}
       {state === "copied" ? "Copied" : state === "saved" ? "Saved" : state === "error" ? "Failed" : label}

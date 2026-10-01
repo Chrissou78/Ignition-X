@@ -28,6 +28,11 @@ module.exports = {
         gold: "#AEB6BD",
         "gold-lite": "#E3E8EC",
         "gold-deep": "#5F6870",
+        // Awards keep real metal colours: the "gold" token above is the steel
+        // accent now, which left the leaderboard's first place looking silver.
+        "award-gold": "#E9B949",
+        "award-silver": "#C9D0D6",
+        "award-bronze": "#CD7F32",
         steel: "#8B949C",
         silver: "#C9D0D6",
         chrome: "#E3E8EC",

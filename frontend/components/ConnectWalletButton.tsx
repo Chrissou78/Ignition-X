@@ -93,7 +93,7 @@ export function ConnectWalletButton({
               <button
                 type="button"
                 onClick={openChainModal}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-line text-xs text-muted hover:border-green transition-colors"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-line text-xs text-muted hover:border-silver transition-colors"
               >
                 {chain.hasIcon && chain.iconUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -105,7 +105,7 @@ export function ConnectWalletButton({
             <button
               type="button"
               onClick={openAccountModal}
-              className="px-3 py-1.5 rounded-full border border-green/40 bg-panel text-xs sm:text-sm font-bold text-green-lite hover:border-green transition-colors"
+              className="px-3 py-1.5 rounded-full border border-silver/40 bg-panel text-xs sm:text-sm font-bold text-chrome hover:border-silver transition-colors"
             >
               {account.displayName}
             </button>

@@ -66,7 +66,7 @@ export function WalletStatus({
           onClick={onDisconnect}
           disabled={!onDisconnect}
           title={address}
-          className="font-mono px-2 py-0.5 rounded-full border border-green/40 bg-panel text-green-lite hover:border-green disabled:hover:border-green/40 transition-colors"
+          className="font-mono px-2 py-0.5 rounded-full border border-silver/40 bg-panel text-chrome hover:border-silver disabled:hover:border-silver/40 transition-colors"
         >
           {truncate(address)}
         </button>

@@ -39,7 +39,7 @@ export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; lau
               </td>
               <td className="px-4 py-3 text-muted">{new Date(b.timestamp).toLocaleString()}</td>
               <td className="px-4 py-3">
-                <a href={`${chain.explorerUrl}/tx/${b.txHash}`} target="_blank" rel="noopener noreferrer" className="text-green-lite hover:text-green font-mono text-xs">
+                <a href={`${chain.explorerUrl}/tx/${b.txHash}`} target="_blank" rel="noopener noreferrer" className="text-green-lite hover:text-chrome font-mono text-xs">
                   {b.txHash.slice(0, 10)}…
                 </a>
               </td>

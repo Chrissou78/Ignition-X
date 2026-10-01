@@ -273,7 +273,7 @@ export default function CreateTokenPage() {
             <div>
               <label className="text-sm text-muted block mb-1">Token name</label>
               <input
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors"
                 placeholder="e.g. Hood X"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -284,7 +284,7 @@ export default function CreateTokenPage() {
             <div>
               <label className="text-sm text-muted block mb-1">Ticker (max 12 characters)</label>
               <input
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono uppercase"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono uppercase"
                 placeholder="e.g. $HOODX"
                 value={symbol}
                 maxLength={12}
@@ -296,7 +296,7 @@ export default function CreateTokenPage() {
             <div>
               <label className="text-sm text-muted block mb-1">Description</label>
               <textarea
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[80px]"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors min-h-[80px]"
                 placeholder="What's this token about?"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -304,10 +304,10 @@ export default function CreateTokenPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
-              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
             </div>
 
             <div>
@@ -320,7 +320,7 @@ export default function CreateTokenPage() {
                       <div key={i} className="space-y-1.5 border border-line/60 rounded-lg p-2">
                         <div className="flex gap-2">
                           <select
-                            className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
+                            className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-silver transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
                             value={row.platform}
                             onChange={(e) => {
                               const value = e.target.value;
@@ -342,7 +342,7 @@ export default function CreateTokenPage() {
                           </select>
                           {isCustom && (
                             <input
-                              className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors"
+                              className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-silver transition-colors"
                               placeholder="Label"
                               maxLength={30}
                               value={row.label ?? ""}
@@ -350,7 +350,7 @@ export default function CreateTokenPage() {
                             />
                           )}
                           <input
-                            className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                            className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors"
                             placeholder="https://…"
                             value={row.url}
                             onChange={(e) => updateExtraSocial(i, { url: e.target.value })}
@@ -373,7 +373,7 @@ export default function CreateTokenPage() {
                                 type="button"
                                 onClick={() => updateExtraSocial(i, { icon: iconId })}
                                 className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
-                                  row.icon === iconId ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream hover:border-cream/40"
+                                  row.icon === iconId ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:text-cream hover:border-cream/40"
                                 }`}
                                 aria-label={`Use ${iconId} icon`}
                               >
@@ -390,7 +390,7 @@ export default function CreateTokenPage() {
               <button
                 type="button"
                 onClick={addExtraSocial}
-                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-chrome hover:border-silver transition-colors"
               >
                 ＋ Add a link
               </button>
@@ -401,7 +401,7 @@ export default function CreateTokenPage() {
                 First buy (optional) — buy your own token the instant it launches
               </label>
               <input
-                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono"
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono"
                 placeholder="0.0"
                 value={firstBuyEth}
                 onChange={(e) => setFirstBuyEth(e.target.value)}

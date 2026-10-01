@@ -3,11 +3,11 @@ import { darkTheme, Theme } from "@rainbow-me/rainbowkit";
 
 export const rhWalletTheme: Theme = merge(darkTheme(), {
   colors: {
-    accentColor: "#46E08A",
-    accentColorForeground: "#06110B",
+    accentColor: "#C9D0D6",
+    accentColorForeground: "#0A0D11",
     connectButtonBackground: "#12161B",
     connectButtonInnerBackground: "#181D23",
-    connectButtonText: "#46E08A",
+    connectButtonText: "#E3E8EC",
     connectionIndicator: "#46E08A",
     modalBackground: "#0A0D11",
     modalBackdrop: "rgba(10,13,17, 0.85)",
@@ -21,7 +21,7 @@ export const rhWalletTheme: Theme = merge(darkTheme(), {
     closeButton: "#AEB6BD",
     closeButtonBackground: "#12161B",
     generalBorder: "#2A3138",
-    selectedOptionBorder: "#46E08A",
+    selectedOptionBorder: "#C9D0D6",
     actionButtonBorder: "#2A3138",
   },
   radii: {

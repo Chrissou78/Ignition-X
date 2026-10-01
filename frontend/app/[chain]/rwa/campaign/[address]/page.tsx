@@ -169,7 +169,7 @@ export default function CampaignDetailPage() {
                   <Stat label="Deadline" value={new Date(campaign.deadline).toLocaleDateString()} />
                 </div>
                 <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
-                  <div className="h-full bg-grad-green transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+                  <div className="h-full bg-grad-chrome transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
                 </div>
                 <div className="text-[11px] text-muted break-all">
                   Agreement hash: <span className="font-mono">{campaign.agreement_doc_hash}</span>

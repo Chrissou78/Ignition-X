@@ -83,7 +83,7 @@ export function ImagePicker({
       <label className="text-sm text-muted block mb-1">{label}</label>
       <p className="text-[11px] text-muted mb-1">Must be exactly {ratioLabel}.</p>
       <label
-        className={`block ${aspect} border border-dashed border-line rounded-lg cursor-pointer bg-bg-2 overflow-hidden flex items-center justify-center hover:border-green transition-colors`}
+        className={`block ${aspect} border border-dashed border-line rounded-lg cursor-pointer bg-bg-2 overflow-hidden flex items-center justify-center hover:border-silver transition-colors`}
       >
         {preview ? (
           <img src={preview} className="w-full h-full object-cover" alt={label} />

@@ -157,7 +157,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
               onChange={(e) => setTokenIdStr(e.target.value)}
               placeholder="e.g. 12345"
               inputMode="numeric"
-              className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
+              className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors font-mono"
             />
             {tokenId !== null && posQuery.isFetched && !positionExists && (
               <p className="text-xs text-red-400 mt-1">No position with that ID on this position manager.</p>
@@ -173,7 +173,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
               type="datetime-local"
               value={unlockAt}
               onChange={(e) => setUnlockAt(e.target.value)}
-              className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors"
+              className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors"
             />
             {unlockInPast && <p className="text-xs text-red-400 mt-1">Must be in the future.</p>}
           </div>
@@ -184,7 +184,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
           <input
             value={pmAddress}
             onChange={(e) => setPmAddress(e.target.value)}
-            className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors mt-2 font-mono"
+            className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors mt-2 font-mono"
           />
           <p className="mt-1">
             Defaults to this chain&rsquo;s Uniswap V3 position manager. Only change it if your LP NFT came from a

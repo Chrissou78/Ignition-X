@@ -148,7 +148,7 @@ export function TokenHeader({
           />
           <div
             className="absolute inset-0"
-            style={{ background: "linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9))" }}
+            style={{ background: "linear-gradient(rgba(10,13,17,0.75), rgba(10,13,17,0.9))" }}
           />
         </>
       )}
@@ -166,7 +166,7 @@ export function TokenHeader({
 
         {/* Hero row — mirrors the mockup's .thero .row: identity left, price right */}
         <div className="flex items-center gap-4 flex-wrap mb-4">
-          <div className="w-[70px] h-[70px] rounded-2xl border-2 border-green shadow-greenGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
+          <div className="w-[70px] h-[70px] rounded-2xl border-2 border-silver/60 shadow-goldGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
             {metadataLoading ? (
               <div className="w-full h-full animate-pulse bg-bg-2" />
             ) : metadata?.logo_url ? (
@@ -192,7 +192,7 @@ export function TokenHeader({
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
               <span className="text-green font-bold">${symbol}</span>
               <span>·</span>
-              <button onClick={handleCopy} className="hover:text-green transition-colors inline-flex items-center gap-1" title="Copy contract address">
+              <button onClick={handleCopy} className="hover:text-chrome transition-colors inline-flex items-center gap-1" title="Copy contract address">
                 {copied ? (
                   <>
                     <Check size={12} /> copied
@@ -208,7 +208,7 @@ export function TokenHeader({
               <span>·</span>
               <button
                 onClick={handleAddToWallet}
-                className="hover:text-green transition-colors inline-flex items-center gap-1"
+                className="hover:text-chrome transition-colors inline-flex items-center gap-1"
                 title="Add token to MetaMask"
               >
                 {addedToWallet ? <Check size={13} /> : <MetaMaskIcon size={13} />}
@@ -233,7 +233,7 @@ export function TokenHeader({
                       href={dexUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-green transition-colors"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-silver transition-colors"
                       title="Enhanced Token Info has been paid for on Dexscreener — opens dexscreener.com"
                     >
                       <BadgeCheck size={12} /> Dex Paid
@@ -310,7 +310,7 @@ export function TokenHeader({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={s.label}
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
                   >
                     {s.icon}
                   </a>
@@ -333,7 +333,7 @@ export function TokenHeader({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={s.platform === "custom" ? s.label ?? "Link" : platformLabel(s.platform)}
-                className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
               >
                 {/* Every known platform had the same generic Link2 here, so a
                     TikTok, an Instagram and a Reddit link were three identical

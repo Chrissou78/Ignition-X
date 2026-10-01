@@ -200,14 +200,14 @@ function DepositRewardForm({
         <button
           type="button"
           onClick={() => setIsEth(true)}
-          className={`px-2.5 py-1 rounded-full border ${isEth ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+          className={`px-2.5 py-1 rounded-full border ${isEth ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted"}`}
         >
           ETH
         </button>
         <button
           type="button"
           onClick={() => setIsEth(false)}
-          className={`px-2.5 py-1 rounded-full border ${!isEth ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+          className={`px-2.5 py-1 rounded-full border ${!isEth ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted"}`}
         >
           ERC-20
         </button>

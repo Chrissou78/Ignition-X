@@ -55,7 +55,7 @@ function StepDots({ current }: { current: Step }) {
       {STEP_ORDER.map((s, i) => (
         <div
           key={s}
-          className={`h-1.5 rounded-full transition-all ${i === idx ? "w-6 bg-green" : i < idx ? "w-1.5 bg-green/50" : "w-1.5 bg-line"}`}
+          className={`h-1.5 rounded-full transition-all ${i === idx ? "w-6 bg-silver" : i < idx ? "w-1.5 bg-silver/50" : "w-1.5 bg-line"}`}
         />
       ))}
     </div>
@@ -137,7 +137,7 @@ function PayTierButtons({
         <button
           type="button"
           onClick={enableFree}
-          className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green-lite hover:border-green transition-colors"
+          className="text-xs font-bold uppercase tracking-wide border border-silver/40 rounded-full px-3 py-2 text-chrome hover:border-silver transition-colors"
         >
           Enable (free — testing)
         </button>
@@ -226,7 +226,7 @@ function PayTierButtons({
           type="button"
           onClick={payOnchain}
           disabled={isSending || confirming}
-          className="flex-1 text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green-lite hover:border-green transition-colors disabled:opacity-50"
+          className="flex-1 text-xs font-bold uppercase tracking-wide border border-silver/40 rounded-full px-3 py-2 text-chrome hover:border-silver transition-colors disabled:opacity-50"
         >
           {isSending ? "Confirm in wallet…" : confirming ? "Verifying…" : `Pay ${pricing.ethAmount} ${chainConfig.nativeCurrencyLabel}`}
         </button>
@@ -688,7 +688,7 @@ function LaunchWizardInner() {
                 <div>
                   <label className="text-sm text-muted block mb-1">What's your project idea?</label>
                   <textarea
-                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[100px]"
+                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors min-h-[100px]"
                     placeholder="e.g. A community token for coffee lovers, playful branding, cozy morning vibes…"
                     value={narrative}
                     onChange={(e) => setNarrative(e.target.value)}
@@ -710,7 +710,7 @@ function LaunchWizardInner() {
                       type="button"
                       onClick={() => setSelectedName(n)}
                       className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
-                        selectedName === n ? "border-green bg-green/10 text-green-lite" : "border-line hover:border-green/50"
+                        selectedName === n ? "border-silver bg-white/[0.06] text-chrome" : "border-line hover:border-silver/50"
                       }`}
                     >
                       {n}
@@ -741,7 +741,7 @@ function LaunchWizardInner() {
                       type="button"
                       onClick={() => setSelectedTicker(t)}
                       className={`px-3 py-1.5 rounded-full border text-sm font-mono transition-colors ${
-                        selectedTicker === t ? "border-green bg-green/10 text-green-lite" : "border-line hover:border-green/50"
+                        selectedTicker === t ? "border-silver bg-white/[0.06] text-chrome" : "border-line hover:border-silver/50"
                       }`}
                     >
                       {t}
@@ -749,7 +749,7 @@ function LaunchWizardInner() {
                   ))}
                 </div>
                 <input
-                  className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono uppercase"
+                  className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono uppercase"
                   placeholder="Or type your own"
                   value={selectedTicker}
                   maxLength={12}
@@ -765,7 +765,7 @@ function LaunchWizardInner() {
               <div className="space-y-4">
                 <label className="text-sm text-muted block">Description (edit freely)</label>
                 <textarea
-                  className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[100px]"
+                  className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors min-h-[100px]"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
@@ -784,7 +784,7 @@ function LaunchWizardInner() {
                 <div>
                   <label className="text-xs text-muted block mb-1">Want changes? Describe them (optional)</label>
                   <textarea
-                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[60px]"
+                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors min-h-[60px]"
                     placeholder="e.g. make it blue, add a background, change the shape…"
                     value={logoInstructions}
                     onChange={(e) => setLogoInstructions(e.target.value)}
@@ -815,7 +815,7 @@ function LaunchWizardInner() {
                         <img src={draft.banner_url} alt="Generated banner" className="w-full h-24 rounded-lg object-cover border border-line" />
                       )}
                       <textarea
-                        className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[50px]"
+                        className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors min-h-[50px]"
                         placeholder="e.g. more vibrant, add a skyline, keep it minimal…"
                         value={bannerInstructions}
                         onChange={(e) => setBannerInstructions(e.target.value)}
@@ -824,7 +824,7 @@ function LaunchWizardInner() {
                         type="button"
                         onClick={handleGenerateBanner}
                         disabled={busy}
-                        className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green-lite hover:border-green transition-colors disabled:opacity-50"
+                        className="text-xs font-bold uppercase tracking-wide border border-silver/40 rounded-full px-3 py-2 text-chrome hover:border-silver transition-colors disabled:opacity-50"
                       >
                         {busy ? "Generating…" : draft.banner_url ? "Regenerate" : "Generate banner"}
                       </button>
@@ -878,10 +878,10 @@ function LaunchWizardInner() {
                 <div className="border-t border-line pt-4">
                   <label className="text-sm text-muted block mb-2">Social links (optional)</label>
                   <div className="grid grid-cols-2 gap-3">
-                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
-                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
-                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
-                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
+                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
+                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
+                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
+                    <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
                   </div>
                 </div>
 
@@ -905,7 +905,7 @@ function LaunchWizardInner() {
                     First buy (optional) — buy your own token the instant it launches
                   </label>
                   <input
-                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono"
+                    className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono"
                     placeholder="0.0"
                     value={firstBuyEth}
                     onChange={(e) => setFirstBuyEth(e.target.value)}

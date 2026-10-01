@@ -24,11 +24,11 @@ export function NFTCollectionCard({ chain, collection }: { chain: ChainUiConfig;
   return (
     <a
       href={nftCollectionHref(chain.slug, collection.collection_address, subdomain)}
-      className="group flex gap-3 p-3 bg-grad-panel border border-line rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-green hover:shadow-greenGlow"
+      className="group flex gap-3 p-3 bg-grad-panel border border-line rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-silver hover:shadow-goldGlow"
       style={
         bannerUrl
           ? {
-              backgroundImage: `linear-gradient(rgba(8,16,10,0.82), rgba(8,16,10,0.92)), url(${withProtocol(bannerUrl)})`,
+              backgroundImage: `linear-gradient(rgba(10,13,17,0.82), rgba(10,13,17,0.92)), url(${withProtocol(bannerUrl)})`,
               backgroundSize: "cover",
               backgroundPosition: "center",
             }
@@ -75,7 +75,7 @@ export function NFTCollectionCard({ chain, collection }: { chain: ChainUiConfig;
         </div>
 
         <div className="mt-1.5 h-1 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
-          <div className="h-full bg-grad-green transition-[width] duration-700 ease-out" style={{ width: `${mintPct}%` }} />
+          <div className="h-full bg-grad-chrome transition-[width] duration-700 ease-out" style={{ width: `${mintPct}%` }} />
         </div>
       </div>
     </a>

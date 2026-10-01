@@ -45,7 +45,7 @@ export function ExtraSocialsEditor({
                     </span>
                   )}
                   <select
-                    className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
+                    className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-silver transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
                     value={row.platform}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -67,7 +67,7 @@ export function ExtraSocialsEditor({
                   </select>
                   {isCustom && (
                     <input
-                      className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors"
+                      className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-silver transition-colors"
                       placeholder="Label"
                       maxLength={30}
                       value={row.label ?? ""}
@@ -75,7 +75,7 @@ export function ExtraSocialsEditor({
                     />
                   )}
                   <input
-                    className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                    className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors"
                     placeholder="https://…"
                     value={row.url}
                     onChange={(e) => update(i, { url: e.target.value })}
@@ -98,7 +98,7 @@ export function ExtraSocialsEditor({
                         type="button"
                         onClick={() => update(i, { icon: iconId })}
                         className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
-                          row.icon === iconId ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream hover:border-cream/40"
+                          row.icon === iconId ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:text-cream hover:border-cream/40"
                         }`}
                         aria-label={`Use ${iconId} icon`}
                       >
@@ -115,7 +115,7 @@ export function ExtraSocialsEditor({
       <button
         type="button"
         onClick={add}
-        className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+        className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-chrome hover:border-silver transition-colors"
       >
         ＋ Add a link
       </button>

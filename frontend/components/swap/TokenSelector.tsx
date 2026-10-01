@@ -128,8 +128,8 @@ export function TokenSelector({
         onClick={() => setOpen((o) => !o)}
         className={
           isBlock
-            ? "flex items-center gap-3 w-full bg-bg-2 border border-green/40 rounded-full px-4 py-3 hover:border-green font-mono text-base"
-            : "flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-green font-mono text-sm"
+            ? "flex items-center gap-3 w-full bg-bg-2 border border-silver/40 rounded-full px-4 py-3 hover:border-silver font-mono text-base"
+            : "flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-silver font-mono text-sm"
         }
       >
         <TokenIcon token={value} size={isBlock ? 26 : 20} />

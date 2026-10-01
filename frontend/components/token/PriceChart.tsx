@@ -86,10 +86,12 @@ export function PriceChart({
     });
     chartRef.current = chart;
 
+    // Steel up, red down — the site's surfaces are steel, and a full-green
+    // chart was the biggest block of green left on the token page.
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#46E08A", downColor: "#FF5A6E",
-      borderUpColor: "#46E08A", borderDownColor: "#FF5A6E",
-      wickUpColor: "#46E08A", wickDownColor: "#FF5A6E",
+      upColor: "#C9D0D6", downColor: "#FF5A6E",
+      borderUpColor: "#C9D0D6", borderDownColor: "#FF5A6E",
+      wickUpColor: "#C9D0D6", wickDownColor: "#FF5A6E",
     });
 
     // Real candles only — no synthetic "flat" filler for quiet periods.
@@ -111,7 +113,7 @@ export function PriceChart({
     // technique for a sub-pane without needing a fully separate chart
     // instance.
     const volumeSeries = chart.addSeries(HistogramSeries, {
-      color: "#46E08A66",
+      color: "#8B949C55",
       priceFormat: { type: "volume" },
       priceScaleId: "volume",
     });
@@ -119,7 +121,7 @@ export function PriceChart({
     const volumeData: HistogramData[] = candles.map((c) => ({
       time: Math.floor(c.bucketStart / 1000) as Time,
       value: c.volumeWeth * wethUsdPrice,
-      color: c.close >= c.open ? "#46E08A66" : "#FF5A6E66",
+      color: c.close >= c.open ? "#8B949C55" : "#FF5A6E55",
     }));
     volumeSeries.setData(volumeData);
 
@@ -168,14 +170,14 @@ export function PriceChart({
         <button
           onClick={handleCopyImage}
           title="Copy chart image to clipboard"
-          className="p-1.5 rounded-full border border-line text-muted hover:text-green hover:border-green/50 transition-colors"
+          className="p-1.5 rounded-full border border-line text-muted hover:text-chrome hover:border-silver/50 transition-colors"
         >
           {copied ? <Check size={13} /> : <Copy size={13} />}
         </button>
         {CANDLE_INTERVALS.map((iv) => (
           <button key={iv} onClick={() => setInterval(iv)}
             className={`px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
-              interval === iv ? "bg-grad-green text-[#06110B] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
+              interval === iv ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-chrome hover:border-silver/50"
             }`}>
             {iv}
           </button>

@@ -132,8 +132,8 @@ export function PriceChart({
               onClick={() => setPeriod(p)}
               className={`text-xs px-2 py-1 rounded-md border ${
                 p.label === period.label
-                  ? "border-green text-green-lite"
-                  : "border-line text-muted hover:border-green hover:text-green-lite"
+                  ? "border-silver text-chrome"
+                  : "border-line text-muted hover:border-silver hover:text-chrome"
               }`}
             >
               {p.label}
@@ -166,7 +166,7 @@ export function PriceChart({
             labelFormatter={(v) => new Date(v).toLocaleString()}
             formatter={((value: number) => [formatCompactNumber(value, 6), "Price"]) as any}
           />
-          <Line type="monotone" dataKey="price" stroke="#46E08A" dot={false} strokeWidth={2} />
+          <Line type="monotone" dataKey="price" stroke="#C9D0D6" dot={false} strokeWidth={2} />
         </LineChart>
       </ResponsiveContainer>
     </div>

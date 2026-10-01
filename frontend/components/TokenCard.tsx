@@ -77,13 +77,13 @@ export function TokenCard({
   return (
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
-      className={`group flex gap-3 p-3 bg-grad-panel border rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-green hover:shadow-greenGlow ${
+      className={`group flex gap-3 p-3 bg-grad-panel border rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-silver hover:shadow-goldGlow ${
         launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-line"
       }`}
       style={
         bannerUrl
           ? {
-              backgroundImage: `linear-gradient(rgba(8,16,10,0.82), rgba(8,16,10,0.92)), url(${withProtocol(bannerUrl)})`,
+              backgroundImage: `linear-gradient(rgba(10,13,17,0.82), rgba(10,13,17,0.92)), url(${withProtocol(bannerUrl)})`,
               backgroundSize: "cover",
               backgroundPosition: "center",
             }

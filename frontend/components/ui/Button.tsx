@@ -24,12 +24,12 @@ export function Button({
   const sizing = size === "sm" ? "px-4 py-2 text-sm" : "px-6 py-3 text-base";
   const variantClass =
     variant === "green"
-      ? "bg-grad-green text-[#06110B] shadow-greenGlow hover:brightness-110"
+      ? "bg-grad-chrome text-[#06110B] shadow-goldGlow hover:brightness-110"
       : variant === "gold"
       ? "bg-grad-gold text-[#26180a] shadow-goldGlow hover:brightness-110"
       : variant === "danger"
       ? "bg-gradient-to-b from-down to-[#c8323f] text-white shadow-[0_0_30px_-8px_rgba(255,90,110,0.5)] hover:brightness-110"
-      : "bg-white/5 text-cream border border-line backdrop-blur hover:border-green hover:text-green-lite";
+      : "bg-white/5 text-cream border border-line backdrop-blur hover:border-silver hover:text-chrome";
   const disabledClass = disabled
     ? "opacity-40 cursor-not-allowed pointer-events-none hover:-translate-y-0 hover:translate-y-0"
     : "";

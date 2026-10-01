@@ -35,7 +35,7 @@ import { NFTLockPanel } from "@/components/lock/NFTLockPanel";
 // option colours from the <option> elements themselves, never inherited from
 // the select, which is why they are set on both.
 const FIELD_CLASS =
-  "w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors";
+  "w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors";
 const SELECT_CLASS = `${FIELD_CLASS} mb-2 [&>option]:bg-panel [&>option]:text-cream`;
 const OPTION_CLASS = "bg-panel text-cream";
 
@@ -256,14 +256,14 @@ export default function LockPage() {
               <button
                 type="button"
                 onClick={() => setLockKind("token")}
-                className={`px-3 py-1.5 rounded-full border font-bold ${lockKind === "token" ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream"}`}
+                className={`px-3 py-1.5 rounded-full border font-bold ${lockKind === "token" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:text-cream"}`}
               >
                 Tokens
               </button>
               <button
                 type="button"
                 onClick={() => setLockKind("lp")}
-                className={`px-3 py-1.5 rounded-full border font-bold ${lockKind === "lp" ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream"}`}
+                className={`px-3 py-1.5 rounded-full border font-bold ${lockKind === "lp" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:text-cream"}`}
               >
                 LP positions
               </button>
@@ -331,7 +331,7 @@ export default function LockPage() {
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
                     placeholder="0.0"
-                    className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
+                    className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors font-mono"
                   />
                   {exceedsBalance && <p className="text-xs text-red-400 mt-1">Exceeds wallet balance.</p>}
                 </div>
@@ -341,7 +341,7 @@ export default function LockPage() {
                     type="datetime-local"
                     value={unlockAt}
                     onChange={(e) => setUnlockAt(e.target.value)}
-                    className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors"
+                    className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors"
                   />
                   {unlockInPast && <p className="text-xs text-red-400 mt-1">Must be in the future.</p>}
                 </div>
@@ -352,7 +352,7 @@ export default function LockPage() {
                   contracts/TokenLocker.sol. */}
               <div className="border-t border-line pt-3 space-y-3">
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" checked={vesting} onChange={(e) => setVesting(e.target.checked)} className="accent-green" />
+                  <input type="checkbox" checked={vesting} onChange={(e) => setVesting(e.target.checked)} className="accent-silver" />
                   <span className="font-bold">Release in parts (vesting)</span>
                 </label>
 
@@ -367,7 +367,7 @@ export default function LockPage() {
                           max={60}
                           value={tranches}
                           onChange={(e) => setTranches(Math.min(60, Math.max(2, Math.floor(Number(e.target.value) || 2))))}
-                          className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
+                          className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors font-mono"
                         />
                       </div>
                       <div>
@@ -377,7 +377,7 @@ export default function LockPage() {
                           min={1}
                           value={intervalDays}
                           onChange={(e) => setIntervalDays(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
-                          className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-green transition-colors font-mono"
+                          className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors font-mono"
                         />
                       </div>
                     </div>
@@ -574,7 +574,7 @@ function ScheduleGroup({
       </div>
 
       <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
-        <div className="h-full bg-grad-green transition-[width] duration-700 ease-out" style={{ width: `${releasedPct}%` }} />
+        <div className="h-full bg-grad-chrome transition-[width] duration-700 ease-out" style={{ width: `${releasedPct}%` }} />
       </div>
 
       {nextDue && (

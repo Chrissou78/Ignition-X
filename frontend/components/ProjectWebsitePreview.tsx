@@ -48,7 +48,7 @@ function CopyAddress({ address }: { address: string }) {
   return (
     <button
       onClick={handleCopy}
-      className="inline-flex items-center gap-1.5 text-xs font-mono border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+      className="inline-flex items-center gap-1.5 text-xs font-mono border border-line rounded-full px-3 py-1.5 text-muted hover:text-chrome hover:border-silver transition-colors"
       title="Copy contract address"
     >
       {copied ? (
@@ -93,11 +93,11 @@ export function ProjectWebsitePreview({
         style={
           project.bannerUrl && project.showBanner
             ? {
-                backgroundImage: `linear-gradient(rgba(10,20,12,0.55), rgba(10,20,12,0.85)), url(${withProtocol(project.bannerUrl)})`,
+                backgroundImage: `linear-gradient(rgba(10,13,17,0.55), rgba(10,13,17,0.85)), url(${withProtocol(project.bannerUrl)})`,
                 backgroundSize: "cover",
                 backgroundPosition: "center",
               }
-            : { background: "linear-gradient(135deg, rgba(34,197,94,0.12), rgba(10,20,12,0.9))" }
+            : { background: "linear-gradient(135deg, rgba(201,208,214,0.10), rgba(10,13,17,0.9))" }
         }
       >
         <div className="p-6 sm:p-8 text-center flex flex-col items-center">
@@ -105,10 +105,10 @@ export function ProjectWebsitePreview({
             <img
               src={withProtocol(project.logoUrl)}
               alt={project.name ?? ""}
-              className="w-20 h-20 rounded-full object-cover border-2 border-green shadow-greenGlow mb-4"
+              className="w-20 h-20 rounded-full object-cover border-2 border-silver/60 shadow-goldGlow mb-4"
             />
           ) : (
-            <div className="w-20 h-20 rounded-full border-2 border-green/40 bg-bg/70 mb-4" />
+            <div className="w-20 h-20 rounded-full border-2 border-silver/40 bg-bg/70 mb-4" />
           )}
           <h1 className="font-display font-black uppercase text-3xl sm:text-4xl leading-none text-cream">
             {project.name ?? "Untitled project"}
@@ -138,7 +138,7 @@ export function ProjectWebsitePreview({
                     href={withProtocol(s.url)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors bg-bg/40"
+                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-chrome hover:border-silver transition-colors bg-bg/40"
                   >
                     {s.label}
                   </a>

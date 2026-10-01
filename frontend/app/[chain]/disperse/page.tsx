@@ -295,13 +295,13 @@ export default function DisperseTokensPage() {
         <Panel>
           <div className="flex gap-3 mb-4">
             <button
-              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "eth" ? "bg-grad-green text-[#06110B] font-bold" : "text-muted"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "eth" ? "bg-grad-chrome text-[#06110B] font-bold" : "text-muted"}`}
               onClick={() => setMode("eth")}
             >
               {chainConfig.nativeCurrencyLabel}
             </button>
             <button
-              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "token" ? "bg-grad-green text-[#06110B] font-bold" : "text-muted"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm ${mode === "token" ? "bg-grad-chrome text-[#06110B] font-bold" : "text-muted"}`}
               onClick={() => setMode("token")}
             >
               ERC-20 token
@@ -318,11 +318,11 @@ export default function DisperseTokensPage() {
           )}
 
           <div className="flex items-center justify-between gap-3 mb-2 text-sm text-muted">
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line cursor-pointer hover:border-green">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-line cursor-pointer hover:border-silver">
               Upload CSV
               <input type="file" accept=".csv" className="hidden" onChange={handleCsvUpload} />
             </label>
-            <a href="/examples/disperse-example.csv" download className="underline hover:text-green">
+            <a href="/examples/disperse-example.csv" download className="underline hover:text-chrome">
               Download example CSV
             </a>
           </div>

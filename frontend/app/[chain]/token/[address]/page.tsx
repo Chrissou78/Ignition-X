@@ -225,7 +225,7 @@ export default function TokenDetailPage() {
       <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
         <a
           href={homeHref(chainConfig.slug, subdomain)}
-          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-green transition-colors mb-4"
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-chrome transition-colors mb-4"
         >
           <ArrowLeft size={15} /> Back
         </a>

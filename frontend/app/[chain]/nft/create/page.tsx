@@ -341,21 +341,21 @@ export default function CreateNFTCollectionPage() {
               <button
                 type="button"
                 onClick={() => setArtMode("upload")}
-                className={`px-2.5 py-1 rounded-full border ${artMode === "upload" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+                className={`px-2.5 py-1 rounded-full border ${artMode === "upload" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted"}`}
               >
                 Upload images
               </button>
               <button
                 type="button"
                 onClick={() => setArtMode("images-link")}
-                className={`px-2.5 py-1 rounded-full border ${artMode === "images-link" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+                className={`px-2.5 py-1 rounded-full border ${artMode === "images-link" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted"}`}
               >
                 Link to images
               </button>
               <button
                 type="button"
                 onClick={() => setArtMode("cid")}
-                className={`px-2.5 py-1 rounded-full border ${artMode === "cid" ? "border-green text-green bg-green/10" : "border-line text-muted"}`}
+                className={`px-2.5 py-1 rounded-full border ${artMode === "cid" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted"}`}
               >
                 I already have a CID
               </button>
@@ -495,7 +495,7 @@ export default function CreateNFTCollectionPage() {
                   key={m.key}
                   type="button"
                   onClick={() => setMintMode(m.value)}
-                  className={`w-full text-left rounded border px-3 py-2 ${mintMode === m.value ? "border-green bg-green/10" : "border-line"}`}
+                  className={`w-full text-left rounded border px-3 py-2 ${mintMode === m.value ? "border-silver bg-white/[0.06]" : "border-line"}`}
                 >
                   <div className={`text-sm font-semibold ${mintMode === m.value ? "text-green" : "text-cream"}`}>{m.label}</div>
                   <div className="text-[11px] text-muted mt-0.5">{m.blurb}</div>

@@ -121,7 +121,7 @@ export function LpPositionCard({
           href={`${chain.explorerUrl}/token/${chain.positionManagerAddress}/instance/${position.tokenId}`}
           target="_blank"
           rel="noreferrer"
-          className="font-mono text-xs text-muted hover:text-green inline-flex items-center gap-1"
+          className="font-mono text-xs text-muted hover:text-chrome inline-flex items-center gap-1"
         >
           NFT #{position.tokenId.toString()} <ExternalLink size={11} />
         </a>

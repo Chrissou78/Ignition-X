@@ -100,7 +100,7 @@ export function AnalyticsModal({
       >
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 text-muted hover:text-green transition-colors"
+          className="absolute top-4 right-4 text-muted hover:text-chrome transition-colors"
           aria-label="Close analytics"
         >
           <X size={20} />
@@ -122,8 +122,8 @@ export function AnalyticsModal({
               onClick={() => setPeriod(p.key)}
               className={`px-3.5 py-1.5 rounded-full text-sm font-bold border transition-colors ${
                 period === p.key
-                  ? "bg-grad-green text-[#06110B] border-transparent shadow-greenGlow"
-                  : "border-line text-muted hover:text-cream hover:border-green/50"
+                  ? "bg-grad-chrome text-[#06110B] border-transparent shadow-goldGlow"
+                  : "border-line text-muted hover:text-cream hover:border-silver/50"
               }`}
             >
               {p.label}
@@ -257,7 +257,7 @@ function BarChart({
                   title={`${labelFor(b.start)} · ${formatValue(v)}`}
                 >
                   <div
-                    className={`w-full rounded-t min-h-[2px] ${isLast ? "bg-gold" : "bg-grad-green"}`}
+                    className={`w-full rounded-t min-h-[2px] ${isLast ? "bg-gold" : "bg-grad-chrome"}`}
                     style={{ height: `${(v / max) * 100}%` }}
                   />
                 </div>

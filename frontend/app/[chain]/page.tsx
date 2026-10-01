@@ -278,9 +278,9 @@ export default function ChainListingPage() {
                   <a
                     key={v.title}
                     href={href}
-                    className="group flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow"
+                    className="group flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel transition-all duration-300 hover:-translate-y-1 hover:border-silver hover:shadow-goldGlow"
                   >
-                    <v.icon className="text-silver mb-1 transition-colors group-hover:text-green" size={26} strokeWidth={2} />
+                    <v.icon className="text-silver mb-1 transition-colors group-hover:text-chrome" size={26} strokeWidth={2} />
                     <div className="font-display font-bold uppercase text-xs tracking-wide">{v.title}</div>
                     <div className="text-[11px] text-muted leading-snug">{v.desc}</div>
                   </a>
@@ -333,7 +333,7 @@ export default function ChainListingPage() {
               <div className="flex gap-2 flex-wrap">
                 <button
                   onClick={() => setAnalyticsOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-extrabold border border-line text-muted hover:text-green hover:border-green transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-extrabold border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
                 >
                   <BarChart3 size={16} strokeWidth={2.5} /> Analytics
                 </button>
@@ -397,7 +397,7 @@ export default function ChainListingPage() {
                       type="button"
                       onClick={() => setPage(currentPage - 1)}
                       disabled={currentPage === 0}
-                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-green disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
+                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-silver disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
                     >
                       Previous
                     </button>
@@ -409,7 +409,7 @@ export default function ChainListingPage() {
                       type="button"
                       onClick={() => setPage(currentPage + 1)}
                       disabled={currentPage >= pageCount - 1}
-                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-green disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
+                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-silver disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
                     >
                       Next
                     </button>
@@ -420,7 +420,7 @@ export default function ChainListingPage() {
 
             <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-10 pt-10 border-t border-line">
               {DIFFERENTIATORS.map((d) => (
-                <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow">
+                <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-silver hover:shadow-goldGlow">
                   <d.icon className="mb-2 text-silver" size={24} strokeWidth={2} />
                   <h3 className="font-display font-bold text-sm mb-1 uppercase tracking-wide">{d.title}</h3>
                   <p className="text-xs text-muted">{d.desc}</p>
@@ -461,7 +461,7 @@ export default function ChainListingPage() {
                 {HOW_STEPS.map((s) => (
                   <div
                     key={s.n}
-                    className="grid grid-cols-[48px_1fr] gap-4 p-5 border border-line rounded-panel bg-grad-panel transition-all duration-200 hover:border-green hover:translate-x-1"
+                    className="grid grid-cols-[48px_1fr] gap-4 p-5 border border-line rounded-panel bg-grad-panel transition-all duration-200 hover:border-silver hover:translate-x-1"
                   >
                     <div className="font-display font-black text-2xl text-chrome grid place-items-center border border-line rounded-xl bg-bg/70">
                       {s.n}
