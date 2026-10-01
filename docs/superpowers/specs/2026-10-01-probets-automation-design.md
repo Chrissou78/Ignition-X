@@ -1,7 +1,7 @@
 # PROBETS automation — design
 
 Date: 2026-10-01
-Status: approved in conversation, pending written review
+Status: approved 2026-10-01
 
 ## Goal
 
@@ -138,9 +138,9 @@ all of these hold:
 - coverage (below) is at least 100%.
 
 Otherwise it waits in the console for the operator to pay from cold and
-record the transaction, as today. The caps are configuration with starting
-values of **$500 per withdrawal** and **$2,000 per day**, converted to ETH at
-the current price when checked.
+record the transaction, as today. The caps are **$500 per withdrawal** and
+**$2,000 per day** for the platform, held in configuration and converted to
+ETH at the current price when checked.
 
 ### Float
 
