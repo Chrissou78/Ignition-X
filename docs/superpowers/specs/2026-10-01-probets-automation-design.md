@@ -252,12 +252,55 @@ refunds every bet and the bond.
 - A full end-to-end run on testnet (chain 46630) with mock tokens: deposit
   ETH and a token, bet, settle, auto-pay, sweep, refill request, kill switch.
 
-## 8. Rollout
+## 8. User documentation
+
+Written for players and creators, not operators, in the site's `/docs` page
+(`frontend/app/docs/page.tsx`), which today has no PROBETS section, a
+one-paragraph NFT section, a "coming soon" RWA placeholder, and nothing on
+the token locker.
+
+**New: PROBETS** (added to the docs navigation):
+- What it is: parimutuel pools, so odds come from what other players have
+  staked, not from a bookmaker; the sportsbook line is shown as a reference.
+- Balances in ETH: why a balance is ETH, and what the $ figure means.
+- Depositing: ETH, USDG or a launched token; tokens are converted to ETH and
+  credited exactly what the conversion returned; what "pending conversion"
+  means; the 5-confirmation wait.
+- Betting: when betting closes (30 minutes before kickoff, following the
+  game if it moves), and how quoted odds change as the pool fills.
+- Results: which markets settle themselves and how quickly, which an
+  operator settles, and when a market is refunded (ties, cancellations,
+  one-sided pools).
+- Withdrawing: paid in ETH; automatic within minutes under the limits;
+  larger amounts reviewed by the operator; gas is never charged to the
+  player.
+- Fees: 10% of winnings, never of the stake; a break-even bet pays nothing.
+- Creating a market: the three templates, the bond and when it is returned,
+  the creator's fee share, the limits, and why a token's deployer cannot
+  create or bet on it.
+- History and P&L: what the account panel shows.
+- The STAG boost, as the bet slip already applies it.
+
+**Expanded: NFT launchpad** — creating a collection, metadata and freezing
+it, minting, marketplace listing and royalties, and holder rewards.
+
+**Replaced: RWA** — the placeholder becomes the Music RWA guide: the
+identity check, campaigns, investing in USDG, and royalty payouts.
+
+**New: Token locker** — locking tokens and LP positions, vesting, and how to
+verify a lock.
+
+Each section ships with its feature: PROBETS docs with rollout step 4, NFT
+and RWA docs when those launchpads open to the public, and the token-locker
+section immediately, since the locker is already public. Until then a
+section stays out of the docs navigation.
+
+## 9. Rollout
 
 1. Testnet, everything on.
 2. Mainnet, admin-only (`PROBETS_PUBLIC` off), auto-payouts off.
 3. Mainnet, auto-payouts on.
-4. Public.
+4. Public, with the PROBETS user docs.
 
 ## Out of scope
 
