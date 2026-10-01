@@ -4,7 +4,7 @@ interface ButtonProps {
   children: React.ReactNode;
   href?: string;
   onClick?: () => void;
-  variant?: "green" | "gold" | "ghost" | "danger";
+  variant?: "green" | "gold" | "signal" | "ghost" | "danger";
   size?: "sm" | "md";
   type?: "button" | "submit";
   disabled?: boolean;
@@ -25,6 +25,9 @@ export function Button({
   const variantClass =
     variant === "green"
       ? "bg-grad-chrome text-[#06110B] shadow-goldGlow hover:brightness-110"
+      : variant === "signal"
+      ? // The action that executes a trade — the one place a filled button stays green.
+        "bg-grad-green text-[#06110B] shadow-greenGlow hover:brightness-110"
       : variant === "gold"
       ? "bg-grad-gold text-[#26180a] shadow-goldGlow hover:brightness-110"
       : variant === "danger"

@@ -181,7 +181,7 @@ export function ClaimFeesPanel({
             <span>{symbol} · burned vs. {creatorFees ? "creator" : "staking"}</span>
           </div>
           <div className="flex h-3 rounded-full overflow-hidden border border-line">
-            <div className="bg-burn" style={{ width: `${burnPct}%` }} />
+            <div className="bg-grad-chrome" style={{ width: `${burnPct}%` }} />
             <div className="bg-grad-green" style={{ width: `${100 - burnPct}%` }} />
           </div>
         </div>
@@ -208,7 +208,7 @@ export function ClaimFeesPanel({
         type="button"
         onClick={handleClaim}
         disabled={!address || positionIdBigInt === undefined || isClaiming || isClaimConfirming}
-        className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-burn border border-burn/45 bg-burn/[0.07] rounded-full px-3 py-1.5 hover:bg-burn/[0.14] transition-colors disabled:opacity-50"
+        className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-chrome border border-silver/45 bg-white/[0.05] rounded-full px-3 py-1.5 hover:bg-white/[0.10] transition-colors disabled:opacity-50"
       >
         <Flame size={13} />
         {isClaiming ? "Confirm in wallet…" : isClaimConfirming ? "Claiming…" : "Claim fees now"}

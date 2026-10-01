@@ -458,7 +458,7 @@ export function TradesTable({
                 href={`${chain.explorerUrl}/tx/${t.txHash}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-green text-xs hover:underline inline-flex"
+                className="text-silver text-xs hover:text-chrome hover:underline inline-flex"
               >
                 <ExternalLink size={13} />
               </a>
