@@ -1,0 +1,534 @@
+-- PROBETS in ETH.
+--
+-- See docs/superpowers/specs/2026-10-01-probets-automation-design.md,
+-- section 3. The platform owes players ETH and holds ETH, so a move in the
+-- ETH price changes what a balance is worth in dollars and never what the
+-- platform owes. Every money column and function below changes from USD to
+-- ETH; dollars become a display conversion only.
+--
+-- Amounts are numeric ETH, written to 9 decimal places (whole gwei) by the
+-- callers — see lib/probets/odds.ts roundEth / roundSettlementToGwei.
+
+-- There must be no USD money to strand. There is none today; this makes sure
+-- of it rather than assuming.
+do $$
+begin
+  if exists (select 1 from public.probets_ledger)
+     or exists (select 1 from public.probets_bets)
+     or exists (select 1 from public.probets_withdrawals) then
+    raise exception 'probets: USD money already exists — convert it before switching the unit of account';
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Bets: the stake is ETH from the player's balance. The token columns go —
+-- a bet is no longer "entered in a token"; deposits are where tokens become
+-- ETH (probets_deposits below).
+-- ---------------------------------------------------------------------------
+drop view if exists public.probets_market_pools;
+
+alter table public.probets_bets rename column stake_usd to stake_eth;
+alter table public.probets_bets rename column payout_usd to payout_eth;
+alter table public.probets_bets rename column fee_usd to fee_eth;
+alter table public.probets_bets
+  drop column if exists token_address,
+  drop column if exists token_symbol,
+  drop column if exists token_amount,
+  drop column if exists token_usd_price;
+
+comment on column public.probets_bets.weight_multiplier is
+  'Share weight at settlement = stake_eth * this. 1 for an ordinary bet. Frozen at bet time.';
+
+create view public.probets_market_pools as
+select
+  o.market_id,
+  o.id as outcome_id,
+  o.label,
+  o.resolver,
+  o.sort_order,
+  coalesce(sum(b.stake_eth) filter (where b.status <> 'refunded'), 0) as stake_eth,
+  count(b.id) filter (where b.status <> 'refunded') as bet_count
+from public.probets_outcomes o
+left join public.probets_bets b on b.outcome_id = o.id
+group by o.id, o.market_id, o.label, o.resolver, o.sort_order;
+
+grant select on public.probets_market_pools to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Balances hold ETH and nothing else.
+-- ---------------------------------------------------------------------------
+alter table public.probets_balances drop constraint if exists probets_balances_asset_check;
+alter table public.probets_balances add constraint probets_balances_asset_check check (asset in ('ETH'));
+
+-- ---------------------------------------------------------------------------
+-- Withdrawals are ETH, the exact amount requested.
+-- ---------------------------------------------------------------------------
+alter table public.probets_withdrawals rename column amount_usd to amount_eth;
+alter table public.probets_withdrawals drop column if exists payout_asset;
+
+-- ---------------------------------------------------------------------------
+-- Every deposit, as it arrived. ETH (native or WETH) is credited at once;
+-- anything else waits as pending_conversion until it has been swapped to ETH,
+-- and is then credited exactly what the swap returned — never an estimate, so
+-- a pumped or illiquid token cannot be turned into more ETH than it really
+-- sells for.
+-- ---------------------------------------------------------------------------
+create table if not exists public.probets_deposits (
+  id bigint generated always as identity primary key,
+  wallet_address text not null,
+  tx_hash text not null,
+  -- -1 for a native transfer, which has no log.
+  log_index bigint not null,
+  -- Null for native ETH.
+  token_address text,
+  token_symbol text,
+  token_amount numeric not null check (token_amount > 0),
+  status text not null check (status in ('credited', 'pending_conversion', 'converted')),
+  eth_credited numeric,
+  conversion_tx_hash text,
+  converted_by text,
+  created_at timestamptz not null default now(),
+  credited_at timestamptz,
+  unique (tx_hash, log_index)
+);
+create index if not exists probets_deposits_wallet_idx on public.probets_deposits (lower(wallet_address), created_at desc);
+create index if not exists probets_deposits_status_idx on public.probets_deposits (status, created_at);
+
+alter table public.probets_deposits disable row level security;
+revoke all on public.probets_deposits from anon, authenticated;
+grant all on public.probets_deposits to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Place a bet: debit ETH and record the bet, or do neither.
+-- ---------------------------------------------------------------------------
+drop function if exists public.place_probets_bet(text, bigint, bigint, numeric, text, text, numeric, numeric, numeric);
+
+create or replace function public.place_probets_bet(
+  p_wallet text,
+  p_market_id bigint,
+  p_outcome_id bigint,
+  p_stake_eth numeric,
+  p_weight_multiplier numeric
+) returns bigint
+language plpgsql
+as $$
+declare
+  v_market public.probets_markets%rowtype;
+  v_balance numeric;
+  v_bet_id bigint;
+begin
+  if p_stake_eth is null or p_stake_eth <= 0 then
+    raise exception 'probets: stake must be positive';
+  end if;
+
+  -- Lock the market for the duration: a settlement running concurrently must
+  -- not be able to slip a late bet into a pot it has already divided up.
+  select * into v_market from public.probets_markets where id = p_market_id for update;
+  if not found then
+    raise exception 'probets: market % not found', p_market_id;
+  end if;
+  if v_market.status <> 'open' then
+    raise exception 'probets: market is %, not open', v_market.status;
+  end if;
+  if v_market.closes_at <= now() then
+    raise exception 'probets: betting on this market closed at %', v_market.closes_at;
+  end if;
+
+  if not exists (
+    select 1 from public.probets_outcomes where id = p_outcome_id and market_id = p_market_id
+  ) then
+    raise exception 'probets: outcome % does not belong to market %', p_outcome_id, p_market_id;
+  end if;
+
+  -- Named check before the debit, so an overdraw reads as an overdraw rather
+  -- than as a constraint violation on probets_balances.
+  select amount into v_balance
+    from public.probets_balances
+   where lower(wallet_address) = lower(p_wallet) and asset = 'ETH'
+     for update;
+  if coalesce(v_balance, 0) < p_stake_eth then
+    raise exception 'probets: insufficient balance (have % ETH, need % ETH)', coalesce(v_balance, 0), p_stake_eth;
+  end if;
+
+  insert into public.probets_bets (market_id, outcome_id, wallet_address, stake_eth, weight_multiplier, status)
+  values (p_market_id, p_outcome_id, p_wallet, p_stake_eth, coalesce(p_weight_multiplier, 1), 'open')
+  returning id into v_bet_id;
+
+  perform public.apply_probets_ledger(
+    p_wallet, 'ETH', -p_stake_eth, 'bet', v_bet_id, null, null,
+    format('bet %s on market %s', v_bet_id, p_market_id)
+  );
+
+  return v_bet_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Apply a settlement computed by lib/probets/odds.ts.
+--
+-- p_payouts is [{"bet_id":1,"payout_eth":0.705,"fee_eth":0.045}, ...]. Bets
+-- in the market that are not in that list lost. The platform's fee is credited
+-- to the reserved PLATFORM row, so the sum of every balance still equals what
+-- custody must be holding.
+--
+-- p_winning_outcome_id null means the market was VOIDED: every bet refunded in
+-- full and no fee taken.
+-- ---------------------------------------------------------------------------
+create or replace function public.apply_probets_settlement(
+  p_market_id bigint,
+  p_winning_outcome_id bigint,
+  p_source text,
+  p_payouts jsonb,
+  p_refunded boolean,
+  p_expected_open_bets int
+) returns int
+language plpgsql
+as $$
+declare
+  v_market public.probets_markets%rowtype;
+  v_row jsonb;
+  v_bet public.probets_bets%rowtype;
+  v_paid int := 0;
+  v_status text;
+  v_fee_total numeric := 0;
+  v_open_now int;
+begin
+  select * into v_market from public.probets_markets where id = p_market_id for update;
+  if not found then
+    raise exception 'probets: market % not found', p_market_id;
+  end if;
+  if v_market.status in ('settled', 'voided') then
+    raise exception 'probets: market % is already %', p_market_id, v_market.status;
+  end if;
+
+  -- The payouts were computed from a read of the bets taken a moment ago,
+  -- outside this transaction. A mismatch aborts rather than settling on a
+  -- stale picture; the caller re-reads and tries again.
+  select count(*) into v_open_now
+    from public.probets_bets where market_id = p_market_id and status = 'open';
+  if v_open_now <> p_expected_open_bets then
+    raise exception 'probets: bets changed while settling market % (% open, expected %)',
+      p_market_id, v_open_now, p_expected_open_bets;
+  end if;
+
+  v_status := case
+    when p_winning_outcome_id is null then 'refunded'
+    when p_refunded then 'refunded'
+    else 'won'
+  end;
+
+  for v_row in select * from jsonb_array_elements(coalesce(p_payouts, '[]'::jsonb))
+  loop
+    select * into v_bet from public.probets_bets
+     where id = (v_row->>'bet_id')::bigint and market_id = p_market_id
+       for update;
+    if not found then
+      raise exception 'probets: payout references bet % which is not in market %',
+        v_row->>'bet_id', p_market_id;
+    end if;
+    if v_bet.status <> 'open' then
+      raise exception 'probets: bet % is already %', v_bet.id, v_bet.status;
+    end if;
+
+    update public.probets_bets
+       set status = v_status,
+           payout_eth = (v_row->>'payout_eth')::numeric,
+           fee_eth = coalesce((v_row->>'fee_eth')::numeric, 0),
+           settled_at = now()
+     where id = v_bet.id;
+
+    if (v_row->>'payout_eth')::numeric > 0 then
+      perform public.apply_probets_ledger(
+        v_bet.wallet_address, 'ETH', (v_row->>'payout_eth')::numeric,
+        case when v_status = 'won' then 'payout' else 'refund' end,
+        v_bet.id, null, null,
+        format('market %s settled', p_market_id)
+      );
+    end if;
+
+    v_fee_total := v_fee_total + coalesce((v_row->>'fee_eth')::numeric, 0);
+    v_paid := v_paid + 1;
+  end loop;
+
+  -- Everything still open in this market backed a losing outcome.
+  update public.probets_bets
+     set status = 'lost', payout_eth = 0, fee_eth = 0, settled_at = now()
+   where market_id = p_market_id and status = 'open';
+
+  if v_fee_total > 0 then
+    perform public.apply_probets_ledger(
+      'PLATFORM', 'ETH', v_fee_total, 'fee', null, null, null,
+      format('10%% of winnings on market %s', p_market_id)
+    );
+  end if;
+
+  update public.probets_markets
+     set status = case when p_winning_outcome_id is null then 'voided' else 'settled' end,
+         winning_outcome_id = p_winning_outcome_id,
+         settled_at = now(),
+         settlement_source = p_source
+   where id = p_market_id;
+
+  return v_paid;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Withdrawals: debit at request time, pay later, refund through the ledger on
+-- rejection — unchanged rules, in ETH.
+-- ---------------------------------------------------------------------------
+drop function if exists public.request_probets_withdrawal(text, numeric, text, text);
+
+create or replace function public.request_probets_withdrawal(
+  p_wallet text,
+  p_amount_eth numeric,
+  p_payout_address text
+) returns bigint
+language plpgsql
+as $$
+declare
+  v_balance numeric;
+  v_id bigint;
+begin
+  if p_amount_eth is null or p_amount_eth <= 0 then
+    raise exception 'probets: withdrawal must be positive';
+  end if;
+
+  select amount into v_balance
+    from public.probets_balances
+   where lower(wallet_address) = lower(p_wallet) and asset = 'ETH'
+     for update;
+  if coalesce(v_balance, 0) < p_amount_eth then
+    raise exception 'probets: insufficient balance (have % ETH, need % ETH)', coalesce(v_balance, 0), p_amount_eth;
+  end if;
+
+  insert into public.probets_withdrawals (wallet_address, amount_eth, payout_address)
+  values (p_wallet, p_amount_eth, p_payout_address)
+  returning id into v_id;
+
+  perform public.apply_probets_ledger(
+    p_wallet, 'ETH', -p_amount_eth, 'withdrawal', null, null, null,
+    format('withdrawal request %s', v_id)
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.reject_probets_withdrawal(
+  p_id bigint,
+  p_admin text,
+  p_note text
+) returns void
+language plpgsql
+as $$
+declare
+  v_w public.probets_withdrawals%rowtype;
+begin
+  select * into v_w from public.probets_withdrawals where id = p_id for update;
+  if not found then
+    raise exception 'probets: withdrawal % not found', p_id;
+  end if;
+  if v_w.status <> 'pending' then
+    raise exception 'probets: withdrawal % is already %', p_id, v_w.status;
+  end if;
+
+  update public.probets_withdrawals
+     set status = 'rejected', note = p_note, resolved_at = now(), resolved_by = p_admin
+   where id = p_id;
+
+  perform public.apply_probets_ledger(
+    v_w.wallet_address, 'ETH', v_w.amount_eth, 'refund', null, null, null,
+    format('withdrawal %s rejected', p_id)
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Fee sweep: the platform's accrued ETH sent to the fee wallet, debited from
+-- the PLATFORM balance in the same transaction.
+-- ---------------------------------------------------------------------------
+drop function if exists public.record_probets_fee_sweep(numeric, numeric, text, text, text, text);
+
+create or replace function public.record_probets_fee_sweep(
+  p_eth_amount numeric,
+  p_destination text,
+  p_tx_hash text,
+  p_operator text,
+  p_note text
+) returns bigint
+language plpgsql
+as $$
+declare
+  v_id bigint;
+begin
+  if p_eth_amount is null or p_eth_amount <= 0 then
+    raise exception 'probets: sweep must be a positive amount';
+  end if;
+
+  insert into public.probets_treasury_actions (kind, eth_amount, destination, tx_hash, operator, note)
+  values ('fee_sweep', p_eth_amount, p_destination, p_tx_hash, p_operator, p_note)
+  returning id into v_id;
+
+  perform public.apply_probets_ledger(
+    'PLATFORM', 'ETH', -p_eth_amount, 'fee_sweep', null, p_tx_hash, -1,
+    format('swept to %s', p_destination)
+  );
+
+  return v_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Late-bet refunds (Plan 1), in ETH.
+-- ---------------------------------------------------------------------------
+create or replace function public.refund_probets_late_bets(
+  p_market_id bigint,
+  p_cutoff timestamptz
+) returns int
+language plpgsql
+as $$
+declare
+  v_bet public.probets_bets%rowtype;
+  v_count int := 0;
+begin
+  for v_bet in
+    select * from public.probets_bets
+     where market_id = p_market_id and status = 'open' and placed_at > p_cutoff
+       for update
+  loop
+    update public.probets_bets
+       set status = 'refunded', payout_eth = v_bet.stake_eth, fee_eth = 0, settled_at = now()
+     where id = v_bet.id;
+
+    perform public.apply_probets_ledger(
+      v_bet.wallet_address, 'ETH', v_bet.stake_eth, 'refund', v_bet.id, null, null,
+      format('placed after the corrected close of market %s', p_market_id)
+    );
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Record a deposit. p_eth_amount non-null means the deposit IS ETH (native or
+-- WETH) and is credited now; null means it is another token and waits for
+-- conversion. (tx_hash, log_index) is unique here and in the ledger, so the
+-- same transfer can never be recorded or credited twice.
+-- ---------------------------------------------------------------------------
+create or replace function public.record_probets_deposit(
+  p_wallet text,
+  p_tx_hash text,
+  p_log_index bigint,
+  p_token_address text,
+  p_token_symbol text,
+  p_token_amount numeric,
+  p_eth_amount numeric
+) returns text
+language plpgsql
+as $$
+declare
+  v_id bigint;
+begin
+  if p_eth_amount is not null and p_eth_amount <= 0 then
+    raise exception 'probets: a deposit must be positive';
+  end if;
+
+  insert into public.probets_deposits (
+    wallet_address, tx_hash, log_index, token_address, token_symbol, token_amount,
+    status, eth_credited, credited_at
+  ) values (
+    p_wallet, lower(p_tx_hash), p_log_index, lower(p_token_address), p_token_symbol, p_token_amount,
+    case when p_eth_amount is null then 'pending_conversion' else 'credited' end,
+    p_eth_amount,
+    case when p_eth_amount is null then null else now() end
+  )
+  on conflict (tx_hash, log_index) do nothing
+  returning id into v_id;
+
+  if v_id is null then
+    return 'duplicate';
+  end if;
+  if p_eth_amount is null then
+    return 'pending_conversion';
+  end if;
+
+  perform public.apply_probets_ledger(
+    p_wallet, 'ETH', p_eth_amount, 'deposit', null, lower(p_tx_hash), p_log_index,
+    format('deposit %s', v_id)
+  );
+  return 'credited';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Credit a converted deposit: exactly the ETH the swap returned, once. The
+-- ledger entry reuses the deposit's own (tx_hash, log_index), so a deposit can
+-- be credited by conversion or directly, never both and never twice.
+-- ---------------------------------------------------------------------------
+create or replace function public.credit_probets_conversion(
+  p_deposit_id bigint,
+  p_eth_amount numeric,
+  p_conversion_tx_hash text,
+  p_operator text
+) returns void
+language plpgsql
+as $$
+declare
+  v_d public.probets_deposits%rowtype;
+  v_applied boolean;
+begin
+  if p_eth_amount is null or p_eth_amount <= 0 then
+    raise exception 'probets: the conversion must return a positive amount of ETH';
+  end if;
+
+  select * into v_d from public.probets_deposits where id = p_deposit_id for update;
+  if not found then
+    raise exception 'probets: deposit % not found', p_deposit_id;
+  end if;
+  if v_d.status <> 'pending_conversion' then
+    raise exception 'probets: deposit % is already %', p_deposit_id, v_d.status;
+  end if;
+
+  update public.probets_deposits
+     set status = 'converted',
+         eth_credited = p_eth_amount,
+         conversion_tx_hash = lower(p_conversion_tx_hash),
+         converted_by = p_operator,
+         credited_at = now()
+   where id = p_deposit_id;
+
+  v_applied := public.apply_probets_ledger(
+    v_d.wallet_address, 'ETH', p_eth_amount, 'deposit', null, v_d.tx_hash, v_d.log_index,
+    format('deposit %s: %s %s converted to ETH in %s',
+      p_deposit_id, v_d.token_amount, coalesce(v_d.token_symbol, 'token'), p_conversion_tx_hash)
+  );
+  if not v_applied then
+    raise exception 'probets: deposit % was already credited', p_deposit_id;
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Re-apply Plan 1's lock-down: every PROBETS function, including the ones this
+-- file created or replaced, callable by the service role only.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  r record;
+begin
+  for r in
+    select p.oid::regprocedure as sig
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname like '%probets%'
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', r.sig);
+    execute format('grant execute on function %s to service_role', r.sig);
+  end loop;
+end;
+$$;
+
+notify pgrst, 'reload schema';
