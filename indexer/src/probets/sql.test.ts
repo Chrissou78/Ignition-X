@@ -25,7 +25,7 @@ function check(name: string, cond: boolean, extra = "") {
   if (cond) console.log(`  ok   ${name}`);
   else { console.log(`  FAIL ${name} ${extra}`); failures++; }
 }
-const near = (a: unknown, b: number, tol = 1e-9) => Math.abs(Number(a) - b) < tol;
+const near = (a: unknown, b: number, tol = 1e-12) => Math.abs(Number(a) - b) < tol;
 
 // Supabase provides these roles; the migrations grant to and revoke from them.
 const ROLES = `
@@ -125,7 +125,7 @@ await section("2. Overdraw is refused and changes nothing", async () => {
   const direct = await raises(() => db.query(`select public.apply_probets_ledger($1,'ETH',-1.5,'bet',null,null,null,'x')`, [ALICE]));
   check("a ledger debit past the balance raises the named overdraw message", !!direct && /probets: ledger entry would overdraw/.test(direct), direct ?? "no error");
   const unfunded = await raises(() => db.query(`select public.apply_probets_ledger($1,'ETH',-0.1,'bet',null,null,null,'x')`, [BOB]));
-  check("a debit against a wallet with no balance row raises the same message", !!unfunded && /overdraw/.test(unfunded), unfunded ?? "no error");
+  check("a debit against a wallet with no balance row raises the same message", !!unfunded && /probets: ledger entry would overdraw/.test(unfunded), unfunded ?? "no error");
   const placed = await raises(() => bet(db, ALICE, m, m.home, 1.5));
   check("a bet past the balance raises the named insufficient-balance message", !!placed && /probets: insufficient balance/.test(placed), placed ?? "no error");
   check("balance unchanged", near(await balance(db, ALICE), 1));
@@ -166,15 +166,17 @@ await section("4. Conversion credits exactly what the swap returned, once", asyn
   const twice = await raises(() => db.query(`select public.credit_probets_conversion($1,0.25,$2,'op')`, [ids[0], conv]));
   check("a second call on the same deposit raises", !!twice && /already converted/.test(twice), twice ?? "no error");
   const reused = await raises(() => db.query(`select public.credit_probets_conversion($1,0.5,$2,'op')`, [ids[1], conv.toUpperCase().replace("0X", "0x")]));
-  check("reusing the conversion hash on another pending deposit raises", !!reused && /probets: /.test(reused), reused ?? "no error");
+  check("reusing the conversion hash on another pending deposit raises", !!reused && /probets: conversion .* already credited deposit/.test(reused), reused ?? "no error");
   check("and the other deposit stays pending, nothing more credited",
     (await one(db, `select status from public.probets_deposits where id=$1`, [ids[1]])).status === "pending_conversion" && near(await balance(db, ALICE), 0.25));
+  const idx = await raises(() => db.query(`update public.probets_deposits set conversion_tx_hash=$1 where id=$2`, [conv, ids[1]]));
+  check("the unique index itself refuses a used conversion hash", !!idx && /probets_deposits_conversion_tx_idx/.test(idx), idx ?? "no error");
   const blank = await raises(() => db.query(`select public.credit_probets_conversion($1,0.5,'  ','op')`, [ids[1]]));
-  check("a blank conversion hash raises", !!blank && /probets: /.test(blank), blank ?? "no error");
+  check("a blank conversion hash raises", !!blank && /probets: a conversion needs the transaction hash of the swap/.test(blank), blank ?? "no error");
   const nul = await raises(() => db.query(`select public.credit_probets_conversion($1,0.5,null,'op')`, [ids[1]]));
-  check("a null conversion hash raises", !!nul && /probets: /.test(nul), nul ?? "no error");
+  check("a null conversion hash raises", !!nul && /probets: a conversion needs the transaction hash of the swap/.test(nul), nul ?? "no error");
   const noop = await raises(() => db.query(`select public.credit_probets_conversion($1,0.5,'0xabc','')`, [ids[1]]));
-  check("a blank operator raises", !!noop && /probets: /.test(noop), noop ?? "no error");
+  check("a blank operator raises", !!noop && /probets: a conversion needs the operator who made it/.test(noop), noop ?? "no error");
   check("a zero-ETH conversion raises", !!(await raises(() => db.query(`select public.credit_probets_conversion($1,0,'0xabc','op')`, [ids[1]]))));
   check("still only 0.25 credited", near(await balance(db, ALICE), 0.25));
 });
@@ -278,7 +280,7 @@ await section("9. Fee sweeps debit PLATFORM and cannot exceed what accrued", asy
   await db.query(`select public.record_probets_fee_sweep(0.2,'0xfee',$1,'op','n')`, [tx()]);
   check("a sweep debits PLATFORM", near(await balance(db, "PLATFORM"), 0.3), String(await balance(db, "PLATFORM")));
   const over = await raises(() => db.query(`select public.record_probets_fee_sweep(0.4,'0xfee',$1,'op','n')`, [tx()]));
-  check("sweeping more than accrued raises a named probets message", !!over && /^probets: /.test(over), over ?? "no error");
+  check("sweeping more than accrued raises a named probets message", !!over && /^probets: sweep of 0.4 ETH exceeds the 0.3 ETH of fees accrued$/.test(over), over ?? "no error");
   check("and leaves PLATFORM and the treasury log alone",
     near(await balance(db, "PLATFORM"), 0.3) && (await one(db, `select count(*)::int as n from public.probets_treasury_actions`)).n === 1);
   check("a zero sweep raises", !!(await raises(() => db.query(`select public.record_probets_fee_sweep(0,'0xfee',$1,'op','n')`, [tx()]))));
@@ -317,6 +319,55 @@ await section("11. The migration refuses to run over USD money", async () => {
   check("no deposits table was left behind",
     (await rows(db, `select 1 from information_schema.tables where table_name='probets_deposits'`)).length === 0);
   check("the USD ledger row is untouched", (await one(db, `select count(*)::int as n from public.probets_ledger where asset='USD'`)).n === 1);
+});
+
+// The USD guard above fires before any DDL, so it cannot show the migration is
+// atomic. Here nothing is wrong with the data; the script fails at the very end,
+// after every rename, drop and create has run, and none of it may survive.
+// STRIP_TXN exists to prove this check bites: with begin/commit removed the
+// same failure must leave the half-migrated schema behind.
+const STRIP_TXN = false;
+// PGlite's exec() runs a whole script as one implicit transaction, which would
+// make begin/commit redundant. psql -f runs each statement on its own, so the
+// script's own transaction is what makes it atomic; run it the same way.
+// (Splits on top-level semicolons; knows -- comments, '...' strings and $ bodies.)
+function splitStatements(sql: string): string[] {
+  const out: string[] = [];
+  let cur = "", i = 0, inDollar = false;
+  while (i < sql.length) {
+    const two = sql.slice(i, i + 2);
+    if (!inDollar && two === "--") { const nl = sql.indexOf("\n", i); i = nl < 0 ? sql.length : nl; continue; }
+    if (two === "$$") { inDollar = !inDollar; cur += two; i += 2; continue; }
+    if (!inDollar && sql[i] === "'") {
+      const end = sql.indexOf("'", i + 1);
+      cur += sql.slice(i, end + 1); i = end + 1; continue;
+    }
+    if (!inDollar && sql[i] === ";") { if (cur.trim()) out.push(cur.trim() + ";"); cur = ""; i++; continue; }
+    cur += sql[i++];
+  }
+  if (cur.trim()) out.push(cur.trim() + ";");
+  return out;
+}
+async function runLikePsql(db: PGlite, sql: string) {
+  for (const stmt of splitStatements(sql)) await db.exec(stmt); // stops at the first error
+}
+await section("11b. A migration that fails at the very end leaves nothing behind", async () => {
+  const db = await freshDb(PRE_ETH);
+  let sql = readFileSync(join(MIGRATIONS, ETH), "utf8");
+  const at = sql.lastIndexOf("commit;");
+  check("the script splits into whole statements (sanity)", splitStatements(readFileSync(join(MIGRATIONS, ETH), "utf8")).length >= 25);
+  check("the migration ends with commit;", at > 0 && sql.slice(at).trim() === "commit;");
+  sql = sql.slice(0, at) + "do $$ begin raise exception 'probets: injected'; end $$;\ncommit;\n";
+  if (STRIP_TXN) sql = sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "").replace(/^lock table .*;$/m, ""); // lock table needs a transaction block
+  const msg = await raises(() => runLikePsql(db, sql));
+  check("the injected failure is what stopped it", !!msg && /probets: injected/.test(msg), msg ?? "no error");
+  await db.exec("rollback").catch(() => undefined); // the session ends, abandoning any open transaction
+  const cols = (await rows(db, `select column_name from information_schema.columns where table_name='probets_bets'`)).map((c) => c.column_name);
+  check("probets_bets still has stake_usd and no stake_eth", cols.includes("stake_usd") && !cols.includes("stake_eth"));
+  check("probets_deposits does not exist", (await rows(db, `select 1 from information_schema.tables where table_name='probets_deposits'`)).length === 0);
+  check("probets_custody_owed does not exist", (await rows(db, `select 1 from pg_proc where proname='probets_custody_owed'`)).length === 0);
+  const sig = await rows(db, `select pg_get_function_arguments(oid) as a from pg_proc where proname='place_probets_bet'`);
+  check("place_probets_bet is still the pre-ETH version", sig.length === 1 && /p_stake_usd/.test(sig[0].a), JSON.stringify(sig));
 });
 
 await section("12. Only the service role can call the money functions", async () => {
