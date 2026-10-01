@@ -21,7 +21,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { CustodyPanel } from "@/components/probets/CustodyPanel";
-import { MarketView, MARKET_KINDS, MarketKind } from "@/lib/probets/types";
+import { MarketView, MARKET_KINDS, MarketKind, WorkerReport } from "@/lib/probets/types";
 import { PB, panelStyle, fmtUsd, fmtKickoff } from "@/lib/probets/theme";
 
 type Auth = { wallet: string; signature: string; timestamp: number };
@@ -108,14 +108,19 @@ export default function ProbetsAdminPage() {
 
 function SyncPanel({ auth }: { auth: Auth }) {
   const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<any>(null);
+  const [status, setStatus] = useState<{
+    lastRunAt: string | null;
+    lastReason: string | null;
+    feedFailingSince: string | null;
+    report: WorkerReport | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function run() {
+  async function refresh() {
     setBusy(true);
     setError(null);
     try {
-      setReport(await post("/api/probets/admin/sync", auth));
+      setStatus(await post("/api/probets/admin/sync", auth));
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -123,59 +128,78 @@ function SyncPanel({ auth }: { auth: Auth }) {
     }
   }
 
+  useEffect(() => {
+    void refresh();
+    // auth changes only when the operator re-signs; refreshing then is right.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth]);
+
+  // The worker ticks every minute. Five minutes of silence means it is not
+  // running, which the operator needs to see before anything else here.
+  const stale = status?.lastRunAt ? Date.now() - Date.parse(status.lastRunAt) > 5 * 60_000 : true;
+  const report = status?.report ?? null;
+
   return (
     <section className="rounded-panel border p-4 space-y-2" style={panelStyle}>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-black uppercase tracking-wide text-white">Sync &amp; settle</h2>
+          <h2 className="text-sm font-black uppercase tracking-wide text-white">Worker</h2>
           <p className="text-[11px]" style={{ color: PB.ink }}>
-            Refreshes fixtures, closes markets past kickoff, and settles everything the scoreboard can answer.
-            Put it on a schedule with PROBETS_CRON_SECRET — until then it only runs when someone presses this.
+            Fixtures, automatic markets, close times and settlement run in the PROBETS worker (PM2 process
+            hoodxchange-probets), every minute. This shows its last run.
           </p>
         </div>
         <button
           type="button"
-          onClick={run}
+          onClick={refresh}
           disabled={busy}
           className="px-4 py-2 rounded-full text-sm font-black uppercase shrink-0 disabled:opacity-40"
           style={{ background: PB.orange, color: PB.navyDeep }}
         >
-          {busy ? "Running…" : "Run now"}
+          {busy ? "Loading…" : "Refresh"}
         </button>
       </div>
 
       {error && <p className="text-xs text-red-400">{error}</p>}
+      {status && stale && (
+        <p className="text-xs text-amber-400">
+          {status.lastRunAt
+            ? `The worker last ran ${new Date(status.lastRunAt).toLocaleString()} — it looks stopped. Check pm2 status.`
+            : "The worker has never run. Start it with pm2 (see docs/probets-worker.md)."}
+        </p>
+      )}
+      {status?.feedFailingSince && (
+        <p className="text-xs text-amber-400">
+          The ESPN scoreboard has been failing since {new Date(status.feedFailingSince).toLocaleString()}.
+        </p>
+      )}
       {report && (
         <div className="text-xs space-y-1" style={{ color: PB.ink }}>
-          {/* What the tick decided, before what it did — most runs correctly
-              do nothing, and a report that only listed actions would read as
-              a broken job on every quiet afternoon. */}
           <div style={{ color: PB.gold }}>
-            {report.scoreboardPulled ? "Pulled the scoreboard" : "Skipped the scoreboard"} — {report.reason}. Next
-            real work {report.nextDue}.
+            {new Date(report.ranAt).toLocaleTimeString()} — {report.scoreboardPulled ? "pulled the scoreboard" : "skipped the scoreboard"}:{" "}
+            {report.reason}. Next real work {report.nextDue}.
           </div>
           <div>
-            {report.fixturesUpserted} fixtures refreshed · {report.marketsClosed} markets closed ·{" "}
-            {report.settled?.length ?? 0} settled · {report.voided?.length ?? 0} voided
+            {report.fixturesUpserted} fixtures refreshed · {report.marketsOpened} opened · {report.closeTimesMoved} close
+            times moved · {report.lateBetsRefunded} late bets refunded · {report.marketsClosed} closed ·{" "}
+            {report.settled.length} settled · {report.voided.length} voided
           </div>
-          {report.voided?.map((v: any) => (
+          {report.voided.map((v) => (
             <div key={v.marketId} className="text-amber-400">
-              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a ${v.poolUsd.toFixed(2)}{" "}
-              pot. Every stake refunded.
+              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a ${v.poolUsd.toFixed(2)} pot.
+              Every stake refunded.
             </div>
           ))}
-          {report.settled?.map((s: any) => (
+          {report.settled.map((s) => (
             <div key={s.marketId} className="text-white">
               Market {s.marketId} → {s.outcome} <span style={{ color: PB.ink }}>({s.source})</span>
             </div>
           ))}
-          {report.leaguesFailed?.length > 0 && (
+          {report.leaguesFailed.length > 0 && (
             <div className="text-amber-400">Feed unavailable for: {report.leaguesFailed.join(", ")}</div>
           )}
-          {report.problems?.map((p: string, i: number) => (
-            <div key={i} className="text-red-400">
-              {p}
-            </div>
+          {report.problems.map((p, i) => (
+            <div key={i} className="text-red-400">{p}</div>
           ))}
         </div>
       )}
