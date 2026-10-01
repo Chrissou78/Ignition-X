@@ -28,11 +28,11 @@ export async function GET(req: NextRequest) {
       .select("*")
       .order("requested_at", { ascending: false })
       .limit(100),
-    probetsDb.from("probets_balances").select("wallet_address, amount").eq("asset", "USD"),
+    probetsDb.from("probets_balances").select("wallet_address, amount").eq("asset", "ETH"),
   ]);
 
   const rows = balances.data ?? [];
-  // What the custodial wallet must be holding: every user balance plus the
+  // What custody must be holding, in ETH: every user balance plus the
   // platform's own accrued fees. If the real wallet is short of this, the
   // shortfall is the number that matters, and it should be checked often.
   const owedToUsers = rows
@@ -44,9 +44,9 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     withdrawals: queue.data ?? [],
-    owedToUsers,
-    platformFees,
-    custodyRequiredUsd: owedToUsers + platformFees,
+    owedToUsersEth: owedToUsers,
+    platformFeesEth: platformFees,
+    custodyRequiredEth: owedToUsers + platformFees,
   });
 }
 

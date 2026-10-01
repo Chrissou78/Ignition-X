@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   const ids = markets.map((m: any) => m.id);
   const { data: pools, error: poolError } = await probetsDb
     .from("probets_market_pools")
-    .select("market_id, outcome_id, label, resolver, sort_order, stake_usd, bet_count")
+    .select("market_id, outcome_id, label, resolver, sort_order, stake_eth, bet_count")
     .in("market_id", ids);
   if (poolError) return NextResponse.json({ error: poolError.message }, { status: 500 });
 
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
   const views: MarketView[] = markets.map((m: any) => {
     const rows = (byMarket.get(m.id) ?? []).sort((a, b) => a.sort_order - b.sort_order);
     const odds = computeOdds(
-      rows.map((r) => ({ outcomeId: r.outcome_id, label: r.label, stakeUsd: Number(r.stake_usd) }))
+      rows.map((r) => ({ outcomeId: r.outcome_id, label: r.label, stakeEth: Number(r.stake_eth) }))
     );
     const ev = Array.isArray(m.probets_events) ? m.probets_events[0] : m.probets_events;
 
@@ -63,18 +63,18 @@ export async function GET(req: NextRequest) {
       winningOutcomeId: m.winning_outcome_id ?? null,
       settledAt: m.settled_at ?? null,
       settlementSource: m.settlement_source ?? null,
-      poolUsd: odds.reduce((sum, o) => sum + o.stakeUsd, 0),
+      poolEth: odds.reduce((sum, o) => sum + o.stakeEth, 0),
       outcomes: odds.map((o, i) => ({
         id: o.outcomeId,
         label: o.label,
         resolver: rows[i]?.resolver ?? null,
         sortOrder: rows[i]?.sort_order ?? i,
-        stakeUsd: o.stakeUsd,
+        stakeEth: o.stakeEth,
         betCount: Number(rows[i]?.bet_count ?? 0),
         impliedProbability: o.impliedProbability,
         decimalOdds: o.decimalOdds,
         americanOdds: o.americanOdds,
-        payoutPer100Usd: o.payoutPer100Usd,
+        payoutPer100: o.payoutPer100,
       })),
       event: ev
         ? {
