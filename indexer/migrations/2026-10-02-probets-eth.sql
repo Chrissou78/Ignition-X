@@ -108,9 +108,104 @@ create table if not exists public.probets_deposits (
 create index if not exists probets_deposits_wallet_idx on public.probets_deposits (lower(wallet_address), created_at desc);
 create index if not exists probets_deposits_status_idx on public.probets_deposits (status, created_at);
 
+-- One swap, one deposit: a conversion transaction can only ever be recorded
+-- against a single deposit, so the same sale cannot be credited twice.
+create unique index if not exists probets_deposits_conversion_tx_idx
+  on public.probets_deposits (conversion_tx_hash) where conversion_tx_hash is not null;
+
 alter table public.probets_deposits disable row level security;
 revoke all on public.probets_deposits from anon, authenticated;
 grant all on public.probets_deposits to service_role;
+
+-- ---------------------------------------------------------------------------
+-- The ledger, corrected. The original wrote the balance with an upsert
+-- ("insert ... on conflict do update"). Postgres checks balances.amount >= 0
+-- against the PROPOSED insert row before it looks for the conflict, so every
+-- debit — a bet, a withdrawal request, a fee sweep — failed the constraint
+-- even when the balance was funded. Nobody had bet yet, so it never showed.
+-- Now: lock the row, read it, and add the delta to what was read.
+--
+-- The wallet is stored lowercase. The balance's unique key is the exact
+-- string, so a checksummed and a lowercase spelling of one address would
+-- otherwise get two balances. The reserved 'PLATFORM' account is not an
+-- address and keeps its spelling.
+-- ---------------------------------------------------------------------------
+create or replace function public.apply_probets_ledger(
+  p_wallet text,
+  p_asset text,
+  p_delta numeric,
+  p_kind text,
+  p_bet_id bigint,
+  p_tx_hash text,
+  p_log_index bigint,
+  p_note text
+) returns boolean
+language plpgsql
+as $$
+declare
+  v_wallet text;
+  v_balance numeric;
+begin
+  v_wallet := case when p_wallet ~* '^0x[0-9a-f]{40}$' then lower(p_wallet) else p_wallet end;
+
+  if p_tx_hash is not null then
+    insert into public.probets_ledger (wallet_address, asset, delta, kind, bet_id, tx_hash, log_index, note)
+    values (v_wallet, p_asset, p_delta, p_kind, p_bet_id, p_tx_hash, p_log_index, p_note)
+    on conflict (tx_hash, log_index) do nothing;
+    if not found then
+      return false;
+    end if;
+  else
+    insert into public.probets_ledger (wallet_address, asset, delta, kind, bet_id, tx_hash, log_index, note)
+    values (v_wallet, p_asset, p_delta, p_kind, p_bet_id, null, null, p_note);
+  end if;
+
+  select amount into v_balance
+    from public.probets_balances
+   where wallet_address = v_wallet and asset = p_asset
+     for update;
+
+  if found then
+    if v_balance + p_delta < 0 then
+      raise exception 'probets: ledger entry would overdraw %, balance would be %', v_wallet, v_balance + p_delta;
+    end if;
+    update public.probets_balances
+       set amount = v_balance + p_delta, updated_at = now()
+     where wallet_address = v_wallet and asset = p_asset;
+  else
+    if p_delta < 0 then
+      raise exception 'probets: ledger entry would overdraw %, balance would be %', v_wallet, p_delta;
+    end if;
+    -- Two first credits can race for the same new row; the conflict clause
+    -- adds to whichever got there first. Safe because delta is not negative
+    -- on this path.
+    insert into public.probets_balances (wallet_address, asset, amount, updated_at)
+    values (v_wallet, p_asset, p_delta, now())
+    on conflict (wallet_address, asset) do update set
+      amount = public.probets_balances.amount + excluded.amount,
+      updated_at = now();
+  end if;
+
+  return true;
+end;
+$$;
+
+-- Everything custody owes, in ETH, totalled in the database so no row limit
+-- can cut it short. Staked ETH in open markets and queued withdrawals have
+-- already left the players' balances but are still sitting in custody, still
+-- owed.
+create or replace function public.probets_custody_owed()
+returns jsonb
+language sql
+stable
+as $$
+  select jsonb_build_object(
+    'owed_to_players', coalesce((select sum(amount) from public.probets_balances where wallet_address <> 'PLATFORM' and asset = 'ETH'), 0),
+    'platform_fees',   coalesce((select sum(amount) from public.probets_balances where wallet_address = 'PLATFORM' and asset = 'ETH'), 0),
+    'open_stakes',     coalesce((select sum(stake_eth) from public.probets_bets where status = 'open'), 0),
+    'pending_withdrawals', coalesce((select sum(amount_eth) from public.probets_withdrawals where status = 'pending'), 0)
+  );
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Place a bet: debit ETH and record the bet, or do neither.
@@ -392,9 +487,18 @@ language plpgsql
 as $$
 declare
   v_id bigint;
+  v_accrued numeric;
 begin
   if p_eth_amount is null or p_eth_amount <= 0 then
     raise exception 'probets: sweep must be a positive amount';
+  end if;
+
+  -- Named check before the debit, so sweeping more than has accrued reads as
+  -- exactly that rather than as a ledger overdraw.
+  select coalesce(sum(amount), 0) into v_accrued
+    from public.probets_balances where wallet_address = 'PLATFORM' and asset = 'ETH';
+  if v_accrued < p_eth_amount then
+    raise exception 'probets: sweep of % ETH exceeds the % ETH of fees accrued', p_eth_amount, v_accrued;
   end if;
 
   insert into public.probets_treasury_actions (kind, eth_amount, destination, tx_hash, operator, note)
@@ -513,9 +617,23 @@ as $$
 declare
   v_d public.probets_deposits%rowtype;
   v_applied boolean;
+  v_other bigint;
 begin
   if p_eth_amount is null or p_eth_amount <= 0 then
     raise exception 'probets: the conversion must return a positive amount of ETH';
+  end if;
+  if p_conversion_tx_hash is null or btrim(p_conversion_tx_hash) = '' then
+    raise exception 'probets: a conversion needs the transaction hash of the swap';
+  end if;
+  if p_operator is null or btrim(p_operator) = '' then
+    raise exception 'probets: a conversion needs the operator who made it';
+  end if;
+
+  -- The unique index backstops this; checking first gives a legible message.
+  select id into v_other from public.probets_deposits
+   where conversion_tx_hash = lower(btrim(p_conversion_tx_hash)) and id <> p_deposit_id;
+  if found then
+    raise exception 'probets: conversion % already credited deposit %', p_conversion_tx_hash, v_other;
   end if;
 
   select * into v_d from public.probets_deposits where id = p_deposit_id for update;
@@ -529,7 +647,7 @@ begin
   update public.probets_deposits
      set status = 'converted',
          eth_credited = p_eth_amount,
-         conversion_tx_hash = lower(p_conversion_tx_hash),
+         conversion_tx_hash = lower(btrim(p_conversion_tx_hash)),
          converted_by = p_operator,
          credited_at = now()
    where id = p_deposit_id;

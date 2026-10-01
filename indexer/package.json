@@ -8,7 +8,7 @@
     "bot": "tsx src/telegramBot.ts",
     "bot:dev": "tsx watch src/telegramBot.ts",
     "probets": "tsx src/probets/worker.ts",
-    "test:probets": "cd ../frontend && tsx lib/probets/odds.test.mts && tsx lib/probets/rules.test.mts && tsx lib/probets/schedule.test.mts && tsx lib/probets/espn.test.mts && tsx lib/probets/lifecycle.test.mts && tsx lib/probets/resolve.test.mts && cd ../indexer && tsx src/probets/shared.smoke.ts"
+    "test:probets": "cd ../frontend && tsx lib/probets/odds.test.mts && tsx lib/probets/rules.test.mts && tsx lib/probets/schedule.test.mts && tsx lib/probets/espn.test.mts && tsx lib/probets/lifecycle.test.mts && tsx lib/probets/resolve.test.mts && cd ../indexer && tsx src/probets/shared.smoke.ts && tsx src/probets/sql.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.3",
@@ -17,6 +17,7 @@
     "viem": "^2.55.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "tsx": "^4.23.1",
     "typescript": "^5.9.3"
   }
