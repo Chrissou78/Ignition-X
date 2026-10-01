@@ -22,6 +22,15 @@ export const LEAGUES = {
 
 export type LeagueKey = keyof typeof LEAGUES;
 
+export interface EspnLine {
+  provider: string | null;
+  /** American odds, e.g. -290 / +235. */
+  homeMoneyline: number | null;
+  awayMoneyline: number | null;
+  spread: number | null;
+  overUnder: number | null;
+}
+
 export interface EspnEvent {
   league: LeagueKey;
   eventId: string;
@@ -42,6 +51,12 @@ export interface EspnEvent {
   /** ESPN's own vocabulary: "pre" | "in" | "post". */
   state: string;
   completed: boolean;
+  /** AP ranking, 1–25. Null when unranked — ESPN reports that as 99. */
+  homeRank: number | null;
+  awayRank: number | null;
+  /** The sportsbook line ESPN carries for the game, for reference only:
+   *  PROBETS pays from its own pool and never from this. */
+  line: EspnLine | null;
 }
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports";
@@ -51,23 +66,45 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Fetch one league's scoreboard. `dates` is YYYYMMDD, or a YYYYMMDD-YYYYMMDD
- *  range; omitted means whatever ESPN considers current. */
-export async function fetchScoreboard(league: LeagueKey, dates?: string): Promise<EspnEvent[]> {
-  const url = new URL(`${BASE}/${LEAGUES[league].path}/scoreboard`);
-  if (dates) url.searchParams.set("dates", dates);
-  // College football has ~130 teams; ESPN's default page is smaller than a
-  // full Saturday slate, so ask for the lot.
-  url.searchParams.set("limit", "400");
+/** "+235" → 235, "-290" → -290, "EVEN" → 100. Anything else is null: the
+ *  line is a reference, so an unreadable one is simply not shown. */
+export function parseAmerican(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const s = v.trim().toUpperCase();
+  if (s === "EVEN" || s === "EV") return 100;
+  if (!/^[+-]?\d+$/.test(s)) return null;
+  return Number(s);
+}
 
-  const res = await fetch(url.toString(), {
-    headers: { accept: "application/json" },
-    next: { revalidate: 60 },
-  });
-  if (!res.ok) throw new Error(`ESPN ${league} returned ${res.status}`);
+/** ESPN uses 99 for "unranked"; only a real 1–25 ranking is kept. */
+function rank(c: any): number | null {
+  const r = num(c?.curatedRank?.current);
+  return r !== null && r >= 1 && r <= 25 ? r : null;
+}
 
-  const json = (await res.json()) as any;
-  const events: any[] = Array.isArray(json?.events) ? json.events : [];
+function readLine(competition: any): EspnLine | null {
+  const o = Array.isArray(competition?.odds) ? competition.odds[0] : null;
+  if (!o) return null;
+  const ml = o?.moneyline;
+  const line: EspnLine = {
+    provider: o?.provider?.name ? String(o.provider.name) : null,
+    homeMoneyline: parseAmerican(ml?.home?.close?.odds ?? ml?.home?.open?.odds ?? o?.homeTeamOdds?.moneyLine),
+    awayMoneyline: parseAmerican(ml?.away?.close?.odds ?? ml?.away?.open?.odds ?? o?.awayTeamOdds?.moneyLine),
+    spread: num(o?.spread),
+    overUnder: num(o?.overUnder),
+  };
+  const empty =
+    line.homeMoneyline === null && line.awayMoneyline === null && line.spread === null && line.overUnder === null;
+  return empty ? null : line;
+}
+
+/** One league's scoreboard JSON into fixtures. Pure, so it is testable
+ *  without the network; every field is optional because the API is
+ *  unofficial and a shape change must degrade to "no fixtures". */
+export function parseScoreboard(json: unknown, league: LeagueKey): EspnEvent[] {
+  const root = json as any;
+  const events: any[] = Array.isArray(root?.events) ? root.events : [];
 
   return events.flatMap((e): EspnEvent[] => {
     const competition = e?.competitions?.[0];
@@ -85,9 +122,9 @@ export async function fetchScoreboard(league: LeagueKey, dates?: string): Promis
       name: String(e.name ?? `${away.team.displayName} at ${home.team.displayName}`),
       shortName: e.shortName ? String(e.shortName) : null,
       startsAt: new Date(e.date).toISOString(),
-      seasonYear: num(json?.season?.year),
-      seasonType: num(json?.season?.type),
-      week: num(json?.week?.number),
+      seasonYear: num(root?.season?.year),
+      seasonType: num(root?.season?.type),
+      week: num(root?.week?.number),
       homeTeam: String(home.team.displayName),
       homeAbbr: home.team.abbreviation ? String(home.team.abbreviation) : null,
       homeLogo: home.team.logo ? String(home.team.logo) : null,
@@ -98,8 +135,29 @@ export async function fetchScoreboard(league: LeagueKey, dates?: string): Promis
       awayScore: num(away.score),
       state: String(e?.status?.type?.state ?? competition?.status?.type?.state ?? "pre"),
       completed: Boolean(e?.status?.type?.completed ?? competition?.status?.type?.completed),
+      homeRank: rank(home),
+      awayRank: rank(away),
+      line: readLine(competition),
     }];
   });
+}
+
+/** Fetch one league's scoreboard. `dates` is YYYYMMDD, or a YYYYMMDD-YYYYMMDD
+ *  range; omitted means whatever ESPN considers current. */
+export async function fetchScoreboard(league: LeagueKey, dates?: string): Promise<EspnEvent[]> {
+  const url = new URL(`${BASE}/${LEAGUES[league].path}/scoreboard`);
+  if (dates) url.searchParams.set("dates", dates);
+  // College football has ~130 teams; ESPN's default page is smaller than a
+  // full Saturday slate, so ask for the lot.
+  url.searchParams.set("limit", "400");
+
+  const res = await fetch(url.toString(), {
+    headers: { accept: "application/json" },
+    next: { revalidate: 60 },
+  });
+  if (!res.ok) throw new Error(`ESPN ${league} returned ${res.status}`);
+
+  return parseScoreboard(await res.json(), league);
 }
 
 /** Both leagues at once. One league failing must not take the other down —
