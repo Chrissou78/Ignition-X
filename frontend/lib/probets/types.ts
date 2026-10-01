@@ -42,6 +42,17 @@ export interface MarketOutcome {
   payoutPer100Usd: number | null;
 }
 
+/** The sportsbook line ESPN publishes for a game. A reference beside the pool
+ *  odds; PROBETS never pays from it. */
+export interface MarketLine {
+  provider: string | null;
+  homeMoneyline: number | null;
+  awayMoneyline: number | null;
+  spread: number | null;
+  overUnder: number | null;
+  readAt: string | null;
+}
+
 export interface MarketView {
   id: number;
   kind: MarketKind;
@@ -69,6 +80,7 @@ export interface MarketView {
     state: string;
     completed: boolean;
     week: number | null;
+    line: MarketLine | null;
   } | null;
 }
 
@@ -101,4 +113,22 @@ export interface AccountView {
     note: string | null;
     requestedAt: string;
   }[];
+}
+
+/** One run of the PROBETS worker (indexer/src/probets/worker.ts), as stored in
+ *  probets_sync_state.last_report and shown in the ops console. */
+export interface WorkerReport {
+  ranAt: string;
+  scoreboardPulled: boolean;
+  reason: string;
+  nextDue: string;
+  fixturesUpserted: number;
+  leaguesFailed: string[];
+  marketsOpened: number;
+  closeTimesMoved: number;
+  lateBetsRefunded: number;
+  marketsClosed: number;
+  voided: { marketId: number; topShare: number; poolUsd: number }[];
+  settled: { marketId: number; outcome: string; source: string }[];
+  problems: string[];
 }
