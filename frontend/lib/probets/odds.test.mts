@@ -261,6 +261,25 @@ console.log("\nRounding to gwei doesn't lose or invent money");
   check("single winner still reconciles exactly", soloTotal === units(solo.totalPoolEth), `${soloTotal} vs ${units(solo.totalPoolEth)}`);
 
   check("an empty settlement rounds to nothing", roundSettlementToGwei(settleMarket([], 1)).length === 0);
+
+  // Three equal winners on a pool that doesn't divide evenly in gwei: the
+  // residue correction ensures the sum equals the pool exactly.
+  const threeEqual = settleMarket(
+    [
+      { betId: 1, outcomeId: 1, stakeEth: 0.1 },
+      { betId: 2, outcomeId: 1, stakeEth: 0.1 },
+      { betId: 3, outcomeId: 1, stakeEth: 0.1 },
+      { betId: 4, outcomeId: 2, stakeEth: 0.7 },
+    ],
+    1
+  );
+  const threeG = roundSettlementToGwei(threeEqual);
+  const threeTotal = threeG.reduce((sum, p) => sum + units(p.payoutEth) + units(p.feeEth), 0);
+  check(
+    "three equal winners reconcile exactly despite odd residue",
+    threeTotal === units(threeEqual.totalPoolEth),
+    `${threeTotal} vs ${units(threeEqual.totalPoolEth)}`
+  );
 }
 
 console.log("\nETH amounts");
