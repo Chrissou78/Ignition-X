@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await settleProbetsMarket(
+    probetsDb,
     Number(marketId),
     voiding ? null : Number(winningOutcomeId),
     `manual:${wallet}${note ? ` — ${note}` : " — voided"}`

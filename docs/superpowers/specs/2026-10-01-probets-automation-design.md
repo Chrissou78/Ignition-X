@@ -44,10 +44,11 @@ It is separate from the main indexer process for two reasons:
 - **Failure isolation.** An ESPN outage or a stuck transaction cannot stall
   launchpad indexing.
 
-The pure logic it needs (odds, settlement maths, rules, schedule, ESPN
-parsing) moves from `frontend/lib/probets/` to `indexer/src/probets/`, along
-with its existing tests. The frontend keeps only what pages and the
-remaining API routes use.
+The pure logic (odds, settlement maths, rules, schedule, ESPN parsing,
+market resolution, lifecycle rules) stays in `frontend/lib/probets/` as the
+single implementation, with its tests. The worker imports it through one
+file, `indexer/src/probets/shared.ts`, so the page, the API and the worker
+cannot disagree about a rule.
 
 Retired: `scripts/probets-sync.sh`, the `/api/probets/admin/sync` route, and
 `PROBETS_CRON_SECRET`. The console's "settle now" and manual settlement for
@@ -74,7 +75,7 @@ refusing any bet after `closes_at` regardless of status, so the database stays
 the security boundary.
 
 **Closing and voiding.** Unchanged rules, now run by the worker. At close, a
-pool where one outcome holds over 95% is refunded. Ties, cancelled and
+pool where one outcome holds over 80% is refunded. Ties, cancelled and
 postponed games are refunded.
 
 **Settlement.**

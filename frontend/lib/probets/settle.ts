@@ -8,8 +8,10 @@
 // winner's balance is credited they can request it out. So the source of the
 // result is recorded alongside it (settlement_source), and the function
 // refuses a market that is already settled rather than paying twice.
-import { probetsDb } from "@/lib/probets/db";
-import { settleMarket, roundSettlementToCents } from "@/lib/probets/odds";
+import type { SupabaseClient } from "@supabase/supabase-js";
+// Relative, not "@/lib/...": the PROBETS worker in indexer/ imports this file
+// directly, and the @/ alias only exists inside the Next.js app.
+import { settleMarket, roundSettlementToCents } from "./odds";
 
 export interface SettleResult {
   ok: boolean;
@@ -29,12 +31,13 @@ export interface SettleResult {
  * somebody dislikes.
  */
 export async function settleProbetsMarket(
+  db: SupabaseClient,
   marketId: number,
   winningOutcomeId: number | null,
   source: string,
   attempt = 0
 ): Promise<SettleResult> {
-  const { data: bets, error } = await probetsDb
+  const { data: bets, error } = await db
     .from("probets_bets")
     .select("id, outcome_id, stake_usd, status, weight_multiplier")
     .eq("market_id", marketId)
@@ -76,7 +79,7 @@ export async function settleProbetsMarket(
     totalFeeUsd = payouts.reduce((s, p) => s + p.fee_usd, 0);
   }
 
-  const { data, error: applyError } = await probetsDb.rpc("apply_probets_settlement", {
+  const { data, error: applyError } = await db.rpc("apply_probets_settlement", {
     p_market_id: marketId,
     p_winning_outcome_id: winningOutcomeId,
     p_source: source,
@@ -92,7 +95,7 @@ export async function settleProbetsMarket(
 
   if (applyError) {
     if (applyError.message.includes("bets changed while settling") && attempt < 3) {
-      return settleProbetsMarket(marketId, winningOutcomeId, source, attempt + 1);
+      return settleProbetsMarket(db, marketId, winningOutcomeId, source, attempt + 1);
     }
     return { ok: false, error: applyError.message.replace(/^.*probets: /, "") };
   }

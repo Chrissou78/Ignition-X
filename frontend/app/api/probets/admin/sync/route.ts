@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
         const source =
           `auto-void: ${skew.topLabel} held ${(skew.topShare! * 100).toFixed(1)}% of a ` +
           `$${skew.poolUsd.toFixed(2)} pool at close, over the ${MAX_OUTCOME_SHARE * 100}% limit`;
-        const result = await settleProbetsMarket(m.id, null, source);
+        const result = await settleProbetsMarket(probetsDb, m.id, null, source);
         if (!result.ok) {
           report.problems.push(`Market ${m.id} void failed: ${result.error}`);
           continue;
@@ -207,7 +207,7 @@ export async function POST(req: NextRequest) {
       const decision = await decide(m, outcomes, event);
       if (!decision) continue;
 
-      const result = await settleProbetsMarket(m.id, decision.outcomeId, decision.source);
+      const result = await settleProbetsMarket(probetsDb, m.id, decision.outcomeId, decision.source);
       if (!result.ok) {
         report.problems.push(`Market ${m.id}: ${result.error}`);
         continue;
