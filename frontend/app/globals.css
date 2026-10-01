@@ -92,6 +92,28 @@ a {
   color: transparent;
 }
 
+/* The one green word in the hero, in the logo's X green: polished green
+   metal — bright banding like the chrome lettering, then a stepped extrusion
+   underneath for depth. drop-shadow rather than text-shadow, because with the
+   gradient clipped to the glyphs a text-shadow paints over the fill instead of
+   behind it; each drop-shadow stacks on the one before, which is what builds
+   the extruded edge. */
+.text-hodl {
+  background: linear-gradient(180deg, #F5FFF9 0%, #B9FFD7 20%, #5AF09A 40%, #0F6E3C 49%, #1FA862 53%, #46E08A 72%, #C8FFE0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 1px 0 #24B066)
+    drop-shadow(0 1px 0 #1C9152)
+    drop-shadow(0 1px 0 #157443)
+    drop-shadow(0 1px 0 #105A34)
+    drop-shadow(0 1px 0 #0B4126)
+    drop-shadow(0 1px 0 #072B19)
+    drop-shadow(0 8px 12px rgba(0, 0, 0, 0.7))
+    drop-shadow(0 0 22px rgba(70, 224, 138, 0.3));
+}
+
 .pulse-dot {
   width: 7px;
   height: 7px;

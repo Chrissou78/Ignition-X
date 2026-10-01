@@ -206,7 +206,7 @@ export default function ChainListingPage() {
                 </Reveal>
                 <Reveal mode="mount" delayMs={160}>
                   <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
-                    <span className="text-chrome">Launch. Trade.</span> <span className="text-green">Hold.</span>
+                    <span className="text-chrome">Launch. Trade.</span> <span className="text-hodl">HODL.</span>
                   </h1>
                 </Reveal>
                 {/* The one differentiator that isn't ours to build — it comes from
