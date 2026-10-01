@@ -21,11 +21,23 @@ export async function syncFixtures(db: SupabaseClient, now: number): Promise<Fix
     scoreboardPulled: false, reason: "", nextDue: "", fixturesUpserted: 0, leaguesFailed: [], problems: [],
   };
 
-  const [{ data: syncState }, { data: liveEvents }, { data: openMarkets }] = await Promise.all([
+  const [stateRead, eventsRead, marketsRead] = await Promise.all([
     db.from("probets_sync_state").select("last_fixture_sync_at, feed_failing_since").eq("id", 1).maybeSingle(),
     db.from("probets_events").select("starts_at").eq("completed", false),
     db.from("probets_markets").select("closes_at").eq("status", "open"),
   ]);
+
+  // Deciding on a failed read would be deciding on nothing: an unread sync
+  // state looks like "never synced" and pulls ESPN every tick. Skip the tick.
+  const readError = stateRead.error ?? eventsRead.error ?? marketsRead.error;
+  if (readError) {
+    report.reason = "database read failed";
+    report.problems.push(`Fixtures: ${readError.message}`);
+    return report;
+  }
+  const syncState = stateRead.data;
+  const liveEvents = eventsRead.data;
+  const openMarkets = marketsRead.data;
 
   const decision = decideSync({
     now,
@@ -39,11 +51,13 @@ export async function syncFixtures(db: SupabaseClient, now: number): Promise<Fix
 
   report.scoreboardPulled = true;
   const stamp = new Date(now).toISOString();
-  const markFailing = () =>
-    db.from("probets_sync_state").upsert(
+  const markFailing = async () => {
+    const { error } = await db.from("probets_sync_state").upsert(
       { id: 1, feed_failing_since: syncState?.feed_failing_since ?? stamp },
       { onConflict: "id" }
     );
+    if (error) report.problems.push(`Sync state: ${error.message}`);
+  };
 
   try {
     const { events, failed } = await fetchAllFixtures();
@@ -68,19 +82,26 @@ export async function syncFixtures(db: SupabaseClient, now: number): Promise<Fix
     }));
     const withoutLine = events.filter((e) => !e.line).map(base);
 
+    let stored = true;
     for (const rows of [withLine, withoutLine]) {
       if (!rows.length) continue;
       const { error } = await db.from("probets_events").upsert(rows, { onConflict: "league,event_id" });
-      if (error) report.problems.push(`Fixture upsert: ${error.message}`);
-      else report.fixturesUpserted += rows.length;
+      if (error) {
+        stored = false;
+        report.problems.push(`Fixture upsert: ${error.message}`);
+      } else report.fixturesUpserted += rows.length;
     }
 
-    if (failed.length >= 2) await markFailing();
+    // Success is stamped only when the fixtures were actually stored. A pull
+    // that fetched but failed to save must not send the job quiet for six
+    // hours with nothing in the table.
+    if (failed.length >= 2 || !stored) await markFailing();
     else {
-      await db.from("probets_sync_state").upsert(
+      const { error } = await db.from("probets_sync_state").upsert(
         { id: 1, last_fixture_sync_at: stamp, feed_failing_since: null },
         { onConflict: "id" }
       );
+      if (error) report.problems.push(`Sync state: ${error.message}`);
     }
   } catch (err: any) {
     report.problems.push(`Scoreboard: ${err?.message ?? "unavailable"}`);

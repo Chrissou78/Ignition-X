@@ -71,4 +71,116 @@ create table if not exists public.probets_alerts (
 alter table public.probets_alerts disable row level security;
 revoke all on public.probets_alerts from anon, authenticated;
 
+-- Correct a game market's close in one transaction, under the same row lock
+-- place_probets_bet takes, so no bet can land between the check and the move.
+-- Later only while the market has no bets; earlier always; when the corrected
+-- close has already passed, bets placed after it are refunded in the same
+-- transaction.
+create or replace function public.correct_probets_close(
+  p_market_id bigint,
+  p_closes_at timestamptz
+) returns jsonb
+language plpgsql
+as $$
+declare
+  v_market public.probets_markets%rowtype;
+  v_has_bets boolean;
+  v_refunded int := 0;
+begin
+  select * into v_market from public.probets_markets where id = p_market_id for update;
+  if not found or v_market.status <> 'open' or v_market.closes_at = p_closes_at then
+    return jsonb_build_object('moved', false, 'refunded', 0);
+  end if;
+
+  if p_closes_at > v_market.closes_at then
+    select exists (select 1 from public.probets_bets where market_id = p_market_id) into v_has_bets;
+    if v_has_bets then
+      return jsonb_build_object('moved', false, 'refunded', 0);
+    end if;
+  end if;
+
+  update public.probets_markets set closes_at = p_closes_at where id = p_market_id;
+
+  if p_closes_at <= now() then
+    v_refunded := public.refund_probets_late_bets(p_market_id, p_closes_at);
+  end if;
+
+  return jsonb_build_object('moved', true, 'refunded', v_refunded);
+end;
+$$;
+
+-- The retry for anything the correction above did not finish: every open bet
+-- placed after its market's close is refunded. place_probets_bet refuses bets
+-- after closes_at, so the only way such a bet exists is a close that moved
+-- earlier — which makes this safe to run on every tick.
+create or replace function public.refund_probets_bets_after_close()
+returns int
+language plpgsql
+as $$
+declare
+  v_market record;
+  v_total int := 0;
+begin
+  for v_market in
+    select distinct m.id, m.closes_at
+      from public.probets_markets m
+      join public.probets_bets b on b.market_id = m.id
+     where b.status = 'open'
+       and b.placed_at > m.closes_at
+       and m.status in ('open', 'closed')
+  loop
+    v_total := v_total + public.refund_probets_late_bets(v_market.id, v_market.closes_at);
+  end loop;
+  return v_total;
+end;
+$$;
+
+-- A market and its outcomes in one transaction: a market with no outcomes can
+-- be neither bet on nor settled, and must never exist. Raises unique_violation
+-- (23505) when the game already has a match-winner market.
+create or replace function public.open_probets_market(
+  p_event_row_id bigint,
+  p_kind text,
+  p_question text,
+  p_subject jsonb,
+  p_closes_at timestamptz,
+  p_created_by text,
+  p_outcomes jsonb
+) returns bigint
+language plpgsql
+as $$
+declare
+  v_id bigint;
+  v_outcome jsonb;
+begin
+  if jsonb_array_length(coalesce(p_outcomes, '[]'::jsonb)) < 2 then
+    raise exception 'probets: a market needs at least two outcomes';
+  end if;
+
+  insert into public.probets_markets (event_row_id, kind, question, subject, closes_at, created_by)
+  values (p_event_row_id, p_kind, p_question, p_subject, p_closes_at, p_created_by)
+  returning id into v_id;
+
+  for v_outcome in select * from jsonb_array_elements(p_outcomes)
+  loop
+    insert into public.probets_outcomes (market_id, label, resolver, sort_order)
+    values (v_id, v_outcome->>'label', v_outcome->'resolver', coalesce((v_outcome->>'sort_order')::int, 0));
+  end loop;
+
+  return v_id;
+end;
+$$;
+
+-- These move money or create markets; only the service role (the worker and
+-- the API routes) may call them. PostgREST would otherwise expose them to
+-- anyone holding the public anon key.
+revoke all on function public.refund_probets_late_bets(bigint, timestamptz) from public, anon, authenticated;
+revoke all on function public.correct_probets_close(bigint, timestamptz) from public, anon, authenticated;
+revoke all on function public.refund_probets_bets_after_close() from public, anon, authenticated;
+revoke all on function public.open_probets_market(bigint, text, text, jsonb, timestamptz, text, jsonb) from public, anon, authenticated;
+grant execute on function public.refund_probets_late_bets(bigint, timestamptz) to service_role;
+grant execute on function public.correct_probets_close(bigint, timestamptz) to service_role;
+grant execute on function public.refund_probets_bets_after_close() to service_role;
+grant execute on function public.open_probets_market(bigint, text, text, jsonb, timestamptz, text, jsonb) to service_role;
+
 notify pgrst, 'reload schema';
