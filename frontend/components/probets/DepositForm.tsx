@@ -266,7 +266,7 @@ export function DepositForm({
             setAmount("");
           }}
           disabled={busy}
-          className="bg-transparent border rounded-lg px-2 py-2 text-white disabled:opacity-50 [&>option]:bg-[#0B1E3D] [&>option]:text-white"
+          className="bg-transparent border rounded-lg px-2 py-2 text-white disabled:opacity-50 [&>option]:bg-[#181D23] [&>option]:text-white"
           style={{ borderColor: `${PB.gold}44` }}
         >
           {options.map((t) => (

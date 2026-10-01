@@ -402,7 +402,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "go
       </div>
       <div
         className="font-display font-black text-lg"
-        style={{ color: tone === "bad" ? "#F87171" : tone === "good" ? PB.gold : "#fff" }}
+        style={{ color: tone === "bad" ? "#F87171" : tone === "good" ? "#46E08A" : "#fff" }}
       >
         {value}
       </div>

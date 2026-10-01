@@ -27,7 +27,7 @@ export function AdminGate({
   message?: string;
   children: React.ReactNode;
 }) {
-  const { address: sender } = useAccount();
+  const { address: sender, status } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const [adminAuth, setAdminAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
   const [unlocking, setUnlocking] = useState(false);
@@ -38,6 +38,11 @@ export function AdminGate({
   const attemptedFor = useRef<string | null>(null);
 
   useEffect(() => {
+    // Only once wagmi says "connected". While it is still "reconnecting" from
+    // the saved session the address is already there but the connector is the
+    // plain object restored from storage, and signing throws
+    // "connector.getChainId is not a function".
+    if (status !== "connected") return;
     if (!sender || !isPublicAdminWallet(sender)) return;
     if (adminAuth?.wallet === sender) return;
     if (attemptedFor.current === sender) return;
@@ -68,7 +73,7 @@ export function AdminGate({
         setUnlocking(false);
       }
     })();
-  }, [sender, adminAuth, signMessageAsync]);
+  }, [sender, status, adminAuth, signMessageAsync]);
 
   if (!sender) {
     return (

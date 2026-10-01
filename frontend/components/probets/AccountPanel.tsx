@@ -193,8 +193,8 @@ function WithdrawForm({
           className="bg-transparent border rounded-lg px-2 py-2 text-white"
           style={{ borderColor: `${PB.gold}44` }}
         >
-          <option value="ETH" className="bg-[#0B1E3D]">ETH</option>
-          <option value="USDG" className="bg-[#0B1E3D]">USDG</option>
+          <option value="ETH" className="bg-[#181D23]">ETH</option>
+          <option value="USDG" className="bg-[#181D23]">USDG</option>
         </select>
         <button
           type="button"

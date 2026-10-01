@@ -130,14 +130,14 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       {/* Chain-agnostic — always the root domain's /docs, not a FeatureLink
           (there's no chainSlug-scoped or subdomain version of it). */}
       <a href={docsHref(subdomain)} className="transition-colors hover:text-chrome">Docs</a>
-      {/* PROBETS. Its own product with its own identity, so it gets the one
-          coloured entry in the bar rather than blending into the launchpad's
-          green — it is a different thing, and the nav should say so. */}
+      {/* PROBETS. It had its own navy-and-orange identity and the one coloured
+          entry in the bar; it is in the platform's steel now, so it reads
+          like the other links. */}
       {subdomain !== "bet" && (
         <FeatureLink
           feature="bet"
           chainSlug={activeChainSlug}
-          className="transition-colors text-[#E9B949] hover:text-[#F26722]"
+          className="transition-colors hover:text-chrome"
         >
           Predict
         </FeatureLink>

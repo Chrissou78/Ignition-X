@@ -168,7 +168,7 @@ export function BetSlip({
           style={{ borderColor: `${PB.gold}44` }}
         >
           {(tokens ?? []).slice(0, 40).map((t) => (
-            <option key={t.address} value={t.address} className="bg-[#0B1E3D]">
+            <option key={t.address} value={t.address} className="bg-[#181D23]">
               {t.symbol}
             </option>
           ))}

@@ -1259,7 +1259,7 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
 type Folder = "projects" | "contracts" | "kyc";
 
 export default function AdminPage() {
-  const { address } = useAccount();
+  const { address, status } = useAccount();
   const { signMessageAsync } = useSignMessage();
 
   const [auth, setAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
@@ -1278,6 +1278,11 @@ export default function AdminPage() {
   // spoofed client-side check here can never grant real access, only skip
   // showing a button that would otherwise just fail server-side anyway.
   useEffect(() => {
+    // Only once wagmi says "connected". While it is still "reconnecting" from
+    // the saved session the address is already there but the connector is the
+    // plain object restored from storage, and signing throws
+    // "connector.getChainId is not a function".
+    if (status !== "connected") return;
     if (!address || !isPublicAdminWallet(address)) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
@@ -1295,7 +1300,7 @@ export default function AdminPage() {
         attemptedFor.current = null; // let a retry (e.g. after a rejected signature) try again
       }
     })();
-  }, [address, auth, signMessageAsync]);
+  }, [address, status, auth, signMessageAsync]);
 
   return (
     <PageChrome>

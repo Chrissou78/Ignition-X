@@ -258,7 +258,7 @@ function LaunchWizardInner() {
   const searchParams = useSearchParams();
   const chainConfig = getChainConfig(params.chain);
   const subdomain = useSubdomain();
-  const { address: sender } = useAccount();
+  const { address: sender, status } = useAccount();
 
   // Launch Wizard is admin-only for the moment (explicit product decision,
   // not permanent) — same signed-message pattern as /admin, checked
@@ -275,6 +275,11 @@ function LaunchWizardInner() {
   const attemptedFor = useRef<string | null>(null);
 
   useEffect(() => {
+    // Only once wagmi says "connected". While it is still "reconnecting" from
+    // the saved session the address is already there but the connector is the
+    // plain object restored from storage, and signing throws
+    // "connector.getChainId is not a function".
+    if (status !== "connected") return;
     if (!sender || !isPublicAdminWallet(sender)) return;
     if (adminAuth?.wallet === sender) return;
     if (attemptedFor.current === sender) return;
@@ -292,7 +297,7 @@ function LaunchWizardInner() {
         attemptedFor.current = null;
       }
     })();
-  }, [sender, adminAuth, signMessageAsync]);
+  }, [sender, status, adminAuth, signMessageAsync]);
 
   const [step, setStep] = useState<Step>("narrative");
   const [draft, setDraft] = useState<ProjectDraft | null>(null);

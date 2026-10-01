@@ -114,7 +114,7 @@ export default function ProbetsPage() {
             The home of crypto football betting
           </div>
           <h1 className="font-display font-black uppercase text-4xl md:text-5xl leading-[0.95] text-white">
-            PRO<span style={{ color: PB.orange }}>BETS</span>
+            PRO<span className="text-chrome">BETS</span>
           </h1>
           <p className="text-sm mt-3 max-w-xl mx-auto" style={{ color: PB.ink }}>
             NFL and NCAA, settled from the scoreboard. Bet with ETH, USDG or any token launched on HoodXchange —

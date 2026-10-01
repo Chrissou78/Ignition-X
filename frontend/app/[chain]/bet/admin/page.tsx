@@ -42,7 +42,7 @@ export default function ProbetsAdminPage() {
   const chainConfig = getChainConfig(params.chain);
   if (!chainConfig) return notFound();
 
-  const { address } = useAccount();
+  const { address, status } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const [auth, setAuth] = useState<Auth | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -51,6 +51,11 @@ export default function ProbetsAdminPage() {
   // Same auto-sign-on-connect pattern as /admin — one signature unlocks the
   // console, and every route it calls re-checks it server-side anyway.
   useEffect(() => {
+    // Only once wagmi says "connected". While it is still "reconnecting" from
+    // the saved session the address is already there but the connector is the
+    // plain object restored from storage, and signing throws
+    // "connector.getChainId is not a function".
+    if (status !== "connected") return;
     if (!address || !isPublicAdminWallet(address)) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
@@ -66,7 +71,7 @@ export default function ProbetsAdminPage() {
         attemptedFor.current = null;
       }
     })();
-  }, [address, auth, signMessageAsync]);
+  }, [address, status, auth, signMessageAsync]);
 
   return (
     <PageChrome>
@@ -272,11 +277,11 @@ function CreateMarketPanel({ auth }: { auth: Auth }) {
             className={input}
             style={inputStyle}
           >
-            <option value="" className="bg-[#0B1E3D]">
+            <option value="" className="bg-[#181D23]">
               Pick a fixture…
             </option>
             {(events.data?.events ?? []).map((e) => (
-              <option key={e.id} value={e.id} className="bg-[#0B1E3D]">
+              <option key={e.id} value={e.id} className="bg-[#181D23]">
                 {e.league === "nfl" ? "NFL" : "NCAA"} · {e.away_team} at {e.home_team} · {fmtKickoff(e.starts_at)}
               </option>
             ))}
@@ -432,9 +437,9 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
           className="bg-transparent border rounded-lg px-2 py-1.5 text-xs text-white"
           style={{ borderColor: `${PB.gold}44` }}
         >
-          <option value="" className="bg-[#0B1E3D]">Winning outcome…</option>
+          <option value="" className="bg-[#181D23]">Winning outcome…</option>
           {market.outcomes.map((o) => (
-            <option key={o.id} value={o.id} className="bg-[#0B1E3D]">
+            <option key={o.id} value={o.id} className="bg-[#181D23]">
               {o.label} ({fmtUsd(o.stakeUsd, 0)})
             </option>
           ))}

@@ -1,12 +1,18 @@
-// PROBETS is a separate product with its own identity, so its colours are
-// declared here rather than pulled from the platform's green theme tokens.
-// One place, so the bet page and the ops console cannot drift apart.
+// PROBETS' colours, declared in one place so the bet page and the ops console
+// cannot drift apart.
+// Steel, like the rest of HoodXchange. PROBETS used to carry its own navy and
+// orange identity; the keys keep their old names so every surface follows
+// from here, but none of them is blue or orange any more.
+//   navy / navyDeep  panel gradient, and the dark text on silver buttons
+//   orange           the primary action (solid silver) and the wordmark accent
+//   gold             headings, borders and accent text (silver)
+//   ink              secondary text (steel)
 export const PB = {
-  navy: "#0B1E3D",
-  navyDeep: "#071630",
-  orange: "#F26722",
-  gold: "#E9B949",
-  ink: "#9FB3D1",
+  navy: "#181D23",
+  navyDeep: "#0E1115",
+  orange: "#E3E8EC",
+  gold: "#C9D0D6",
+  ink: "#8B949C",
 } as const;
 
 /** The card background used by every PROBETS surface. */
