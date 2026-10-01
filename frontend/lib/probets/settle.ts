@@ -3,6 +3,7 @@
 // The arithmetic lives in odds.ts and is tested; this file is the plumbing
 // around it — read the bets, run settleMarket, hand the payouts to
 // apply_probets_settlement, which applies them in one transaction or none.
+// Everything is ETH, written to whole gwei.
 //
 // Settling is the one operation here that is genuinely irreversible: once a
 // winner's balance is credited they can request it out. So the source of the
@@ -11,14 +12,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 // Relative, not "@/lib/...": the PROBETS worker in indexer/ imports this file
 // directly, and the @/ alias only exists inside the Next.js app.
-import { settleMarket, roundSettlementToCents } from "./odds";
+import { settleMarket, roundSettlementToGwei, roundEth } from "./odds";
 
 export interface SettleResult {
   ok: boolean;
   error?: string;
   paid?: number;
-  totalPoolUsd?: number;
-  totalFeeUsd?: number;
+  totalPoolEth?: number;
+  totalFeeEth?: number;
   refunded?: boolean;
 }
 
@@ -39,7 +40,7 @@ export async function settleProbetsMarket(
 ): Promise<SettleResult> {
   const { data: bets, error } = await db
     .from("probets_bets")
-    .select("id, outcome_id, stake_usd, status, weight_multiplier")
+    .select("id, outcome_id, stake_eth, status, weight_multiplier")
     .eq("market_id", marketId)
     .eq("status", "open");
 
@@ -48,35 +49,35 @@ export async function settleProbetsMarket(
   const open = (bets ?? []).map((b: any) => ({
     betId: b.id,
     outcomeId: b.outcome_id,
-    stakeUsd: Number(b.stake_usd),
+    stakeEth: Number(b.stake_eth),
     // Read from the row, never recomputed: whether a wallet still holds the
-    // boost token now has nothing to do with what it was promised when it
-    // staked. See migrations/2026-08-15-probets-boost.sql.
+    // boost tokens now has nothing to do with what it was promised when it
+    // staked.
     weightMultiplier: Number(b.weight_multiplier ?? 1),
   }));
 
-  let payouts: { bet_id: number; payout_usd: number; fee_usd: number }[];
+  let payouts: { bet_id: number; payout_eth: number; fee_eth: number }[];
   let refunded: boolean;
-  let totalPoolUsd: number;
-  let totalFeeUsd: number;
+  let totalPoolEth: number;
+  let totalFeeEth: number;
 
   if (winningOutcomeId === null) {
-    // Void: hand every stake back untouched. Deliberately not routed through
-    // settleMarket — there is no pool to divide, just money to return.
-    payouts = open.map((b) => ({ bet_id: b.betId, payout_usd: round2(b.stakeUsd), fee_usd: 0 }));
+    // Void: hand every stake back untouched. Not routed through settleMarket
+    // — there is no pool to divide, just money to return.
+    payouts = open.map((b) => ({ bet_id: b.betId, payout_eth: roundEth(b.stakeEth), fee_eth: 0 }));
     refunded = true;
-    totalPoolUsd = open.reduce((s, b) => s + b.stakeUsd, 0);
-    totalFeeUsd = 0;
+    totalPoolEth = open.reduce((s, b) => s + b.stakeEth, 0);
+    totalFeeEth = 0;
   } else {
     const settlement = settleMarket(open, winningOutcomeId);
-    payouts = roundSettlementToCents(settlement).map((p) => ({
+    payouts = roundSettlementToGwei(settlement).map((p) => ({
       bet_id: p.betId,
-      payout_usd: p.payoutUsd,
-      fee_usd: p.feeUsd,
+      payout_eth: p.payoutEth,
+      fee_eth: p.feeEth,
     }));
     refunded = settlement.refunded;
-    totalPoolUsd = settlement.totalPoolUsd;
-    totalFeeUsd = payouts.reduce((s, p) => s + p.fee_usd, 0);
+    totalPoolEth = settlement.totalPoolEth;
+    totalFeeEth = payouts.reduce((s, p) => s + p.fee_eth, 0);
   }
 
   const { data, error: applyError } = await db.rpc("apply_probets_settlement", {
@@ -85,11 +86,8 @@ export async function settleProbetsMarket(
     p_source: source,
     p_payouts: payouts,
     p_refunded: refunded,
-    // The bets were read a moment ago, outside the transaction that applies
-    // this. If one landed in between — possible while a market is still open
-    // — it would be missing from the payouts and wrongly marked lost. The
-    // function refuses on a count mismatch; re-reading and retrying is the
-    // whole fix, because the second read includes the late bet.
+    // The function refuses on a count mismatch (a bet landed between our read
+    // and its transaction); re-reading and retrying is the whole fix.
     p_expected_open_bets: open.length,
   });
 
@@ -100,10 +98,5 @@ export async function settleProbetsMarket(
     return { ok: false, error: applyError.message.replace(/^.*probets: /, "") };
   }
 
-  return { ok: true, paid: Number(data ?? 0), totalPoolUsd, totalFeeUsd, refunded };
-}
-
-/** Cents — the unit the ledger is read and reconciled in. */
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+  return { ok: true, paid: Number(data ?? 0), totalPoolEth, totalFeeEth, refunded };
 }
