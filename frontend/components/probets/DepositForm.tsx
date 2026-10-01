@@ -33,7 +33,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { useTokenList, TokenListEntry } from "@/hooks/useTokenList";
 import { useTokenBalances } from "@/hooks/useTokenBalances";
 import { buildProbetsPayload } from "@/lib/probets/auth";
-import { PB, fmtUsd } from "@/lib/probets/theme";
+import { PB, fmtUsd, fmtEth } from "@/lib/probets/theme";
 import { CopyIconButton } from "@/components/CopyableAddress";
 
 // The shared config/abis.ts erc20Abi is deliberately read-only plus approve/
@@ -148,9 +148,12 @@ export function DepositForm({
       if (res.ok) {
         rememberPending(null);
         setStep("done");
-        setStatus(
-          data.creditedUsd > 0 ? `Credited ${fmtUsd(data.creditedUsd)}.` : "That deposit was already credited."
-        );
+        const parts: string[] = [];
+        if (data.creditedEth > 0) parts.push(`Credited ${fmtEth(data.creditedEth)}.`);
+        for (const p of data.pendingConversion ?? []) {
+          parts.push(`${p.amount} ${p.symbol} received — it is being converted to ETH and you will be credited exactly what it sells for.`);
+        }
+        setStatus(parts.length ? parts.join(" ") : "That deposit was already recorded.");
         setAmount("");
         onChanged();
         return;
@@ -335,11 +338,13 @@ export function DepositForm({
       {error && <p className="text-red-400">{error}</p>}
 
       <p className="pt-2 border-t leading-relaxed" style={{ color: PB.ink, borderColor: `${PB.gold}22` }}>
-        <strong className="text-amber-400">Read this first.</strong> Deposits are held in an ordinary wallet the
-        platform controls, not in a smart contract. Your balance is a record PROBETS keeps, and paying it out depends
-        on PROBETS being solvent and able to. Only deposit what you would be willing to lose entirely if that wallet
-        were compromised. Launched tokens need at least {fmtUsd(config.minLiquidityUsd, 0)} of liquidity and one
-        deposit can&rsquo;t exceed {config.maxPoolSharePct}% of their pool.
+        <strong className="text-amber-400">Read this first.</strong> Your PROBETS balance is ETH. ETH and WETH are
+        credited as soon as they arrive. Any other token — USDG or a token launched here — is converted to ETH first,
+        and you are credited exactly what the conversion returns. Deposits are held in an ordinary wallet the platform
+        controls, not in a smart contract: your balance is a record PROBETS keeps, and paying it out depends on
+        PROBETS being solvent and able to. Only deposit what you would be willing to lose entirely if that wallet were
+        compromised. Launched tokens need at least {fmtUsd(config.minLiquidityUsd, 0)} of liquidity and one deposit
+        can&rsquo;t exceed {config.maxPoolSharePct}% of their pool.
       </p>
     </div>
   );

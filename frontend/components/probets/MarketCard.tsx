@@ -11,20 +11,20 @@ import { useState } from "react";
 import { ChainUiConfig } from "@/config/chains";
 import { MarketView } from "@/lib/probets/types";
 import { checkSkew, MAX_OUTCOME_SHARE } from "@/lib/probets/rules";
-import { PB, panelStyle, fmtUsd, fmtAmerican, fmtPct, fmtKickoff } from "@/lib/probets/theme";
+import { PB, panelStyle, fmtEth, fmtAmerican, fmtPct, fmtKickoff } from "@/lib/probets/theme";
 import { BetSlip } from "./BetSlip";
 import { Countdown } from "./Countdown";
 
 export function MarketCard({
   chain,
   market,
-  balanceUsd,
+  balanceEth,
   connected,
   onPlaced,
 }: {
   chain: ChainUiConfig;
   market: MarketView;
-  balanceUsd: number;
+  balanceEth: number;
   connected: boolean;
   onPlaced: () => void;
 }) {
@@ -35,7 +35,7 @@ export function MarketCard({
   // Warn while there is still time to do something about it, not at close.
   // Someone about to back the heavy side deserves to know their money is on
   // course to be handed straight back rather than to win anything.
-  const skew = checkSkew(market.outcomes.map((o) => ({ label: o.label, stakeUsd: o.stakeUsd })));
+  const skew = checkSkew(market.outcomes.map((o) => ({ label: o.label, stakeEth: o.stakeEth })));
   const nearLimit = skew.topShare !== null && skew.topShare > MAX_OUTCOME_SHARE - 0.1;
 
   // The sportsbook's moneyline for an outcome, by the side its resolver names.
@@ -92,7 +92,7 @@ export function MarketCard({
             ) : (
               <span>Closed {fmtKickoff(market.closesAt)}</span>
             )}
-            <span>· {fmtUsd(market.poolUsd, 0)} in the pot</span>
+            <span>· {fmtEth(market.poolEth, 3)} in the pot</span>
           </div>
         </div>
 
@@ -129,7 +129,7 @@ export function MarketCard({
                 )}
               </div>
               <div className="text-[11px]" style={{ color: PB.ink }}>
-                {fmtUsd(o.stakeUsd, 0)} from {o.betCount} {o.betCount === 1 ? "bet" : "bets"}
+                {fmtEth(o.stakeEth, 3)} from {o.betCount} {o.betCount === 1 ? "bet" : "bets"}
               </div>
               {bookLine(o.resolver) !== null && (
                 <div className="text-[11px]" style={{ color: PB.ink }}>
@@ -165,7 +165,7 @@ export function MarketCard({
           chain={chain}
           market={market}
           outcome={slipFor}
-          balanceUsd={balanceUsd}
+          balanceEth={balanceEth}
           onPlaced={() => {
             setOpenOutcome(null);
             onPlaced();
