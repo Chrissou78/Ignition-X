@@ -46,6 +46,7 @@ interface Custody {
   }[];
   actions: any[];
   ethUsd: number | null;
+  dataUpdatedAt: string;
   problems: string[];
 }
 
@@ -105,7 +106,14 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
   return (
     <section className="rounded-panel border p-4 space-y-3" style={panelStyle}>
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
-        <h2 className="text-sm font-black uppercase tracking-wide text-white">Custody</h2>
+        <div>
+          <h2 className="text-sm font-black uppercase tracking-wide text-white">Custody</h2>
+          {d?.dataUpdatedAt && (
+            <p className="text-[10px]" style={{ color: PB.ink }}>
+              as of {new Date(d.dataUpdatedAt).toLocaleTimeString()}
+            </p>
+          )}
+        </div>
         {d?.custodialAddress && (
           <a
             href={`${chain.explorerUrl}/address/${d.custodialAddress}`}
@@ -121,9 +129,9 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
 
       {custody.isLoading ? (
         <p className="text-xs" style={{ color: PB.ink }}>Reading the wallet…</p>
-      ) : custody.isError ? (
+      ) : !d ? (
         <>
-          <p className="text-xs text-red-400">Couldn&rsquo;t refresh custody — the figures below may be stale.</p>
+          <p className="text-xs text-red-400">Couldn&rsquo;t load custody.</p>
           <button
             onClick={handleSignAgain}
             className="px-2 py-1 rounded-full text-[11px] font-bold border"
@@ -132,15 +140,26 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
             Sign again
           </button>
         </>
-      ) : !d ? (
-        <p className="text-xs text-red-400">Couldn&rsquo;t load custody.</p>
       ) : (
         <>
+          {custody.isError && (
+            <>
+              <p className="text-xs text-red-400">Couldn&rsquo;t refresh custody — the figures below may be stale.</p>
+              <button
+                onClick={handleSignAgain}
+                className="px-2 py-1 rounded-full text-[11px] font-bold border"
+                style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
+              >
+                Sign again
+              </button>
+            </>
+          )}
+
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-center">
             <Stat label="ETH held" value={fmtEth(d.heldEth)} sub={usd(d.heldEth)} />
             <Stat label="Owed" value={fmtEth(d.requiredEth)} sub={usd(d.requiredEth)} />
             <Stat
-              label={short ? "SHORTFALL" : "Surplus"}
+              label={short ? (custody.isError ? "SHORTFALL (stale)" : "SHORTFALL") : custody.isError ? "Surplus (stale)" : "Surplus"}
               value={fmtEth(d.surplusEth)}
               sub={usd(d.surplusEth)}
               tone={short ? "bad" : custody.isError ? "neutral" : "good"}

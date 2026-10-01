@@ -9,17 +9,16 @@
 // custodial wallet by hand; this only records it. Nothing in the app can
 // send from that wallet, which is the point.
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdminAction, AdminAction } from "@/lib/adminAuth";
+import { verifyAdmin } from "@/lib/adminAuth";
 import { probetsDb } from "@/lib/probets/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const wallet = req.headers.get("x-admin-wallet") ?? "";
-  const signature = req.headers.get("x-admin-signature") ?? "";
-  const timestamp = Number(req.headers.get("x-admin-timestamp") ?? 0);
-
-  if (!(await verifyAdminAction(wallet, signature, timestamp, { kind: "fee_sweep", ethAmount: "0", txHash: "0x" + "0".repeat(64) }))) {
+  const wallet = req.nextUrl.searchParams.get("wallet") ?? "";
+  const signature = req.nextUrl.searchParams.get("signature") ?? "";
+  const timestamp = Number(req.nextUrl.searchParams.get("timestamp") ?? 0);
+  if (!(await verifyAdmin(wallet, signature, timestamp))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
@@ -56,7 +55,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const { wallet, signature, timestamp, id, action, txHash, note } = body ?? {};
 
-  if (!(await verifyAdminAction(wallet, signature, timestamp, { kind: "fee_sweep", ethAmount: "0", txHash: "0x" + "0".repeat(64) }))) {
+  if (!(await verifyAdmin(wallet, signature, timestamp))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
   if (!Number.isFinite(Number(id))) return NextResponse.json({ error: "Missing id" }, { status: 400 });

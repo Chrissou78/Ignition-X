@@ -11,9 +11,9 @@
 //   FEE SWEEP — the platform's accrued ETH sent to the fee wallet.
 // Neither is performed here; this app holds no key that can spend custody.
 import { NextRequest, NextResponse } from "next/server";
-import { createPublicClient, http, formatUnits, parseAbi } from "viem";
+import { createPublicClient, http, formatUnits, parseAbi, decodeEventLog } from "viem";
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
-import { verifyAdminAction, AdminAction } from "@/lib/adminAuth";
+import { verifyAdmin, verifyAdminAction, AdminAction } from "@/lib/adminAuth";
 import { probetsDb, custodialAddress } from "@/lib/probets/db";
 import { fetchDexPrice } from "@/lib/probets/pricing";
 import { roundEth, weiToEth } from "@/lib/probets/odds";
@@ -40,9 +40,11 @@ export async function GET(req: NextRequest) {
   if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
   if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
 
-  if (!(await verifyAdminAction(wallet, signature, timestamp, { kind: "fee_sweep", ethAmount: "0", txHash: "0x" + "0".repeat(64) }))) {
+  if (!(await verifyAdmin(wallet, signature, timestamp))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
+
+  const dataUpdatedAt = new Date().toISOString();
 
   const problems: string[] = [];
 
@@ -110,6 +112,7 @@ export async function GET(req: NextRequest) {
       recentConversions,
       actions: actionsRes.data ?? [],
       ethUsd,
+      dataUpdatedAt,
       problems: ["No PROBETS wallet is configured, so there is nothing to reconcile against."],
     });
   }
@@ -167,6 +170,7 @@ export async function GET(req: NextRequest) {
     recentConversions,
     actions: actionsRes.data ?? [],
     ethUsd,
+    dataUpdatedAt,
     problems,
   });
 }
@@ -244,15 +248,17 @@ export async function POST(req: NextRequest) {
     const destination = chain.platformFeeRecipient;
 
     // Verify the tx paid the fee wallet: either native transfer or WETH Transfer log
-    const isNativePay = tx.to?.toLowerCase() === destination.toLowerCase();
+    const isNativePay = tx.to?.toLowerCase() === destination.toLowerCase() && (tx.value ?? 0n) > 0n;
     const hasWethLog = isNativePay ? false : receipt.logs?.some((log) => {
       try {
         if (log.address?.toLowerCase() !== chain.wethAddress.toLowerCase()) return false;
-        const from = log.topics?.[1]?.slice(26);
-        const to = log.topics?.[2]?.slice(26);
+        const decoded = decodeEventLog({ abi: WETH_TRANSFER_ABI, data: log.data, topics: log.topics });
+        const args = decoded.args as any;
         return (
-          from?.toLowerCase() === custodial.slice(2).toLowerCase() &&
-          to?.toLowerCase() === destination.slice(2).toLowerCase()
+          decoded.eventName === "Transfer" &&
+          args.from?.toLowerCase() === custodial.toLowerCase() &&
+          args.to?.toLowerCase() === destination.toLowerCase() &&
+          args.value > 0n
         );
       } catch {
         return false;
