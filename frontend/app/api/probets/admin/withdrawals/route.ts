@@ -9,44 +9,46 @@
 // custodial wallet by hand; this only records it. Nothing in the app can
 // send from that wallet, which is the point.
 import { NextRequest, NextResponse } from "next/server";
-import { verifyAdmin } from "@/lib/adminAuth";
-import { probetsDb, PLATFORM_LEDGER_ACCOUNT } from "@/lib/probets/db";
+import { verifyAdminAction, AdminAction } from "@/lib/adminAuth";
+import { probetsDb } from "@/lib/probets/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const wallet = req.nextUrl.searchParams.get("wallet") ?? "";
-  const signature = req.nextUrl.searchParams.get("signature") ?? "";
-  const timestamp = Number(req.nextUrl.searchParams.get("timestamp") ?? 0);
-  if (!(await verifyAdmin(wallet, signature, timestamp))) {
+  const wallet = req.headers.get("x-admin-wallet") ?? "";
+  const signature = req.headers.get("x-admin-signature") ?? "";
+  const timestamp = Number(req.headers.get("x-admin-timestamp") ?? 0);
+
+  if (!(await verifyAdminAction(wallet, signature, timestamp, { kind: "fee_sweep", ethAmount: "0", txHash: "0x" + "0".repeat(64) }))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
-  const [queue, balances] = await Promise.all([
+  const [owedRes, queueRes] = await Promise.all([
+    probetsDb.rpc("probets_custody_owed"),
     probetsDb
       .from("probets_withdrawals")
       .select("*")
       .order("requested_at", { ascending: false })
       .limit(100),
-    probetsDb.from("probets_balances").select("wallet_address, amount").eq("asset", "ETH"),
   ]);
 
-  const rows = balances.data ?? [];
-  // What custody must be holding, in ETH: every user balance plus the
-  // platform's own accrued fees. If the real wallet is short of this, the
-  // shortfall is the number that matters, and it should be checked often.
-  const owedToUsers = rows
-    .filter((b: any) => b.wallet_address !== PLATFORM_LEDGER_ACCOUNT)
-    .reduce((sum: number, b: any) => sum + Number(b.amount), 0);
-  const platformFees = Number(
-    rows.find((b: any) => b.wallet_address === PLATFORM_LEDGER_ACCOUNT)?.amount ?? 0
-  );
+  const owedError = owedRes.error ?? queueRes.error;
+  if (owedError) return NextResponse.json({ error: owedError.message }, { status: 500 });
+
+  const owed = owedRes.data as any;
+  const owedToUsersEth = Number(owed?.owed_to_players ?? 0);
+  const platformFeesEth = Number(owed?.platform_fees ?? 0);
+  const openStakesEth = Number(owed?.open_stakes ?? 0);
+  const pendingWithdrawalsEth = Number(owed?.pending_withdrawals ?? 0);
+  const custodyRequiredEth = owedToUsersEth + platformFeesEth + openStakesEth + pendingWithdrawalsEth;
 
   return NextResponse.json({
-    withdrawals: queue.data ?? [],
-    owedToUsersEth: owedToUsers,
-    platformFeesEth: platformFees,
-    custodyRequiredEth: owedToUsers + platformFees,
+    withdrawals: queueRes.data ?? [],
+    owedToUsersEth,
+    platformFeesEth,
+    openStakesEth,
+    pendingWithdrawalsEth,
+    custodyRequiredEth,
   });
 }
 
@@ -54,7 +56,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const { wallet, signature, timestamp, id, action, txHash, note } = body ?? {};
 
-  if (!(await verifyAdmin(wallet, signature, timestamp))) {
+  if (!(await verifyAdminAction(wallet, signature, timestamp, { kind: "fee_sweep", ethAmount: "0", txHash: "0x" + "0".repeat(64) }))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
   if (!Number.isFinite(Number(id))) return NextResponse.json({ error: "Missing id" }, { status: 400 });

@@ -11,10 +11,10 @@
 //   FEE SWEEP — the platform's accrued ETH sent to the fee wallet.
 // Neither is performed here; this app holds no key that can spend custody.
 import { NextRequest, NextResponse } from "next/server";
-import { isAddress, createPublicClient, http, formatUnits, parseAbi } from "viem";
+import { createPublicClient, http, formatUnits, parseAbi } from "viem";
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
-import { verifyAdmin } from "@/lib/adminAuth";
-import { probetsDb, custodialAddress, PLATFORM_LEDGER_ACCOUNT } from "@/lib/probets/db";
+import { verifyAdminAction, AdminAction } from "@/lib/adminAuth";
+import { probetsDb, custodialAddress } from "@/lib/probets/db";
 import { fetchDexPrice } from "@/lib/probets/pricing";
 import { roundEth, weiToEth } from "@/lib/probets/odds";
 
@@ -26,23 +26,29 @@ const ERC20_ABI = parseAbi([
   "function decimals() view returns (uint8)",
 ]);
 
+const WETH_TRANSFER_ABI = parseAbi([
+  "event Transfer(indexed address from, indexed address to, uint256 value)",
+]);
+
 export async function GET(req: NextRequest) {
-  const wallet = req.nextUrl.searchParams.get("wallet") ?? "";
-  const signature = req.nextUrl.searchParams.get("signature") ?? "";
-  const timestamp = Number(req.nextUrl.searchParams.get("timestamp") ?? 0);
+  const wallet = req.headers.get("x-admin-wallet") ?? "";
+  const signature = req.headers.get("x-admin-signature") ?? "";
+  const timestamp = Number(req.headers.get("x-admin-timestamp") ?? 0);
   const chainId = Number(req.nextUrl.searchParams.get("chainId") ?? 0);
 
-  if (!(await verifyAdmin(wallet, signature, timestamp))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-  }
   const chain = getChainConfigByChainId(chainId);
   if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
+  if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
+
+  if (!(await verifyAdminAction(wallet, signature, timestamp, { kind: "fee_sweep", ethAmount: "0", txHash: "0x" + "0".repeat(64) }))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
 
   const problems: string[] = [];
 
   // --- What the ledger says is owed, in ETH --------------------------------
-  const [balancesRes, pendingRes, recentRes, actionsRes] = await Promise.all([
-    probetsDb.from("probets_balances").select("wallet_address, amount").eq("asset", "ETH"),
+  const [owedRes, pendingRes, recentRes, actionsRes] = await Promise.all([
+    probetsDb.rpc("probets_custody_owed"),
     probetsDb
       .from("probets_deposits")
       .select("id, wallet_address, token_address, token_symbol, token_amount, created_at")
@@ -56,15 +62,16 @@ export async function GET(req: NextRequest) {
       .limit(20),
     probetsDb.from("probets_treasury_actions").select("*").order("created_at", { ascending: false }).limit(30),
   ]);
-  const readError = balancesRes.error ?? pendingRes.error ?? recentRes.error ?? actionsRes.error;
-  if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
 
-  const rows = balancesRes.data ?? [];
-  const owedToUsersEth = rows
-    .filter((b: any) => b.wallet_address !== PLATFORM_LEDGER_ACCOUNT)
-    .reduce((sum: number, b: any) => sum + Number(b.amount), 0);
-  const platformFeesEth = Number(rows.find((b: any) => b.wallet_address === PLATFORM_LEDGER_ACCOUNT)?.amount ?? 0);
-  const requiredEth = owedToUsersEth + platformFeesEth;
+  const owedError = owedRes.error ?? pendingRes.error ?? recentRes.error ?? actionsRes.error;
+  if (owedError) return NextResponse.json({ error: owedError.message }, { status: 500 });
+
+  const owed = owedRes.data as any;
+  const owedToUsersEth = Number(owed?.owed_to_players ?? 0);
+  const platformFeesEth = Number(owed?.platform_fees ?? 0);
+  const openStakesEth = Number(owed?.open_stakes ?? 0);
+  const pendingWithdrawalsEth = Number(owed?.pending_withdrawals ?? 0);
+  const requiredEth = owedToUsersEth + platformFeesEth + openStakesEth + pendingWithdrawalsEth;
 
   const pendingConversions = (pendingRes.data ?? []).map((d: any) => ({
     id: d.id,
@@ -95,6 +102,8 @@ export async function GET(req: NextRequest) {
       otherHoldings: [],
       owedToUsersEth,
       platformFeesEth,
+      openStakesEth,
+      pendingWithdrawalsEth,
       requiredEth,
       surplusEth: null,
       pendingConversions,
@@ -150,6 +159,8 @@ export async function GET(req: NextRequest) {
     otherHoldings,
     owedToUsersEth,
     platformFeesEth,
+    openStakesEth,
+    pendingWithdrawalsEth,
     requiredEth,
     surplusEth: heldEth === null ? null : heldEth - requiredEth,
     pendingConversions,
@@ -160,29 +171,68 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** Record a conversion or a fee sweep an operator has already made. */
+/** Record a conversion or a fee sweep an operator has already made, with on-chain proof. */
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const { wallet, signature, timestamp, kind, txHash, note } = body ?? {};
+  const { wallet, signature, timestamp, chainId, kind, depositId, ethAmount, txHash, note } = body ?? {};
 
-  if (!(await verifyAdmin(wallet, signature, timestamp))) {
+  const chain = getChainConfigByChainId(chainId);
+  if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
+  if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
+
+  const action: AdminAction = kind === "convert"
+    ? { kind: "convert", depositId: Number(depositId), ethAmount: String(ethAmount), txHash: String(txHash) }
+    : { kind: "fee_sweep", ethAmount: String(ethAmount), txHash: String(txHash) };
+
+  if (!(await verifyAdminAction(wallet, signature, timestamp, action))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
+
   if (!txHash || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
     return NextResponse.json({ error: "Record the transaction hash." }, { status: 400 });
   }
 
-  const ethAmount = roundEth(Number(body?.ethAmount));
-  if (!Number.isFinite(ethAmount) || ethAmount <= 0) {
+  const roundedEthAmount = roundEth(Number(ethAmount));
+  if (!Number.isFinite(roundedEthAmount) || roundedEthAmount <= 0) {
     return NextResponse.json({ error: "How much ETH, exactly?" }, { status: 400 });
   }
 
+  const custodial = custodialAddress();
+  if (!custodial) {
+    return NextResponse.json({ error: "No PROBETS wallet configured." }, { status: 503 });
+  }
+
+  // --- Verify on-chain proof: tx exists, succeeded, sent from custody ---
+  const client = createPublicClient({ chain: toViemChain(chain), transport: http(chain.rpcUrl) });
+
+  let receipt, tx;
+  try {
+    [receipt, tx] = await Promise.all([
+      client.getTransactionReceipt({ hash: txHash as `0x${string}` }),
+      client.getTransaction({ hash: txHash as `0x${string}` }),
+    ]);
+  } catch {
+    return NextResponse.json({ error: "That transaction isn't on this chain yet." }, { status: 400 });
+  }
+
+  if (!receipt) return NextResponse.json({ error: "That transaction isn't on this chain yet." }, { status: 400 });
+  if (!tx) return NextResponse.json({ error: "That transaction isn't on this chain yet." }, { status: 400 });
+
+  if (receipt.status !== "success") {
+    return NextResponse.json({ error: "That transaction failed on-chain." }, { status: 400 });
+  }
+
+  if (tx.from?.toLowerCase() !== custodial.toLowerCase()) {
+    return NextResponse.json({ error: "That transaction was not sent from the PROBETS wallet." }, { status: 400 });
+  }
+
   if (kind === "convert") {
-    const depositId = Number(body?.depositId);
-    if (!Number.isFinite(depositId)) return NextResponse.json({ error: "Missing deposit" }, { status: 400 });
+    const depositIdNum = Number(depositId);
+    if (!Number.isFinite(depositIdNum)) return NextResponse.json({ error: "Missing deposit" }, { status: 400 });
+
     const { error } = await probetsDb.rpc("credit_probets_conversion", {
-      p_deposit_id: depositId,
-      p_eth_amount: ethAmount,
+      p_deposit_id: depositIdNum,
+      p_eth_amount: roundedEthAmount,
       p_conversion_tx_hash: txHash,
       p_operator: wallet,
     });
@@ -191,10 +241,30 @@ export async function POST(req: NextRequest) {
   }
 
   if (kind === "fee_sweep") {
-    const destination = String(body?.destination ?? "");
-    if (!isAddress(destination)) return NextResponse.json({ error: "Invalid destination" }, { status: 400 });
+    const destination = chain.platformFeeRecipient;
+
+    // Verify the tx paid the fee wallet: either native transfer or WETH Transfer log
+    const isNativePay = tx.to?.toLowerCase() === destination.toLowerCase();
+    const hasWethLog = isNativePay ? false : receipt.logs?.some((log) => {
+      try {
+        if (log.address?.toLowerCase() !== chain.wethAddress.toLowerCase()) return false;
+        const from = log.topics?.[1]?.slice(26);
+        const to = log.topics?.[2]?.slice(26);
+        return (
+          from?.toLowerCase() === custodial.slice(2).toLowerCase() &&
+          to?.toLowerCase() === destination.slice(2).toLowerCase()
+        );
+      } catch {
+        return false;
+      }
+    });
+
+    if (!isNativePay && !hasWethLog) {
+      return NextResponse.json({ error: "That transaction didn't pay the fee wallet." }, { status: 400 });
+    }
+
     const { data, error } = await probetsDb.rpc("record_probets_fee_sweep", {
-      p_eth_amount: ethAmount,
+      p_eth_amount: roundedEthAmount,
       p_destination: destination,
       p_tx_hash: txHash.toLowerCase(),
       p_operator: wallet,

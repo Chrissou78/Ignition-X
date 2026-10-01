@@ -7,11 +7,13 @@
 // in the ETH price never changes it. Conversions and sweeps are RECORDED here,
 // not performed: the operator makes the transfer from the PROBETS wallet,
 // because nothing in this app holds a key that can spend it.
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSignMessage } from "wagmi";
 import { ChainUiConfig } from "@/config/chains";
 import { PB, panelStyle, fmtEth, fmtUsd } from "@/lib/probets/theme";
 import { CopyIconButton } from "@/components/CopyableAddress";
+import { buildAdminActionPayload, buildAdminSignPayload, AdminAction } from "@/lib/adminAuth";
 
 type Auth = { wallet: string; signature: string; timestamp: number };
 
@@ -22,6 +24,8 @@ interface Custody {
   otherHoldings: { address: string; symbol: string; amount: number; valueEth: number | null }[];
   owedToUsersEth: number;
   platformFeesEth: number;
+  openStakesEth: number;
+  pendingWithdrawalsEth: number;
   requiredEth: number;
   surplusEth: number | null;
   pendingConversions: {
@@ -61,16 +65,23 @@ const field = "bg-transparent border rounded-lg px-2 py-1.5 text-xs text-white m
 const fieldStyle = { borderColor: `${PB.gold}44` };
 
 export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
+  const [session, setSession] = useState(auth);
+  useEffect(() => {
+    setSession(auth);
+  }, [auth]);
+
+  const { signMessageAsync } = useSignMessage();
+
   const custody = useQuery<Custody>({
-    queryKey: ["probetsCustody", chain.chainId, auth.timestamp],
+    queryKey: ["probetsCustody", chain.chainId, session.timestamp],
     queryFn: async () => {
-      const q = new URLSearchParams({
-        wallet: auth.wallet,
-        signature: auth.signature,
-        timestamp: String(auth.timestamp),
-        chainId: String(chain.chainId),
+      const res = await fetch(`/api/probets/admin/custody?chainId=${chain.chainId}`, {
+        headers: {
+          "x-admin-wallet": session.wallet,
+          "x-admin-signature": session.signature,
+          "x-admin-timestamp": String(session.timestamp),
+        },
       });
-      const res = await fetch(`/api/probets/admin/custody?${q}`);
       if (!res.ok) throw new Error("Unauthorized");
       return res.json();
     },
@@ -80,6 +91,16 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
   const d = custody.data;
   const short = d && d.surplusEth !== null && d.surplusEth < 0;
   const usd = (eth: number | null) => (eth === null || !d?.ethUsd ? "" : ` ≈ ${fmtUsd(eth * d.ethUsd)}`);
+
+  const handleSignAgain = async () => {
+    const timestamp = Date.now();
+    try {
+      const sig = await signMessageAsync({ message: buildAdminSignPayload(timestamp) });
+      setSession({ wallet: session.wallet, signature: sig, timestamp });
+    } catch {
+      // User cancelled or signing failed
+    }
+  };
 
   return (
     <section className="rounded-panel border p-4 space-y-3" style={panelStyle}>
@@ -100,26 +121,43 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
 
       {custody.isLoading ? (
         <p className="text-xs" style={{ color: PB.ink }}>Reading the wallet…</p>
+      ) : custody.isError ? (
+        <>
+          <p className="text-xs text-red-400">Couldn&rsquo;t refresh custody — the figures below may be stale.</p>
+          <button
+            onClick={handleSignAgain}
+            className="px-2 py-1 rounded-full text-[11px] font-bold border"
+            style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
+          >
+            Sign again
+          </button>
+        </>
       ) : !d ? (
         <p className="text-xs text-red-400">Couldn&rsquo;t load custody.</p>
       ) : (
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-center">
             <Stat label="ETH held" value={fmtEth(d.heldEth)} sub={usd(d.heldEth)} />
-            <Stat label="Owed to players" value={fmtEth(d.owedToUsersEth)} sub={usd(d.owedToUsersEth)} />
-            <Stat label="Platform fees" value={fmtEth(d.platformFeesEth)} sub={usd(d.platformFeesEth)} />
+            <Stat label="Owed" value={fmtEth(d.requiredEth)} sub={usd(d.requiredEth)} />
             <Stat
               label={short ? "SHORTFALL" : "Surplus"}
               value={fmtEth(d.surplusEth)}
               sub={usd(d.surplusEth)}
-              tone={short ? "bad" : "good"}
+              tone={short ? "bad" : custody.isError ? "neutral" : "good"}
             />
+            <Stat label="Staked + queued" value={fmtEth(d.openStakesEth + d.pendingWithdrawalsEth)} />
           </div>
+
+          <p className="text-[11px] leading-relaxed" style={{ color: PB.ink }}>
+            Players {fmtEth(d.owedToUsersEth)} · in open markets {fmtEth(d.openStakesEth)} · queued withdrawals{" "}
+            {fmtEth(d.pendingWithdrawalsEth)} · platform fees {fmtEth(d.platformFeesEth)}
+          </p>
 
           {short && (
             <p className="text-xs text-red-400 leading-relaxed">
               Custody holds less ETH than it owes. Every balance is a promise this platform has to keep from that
-              wallet — until this is positive again, PROBETS cannot pay everyone out.
+              wallet — until this is positive again, PROBETS cannot pay everyone out. This includes staked ETH in
+              open markets and queued withdrawals.
             </p>
           )}
 
@@ -127,8 +165,8 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
             <p key={i} className="text-[11px] text-amber-400">{p}</p>
           ))}
 
-          <PendingConversions custody={d} chain={chain} auth={auth} onDone={() => custody.refetch()} />
-          <FeeSweep custody={d} auth={auth} onDone={() => custody.refetch()} />
+          <PendingConversions custody={d} chain={chain} auth={session} signMessage={signMessageAsync} onDone={() => custody.refetch()} />
+          <FeeSweep custody={d} chain={chain} auth={session} signMessage={signMessageAsync} onDone={() => custody.refetch()} />
           <History custody={d} />
         </>
       )}
@@ -140,11 +178,13 @@ function PendingConversions({
   custody,
   chain,
   auth,
+  signMessage,
   onDone,
 }: {
   custody: Custody;
   chain: ChainUiConfig;
   auth: Auth;
+  signMessage: (msg: { message: string }) => Promise<string>;
   onDone: () => void;
 }) {
   const [openFor, setOpenFor] = useState<number | null>(null);
@@ -192,6 +232,7 @@ function PendingConversions({
                   depositId={p.id}
                   chain={chain}
                   auth={auth}
+                  signMessage={signMessage}
                   onDone={() => {
                     setOpenFor(null);
                     onDone();
@@ -217,11 +258,13 @@ function ConvertForm({
   depositId,
   chain,
   auth,
+  signMessage,
   onDone,
 }: {
   depositId: number;
   chain: ChainUiConfig;
   auth: Auth;
+  signMessage: (msg: { message: string }) => Promise<string>;
   onDone: () => void;
 }) {
   const [ethAmount, setEthAmount] = useState("");
@@ -233,7 +276,19 @@ function ConvertForm({
     setBusy(true);
     setError(null);
     try {
-      await post("/api/probets/admin/custody", { ...auth, kind: "convert", depositId, ethAmount, txHash: txHash.trim() });
+      const timestamp = Date.now();
+      const action: AdminAction = { kind: "convert", depositId, ethAmount, txHash: txHash.trim() };
+      const signature = await signMessage({ message: buildAdminActionPayload(action, timestamp) });
+      await post("/api/probets/admin/custody", {
+        wallet: auth.wallet,
+        signature,
+        timestamp,
+        chainId: chain.chainId,
+        kind: "convert",
+        depositId,
+        ethAmount,
+        txHash: txHash.trim(),
+      });
       onDone();
     } catch (err: any) {
       setError(err.message);
@@ -272,7 +327,19 @@ function ConvertForm({
   );
 }
 
-function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onDone: () => void }) {
+function FeeSweep({
+  custody,
+  chain,
+  auth,
+  signMessage,
+  onDone,
+}: {
+  custody: Custody;
+  chain: ChainUiConfig;
+  auth: Auth;
+  signMessage: (msg: { message: string }) => Promise<string>;
+  onDone: () => void;
+}) {
   const [ethAmount, setEthAmount] = useState("");
   const [txHash, setTxHash] = useState("");
   const [busy, setBusy] = useState(false);
@@ -282,11 +349,16 @@ function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onD
     setBusy(true);
     setError(null);
     try {
+      const timestamp = Date.now();
+      const action: AdminAction = { kind: "fee_sweep", ethAmount, txHash: txHash.trim() };
+      const signature = await signMessage({ message: buildAdminActionPayload(action, timestamp) });
       await post("/api/probets/admin/custody", {
-        ...auth,
+        wallet: auth.wallet,
+        signature,
+        timestamp,
+        chainId: chain.chainId,
         kind: "fee_sweep",
         ethAmount,
-        destination: custody.feeWallet,
         txHash: txHash.trim(),
       });
       setEthAmount("");
@@ -375,7 +447,7 @@ function History({ custody }: { custody: Custody }) {
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" | "bad" }) {
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" | "bad" | "neutral" }) {
   return (
     <div className="border rounded-xl px-2 py-2" style={{ borderColor: tone === "bad" ? "#F8717155" : `${PB.gold}22` }}>
       <div className="text-[10px] uppercase tracking-wider" style={{ color: tone === "bad" ? "#F87171" : PB.ink }}>
