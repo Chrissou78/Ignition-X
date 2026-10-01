@@ -1,42 +1,47 @@
 "use client";
 
-// Reconciliation, liquify and fee sweep — the operator's side of custody.
+// Custody, in ETH: held versus owed, the deposits waiting to become ETH, and
+// the fee sweep.
 //
-// The headline is deliberately blunt: held versus owed, and the difference.
-// Nothing on-chain enforces PROBETS balances, so this comparison is the only
-// thing that would ever reveal a shortfall, and it should be uncomfortable to
-// look at when it is negative.
-//
-// Both actions below are RECORDED here, not performed. The transfers are made
-// by the operator from the custodial wallet, because nothing in this app holds
-// a key that can spend it.
+// Both sides of the headline are ETH, so the gap it shows is real and a move
+// in the ETH price never changes it. Conversions and sweeps are RECORDED here,
+// not performed: the operator makes the transfer from the PROBETS wallet,
+// because nothing in this app holds a key that can spend it.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
-import { PB, panelStyle, fmtUsd } from "@/lib/probets/theme";
+import { PB, panelStyle, fmtEth, fmtUsd } from "@/lib/probets/theme";
 import { CopyIconButton } from "@/components/CopyableAddress";
 
 type Auth = { wallet: string; signature: string; timestamp: number };
 
-interface Holding {
-  address: string | null;
-  symbol: string;
-  amount: number;
-  priceUsd: number | null;
-  valueUsd: number | null;
-  isPayoutAsset: boolean;
-}
-
 interface Custody {
   custodialAddress: string | null;
   feeWallet: string;
-  holdings: Holding[];
-  heldUsd: number | null;
-  owedToUsers: number;
-  platformFees: number;
-  custodyRequiredUsd: number;
-  surplusUsd: number | null;
+  heldEth: number | null;
+  otherHoldings: { address: string; symbol: string; amount: number; valueEth: number | null }[];
+  owedToUsersEth: number;
+  platformFeesEth: number;
+  requiredEth: number;
+  surplusEth: number | null;
+  pendingConversions: {
+    id: number;
+    wallet: string;
+    tokenAddress: string;
+    tokenSymbol: string | null;
+    tokenAmount: number;
+    createdAt: string;
+  }[];
+  recentConversions: {
+    id: number;
+    tokenSymbol: string | null;
+    tokenAmount: number;
+    ethCredited: number;
+    conversionTxHash: string;
+    creditedAt: string;
+  }[];
   actions: any[];
+  ethUsd: number | null;
   problems: string[];
 }
 
@@ -50,6 +55,10 @@ async function post(path: string, body: unknown) {
   if (!res.ok) throw new Error(data?.error ?? "Request failed");
   return data;
 }
+
+const isHash = (s: string) => /^0x[0-9a-fA-F]{64}$/.test(s.trim());
+const field = "bg-transparent border rounded-lg px-2 py-1.5 text-xs text-white min-w-0";
+const fieldStyle = { borderColor: `${PB.gold}44` };
 
 export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
   const custody = useQuery<Custody>({
@@ -69,7 +78,8 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
   });
 
   const d = custody.data;
-  const short = d && d.surplusUsd !== null && d.surplusUsd < 0;
+  const short = d && d.surplusEth !== null && d.surplusEth < 0;
+  const usd = (eth: number | null) => (eth === null || !d?.ethUsd ? "" : ` ≈ ${fmtUsd(eth * d.ethUsd)}`);
 
   return (
     <section className="rounded-panel border p-4 space-y-3" style={panelStyle}>
@@ -95,20 +105,21 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
       ) : (
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-center">
-            <Stat label="Wallet holds" value={d.heldUsd === null ? "—" : fmtUsd(d.heldUsd)} />
-            <Stat label="Owed to users" value={fmtUsd(d.owedToUsers)} />
-            <Stat label="Platform fees" value={fmtUsd(d.platformFees)} />
+            <Stat label="ETH held" value={fmtEth(d.heldEth)} sub={usd(d.heldEth)} />
+            <Stat label="Owed to players" value={fmtEth(d.owedToUsersEth)} sub={usd(d.owedToUsersEth)} />
+            <Stat label="Platform fees" value={fmtEth(d.platformFeesEth)} sub={usd(d.platformFeesEth)} />
             <Stat
               label={short ? "SHORTFALL" : "Surplus"}
-              value={d.surplusUsd === null ? "—" : fmtUsd(d.surplusUsd)}
+              value={fmtEth(d.surplusEth)}
+              sub={usd(d.surplusEth)}
               tone={short ? "bad" : "good"}
             />
           </div>
 
           {short && (
             <p className="text-xs text-red-400 leading-relaxed">
-              The wallet is holding less than it owes. Every user balance is a promise this platform has to keep
-              from that wallet — until this is positive again, PROBETS cannot pay everyone out.
+              Custody holds less ETH than it owes. Every balance is a promise this platform has to keep from that
+              wallet — until this is positive again, PROBETS cannot pay everyone out.
             </p>
           )}
 
@@ -116,16 +127,16 @@ export function CustodyPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth
             <p key={i} className="text-[11px] text-amber-400">{p}</p>
           ))}
 
-          <Holdings custody={d} chain={chain} auth={auth} onDone={() => custody.refetch()} />
+          <PendingConversions custody={d} chain={chain} auth={auth} onDone={() => custody.refetch()} />
           <FeeSweep custody={d} auth={auth} onDone={() => custody.refetch()} />
-          <History actions={d.actions} />
+          <History custody={d} />
         </>
       )}
     </section>
   );
 }
 
-function Holdings({
+function PendingConversions({
   custody,
   chain,
   auth,
@@ -136,86 +147,83 @@ function Holdings({
   auth: Auth;
   onDone: () => void;
 }) {
-  const [openFor, setOpenFor] = useState<string | null>(null);
-  const toLiquify = custody.holdings.filter((h) => !h.isPayoutAsset && h.amount > 0);
+  const [openFor, setOpenFor] = useState<number | null>(null);
+  const list = custody.pendingConversions;
 
   return (
     <div className="pt-3 border-t space-y-2" style={{ borderColor: `${PB.gold}22` }}>
       <h3 className="text-[11px] font-bold uppercase tracking-wider" style={{ color: PB.gold }}>
-        Holdings
+        Deposits waiting to become ETH
       </h3>
 
-      {custody.holdings.length === 0 ? (
-        <p className="text-xs" style={{ color: PB.ink }}>The wallet is empty.</p>
+      {list.length === 0 ? (
+        <p className="text-xs" style={{ color: PB.ink }}>Nothing waiting.</p>
       ) : (
-        custody.holdings.map((h) => (
-          <div key={h.address ?? "native"} className="text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-white font-bold">{h.symbol}</span>
-                <span style={{ color: PB.ink }}>{h.amount.toPrecision(6)}</span>
-                {!h.isPayoutAsset && (
-                  <span
-                    className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
-                    style={{ background: `${PB.orange}33`, color: PB.orange }}
-                  >
-                    liquify
+        list.map((p) => {
+          const est = custody.otherHoldings.find((h) => h.address === String(p.tokenAddress).toLowerCase());
+          const estEth = est && est.valueEth !== null && est.amount > 0 ? (est.valueEth * p.tokenAmount) / est.amount : null;
+          return (
+            <div key={p.id} className="text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-white font-bold">
+                    {Number(p.tokenAmount).toPrecision(6)} {p.tokenSymbol ?? "token"}
+                  </span>{" "}
+                  <span style={{ color: PB.ink }}>
+                    from <span className="font-mono">{p.wallet.slice(0, 6)}…{p.wallet.slice(-4)}</span> ·{" "}
+                    {new Date(p.createdAt).toLocaleString()}
+                    {estEth !== null ? ` · about ${fmtEth(estEth)} at today's price` : ""}
                   </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span style={{ color: PB.ink }}>{h.valueUsd === null ? "no price" : fmtUsd(h.valueUsd)}</span>
-                {h.address && <CopyIconButton value={h.address} title="Copy token address" />}
-                {!h.isPayoutAsset && (
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <CopyIconButton value={p.tokenAddress} title="Copy token address" />
                   <button
                     type="button"
-                    onClick={() => setOpenFor(openFor === h.address ? null : h.address)}
+                    onClick={() => setOpenFor(openFor === p.id ? null : p.id)}
                     className="px-2 py-1 rounded-full text-[11px] font-bold border"
                     style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
                   >
-                    Record sale
+                    Record conversion
                   </button>
-                )}
+                </div>
               </div>
+              {openFor === p.id && (
+                <ConvertForm
+                  depositId={p.id}
+                  chain={chain}
+                  auth={auth}
+                  onDone={() => {
+                    setOpenFor(null);
+                    onDone();
+                  }}
+                />
+              )}
             </div>
-            {openFor === h.address && h.address && (
-              <LiquifyForm
-                holding={h}
-                chain={chain}
-                auth={auth}
-                onDone={() => {
-                  setOpenFor(null);
-                  onDone();
-                }}
-              />
-            )}
-          </div>
-        ))
+          );
+        })
       )}
 
-      {toLiquify.length > 0 && (
+      {list.length > 0 && (
         <p className="text-[11px] leading-relaxed" style={{ color: PB.ink }}>
-          Sell these down to {chain.nativeCurrencyLabel} from the custodial wallet, then record each sale here.
-          Selling changes what the wallet holds, not what it owes, so recording one is bookkeeping — no balance
-          moves.
+          Sell each deposit to {chain.nativeCurrencyLabel} from the PROBETS wallet, then record the ETH the sale
+          returned. The depositor is credited exactly that — not the estimate above.
         </p>
       )}
     </div>
   );
 }
 
-function LiquifyForm({
-  holding,
+function ConvertForm({
+  depositId,
   chain,
   auth,
   onDone,
 }: {
-  holding: Holding;
+  depositId: number;
   chain: ChainUiConfig;
   auth: Auth;
   onDone: () => void;
 }) {
-  const [tokenAmount, setTokenAmount] = useState(String(holding.amount));
   const [ethAmount, setEthAmount] = useState("");
   const [txHash, setTxHash] = useState("");
   const [busy, setBusy] = useState(false);
@@ -225,16 +233,7 @@ function LiquifyForm({
     setBusy(true);
     setError(null);
     try {
-      await post("/api/probets/admin/custody", {
-        ...auth,
-        kind: "liquify",
-        tokenAddress: holding.address,
-        tokenSymbol: holding.symbol,
-        tokenAmount,
-        ethAmount,
-        usdValue: holding.priceUsd ? Number(tokenAmount) * holding.priceUsd : undefined,
-        txHash: txHash.trim(),
-      });
+      await post("/api/probets/admin/custody", { ...auth, kind: "convert", depositId, ethAmount, txHash: txHash.trim() });
       onDone();
     } catch (err: any) {
       setError(err.message);
@@ -243,23 +242,13 @@ function LiquifyForm({
     }
   }
 
-  const field = "bg-transparent border rounded-lg px-2 py-1.5 text-xs text-white min-w-0";
-  const fieldStyle = { borderColor: `${PB.gold}44` };
-
   return (
     <div className="mt-2 mb-3 flex flex-wrap gap-2 items-center">
-      <input
-        value={tokenAmount}
-        onChange={(e) => setTokenAmount(e.target.value.replace(/[^0-9.]/g, ""))}
-        placeholder={`${holding.symbol} sold`}
-        className={`${field} w-28`}
-        style={fieldStyle}
-      />
       <input
         value={ethAmount}
         onChange={(e) => setEthAmount(e.target.value.replace(/[^0-9.]/g, ""))}
         placeholder={`${chain.nativeCurrencyLabel} received`}
-        className={`${field} w-32`}
+        className={`${field} w-36`}
         style={fieldStyle}
       />
       <input
@@ -271,12 +260,12 @@ function LiquifyForm({
       />
       <button
         type="button"
-        disabled={busy || !/^0x[0-9a-fA-F]{64}$/.test(txHash.trim())}
+        disabled={busy || !(Number(ethAmount) > 0) || !isHash(txHash)}
         onClick={save}
         className="px-3 py-1.5 rounded-full text-[11px] font-black uppercase disabled:opacity-40"
         style={{ background: PB.orange, color: PB.navyDeep }}
       >
-        {busy ? "…" : "Record"}
+        {busy ? "…" : "Credit"}
       </button>
       {error && <p className="w-full text-[11px] text-red-400">{error}</p>}
     </div>
@@ -284,7 +273,6 @@ function LiquifyForm({
 }
 
 function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onDone: () => void }) {
-  const [usdValue, setUsdValue] = useState("");
   const [ethAmount, setEthAmount] = useState("");
   const [txHash, setTxHash] = useState("");
   const [busy, setBusy] = useState(false);
@@ -297,12 +285,10 @@ function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onD
       await post("/api/probets/admin/custody", {
         ...auth,
         kind: "fee_sweep",
-        usdValue,
         ethAmount,
         destination: custody.feeWallet,
         txHash: txHash.trim(),
       });
-      setUsdValue("");
       setEthAmount("");
       setTxHash("");
       onDone();
@@ -313,37 +299,19 @@ function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onD
     }
   }
 
-  const field = "bg-transparent border rounded-lg px-2 py-1.5 text-xs text-white min-w-0";
-  const fieldStyle = { borderColor: `${PB.gold}44` };
-
   return (
     <div className="pt-3 border-t space-y-2" style={{ borderColor: `${PB.gold}22` }}>
       <h3 className="text-[11px] font-bold uppercase tracking-wider" style={{ color: PB.gold }}>
         Sweep fees to the platform wallet
       </h3>
       <p className="text-[11px] leading-relaxed" style={{ color: PB.ink }}>
-        {fmtUsd(custody.platformFees)} has accrued. Send it from the custodial wallet to{" "}
+        {fmtEth(custody.platformFeesEth)} has accrued. Send it from the PROBETS wallet to{" "}
         <span className="font-mono text-white">{custody.feeWallet}</span>, then record it here — that debits the
-        accrued balance, so the ledger stops claiming custody holds money that has left it. Sweeping more than has
+        accrued balance, so the ledger stops claiming custody holds ETH that has left it. Sweeping more than has
         accrued is refused.
       </p>
 
       <div className="flex flex-wrap gap-2 items-center">
-        <input
-          value={usdValue}
-          onChange={(e) => setUsdValue(e.target.value.replace(/[^0-9.]/g, ""))}
-          placeholder="USD swept"
-          className={`${field} w-28`}
-          style={fieldStyle}
-        />
-        <button
-          type="button"
-          onClick={() => setUsdValue(String(Math.floor(custody.platformFees * 100) / 100))}
-          className="px-2.5 py-1.5 rounded-full text-[11px] font-bold border"
-          style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
-        >
-          All
-        </button>
         <input
           value={ethAmount}
           onChange={(e) => setEthAmount(e.target.value.replace(/[^0-9.]/g, ""))}
@@ -351,6 +319,14 @@ function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onD
           className={`${field} w-28`}
           style={fieldStyle}
         />
+        <button
+          type="button"
+          onClick={() => setEthAmount(String(custody.platformFeesEth))}
+          className="px-2.5 py-1.5 rounded-full text-[11px] font-bold border"
+          style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
+        >
+          All
+        </button>
         <input
           value={txHash}
           onChange={(e) => setTxHash(e.target.value)}
@@ -360,7 +336,7 @@ function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onD
         />
         <button
           type="button"
-          disabled={busy || !(Number(usdValue) > 0) || !/^0x[0-9a-fA-F]{64}$/.test(txHash.trim())}
+          disabled={busy || !(Number(ethAmount) > 0) || !isHash(txHash)}
           onClick={save}
           className="px-3 py-1.5 rounded-full text-[11px] font-black uppercase disabled:opacity-40"
           style={{ background: PB.orange, color: PB.navyDeep }}
@@ -373,20 +349,25 @@ function FeeSweep({ custody, auth, onDone }: { custody: Custody; auth: Auth; onD
   );
 }
 
-function History({ actions }: { actions: any[] }) {
-  if (!actions?.length) return null;
+function History({ custody }: { custody: Custody }) {
+  const sweeps = (custody.actions ?? []).filter((a) => a.kind === "fee_sweep");
+  if (!sweeps.length && !custody.recentConversions.length) return null;
   return (
     <div className="pt-3 border-t space-y-1" style={{ borderColor: `${PB.gold}22` }}>
       <h3 className="text-[11px] font-bold uppercase tracking-wider" style={{ color: PB.gold }}>
         Recent treasury activity
       </h3>
-      {actions.map((a) => (
-        <div key={a.id} className="flex items-center justify-between gap-3 text-[11px]">
+      {custody.recentConversions.map((c) => (
+        <div key={`c${c.id}`} className="flex items-center justify-between gap-3 text-[11px]">
           <span className="text-white">
-            {a.kind === "liquify"
-              ? `Sold ${Number(a.token_amount ?? 0).toPrecision(4)} ${a.token_symbol ?? "token"}`
-              : `Swept ${fmtUsd(Number(a.usd_value))} to the fee wallet`}
+            Converted {Number(c.tokenAmount).toPrecision(4)} {c.tokenSymbol ?? "token"} → {fmtEth(c.ethCredited)}
           </span>
+          <span style={{ color: PB.ink }}>{new Date(c.creditedAt).toLocaleString()}</span>
+        </div>
+      ))}
+      {sweeps.map((a) => (
+        <div key={`s${a.id}`} className="flex items-center justify-between gap-3 text-[11px]">
+          <span className="text-white">Swept {fmtEth(Number(a.eth_amount))} to the fee wallet</span>
           <span style={{ color: PB.ink }}>{new Date(a.created_at).toLocaleString()}</span>
         </div>
       ))}
@@ -394,7 +375,7 @@ function History({ actions }: { actions: any[] }) {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "good" | "bad" }) {
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" | "bad" }) {
   return (
     <div className="border rounded-xl px-2 py-2" style={{ borderColor: tone === "bad" ? "#F8717155" : `${PB.gold}22` }}>
       <div className="text-[10px] uppercase tracking-wider" style={{ color: tone === "bad" ? "#F87171" : PB.ink }}>
@@ -406,6 +387,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "go
       >
         {value}
       </div>
+      {sub && <div className="text-[10px]" style={{ color: PB.ink }}>{sub}</div>}
     </div>
   );
 }
