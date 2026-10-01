@@ -34,12 +34,12 @@ export interface MarketOutcome {
   label: string;
   resolver: Record<string, unknown> | null;
   sortOrder: number;
-  stakeUsd: number;
+  stakeEth: number;
   betCount: number;
   impliedProbability: number;
   decimalOdds: number | null;
   americanOdds: number | null;
-  payoutPer100Usd: number | null;
+  payoutPer100: number | null;
 }
 
 /** The sportsbook line ESPN publishes for a game. A reference beside the pool
@@ -63,7 +63,7 @@ export interface MarketView {
   winningOutcomeId: number | null;
   settledAt: string | null;
   settlementSource: string | null;
-  poolUsd: number;
+  poolEth: number;
   outcomes: MarketOutcome[];
   event: {
     league: "nfl" | "ncaaf";
@@ -89,24 +89,36 @@ export interface BetView {
   marketId: number;
   question: string;
   outcomeLabel: string;
-  stakeUsd: number;
-  tokenSymbol: string | null;
-  tokenAmount: number;
+  /** ETH, from the player's balance. */
+  stakeEth: number;
   status: "open" | "won" | "lost" | "refunded";
-  payoutUsd: number | null;
-  feeUsd: number | null;
+  payoutEth: number | null;
+  feeEth: number | null;
   placedAt: string;
   settledAt: string | null;
 }
 
+/** A deposit as it arrived. Non-ETH deposits show as pending until they have
+ *  been converted, and are then credited exactly the ETH the conversion
+ *  returned. */
+export interface DepositView {
+  id: number;
+  tokenSymbol: string | null;
+  tokenAmount: number;
+  status: "credited" | "pending_conversion" | "converted";
+  ethCredited: number | null;
+  txHash: string;
+  createdAt: string;
+}
+
 export interface AccountView {
   wallet: string;
-  balanceUsd: number;
+  balanceEth: number;
   bets: BetView[];
+  deposits: DepositView[];
   withdrawals: {
     id: number;
-    amountUsd: number;
-    payoutAsset: string;
+    amountEth: number;
     payoutAddress: string;
     status: "pending" | "paid" | "rejected";
     txHash: string | null;
@@ -128,7 +140,7 @@ export interface WorkerReport {
   closeTimesMoved: number;
   lateBetsRefunded: number;
   marketsClosed: number;
-  voided: { marketId: number; topShare: number; poolUsd: number }[];
+  voided: { marketId: number; topShare: number; poolEth: number }[];
   settled: { marketId: number; outcome: string; source: string }[];
   problems: string[];
 }

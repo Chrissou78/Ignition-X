@@ -26,6 +26,13 @@ export function fmtUsd(n: number | null | undefined, dp = 2): string {
   return `$${n.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 }
 
+/** ETH the way PROBETS shows it: the unit of account, so it is the headline
+ *  figure, with dollars beside it only as a conversion. */
+export function fmtEth(n: number | null | undefined, dp = 4): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "—";
+  return `${n.toLocaleString(undefined, { minimumFractionDigits: Math.min(dp, 2), maximumFractionDigits: dp })} ETH`;
+}
+
 /** American odds the way a sportsbook prints them: +250, -180. */
 export function fmtAmerican(n: number | null): string {
   if (n === null || !Number.isFinite(n)) return "—";

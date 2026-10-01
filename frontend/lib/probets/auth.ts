@@ -2,8 +2,8 @@
 // balance. Shared by the client (which signs) and the API routes (which
 // verify), so the two can never build a different string.
 //
-// The signed message names the exact action and its amounts. A signature for
-// a $5 bet on one market therefore cannot be replayed as a $500 bet on
+// The signed message names the exact action and its ETH amounts. A signature for
+// a 0.01 ETH bet on one market therefore cannot be replayed as a 1 ETH bet on
 // another — the wallet is agreeing to the specific thing it is shown, which
 // is the only reason asking someone to sign a wall of text is defensible.
 import { verifyMessage } from "viem";
@@ -13,9 +13,9 @@ import { verifyMessage } from "viem";
 const SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
 
 export type ProbetsAction =
-  | { kind: "bet"; marketId: number; outcomeId: number; tokenAddress: string; tokenAmount: string }
+  | { kind: "bet"; marketId: number; outcomeId: number; stakeEth: string }
   | { kind: "deposit"; txHash: string }
-  | { kind: "withdraw"; amountUsd: string; payoutAsset: string; payoutAddress: string };
+  | { kind: "withdraw"; amountEth: string; payoutAddress: string };
 
 /** The exact text the wallet signs. Human-readable on purpose — a signing
  *  prompt nobody can read is a signing prompt nobody should approve. */
@@ -24,22 +24,13 @@ export function buildProbetsPayload(wallet: string, action: ProbetsAction, times
 
   switch (action.kind) {
     case "bet":
-      lines.push(
-        `market:${action.marketId}`,
-        `outcome:${action.outcomeId}`,
-        `token:${action.tokenAddress.toLowerCase()}`,
-        `amount:${action.tokenAmount}`
-      );
+      lines.push(`market:${action.marketId}`, `outcome:${action.outcomeId}`, `stake_eth:${action.stakeEth}`);
       break;
     case "deposit":
       lines.push(`tx:${action.txHash.toLowerCase()}`);
       break;
     case "withdraw":
-      lines.push(
-        `amount_usd:${action.amountUsd}`,
-        `asset:${action.payoutAsset}`,
-        `to:${action.payoutAddress.toLowerCase()}`
-      );
+      lines.push(`amount_eth:${action.amountEth}`, `to:${action.payoutAddress.toLowerCase()}`);
       break;
   }
 
