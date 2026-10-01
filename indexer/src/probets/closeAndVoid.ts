@@ -40,14 +40,14 @@ export async function closeAndVoid(
   for (const m of unchecked ?? []) {
     const { data: pools, error: poolError } = await db
       .from("probets_market_pools")
-      .select("label, stake_usd")
+      .select("label, stake_eth")
       .eq("market_id", m.id);
     if (poolError) {
       problems.push(`Market ${m.id}: ${poolError.message}`);
       continue;
     }
 
-    const skew = checkSkew((pools ?? []).map((p: any) => ({ label: p.label, stakeUsd: Number(p.stake_usd) })));
+    const skew = checkSkew((pools ?? []).map((p: any) => ({ label: p.label, stakeEth: Number(p.stake_eth) })));
     if (!skew.skewed) {
       const { error: markError } = await db
         .from("probets_markets")
@@ -60,13 +60,13 @@ export async function closeAndVoid(
 
     const source =
       `auto-void: ${skew.topLabel} held ${(skew.topShare! * 100).toFixed(1)}% of a ` +
-      `$${skew.poolUsd.toFixed(2)} pool at close, over the ${MAX_OUTCOME_SHARE * 100}% limit`;
+      `${skew.poolEth} ETH pool at close, over the ${MAX_OUTCOME_SHARE * 100}% limit`;
     const result = await settleProbetsMarket(db, m.id, null, source);
     if (!result.ok) {
       problems.push(`Market ${m.id} void failed: ${result.error}`);
       continue;
     }
-    voided.push({ marketId: m.id, topShare: skew.topShare!, poolUsd: skew.poolUsd });
+    voided.push({ marketId: m.id, topShare: skew.topShare!, poolEth: skew.poolEth });
   }
   return { closed, voided, problems };
 }

@@ -22,7 +22,7 @@ import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { CustodyPanel } from "@/components/probets/CustodyPanel";
 import { MarketView, MARKET_KINDS, MarketKind, WorkerReport } from "@/lib/probets/types";
-import { PB, panelStyle, fmtUsd, fmtKickoff } from "@/lib/probets/theme";
+import { PB, panelStyle, fmtEth, fmtKickoff } from "@/lib/probets/theme";
 
 type Auth = { wallet: string; signature: string; timestamp: number };
 
@@ -186,7 +186,7 @@ function SyncPanel({ auth }: { auth: Auth }) {
           </div>
           {report.voided.map((v) => (
             <div key={v.marketId} className="text-amber-400">
-              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a ${v.poolUsd.toFixed(2)} pot.
+              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a {fmtEth(v.poolEth)} pot.
               Every stake refunded.
             </div>
           ))}
@@ -451,7 +451,7 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
     <div className="border rounded-xl p-3 space-y-2" style={{ borderColor: `${PB.gold}22` }}>
       <div className="text-sm text-white">{market.question}</div>
       <div className="text-[11px]" style={{ color: PB.ink }}>
-        {fmtUsd(market.poolUsd)} in the pot · closes {fmtKickoff(market.closesAt)} · {market.status}
+        {fmtEth(market.poolEth)} in the pot · closes {fmtKickoff(market.closesAt)} · {market.status}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -464,7 +464,7 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
           <option value="" className="bg-[#181D23]">Winning outcome…</option>
           {market.outcomes.map((o) => (
             <option key={o.id} value={o.id} className="bg-[#181D23]">
-              {o.label} ({fmtUsd(o.stakeUsd, 0)})
+              {o.label} ({fmtEth(o.stakeEth, 3)})
             </option>
           ))}
         </select>
@@ -505,9 +505,9 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
 function PayoutPanel({ auth }: { auth: Auth }) {
   const queue = useQuery<{
     withdrawals: any[];
-    owedToUsers: number;
-    platformFees: number;
-    custodyRequiredUsd: number;
+    owedToUsersEth: number;
+    platformFeesEth: number;
+    custodyRequiredEth: number;
   }>({
     queryKey: ["probetsWithdrawals", auth.timestamp],
     queryFn: async () => {
@@ -542,7 +542,7 @@ function PayoutPanel({ auth }: { auth: Auth }) {
     <section className="rounded-panel border p-4 space-y-3" style={panelStyle}>
       <h2 className="text-sm font-black uppercase tracking-wide text-white">Payout queue</h2>
       <p className="text-[11px]" style={{ color: PB.ink }}>
-        {fmtUsd(queue.data?.owedToUsers ?? 0)} owed to users. Send each payout from the custodial wallet, then record
+        {fmtEth(queue.data?.owedToUsersEth ?? 0)} owed to players. Send each payout in ETH, the exact amount, from the PROBETS wallet, then record
         the hash — the balance was already debited when it was requested. Custody is reconciled below.
       </p>
 
@@ -554,7 +554,7 @@ function PayoutPanel({ auth }: { auth: Auth }) {
         pending.map((w) => (
           <div key={w.id} className="border rounded-xl p-3 space-y-2" style={{ borderColor: `${PB.gold}22` }}>
             <div className="text-sm text-white">
-              {fmtUsd(Number(w.amount_usd))} in {w.payout_asset}
+              {fmtEth(Number(w.amount_eth))}
             </div>
             <div className="text-[11px] font-mono break-all" style={{ color: PB.ink }}>
               to {w.payout_address} · from {w.wallet_address}
