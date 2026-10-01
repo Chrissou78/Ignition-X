@@ -21,18 +21,24 @@ export async function settleMarkets(
        probets_events ( league, event_id, home_score, away_score, state, completed ),
        probets_outcomes ( id, label, resolver )`
     )
-    .in("status", ["open", "closed"]);
+    // A closed market waits for its 80% check (closeAndVoid) before it can be
+    // paid: settling it first would bypass the rule.
+    .or("status.eq.open,and(status.eq.closed,skew_checked_at.not.is.null)");
   if (kinds?.length) query = query.in("kind", kinds);
 
   const { data: pending, error } = await query;
   if (error) return { settled, problems: [`Load markets: ${error.message}`] };
 
   const findLaunch = async (token: string) => {
-    const { data } = await db
+    const { data, error } = await db
       .from("launches")
       .select("graduated, graduated_at")
       .ilike("token_address", token)
       .maybeSingle();
+    // A failed read must never look like "not graduated": past a deadline that
+    // would settle "no" — irreversibly — on nothing. Throwing leaves the
+    // market unsettled and records the problem; the next pass tries again.
+    if (error) throw new Error(`launch lookup for ${token}: ${error.message}`);
     return (data as { graduated: boolean; graduated_at: string | null } | null) ?? null;
   };
 

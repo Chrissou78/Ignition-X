@@ -22,6 +22,13 @@ create unique index if not exists probets_markets_one_moneyline_per_event
   on public.probets_markets (event_row_id)
   where kind = 'moneyline' and event_row_id is not null;
 
+-- When the 80% rule was checked for a market at its close. A closed market
+-- cannot be settled until this is set, so a skew check that failed — a read
+-- error, a crash between closing and checking — is retried on the next tick
+-- instead of being skipped and the market paid out as if it had passed.
+alter table public.probets_markets
+  add column if not exists skew_checked_at timestamptz;
+
 -- When a game moves earlier than its market thought, bets placed after the
 -- real close are refunded in full. They were placed in good faith, but on a
 -- game that was about to start — the same reason betting closes 30 minutes

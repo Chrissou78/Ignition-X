@@ -24,13 +24,33 @@ const BOND_KINDS = ["token_bonds", "next_bond"];
 
 let busy = false;
 
+/** Run one pass; if it throws, record why and carry on with the next. A pass
+ *  that fails every minute must not stop settlement — or the watchdog that
+ *  would alert about it. */
+async function step<T>(name: string, problems: string[], fallback: T, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err: any) {
+    problems.push(`${name} crashed: ${err?.message ?? String(err)}`);
+    return fallback;
+  }
+}
+
 async function tick(): Promise<WorkerReport> {
   const now = Date.now();
-  const fixtures = await syncFixtures(supabase, now);
-  const closes = await syncCloseTimes(supabase, now);
-  const opened = await autoOpenMarkets(supabase, now);
-  const closed = await closeAndVoid(supabase, now);
-  const settled = await settleMarkets(supabase, now);
+  const crashed: string[] = [];
+  const fixtures = await step("Fixtures", crashed, {
+    scoreboardPulled: false, reason: "fixtures pass crashed", nextDue: "now",
+    fixturesUpserted: 0, leaguesFailed: [] as string[], problems: [] as string[],
+  }, () => syncFixtures(supabase, now));
+  const closes = await step("Close times", crashed, { moved: 0, refunded: 0, problems: [] as string[] },
+    () => syncCloseTimes(supabase, now));
+  const opened = await step("Auto-open", crashed, { opened: 0, problems: [] as string[] },
+    () => autoOpenMarkets(supabase, now));
+  const closed = await step("Close and void", crashed, { closed: 0, voided: [] as WorkerReport["voided"], problems: [] as string[] },
+    () => closeAndVoid(supabase, now));
+  const settled = await step("Settle", crashed, { settled: [] as WorkerReport["settled"], problems: [] as string[] },
+    () => settleMarkets(supabase, now));
 
   const report: WorkerReport = {
     ranAt: new Date(now).toISOString(),
@@ -45,11 +65,11 @@ async function tick(): Promise<WorkerReport> {
     marketsClosed: closed.closed,
     voided: closed.voided,
     settled: settled.settled,
-    problems: [...fixtures.problems, ...closes.problems, ...opened.problems, ...closed.problems, ...settled.problems],
+    problems: [...crashed, ...fixtures.problems, ...closes.problems, ...opened.problems, ...closed.problems, ...settled.problems],
   };
 
-  await watchdog(supabase, now, report.problems);
-  await supabase.from("probets_sync_state").upsert(
+  await step("Watchdog", report.problems, undefined, () => watchdog(supabase, now, report.problems));
+  const { error: reportError } = await supabase.from("probets_sync_state").upsert(
     {
       id: 1,
       last_run_at: report.ranAt,
@@ -58,6 +78,7 @@ async function tick(): Promise<WorkerReport> {
     },
     { onConflict: "id" }
   );
+  if (reportError) console.error(`[probets] could not record the run: ${reportError.message}`);
   return report;
 }
 
