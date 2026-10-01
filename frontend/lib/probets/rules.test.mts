@@ -35,7 +35,7 @@ console.log("\nThe limit is a limit, not a target");
     { label: "Home", stakeEth: 801 },
     { label: "Away", stakeEth: 199 },
   ]);
-  check("a dollar over is voided", over.skewed, String(over.topShare));
+  check("one unit over the limit is voided", over.skewed, String(over.topShare));
 }
 
 console.log("\nThe cases the rule exists for");

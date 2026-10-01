@@ -232,20 +232,21 @@ console.log("\nRounding to gwei doesn't lose or invent money");
   check("payouts plus fees equal the pool to the gwei", total === units(s.totalPoolEth), `${total} vs ${units(s.totalPoolEth)}`);
   check("nobody is paid more than the pool", g.every((p) => p.payoutEth <= s.totalPoolEth));
 
-  // Three equal winners with boosted weights (1.25x and 1.1667x): the residue
-  // correction forces their shares to sum exactly to the pool.
+  // Unequal boosted winners (1.3x, 1.2x, 1.1667x) on a pool that leaves a
+  // 2-gwei residue after rounding: the correction forces payouts + fees to
+  // equal the pool exactly.
   const boosted = settleMarket(
     [
-      { betId: 1, outcomeId: 1, stakeEth: 0.333333333, weightMultiplier: 1.25 },
-      { betId: 2, outcomeId: 1, stakeEth: 0.333333333, weightMultiplier: 1.1667 },
-      { betId: 3, outcomeId: 1, stakeEth: 0.333333334 },
-      { betId: 4, outcomeId: 2, stakeEth: 1 },
+      { betId: 1, outcomeId: 1, stakeEth: 0.15, weightMultiplier: 1.3 },
+      { betId: 2, outcomeId: 1, stakeEth: 0.25, weightMultiplier: 1.2 },
+      { betId: 3, outcomeId: 1, stakeEth: 0.1, weightMultiplier: 1.1667 },
+      { betId: 4, outcomeId: 2, stakeEth: 0.5 },
     ],
     1
   );
   const boostedG = roundSettlementToGwei(boosted);
   const boostedTotal = boostedG.reduce((sum, p) => sum + units(p.payoutEth) + units(p.feeEth), 0);
-  check("boosted winners with residue still reconcile exactly", boostedTotal === units(boosted.totalPoolEth), `${boostedTotal} vs ${units(boosted.totalPoolEth)}`);
+  check("boosted winners with non-zero residue still reconcile exactly", boostedTotal === units(boosted.totalPoolEth), `${boostedTotal} vs ${units(boosted.totalPoolEth)}`);
   check("every boosted payout is whole gwei", boostedG.every((p) => isWholeGwei(p.payoutEth)));
 
   // A lone winner with an odd pool: the residue has nowhere else to go.
