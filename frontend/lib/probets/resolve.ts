@@ -24,6 +24,11 @@ export interface Resolution {
   source: string;
 }
 
+/** "No" (or a refund) waits this long past the deadline before it is final.
+ *  The indexer can lag the chain, and a graduation it has not recorded yet
+ *  must not read as "did not bond". */
+export const NO_RESULT_GRACE_MS = 30 * 60 * 1000;
+
 export async function resolveMarket(input: ResolveInput): Promise<Resolution | null> {
   const { market, outcomes, event, now, findLaunch } = input;
 
@@ -53,41 +58,51 @@ export async function resolveMarket(input: ResolveInput): Promise<Resolution | n
       const no = outcomes.find((o) => o.resolver?.bonds === false);
       if (!yes || !no) return null;
 
+      const deadline = Date.parse(String(market.subject?.resolveBy ?? market.closes_at));
       const launch = await findLaunch(token);
       if (launch?.graduated) {
-        return { outcomeId: yes.id, label: yes.label, source: `launches:${token} graduated ${launch.graduated_at}` };
+        // Graduated with no recorded time cannot be placed against the
+        // deadline; an operator decides.
+        if (!launch.graduated_at) return null;
+        const at = Date.parse(launch.graduated_at);
+        if (Number.isFinite(at) && at <= deadline) {
+          return { outcomeId: yes.id, label: yes.label, source: `launches:${token} graduated ${launch.graduated_at}` };
+        }
+        // Graduated, but after the deadline: the question was "by the
+        // deadline", so the answer is no — once the grace period has passed.
       }
-      // Not bonded, and the window is over: "no" is now a fact, not a wait.
-      const deadline = new Date(String(market.subject?.resolveBy ?? market.closes_at));
-      if (now > deadline.getTime()) {
-        return { outcomeId: no.id, label: no.label, source: `launches:${token} not graduated by ${deadline.toISOString()}` };
+      if (now > deadline + NO_RESULT_GRACE_MS) {
+        return { outcomeId: no.id, label: no.label, source: `launches:${token} not graduated by ${new Date(deadline).toISOString()}` };
       }
       return null;
     }
 
     case "next_bond": {
-      // First of the listed tokens to graduate AFTER the market opened. A token
-      // that had already bonded when the question was asked was never a live
-      // answer to it.
+      // First of the listed tokens to graduate AFTER the market opened and no
+      // later than the deadline. A token that had already bonded when the
+      // question was asked was never a live answer, and one that bonded after
+      // the deadline did not bond "next" within it.
       const opened = Date.parse(market.created_at);
+      const deadline = Date.parse(String(market.subject?.resolveBy ?? market.closes_at));
       let best: { id: number; label: string; at: number; token: string } | null = null;
 
       for (const o of outcomes) {
         const token = String(o.resolver?.token ?? "");
         if (!token) continue;
         const launch = await findLaunch(token);
-        if (!launch?.graduated || !launch.graduated_at) continue;
+        if (!launch?.graduated) continue;
+        if (!launch.graduated_at) return null; // cannot be ordered; an operator decides
         const at = Date.parse(launch.graduated_at);
-        if (!Number.isFinite(at) || at <= opened) continue;
+        if (!Number.isFinite(at) || at <= opened || at > deadline) continue;
         if (!best || at < best.at) best = { id: o.id, label: o.label, at, token };
       }
 
       if (best) {
         return { outcomeId: best.id, label: best.label, source: `launches:${best.token} graduated ${new Date(best.at).toISOString()}` };
       }
-      // Nobody bonded and the window closed — no listed answer was right, so
-      // every stake goes back rather than being kept for a non-event.
-      if (now > Date.parse(String(market.subject?.resolveBy ?? market.closes_at))) {
+      // Nobody bonded within the window — no listed answer was right, so every
+      // stake goes back, once the grace period has passed.
+      if (now > deadline + NO_RESULT_GRACE_MS) {
         return { outcomeId: null, label: "no token bonded", source: "launches: none graduated in window" };
       }
       return null;

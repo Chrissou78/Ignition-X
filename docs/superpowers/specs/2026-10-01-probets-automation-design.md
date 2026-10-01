@@ -89,6 +89,17 @@ postponed games are refunded.
 - `first_score`, `total_touchdowns`, `custom`: settled by an operator in the
   console. These kinds stay admin-only.
 
+**Bond markets close when answered.** A bond market closes the moment the
+indexer records a qualifying graduation (before its deadline for "will it
+bond"; after it opened for "which bonds next"), and every bet placed after the
+graduation is refunded. "No" and the no-winner refund wait 30 minutes past the
+deadline, so a graduation the indexer has not recorded yet is not read as "did
+not bond". Every market settles only from `closed`, after its 80% check.
+
+**Postponed and cancelled games** are refunded by an operator from the
+console for now: the scoreboard fields the worker reads do not distinguish
+them yet. Automatic handling is a follow-up.
+
 **Reference odds.** Each sync stores, per fixture, the sportsbook's
 match-winner prices, spread and total from the ESPN feed's `odds[0]`, with the
 provider name and the time read. Markets show them beside the live pool

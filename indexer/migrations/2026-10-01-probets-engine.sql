@@ -190,4 +190,74 @@ grant execute on function public.correct_probets_close(bigint, timestamptz) to s
 grant execute on function public.refund_probets_bets_after_close() to service_role;
 grant execute on function public.open_probets_market(bigint, text, text, jsonb, timestamptz, text, jsonb) to service_role;
 
+-- Close a bond market the moment its answer is public: the token graduated.
+-- Bets placed after the graduation are refunded — they were placed on an
+-- answer anyone watching the chain could already see. The 80% check and
+-- settlement then follow the normal path. Same row lock as place_probets_bet.
+create or replace function public.close_probets_market_early(
+  p_market_id bigint,
+  p_cutoff timestamptz
+) returns int
+language plpgsql
+as $$
+declare
+  v_market public.probets_markets%rowtype;
+begin
+  select * into v_market from public.probets_markets where id = p_market_id for update;
+  if not found or v_market.status <> 'open' then
+    return 0;
+  end if;
+
+  update public.probets_markets
+     set status = 'closed', closes_at = least(v_market.closes_at, now())
+   where id = p_market_id;
+
+  return public.refund_probets_late_bets(p_market_id, p_cutoff);
+end;
+$$;
+
+-- What the public anon key may do with PROBETS: read fixtures, markets,
+-- outcomes and bets for display, and nothing else. This deployment grants anon
+-- ALL on new tables by default (see 2026-08-15-probets-lock-down-reads.sql),
+-- which until now let anyone holding the public key rewrite a final score or a
+-- market — and the worker would have paid on it. Every write goes through the
+-- service role (the API routes and the worker).
+revoke insert, update, delete, truncate on
+  public.probets_events,
+  public.probets_markets,
+  public.probets_outcomes,
+  public.probets_bets,
+  public.probets_sync_state
+from anon, authenticated;
+
+-- The worker's run report carries raw error text; only the admin route reads it.
+revoke select on public.probets_sync_state from anon, authenticated;
+
+grant all on
+  public.probets_events,
+  public.probets_markets,
+  public.probets_outcomes,
+  public.probets_bets,
+  public.probets_sync_state
+to service_role;
+
+-- Every PROBETS function — settlement, bets, ledger, withdrawals, refunds —
+-- callable by the service role only. Postgres grants EXECUTE to PUBLIC by
+-- default, which PostgREST then exposes as an RPC to the anon key.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select p.oid::regprocedure as sig
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname like '%probets%'
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', r.sig);
+    execute format('grant execute on function %s to service_role', r.sig);
+  end loop;
+end;
+$$;
+
 notify pgrst, 'reload schema';

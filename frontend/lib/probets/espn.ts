@@ -61,7 +61,11 @@ export interface EspnEvent {
 
 const BASE = "https://site.api.espn.com/apis/site/v2/sports";
 
+// Number(null) and Number("") are both 0, which would turn a missing score
+// into a real one: a finished game with no score would read as 0-0 and be
+// refunded as a tie. Missing is null, never zero.
 function num(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -152,6 +156,9 @@ export async function fetchScoreboard(league: LeagueKey, dates?: string): Promis
   url.searchParams.set("limit", "400");
 
   const res = await fetch(url.toString(), {
+    // The worker holds one lock for every pass; a hung request must not stall
+    // settlement for the default five minutes.
+    signal: AbortSignal.timeout(15_000),
     headers: { accept: "application/json" },
     next: { revalidate: 60 },
   });

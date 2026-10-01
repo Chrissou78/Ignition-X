@@ -17,6 +17,25 @@ closes, voids and settles. It replaced the old web cron
   alerts are only logged.
 - The migration `indexer/migrations/2026-10-01-probets-engine.sql` applied.
 
+## First deploy — in this order
+
+1. In the Supabase SQL editor, check no game already has two match-winner
+   markets (the migration adds a unique index that would fail):
+
+   ```sql
+   select event_row_id, count(*) from public.probets_markets
+    where kind = 'moneyline' and event_row_id is not null
+    group by event_row_id having count(*) > 1;
+   ```
+
+   Expected: no rows. Then run the whole of
+   `indexer/migrations/2026-10-01-probets-engine.sql`.
+2. Build and restart the frontend — the bet page reads columns the migration
+   adds, so it must not be built before it:
+   `cd ~/hoodxchange && git pull && cd frontend && npm run build && pm2 restart hoodxchange`
+3. Start the worker (below).
+4. Remove the old cron (below).
+
 ## Start
 
 ```bash
@@ -37,6 +56,10 @@ One manual tick, printing what it did:
 ```bash
 cd ~/hoodxchange/indexer && npx tsx src/probets/worker.ts --once
 ```
+
+A manual tick is safe alongside the running worker — every settlement and
+refund is a single database transaction that refuses to apply twice — but it
+runs the watchdog too, so it can send real alerts.
 
 ## Deploy a change
 

@@ -67,6 +67,22 @@ check("a token that bonded before the market opened does not count", r === null)
 r = await resolveMarket(nextBond({}, "2026-10-04T00:00:00Z"));
 check("nobody bonded by the deadline refunds", r !== null && r.outcomeId === null);
 
+console.log("\nDeadlines and grace");
+r = await resolveMarket(bonds({ graduated: true, graduated_at: "2026-10-04T06:00:00Z" }, "2026-10-04T00:00:00Z"));
+check("a graduation after the deadline is not yes", r?.outcomeId === 11, JSON.stringify(r));
+r = await resolveMarket(bonds({ graduated: true, graduated_at: null }, "2026-10-04T00:00:00Z"));
+check("graduated with no time waits for an operator", r === null);
+r = await resolveMarket(bonds({ graduated: false, graduated_at: null }, "2026-10-05T11:45:00Z"));
+check("not graduated, deadline 15 min ago: still inside the grace period", r === null);
+r = await resolveMarket(nextBond({
+  "0xa": { graduated: true, graduated_at: "2026-10-04T06:00:00Z" },
+}, "2026-10-04T00:00:00Z"));
+check("a next_bond graduation after the deadline does not win; window over refunds", r !== null && r.outcomeId === null, JSON.stringify(r));
+r = await resolveMarket(nextBond({
+  "0xa": { graduated: true, graduated_at: null },
+}, "2026-10-10T00:00:00Z"));
+check("next_bond with an untimed graduation waits for an operator", r === null);
+
 console.log("\nHand-settled kinds");
 r = await resolveMarket({ ...moneyline(ev(27, 20)), market: { ...moneyline(ev(27, 20)).market, kind: "first_score" } });
 check("first_score is never settled automatically", r === null);

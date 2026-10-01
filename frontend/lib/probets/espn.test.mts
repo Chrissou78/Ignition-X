@@ -45,6 +45,18 @@ const json = {
       }],
     },
     { id: "403", date: "2026-10-03T19:30Z", competitions: [{ competitors: [] }] },
+    {
+      id: "404",
+      date: "2026-10-03T19:30Z",
+      name: "Navy at Army",
+      status: { type: { state: "post", completed: true } },
+      competitions: [{
+        competitors: [
+          { homeAway: "home", score: null, team: { displayName: "Army", abbreviation: "ARMY" } },
+          { homeAway: "away", score: "", team: { displayName: "Navy", abbreviation: "NAVY" } },
+        ],
+      }],
+    },
   ],
 };
 
@@ -58,7 +70,7 @@ check("missing reads as null", parseAmerican(undefined) === null);
 const events = parseScoreboard(json, "nfl");
 
 console.log("\nEvents");
-check("a fixture with no teams is dropped", events.length === 2, String(events.length));
+check("a fixture with no teams is dropped", events.length === 3, String(events.length));
 const nfl = events.find((e) => e.eventId === "401")!;
 const ncaa = events.find((e) => e.eventId === "402")!;
 check("kickoff is ISO", nfl.startsAt === "2026-10-04T17:00:00.000Z", nfl.startsAt);
@@ -77,6 +89,11 @@ check("spread", nfl.line?.spread === -6.5);
 check("over/under", nfl.line?.overUnder === 48.5);
 check("no odds block means no line", ncaa.line === null);
 check("final score still parsed", ncaa.homeScore === 31 && ncaa.awayScore === 17 && ncaa.completed);
+
+console.log("\nMissing scores");
+const noScore = events.find((e) => e.eventId === "404")!;
+check("a null score is null, not 0", noScore.homeScore === null);
+check("an empty score is null, not 0", noScore.awayScore === null);
 
 if (failures) { console.log(`\n${failures} espn check(s) failed.`); process.exit(1); }
 console.log("\nAll espn checks passed.");

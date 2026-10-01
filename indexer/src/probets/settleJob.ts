@@ -1,8 +1,8 @@
-// Pass 3: settle everything a re-readable source can answer.
+// Pass 3: settle every closed, checked market a re-readable source can answer.
 //
 // Run every minute for all kinds, and every ten seconds for the bond kinds
-// alone — the indexer writes launches.graduated itself, so a bond market can
-// settle seconds after the token graduates rather than on the next minute.
+// (after bondEarlyClose and closeAndVoid), so a bond market settles seconds
+// after its token graduates rather than on the next minute.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveMarket, settleProbetsMarket, type WorkerReport } from "./shared.js";
 
@@ -21,9 +21,12 @@ export async function settleMarkets(
        probets_events ( league, event_id, home_score, away_score, state, completed ),
        probets_outcomes ( id, label, resolver )`
     )
-    // A closed market waits for its 80% check (closeAndVoid) before it can be
-    // paid: settling it first would bypass the rule.
-    .or("status.eq.open,and(status.eq.closed,skew_checked_at.not.is.null)");
+    // Only a closed market that has passed its 80% check (closeAndVoid) is
+    // paid. Nothing settles from "open": a bond market answered early is
+    // closed first (bondEarlyClose.ts), so every market takes the same
+    // close → check → settle path.
+    .eq("status", "closed")
+    .not("skew_checked_at", "is", null);
   if (kinds?.length) query = query.in("kind", kinds);
 
   const { data: pending, error } = await query;
