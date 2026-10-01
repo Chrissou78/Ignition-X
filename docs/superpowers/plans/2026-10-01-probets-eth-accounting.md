@@ -18,8 +18,9 @@
 - ETH and WETH deposits are credited the exact amount received (truncated to whole gwei).
 - Withdrawals are paid **in ETH, the exact amount requested**. Gas is never charged to a player.
 - Platform fee: **10% of the gain, never of the stake** (`PLATFORM_FEE_BPS = 1000`).
-- Holder boost: the wallet's holdings of the boost tokens are **cumulative** (STAG + BRACKETS added together, in USD) and boost the **share of the stake they cover**: weight = `1 + (BOOST_MULTIPLIER − 1) × min(1, holdingsUsd / stakeUsd)`, so full cover → **1.5×**, half cover → **1.25×**, none → 1. Valued on the server at bet time, frozen on the bet, rounded to 4 decimals (the existing column check `1 ≤ weight_multiplier ≤ 3` holds). Boost tokens: **STAG `0xcC142366735c882F7885d3c747db99e45E13E453` and BRACKETS `0x5E453647539D4DD766D7C4c3D6CE589900D39415`**, configured as `NEXT_PUBLIC_PROBETS_BOOST_TOKENS`.
-- Dollar-defined limits stay in dollars, converted at the current ETH price when checked: minimum stake **$1**, minimum withdrawal **$10**.
+- Holder boost: the wallet's holdings of the boost tokens are **cumulative** (STAG + BRACKETS added together, valued in USD, converted to ETH at the current price) and boost the **share of the stake they cover**, with **cover used up by the wallet's open bets**: each bet records `boost_cover_eth = min(stake, max(0, holdingsEth − cover already held by the wallet's open bets))` and its weight is `1 + (BOOST_MULTIPLIER − 1) × boost_cover_eth / stake`, so full cover → **1.5×**, half cover → **1.25×**, none → 1. Computed inside `place_probets_bet` under the wallet's balance-row lock (so parallel bets cannot share cover), frozen on the bet, rounded to 4 decimals (the column check `1 ≤ weight_multiplier ≤ 3` holds). Cover is released when the bet settles. Boost tokens: **STAG `0xcC142366735c882F7885d3c747db99e45E13E453` and BRACKETS `0x5E453647539D4DD766D7C4c3D6CE589900D39415`**, configured as `NEXT_PUBLIC_PROBETS_BOOST_TOKENS`.
+- Dollar-defined limits stay in dollars, converted at the current ETH price when checked: minimum stake **$1**, minimum withdrawal **$10**. The withdrawal minimum is waived when withdrawing the whole balance, and skipped when the ETH price cannot be read — a balance must always be able to leave.
+- **Mainnet only:** the deposit, bet and withdraw routes refuse any testnet chain (`chain.isTestnet`) — balances carry no chain, so testnet ETH must never be credited.
 - Fee wallet / cold wallet: **`0x72388d2b7ABaC743107a3251C6652B9d49C215C4`** (already `platformFeeRecipient` on mainnet in `frontend/config/chains.ts`).
 - The migration refuses to run if any money already exists (ledger, bets or withdrawals) — there is none today.
 - Every `%probets%` database function is callable by `service_role` only (the lock-down from Plan 1 is re-applied after new functions).
@@ -2680,8 +2681,9 @@ export function BetSlip({
           <div style={{ color: PB.gold }}>
             ★ Hold STAG and BRACKETS (they add together) worth your stake and this bet counts{" "}
             <b>{BOOST_MULTIPLIER}&times;</b> when the winnings are divided; worth half your stake, half of it is
-            boosted ({1 + (BOOST_MULTIPLIER - 1) / 2}&times;). Checked when it lands. The extra comes out of the other
-            winners&rsquo; share, not from the platform.
+            boosted ({1 + (BOOST_MULTIPLIER - 1) / 2}&times;). Holdings already backing your other open bets
+            don&rsquo;t count twice. Checked when it lands. The extra comes out of the other winners&rsquo; share, not
+            from the platform.
           </div>
         )}
       </div>
