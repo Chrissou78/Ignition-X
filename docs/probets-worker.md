@@ -76,6 +76,59 @@ crontab -l | grep -v probets-sync | crontab -
 `PROBETS_CRON_SECRET` is no longer used; delete it from
 `frontend/.env.local`.
 
+## ETH accounting (Plan 2a)
+
+Every PROBETS amount is ETH. To switch an environment over:
+
+1. Set the boost tokens in `frontend/.env.local` (STAG and BRACKETS on
+   mainnet), then rebuild the frontend — the value is read at build time:
+
+   ```
+   NEXT_PUBLIC_PROBETS_BOOST_TOKENS=0xcC142366735c882F7885d3c747db99e45E13E453,0x5E453647539D4DD766D7C4c3D6CE589900D39415
+   ```
+
+2. Before applying the migration, run the SQL suite locally to exercise every
+   PROBETS money function:
+
+   ```bash
+   cd indexer && npm run test:probets
+   ```
+
+3. Run `indexer/migrations/2026-10-02-probets-eth.sql` in the Supabase SQL
+   editor. It refuses to run if any USD money exists. The migration also fixes
+   `apply_probets_ledger`, which previously failed every debit (bet, withdrawal
+   request, fee sweep) on the balance check because Postgres checks the
+   proposed insert row of an upsert.
+
+4. Immediately rebuild and restart the frontend, and restart the worker — the
+   old build reads the USD columns the migration renames:
+
+   ```bash
+   cd ~/hoodxchange && git pull && cd frontend && npm run build && pm2 restart hoodxchange && pm2 restart hoodxchange-probets
+   ```
+
+   Note: The PM2 process names are `hoodxchange` (frontend) and
+   `hoodxchange-probets` (worker). Never `hoodxchange-frontend`.
+
+5. PROBETS money routes accept mainnet only; testnet deposits, bets and
+   withdrawals are refused.
+
+**The holder boost:** STAG and BRACKETS holdings add together and boost the
+part of a stake they cover. Cover already backing a wallet's open bets doesn't
+count twice (computed in `place_probets_bet`).
+
+**Token deposits and conversion:** Token deposits (anything but ETH or WETH)
+wait as "pending conversion" in the ops console (Custody → Deposits waiting
+to become ETH). Sell each from the PROBETS wallet, then record the ETH the
+sale returned; the depositor is credited exactly that. A conversion transaction
+can be recorded against one deposit only.
+
+**Custody (ops console):** "Owed" now includes ETH staked in open markets and
+queued withdrawals. Recording a conversion or a fee sweep asks the operator's
+wallet to sign that specific action, and the server checks the transaction
+on-chain: it succeeded, was sent from the PROBETS wallet, and (for a sweep)
+paid the fee wallet 0x72388d2b7ABaC743107a3251C6652B9d49C215C4.
+
 ## Alerts
 
 Each is sent once per occurrence:
