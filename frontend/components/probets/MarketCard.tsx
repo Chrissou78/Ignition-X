@@ -38,6 +38,15 @@ export function MarketCard({
   const skew = checkSkew(market.outcomes.map((o) => ({ label: o.label, stakeUsd: o.stakeUsd })));
   const nearLimit = skew.topShare !== null && skew.topShare > MAX_OUTCOME_SHARE - 0.1;
 
+  // The sportsbook's moneyline for an outcome, by the side its resolver names.
+  const bookLine = (resolver: Record<string, unknown> | null): number | null => {
+    const line = market.event?.line;
+    if (!line || !resolver) return null;
+    if (resolver.side === "home") return line.homeMoneyline;
+    if (resolver.side === "away") return line.awayMoneyline;
+    return null;
+  };
+
   return (
     <div className="rounded-panel border px-4 py-3" style={panelStyle}>
       <div className="flex items-start justify-between gap-3 mb-2">
@@ -122,10 +131,24 @@ export function MarketCard({
               <div className="text-[11px]" style={{ color: PB.ink }}>
                 {fmtUsd(o.stakeUsd, 0)} from {o.betCount} {o.betCount === 1 ? "bet" : "bets"}
               </div>
+              {bookLine(o.resolver) !== null && (
+                <div className="text-[11px]" style={{ color: PB.ink }}>
+                  Book {fmtAmerican(bookLine(o.resolver))}
+                </div>
+              )}
             </button>
           );
         })}
       </div>
+
+      {market.event?.line && (
+        // A reference only. PROBETS pays from its own pool, so this says where
+        // the line came from and nothing more — no sportsbook branding or links.
+        <p className="text-[10px]" style={{ color: PB.ink }}>
+          Book line via ESPN{market.event.line.provider ? ` (${market.event.line.provider})` : ""}, for comparison —
+          PROBETS pays from the pool above.
+        </p>
+      )}
 
       {bettable && nearLimit && (
         <p className="text-[11px] mt-2 leading-relaxed" style={{ color: skew.skewed ? "#FBBF24" : PB.ink }}>

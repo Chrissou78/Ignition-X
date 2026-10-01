@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
     .select(
       `id, kind, question, subject, closes_at, status, winning_outcome_id, settled_at, settlement_source,
        probets_events ( league, event_id, name, short_name, starts_at, home_team, away_team,
-                        home_abbr, away_abbr, home_score, away_score, state, completed, week )`
+                        home_abbr, away_abbr, home_score, away_score, state, completed, week,
+                        line_provider, home_moneyline, away_moneyline, spread, over_under, line_read_at )`
     )
     .order("closes_at", { ascending: true })
     .limit(limit);
@@ -91,6 +92,17 @@ export async function GET(req: NextRequest) {
             state: ev.state,
             completed: ev.completed,
             week: ev.week,
+            line:
+              ev.home_moneyline === null && ev.away_moneyline === null
+                ? null
+                : {
+                    provider: ev.line_provider,
+                    homeMoneyline: ev.home_moneyline,
+                    awayMoneyline: ev.away_moneyline,
+                    spread: ev.spread === null ? null : Number(ev.spread),
+                    overUnder: ev.over_under === null ? null : Number(ev.over_under),
+                    readAt: ev.line_read_at,
+                  },
           }
         : null,
     };
