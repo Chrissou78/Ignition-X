@@ -244,7 +244,12 @@ async function launch(ctx: Ctx, shape: Shape, o: LaunchOpts = {}) {
   const tokenAddress: string = ev.args.token;
   const { key, tokenIsCurrency0 } = buildKey(tokenAddress, pairAddress, ctx.hookAddress);
   const token = await ethers.getContractAt("LaunchToken", tokenAddress);
+  // The approvals are mined after the launch block. Unpinned, they take wall-clock timestamps, so a
+  // second boundary crossed here would leave the chain ahead of launchTs and the tests' later
+  // `setNextBlockTimestamp(launchTs + n)` would be refused as "lower than the previous block's". Pin
+  // every one to the launch block's own timestamp (same-timestamp blocks are allowed on this network).
   for (const s of [ctx.alice, ctx.bob, ctx.carol, ctx.dave, ctx.outsider]) {
+    await time.setNextBlockTimestamp(block!.timestamp);
     await token.connect(s).approve(await ctx.swapRouter.getAddress(), ethers.MaxUint256);
   }
   return {
