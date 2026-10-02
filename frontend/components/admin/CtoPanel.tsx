@@ -80,7 +80,12 @@ export function CtoPanel({
   const { writeContractAsync, isPending } = useWriteContract();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const [txStep, setTxStep] = useState<1 | 2 | null>(null);
-  const { isLoading: waiting, isSuccess: txMined } = useWaitForTransactionReceipt({ hash: txHash });
+  const { isLoading: waiting, data: receipt, error: receiptError } = useWaitForTransactionReceipt({ hash: txHash });
+  // Latched once step 1's transaction has been mined successfully, until
+  // stakingPoolOf reads non-zero. Without it a lagging read right after the
+  // receipt shows step 1 as undone, and a second click would deploy a second
+  // pool and orphan the first.
+  const [step1Mined, setStep1Mined] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
@@ -94,19 +99,29 @@ export function CtoPanel({
   const [telegram, setTelegram] = useState("");
   const [discord, setDiscord] = useState("");
   const [extra, setExtra] = useState<ExtraSocial[]>([]);
-  const [prefilled, setPrefilled] = useState(false);
+  // The replacement info starts from what is public now. Until that read has
+  // succeeded the form is locked and step 3 is off: recording from blank
+  // fields would wipe the project's description and links.
+  const [prefillState, setPrefillState] = useState<"loading" | "ok" | "error">("loading");
+  const [prefillTry, setPrefillTry] = useState(0);
+  const prefilled = prefillState === "ok";
 
   useEffect(() => {
     if (ctoAt) return;
     let cancelled = false;
+    setPrefillState("loading");
     (async () => {
-      const { data } = await supabase
+      const { data, error: readError } = await supabase
         .from("launch_metadata")
         .select("description, website_url, twitter_url, telegram_url, discord_url, extra_socials")
         // ilike: the stored address is checksummed, the prop may not be.
         .ilike("token_address", tokenAddress)
         .maybeSingle();
       if (cancelled) return;
+      if (readError) {
+        setPrefillState("error");
+        return;
+      }
       if (data) {
         setDescription(data.description ?? "");
         setWebsite(data.website_url ?? "");
@@ -115,15 +130,15 @@ export function CtoPanel({
         setDiscord(data.discord_url ?? "");
         setExtra(parseExtraSocials(data.extra_socials));
       }
-      setPrefilled(true);
+      setPrefillState("ok");
     })();
     return () => {
       cancelled = true;
     };
-  }, [ctoAt, tokenAddress]);
+  }, [ctoAt, tokenAddress, prefillTry]);
 
   // ---- on-chain state ----
-  const { data: stakingPoolRaw, refetch: refetchPool } = useReadContract({
+  const { data: stakingPoolRaw, refetch: refetchPool, isError: poolReadFailed } = useReadContract({
     address: chain.factoryAddress,
     abi: launchFactoryAbi,
     functionName: "stakingPoolOf",
@@ -134,7 +149,7 @@ export function CtoPanel({
   // The locker this factory generation owns, not chain.feeLockerAddress: the
   // position the transactions touch is the one on the locker the factory
   // controls.
-  const { data: feeLockerRaw } = useReadContract({
+  const { data: feeLockerRaw, isError: lockerReadFailed } = useReadContract({
     address: chain.factoryAddress,
     abi: launchFactoryAbi,
     functionName: "feeLocker",
@@ -142,7 +157,7 @@ export function CtoPanel({
     query: { enabled: !ctoAt },
   });
   const feeLocker = feeLockerRaw as `0x${string}` | undefined;
-  const { data: positionRaw, refetch: refetchPosition } = useReadContract({
+  const { data: positionRaw, refetch: refetchPosition, isError: positionReadFailed } = useReadContract({
     address: feeLocker,
     abi: feeLockerAbi,
     functionName: "positions",
@@ -160,25 +175,46 @@ export function CtoPanel({
   // Everything below is gated on this: a position that is not this token's must
   // never be repointed (see the SAFETY note at the top).
   const positionOk = positionLoaded && positionToken !== undefined && positionMatchesToken(positionToken, tokenAddress);
-  const positionMismatch = positionLoaded && !positionOk;
+  // A zero projectToken means FeeLocker has no position under this id at all,
+  // which is a different problem from the id naming another token's position.
+  const positionMissing = positionLoaded && positionToken?.toLowerCase() === zeroAddress;
+  const positionMismatch = positionLoaded && !positionOk && !positionMissing;
 
   const step1Done = hasPool;
+  // Step 1's button stays off after its tx is mined until the pool is visible.
+  const step1Latched = step1Mined && !hasPool;
   const step2Done = hasPool && Boolean(target) && target!.toLowerCase() === stakingPool!.toLowerCase();
 
   const reasonTrimmed = reason.trim();
   const reasonOk = reasonTrimmed.length >= CTO_REASON_MIN && reasonTrimmed.length <= CTO_REASON_MAX;
 
-  // Refetch once a transaction is mined, then clear it so the next step starts clean.
+  // Once a transaction is mined, refetch and clear it so the next step starts
+  // clean. A receipt with status "reverted" is a failure, not progress: the
+  // chain did not change, so say so instead of silently refreshing.
   useEffect(() => {
-    if (!txMined) return;
+    if (!receipt) return;
+    if (receipt.status === "reverted") {
+      setError("The transaction reverted on-chain. Nothing changed.");
+    } else if (txStep === 1) {
+      setStep1Mined(true);
+    }
     refetchPool();
     refetchPosition();
     setTxHash(undefined);
     setTxStep(null);
-  }, [txMined, refetchPool, refetchPosition]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receipt]);
+
+  useEffect(() => {
+    if (!receiptError) return;
+    setError((receiptError as any)?.shortMessage ?? receiptError.message ?? "Could not confirm the transaction");
+    setTxHash(undefined);
+    setTxStep(null);
+  }, [receiptError]);
 
   const busy = isPending || waiting || recording;
   const chainReady = positionOk && positionId !== undefined && positionId !== null;
+  const formLocked = !prefilled;
 
   async function sendTx(step: 1 | 2, fn: () => Promise<`0x${string}`>) {
     setError(null);
@@ -254,15 +290,33 @@ export function CtoPanel({
         <div className="text-xs text-muted uppercase tracking-wide font-bold">Community takeover (CTO)</div>
         <p className="text-[11px] text-muted leading-relaxed mt-1">
           For a rugged or abandoned project. Its trading fees go to stakers for good, and the community&rsquo;s links replace
-          the creator&rsquo;s. This can&rsquo;t be undone. Fees the creator had already accrued stay claimable by them.
+          the creator&rsquo;s. This can&rsquo;t be undone. Fees already collected into the creator&rsquo;s vault before the takeover remain claimable by them.
         </p>
       </div>
 
       {positionId === undefined || positionId === null ? (
         <p className="text-[11px] text-red-400">This launch has no recorded position — handle this takeover manually.</p>
+      ) : lockerReadFailed ? (
+        <p className="text-[11px] text-red-400">Could not read the FeeLocker address from the factory. Check the connection and reload.</p>
+      ) : positionReadFailed ? (
+        <p className="text-[11px] text-red-400">Could not read this launch&rsquo;s locked position. Check the connection and reload.</p>
+      ) : positionMissing ? (
+        <p className="text-[11px] text-red-400">No locked position found for this launch — handle this takeover manually.</p>
       ) : positionMismatch ? (
         <p className="text-[11px] text-red-400">This launch&rsquo;s position belongs to a different token — handle this takeover manually.</p>
       ) : null}
+      {poolReadFailed && <p className="text-[11px] text-red-400">Could not read this token&rsquo;s staking pool from the factory.</p>}
+      {!poolAddress && !step1Done && (
+        <p className="text-[11px] text-red-400">This launch has no pool address recorded, so a staking pool can&rsquo;t be deployed — handle this takeover manually.</p>
+      )}
+      {prefillState === "error" && (
+        <p className="text-[11px] text-red-400">
+          Could not load the project&rsquo;s current info, so the form is locked rather than risk recording blank fields.{" "}
+          <button type="button" onClick={() => setPrefillTry((n) => n + 1)} className="underline">
+            Retry
+          </button>
+        </p>
+      )}
 
       {/* The public replacement info and the reason. */}
       <div className="space-y-2">
@@ -271,6 +325,7 @@ export function CtoPanel({
           <textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
+            disabled={formLocked}
             rows={2}
             placeholder="Why the community is taking this project over"
             className={inputCls}
@@ -281,24 +336,24 @@ export function CtoPanel({
         </div>
         <div>
           <label className="text-[11px] text-muted block mb-1">Description</label>
-          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={inputCls} />
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} disabled={formLocked} rows={3} className={inputCls} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label className="text-[11px] text-muted block mb-1">Website</label>
-            <input value={website} onChange={(e) => setWebsite(e.target.value)} className={inputCls} />
+            <input value={website} onChange={(e) => setWebsite(e.target.value)} disabled={formLocked} className={inputCls} />
           </div>
           <div>
             <label className="text-[11px] text-muted block mb-1">X (Twitter)</label>
-            <input value={twitter} onChange={(e) => setTwitter(e.target.value)} className={inputCls} />
+            <input value={twitter} onChange={(e) => setTwitter(e.target.value)} disabled={formLocked} className={inputCls} />
           </div>
           <div>
             <label className="text-[11px] text-muted block mb-1">Telegram</label>
-            <input value={telegram} onChange={(e) => setTelegram(e.target.value)} className={inputCls} />
+            <input value={telegram} onChange={(e) => setTelegram(e.target.value)} disabled={formLocked} className={inputCls} />
           </div>
           <div>
             <label className="text-[11px] text-muted block mb-1">Discord</label>
-            <input value={discord} onChange={(e) => setDiscord(e.target.value)} className={inputCls} />
+            <input value={discord} onChange={(e) => setDiscord(e.target.value)} disabled={formLocked} className={inputCls} />
           </div>
         </div>
 
@@ -323,6 +378,7 @@ export function CtoPanel({
                   onChange={(e) =>
                     setExtra((prev) => prev.map((r, i) => (i === index ? { ...r, platform: e.target.value as SocialPlatformId } : r)))
                   }
+                  disabled={formLocked}
                   className="bg-black/30 border border-line rounded px-1.5 py-1.5 text-xs shrink-0"
                 >
                   {SOCIAL_PLATFORMS.map((p) => (
@@ -335,6 +391,7 @@ export function CtoPanel({
                   value={row.url}
                   onChange={(e) => setExtra((prev) => prev.map((r, i) => (i === index ? { ...r, url: e.target.value } : r)))}
                   placeholder="https://"
+                  disabled={formLocked}
                   className={`${inputCls} min-w-0`}
                 />
                 <button type="button" onClick={() => setExtra((prev) => prev.filter((_, i) => i !== index))} className="text-[11px] text-red-400 hover:underline shrink-0">
@@ -346,12 +403,13 @@ export function CtoPanel({
           <button
             type="button"
             onClick={() => setExtra((prev) => [...prev, { platform: SOCIAL_PLATFORMS[0].id, url: "" }])}
-            className="text-[11px] text-green hover:underline"
+            disabled={formLocked}
+            className="text-[11px] text-green hover:underline disabled:opacity-40"
           >
             + Add a link
           </button>
         </div>
-        {!prefilled && <p className="text-[10px] text-muted">Loading the current info…</p>}
+        {prefillState === "loading" && <p className="text-[10px] text-muted">Loading the current info…</p>}
       </div>
 
       {/* The three steps. Done-ness comes from the chain, so it survives a reload. */}
@@ -359,7 +417,7 @@ export function CtoPanel({
         <StepRow n={1} title="Deploy the staking pool" done={step1Done}>
           {!step1Done && (
             <button
-              disabled={busy || !chainReady || !poolAddress}
+              disabled={busy || !chainReady || !poolAddress || step1Latched}
               onClick={() =>
                 sendTx(1, () =>
                   writeContractAsync({
@@ -375,6 +433,14 @@ export function CtoPanel({
             >
               {busy && txStep === 1 ? "Confirm…" : "Deploy staking pool"}
             </button>
+          )}
+          {step1Latched && (
+            <p className="text-[11px] text-muted">
+              Deployed — waiting for the chain to report the new pool.{" "}
+              <button type="button" onClick={() => refetchPool()} className="underline">
+                Refresh
+              </button>
+            </p>
           )}
           {txHash && txStep === 1 && <div><TxLine hash={txHash} explorerUrl={chain.explorerUrl} /></div>}
         </StepRow>
@@ -405,7 +471,7 @@ export function CtoPanel({
 
         <StepRow n={3} title="Record the takeover" done={false}>
           <button
-            disabled={busy || !chainReady || !step1Done || !step2Done || !reasonOk}
+            disabled={busy || !chainReady || !step1Done || !step2Done || !reasonOk || !prefilled}
             onClick={record}
             className="text-[11px] font-bold text-gold-lite hover:underline disabled:opacity-40"
             title={reasonOk ? undefined : `The reason needs ${CTO_REASON_MIN} to ${CTO_REASON_MAX} characters`}

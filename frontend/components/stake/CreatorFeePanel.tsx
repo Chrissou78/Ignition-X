@@ -146,7 +146,7 @@ export function CreatorFeePanel({
         <div className="border border-gold/40 bg-gold/[0.06] rounded-lg px-3 py-2">
           <p className="text-[11px] text-gold-lite leading-relaxed">
             Community takeover on {new Date(ctoAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}:
-            fees now go to stakers. Fees accrued before then remain claimable by the original creator.
+            fees now go to stakers. Fees already collected into the creator&rsquo;s vault before the takeover remain claimable by them.
           </p>
         </div>
       )}

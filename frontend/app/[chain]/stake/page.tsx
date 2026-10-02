@@ -82,7 +82,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(l.id) && (
-                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} ctoAt={l.cto_at} onChange={refetch} />
+                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} ctoAt={l.cto_at} positionId={l.position_id} onChange={refetch} />
                     )}
                   </div>
                 ))}

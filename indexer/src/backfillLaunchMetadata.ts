@@ -56,10 +56,25 @@ export async function backfillMissingLogos() {
     const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", cfg.slug).maybeSingle();
     if (!chainRow) continue;
 
-    const { data: launches } = await supabase
+    const firstRead = await supabase
       .from("launches")
       .select("id, token_address, cto_at, launch_metadata (logo_url)")
       .eq("chain_id", chainRow.id);
+    let launches: any[] | null = firstRead.data;
+    let launchesError: { code?: string } | null = firstRead.error;
+    // 42703 = undefined_column: the CTO migration has not been applied yet, so
+    // there cannot be a taken-over project. Rerun without cto_at and treat every
+    // row as non-CTO rather than skipping the whole chain.
+    if (launchesError?.code === "42703") {
+      ({ data: launches, error: launchesError } = await supabase
+        .from("launches")
+        .select("id, token_address, launch_metadata (logo_url)")
+        .eq("chain_id", chainRow.id));
+    }
+    if (launchesError) {
+      console.error(`[${cfg.slug}] backfillMissingLogos: launches select error:`, launchesError);
+      continue;
+    }
     if (!launches || launches.length === 0) continue;
 
     // launch_metadata is a left join here — a launch with no row at all

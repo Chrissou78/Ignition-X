@@ -27,6 +27,8 @@ import { TopHoldersMini } from "@/components/token/TopHoldersMini";
 import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
 import { CreatorFeePanel, useCreatorFeeVault } from "@/components/stake/CreatorFeePanel";
+import { LegacyVaultNote } from "@/components/stake/LegacyVaultNote";
+import { showCreatorPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
 import { EditMetadataPanel } from "@/components/token/EditMetadataPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -91,6 +93,10 @@ export default function TokenDetailPage() {
   // entitled to the fees with nowhere in the app that shows or pays them. The
   // token page is where they look, so the panel belongs here too.
   const creatorVault = useCreatorFeeVault(chainConfig, tokenAddress);
+  // A vault existing does not mean it is being paid: a switch or a takeover
+  // leaves both mappings in place. The position's live target decides.
+  const liveTarget = useLiveRewardTarget(chainConfig, tokenAddress, token?.position_id);
+  const creatorPanelShown = showCreatorPanel({ vault: creatorVault, mode: liveTarget.mode, ctoAt: token?.cto_at });
   const moontok = useMoontok(chainConfig, tokenAddress);
 
   const { data: prices } = useTokenPrices([
@@ -347,7 +353,7 @@ export default function TokenDetailPage() {
                     the generic one still framed around a staking pool that does
                     not exist here. The burn history it also carried is still on
                     the Burns tab above. */}
-                {creatorVault ? (
+                {creatorPanelShown && creatorVault ? (
                   <CreatorFeePanel
                     chain={chainConfig}
                     vault={creatorVault}
@@ -358,14 +364,19 @@ export default function TokenDetailPage() {
                     ctoAt={token.cto_at}
                   />
                 ) : (
-                  <ClaimFeesPanel
-                    chain={chainConfig}
-                    launchId={token.id}
-                    positionId={token.position_id ? BigInt(token.position_id) : undefined}
-                    tokenAddress={tokenAddress}
-                    symbol={token.symbol}
-                    projectTokenIsToken0={projectTokenIsToken0}
-                  />
+                  <>
+                    <ClaimFeesPanel
+                      chain={chainConfig}
+                      launchId={token.id}
+                      positionId={token.position_id ? BigInt(token.position_id) : undefined}
+                      tokenAddress={tokenAddress}
+                      symbol={token.symbol}
+                      projectTokenIsToken0={projectTokenIsToken0}
+                    />
+                    {creatorVault && (
+                      <LegacyVaultNote chain={chainConfig} vault={creatorVault} symbol={token.symbol} ctoAt={token.cto_at} />
+                    )}
+                  </>
                 )}
               </div>
             </div>

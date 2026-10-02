@@ -125,12 +125,14 @@ export function RewardModePanel({
   const busy = isPending || waiting;
 
   // Missing counterpart for the mode we'd switch TO.
-  const needsDeploy = isCreatorMode ? !pool : !vaultAddr;
-  const switchTarget = isCreatorMode ? pool : vaultAddr;
   // After a community takeover the fees belong to stakers for good: switching
   // to the creator vault would hand them back to the project's old owner. The
   // staking-pool direction stays open (it is what a takeover itself does).
   const blockedByCto = Boolean(ctoAt) && !isCreatorMode;
+  // Deploying a vault is the first half of that same move (it sets
+  // creatorFeeVaultOf), so it is closed on a CTO project too.
+  const needsDeploy = (isCreatorMode ? !pool : !vaultAddr) && !blockedByCto;
+  const switchTarget = isCreatorMode ? pool : vaultAddr;
 
   return (
     <div className="border border-line rounded-lg p-3 space-y-2">
