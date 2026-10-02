@@ -4,24 +4,6 @@ import hardhatToolboxMochaEthers from "@nomicfoundation/hardhat-toolbox-mocha-et
 import hardhatVerify from "@nomicfoundation/hardhat-verify";
 import hardhatContractSizer from "@solidstate/hardhat-contract-sizer";
 
-// V1 files with a caret pragma (^0.8.19 / ^0.8.24) would otherwise be picked up
-// by the 0.8.26 compiler that V2 needs, which silently changes V1's deployed
-// bytecode. These overrides pin each one to the exact 0.8.24 settings V1 has
-// always used, so adding 0.8.26 never moves a V1 compiler output.
-const v1Settings = {
-  version: "0.8.24",
-  settings: {
-    optimizer: { enabled: true, runs: 200 },
-    viaIR: true,
-    evmVersion: "cancun",
-  },
-};
-const v1CaretPragmaOverrides = {
-  "contracts/DisperseFee.sol": v1Settings,
-  "contracts/LiquidityFeeRouter.sol": v1Settings,
-  "contracts/PlatformFeeRouterV2.sol": v1Settings,
-};
-
 export default defineConfig({
   plugins: [hardhatToolboxMochaEthers, hardhatVerify, hardhatContractSizer],
   contractSizer: {
@@ -29,14 +11,6 @@ export default defineConfig({
     runOnCompile: false,
   },
   solidity: {
-    // Hardhat does not build npm dependencies on its own; these are the V4
-    // contracts the V2 tests deploy for real (a mock PoolManager would hide
-    // exactly the hook-permission and delta-accounting bugs we care about).
-    npmFilesToBuild: [
-      "@uniswap/v4-core/src/PoolManager.sol",
-      "@uniswap/v4-core/src/test/PoolSwapTest.sol",
-      "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol",
-    ],
     profiles: {
       default: {
         compilers: [
@@ -61,18 +35,7 @@ export default defineConfig({
               optimizer: { enabled: true, runs: 200 },
             },
           },
-          // V2 (contracts/v2) and the Uniswap V4 core pin 0.8.26; it is a
-          // separate entry so V1's 0.8.24 output stays byte-identical.
-          {
-            version: "0.8.26",
-            settings: {
-              optimizer: { enabled: true, runs: 200 },
-              viaIR: true,
-              evmVersion: "cancun",
-            },
-          },
         ],
-        overrides: v1CaretPragmaOverrides,
       },
       production: {
         compilers: [
@@ -97,18 +60,7 @@ export default defineConfig({
               optimizer: { enabled: true, runs: 200 },
             },
           },
-          // V2 (contracts/v2) and the Uniswap V4 core pin 0.8.26; it is a
-          // separate entry so V1's 0.8.24 output stays byte-identical.
-          {
-            version: "0.8.26",
-            settings: {
-              optimizer: { enabled: true, runs: 200 },
-              viaIR: true,
-              evmVersion: "cancun",
-            },
-          },
         ],
-        overrides: v1CaretPragmaOverrides,
       },
     },
   },
