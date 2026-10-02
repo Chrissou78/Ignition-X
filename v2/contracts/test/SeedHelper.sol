@@ -44,6 +44,20 @@ contract SeedHelper is IUnlockCallback {
         }
     }
 
+    /// @notice Several calls as this contract in one transaction, the way the real factory registers,
+    ///         initialises and seeds a pool inside its launch transaction. A target of this contract
+    ///         itself (e.g. `modifyLiquidity`) keeps it as the PoolManager's unlock caller.
+    function batch(address[] calldata targets, bytes[] calldata data) external payable {
+        for (uint256 i = 0; i < targets.length; i++) {
+            (bool ok, bytes memory ret) = targets[i].call(data[i]);
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(ret, 0x20), mload(ret))
+                }
+            }
+        }
+    }
+
     /// @notice Liquidity that places exactly `amount` of the launched token (and nothing else) in
     ///         [tickLower, tickUpper] when the price sits at the token's edge of the range.
     function liquidityFor(int24 tickLower, int24 tickUpper, bool tokenIsCurrency0, uint256 amount)

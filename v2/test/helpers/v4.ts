@@ -58,6 +58,14 @@ export function poolId(ethers: any, key: PoolKey): string {
   );
 }
 
+/// Current sqrtPriceX96 of a pool, read straight from PoolManager storage the way StateLibrary does
+/// (pools mapping at slot 6, slot0 is the first word, price in its low 160 bits).
+export async function getSqrtPrice(ethers: any, pm: any, id: string): Promise<bigint> {
+  const slot = ethers.keccak256(ethers.concat([id, ethers.toBeHex(6, 32)]));
+  const word = await pm.getFunction("extsload(bytes32)")(slot);
+  return BigInt(word) & ((1n << 160n) - 1n);
+}
+
 /// The ERC-6909 id of a currency in the PoolManager.
 export function currencyId(currency: string): bigint {
   return BigInt(currency);

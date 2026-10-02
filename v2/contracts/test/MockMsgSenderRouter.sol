@@ -23,7 +23,19 @@ contract MockMsgSenderRouter is IUnlockCallback, IMsgSender {
         manager = manager_;
     }
 
+    /// @notice When set, `msgSender()` burns every unit of gas it is given, to model a hostile or broken
+    ///         router that the owner has allowlisted.
+    bool public burnGas;
+
+    function setBurnGas(bool burn) external {
+        burnGas = burn;
+    }
+
     function msgSender() external view returns (address) {
+        if (burnGas) {
+            uint256 i;
+            while (gasleft() > 0) i++;
+        }
         return _locker;
     }
 

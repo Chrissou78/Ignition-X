@@ -48,6 +48,11 @@ interface IHoodXHook {
     error AlreadyRegistered();
     error BadPoolKey();
     error InvalidConfig();
+    error BadLaunchTs();
+    error BadTokenSide();
+    error MissingDestination();
+    error InvalidWhitelistEntry();
+    error AlreadySeeded();
     error CreatorTaxTooHigh();
     error WhitelistTooLong();
     error LaunchBuyAlreadyArmed();

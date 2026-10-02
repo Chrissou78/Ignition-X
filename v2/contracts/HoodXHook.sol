@@ -48,11 +48,22 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     address public constant UNIVERSAL_ROUTER = 0x8876789976dEcBfCbBbe364623C63652db8C0904;
     address public constant UNIVERSAL_ROUTER_2_1_2 = 0x204FAca1764B154221e35c0d20aBb3c525710498;
 
+    /// @notice Gas forwarded to a router's `msgSender()`. A real router answers from storage in a few
+    ///         thousand gas; the cap stops a gas-burning one from starving the rest of the swap.
+    uint256 public constant ROUTER_CALL_GAS = 30_000;
+
     /// @notice Life cycle of a launch's single snipe-exempt factory buy.
     enum LaunchBuy {
         None,
         Armed,
         Consumed
+    }
+
+    /// @notice Per-pool mutable state, packed into one slot: the launch-buy life cycle and whether the
+    ///         launch seed has been placed.
+    struct PoolState {
+        LaunchBuy launchBuy;
+        bool seeded;
     }
 
     /// @notice The account allowed to wire the hook. It is a constructor argument rather than
@@ -63,7 +74,8 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     address public escrow;
 
     mapping(address router => bool) public routerAllowed;
-    mapping(PoolId id => LaunchBuy) public launchBuyState;
+
+    mapping(PoolId id => PoolState) private _state;
 
     mapping(PoolId id => PoolConfig) private _config;
     mapping(PoolId id => PoolKey) private _keys;
@@ -145,11 +157,30 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         if (whitelist.length > MAX_WHITELIST) revert WhitelistTooLong();
         // A launch starts with its own destinations; only `cto` may later set ctoDone.
         if (cfg.ctoDone) revert InvalidConfig();
+        // Native ETH is the zero address and always sorts first, so it can only ever be the pair.
+        if (cfg.tokenIsCurrency0 && key.currency0.isAddressZero()) revert BadTokenSide();
+        // Every destination the launch names must have somewhere to pay; Burn needs no address.
+        if ((cfg.baseDest == Dest.Stakers || cfg.taxDest == Dest.Stakers) && cfg.stakingPool == address(0)) {
+            revert MissingDestination();
+        }
+        if ((cfg.baseDest == Dest.Creator || cfg.taxDest == Dest.Creator) && cfg.creatorVault == address(0)) {
+            revert MissingDestination();
+        }
+        // The snipe window is measured from launchTs, so it must be the launch transaction's own time:
+        // a past value would skip the window and a future one would stretch it.
+        if (cfg.launchTs != block.timestamp) revert BadLaunchTs();
 
         _config[id] = cfg;
         _keys[id] = key;
         for (uint256 i = 0; i < whitelist.length; i++) {
-            _whitelist[id][whitelist[i]] = true;
+            address w = whitelist[i];
+            // Each of these is the swap sender (or the identity behind it) for many people at once, so
+            // whitelisting it would exempt everyone who trades through it.
+            if (
+                w == address(0) || w == msg.sender || w == escrow || w == address(this) || w == address(poolManager)
+                    || routerAllowed[w]
+            ) revert InvalidWhitelistEntry();
+            _whitelist[id][w] = true;
         }
         (Currency token, Currency pair) =
             cfg.tokenIsCurrency0 ? (key.currency0, key.currency1) : (key.currency1, key.currency0);
@@ -161,8 +192,9 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     ///      cannot be reused by a later factory swap.
     function armLaunchBuy(PoolId id) external onlyFactory {
         if (!_isRegistered(id)) revert NotRegistered();
-        if (launchBuyState[id] != LaunchBuy.None) revert LaunchBuyAlreadyArmed();
-        launchBuyState[id] = LaunchBuy.Armed;
+        PoolState storage st = _state[id];
+        if (st.launchBuy != LaunchBuy.None) revert LaunchBuyAlreadyArmed();
+        st.launchBuy = LaunchBuy.Armed;
         emit LaunchBuyArmed(id);
     }
 
@@ -176,6 +208,14 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
 
     function poolKey(PoolId id) external view returns (PoolKey memory) {
         return _keys[id];
+    }
+
+    function launchBuyState(PoolId id) external view returns (LaunchBuy) {
+        return _state[id].launchBuy;
+    }
+
+    function seeded(PoolId id) external view returns (bool) {
+        return _state[id].seeded;
     }
 
     function isWhitelisted(PoolId id, address wallet) external view returns (bool) {
@@ -243,16 +283,18 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         return IHooks.beforeInitialize.selector;
     }
 
-    /// @dev Only the factory's launch seed may add liquidity, so each pool holds the one position the
-    ///      factory placed.
-    function _beforeAddLiquidity(address sender, PoolKey calldata, ModifyLiquidityParams calldata, bytes calldata)
+    /// @dev Only the factory's launch seed may add liquidity, and only once per pool, so each pool
+    ///      holds exactly the one position the factory placed at launch.
+    function _beforeAddLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
         internal
-        view
         override
         returns (bytes4)
     {
         if (factory == address(0)) revert NotWired();
         if (sender != factory) revert NotFactory();
+        PoolState storage st = _state[key.toId()];
+        if (st.seeded) revert AlreadySeeded();
+        st.seeded = true;
         return IHooks.beforeAddLiquidity.selector;
     }
 
@@ -399,14 +441,18 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         if (rate == 0 || tokenOut <= 0) return 0;
 
         // Exemption 1: the factory's single armed buy, in the launch second itself.
-        if (sender == factory && block.timestamp == c.launchTs && launchBuyState[id] == LaunchBuy.Armed) {
-            launchBuyState[id] = LaunchBuy.Consumed;
-            return 0;
+        if (sender == factory && block.timestamp == c.launchTs) {
+            PoolState storage st = _state[id];
+            if (st.launchBuy == LaunchBuy.Armed) {
+                st.launchBuy = LaunchBuy.Consumed;
+                return 0;
+            }
         }
         // Exemption 2: a whitelisted wallet. Behind an allowlisted router the buyer is the router's
         // `msgSender()`; otherwise it is the swap sender itself. hookData and tx.origin are never read.
+        // A router that cannot name anyone resolves to address(0), which is never exempt.
         address buyer = routerAllowed[sender] ? _routerMsgSender(sender) : sender;
-        if (_whitelist[id][buyer]) return 0;
+        if (buyer != address(0) && _whitelist[id][buyer]) return 0;
 
         tax = HoodXFeeMath.feeOnGross(uint256(int256(tokenOut)), rate);
         if (tax == 0) return 0;
@@ -417,13 +463,15 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     }
 
     /// @dev `IMsgSender(router).msgSender()` as a raw staticcall that can never revert: a router that
-    ///      reverts, returns too little or returns a non-address word gets no exemption (address 0),
-    ///      instead of bubbling a revert into the swap. Only the first 32 bytes are ever copied.
+    ///      reverts, runs out of its capped gas, returns too little or returns a non-address word gets
+    ///      no exemption (address 0), instead of bubbling a revert into the swap. Only the first 32
+    ///      bytes are ever copied.
     function _routerMsgSender(address router) private view returns (address who) {
         bytes4 selector = IMsgSender.msgSender.selector;
+        uint256 callGas = ROUTER_CALL_GAS;
         assembly ("memory-safe") {
             mstore(0x00, selector)
-            let ok := staticcall(gas(), router, 0x00, 0x04, 0x00, 0x20)
+            let ok := staticcall(callGas, router, 0x00, 0x04, 0x00, 0x20)
             if and(ok, gt(returndatasize(), 0x1f)) {
                 let word := mload(0x00)
                 if iszero(shr(160, word)) { who := word }
