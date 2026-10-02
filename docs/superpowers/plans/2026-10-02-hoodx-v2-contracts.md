@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **V1 is untouched:** no edits to `contracts/*.sol` outside `contracts/v2/`, no change to V1's compiler output. V2 lives in `contracts/v2/`, tests in `test/v2/`, scripts in `scripts/v2/`.
+- **V1 is untouched, down to its build output:** V2 is a **separate Hardhat project in `v2/`** (its own `package.json`, `hardhat.config.js`, `remappings.txt`, `contracts/`, `test/`, `scripts/`). The repo-root Hardhat project, its config, its dependencies and V1's artifacts (including metadata hashes) do not change. `LaunchToken.sol` is copied verbatim into `v2/contracts/LaunchToken.sol` (and compiled there with 0.8.24) rather than imported across projects. Run V2 commands from `v2/`.
 - V2 files: `pragma solidity 0.8.26;`, compiled with `{ version: "0.8.26", settings: { optimizer: { enabled: true, runs: 200 }, viaIR: true, evmVersion: "cancun" } }`.
 - Constants, immutable in code (no setter may exist): `BASE_FEE_BPS = 100`, `PLATFORM_SHARE_BPS = 50`, `DEST_SHARE_BPS = 50`, `MAX_CREATOR_TAX_BPS = 300`, `MAX_WHITELIST = 10`, snipe schedule by whole seconds since launch `[9900, 6600, 3300]` then 0 (t ≥ 3), `MAX_CREATION_FEE = 0.05 ether`, `TOTAL_SUPPLY = 1_000_000_000 ether`, pool LP fee `0`, hook flags `0x2ACC`.
 - Default creation fee **0.005 ether**, owner-settable ≤ `MAX_CREATION_FEE`.
@@ -33,19 +33,19 @@
 
 ## File Map
 
-- Toolchain (Task 1): `package.json`, `hardhat.config.js`, `remappings.txt` (new), `test/v2/poolManager.smoke.test.ts` (new)
-- Fee math (Task 2): `contracts/v2/libraries/HoodXFeeMath.sol`, `contracts/v2/test/FeeMathHarness.sol`, `test/v2/feeMath.test.ts`
-- Hook (Task 3): `contracts/v2/HoodXHook.sol`, `contracts/v2/interfaces/IHoodXHook.sol`, `contracts/v2/test/TestCreate2Deployer.sol`, `test/v2/helpers/v4.ts`, `test/v2/hook.test.ts`
-- Escrow + payout targets (Task 4): `contracts/v2/FeeEscrowV2.sol`, `contracts/v2/StakingPoolV2.sol`, `contracts/v2/CreatorVaultV2.sol`, `test/v2/escrow.test.ts`
-- Factory (Task 5): `contracts/v2/LaunchFactoryV2.sol`, `contracts/v2/TokenDeployerV2.sol`, `contracts/v2/PairRegistryV2.sol` (or inside the factory if size allows), `test/v2/factory.test.ts`
-- Fork tests (Task 6): `test/v2/fork/rhMainnet.fork.test.ts`, `hardhat.config.js` (fork network)
-- Deploy + rehearsal (Task 7): `scripts/v2/mineHook.ts`, `scripts/v2/deploy.ts`, `scripts/v2/pairs.ts`, `docs/v2-deploy.md`
+- Toolchain (Task 1): `package.json`, `hardhat.config.js`, `remappings.txt` (new), `v2/test/poolManager.smoke.test.ts` (new)
+- Fee math (Task 2): `v2/contracts/libraries/HoodXFeeMath.sol`, `v2/contracts/test/FeeMathHarness.sol`, `v2/test/feeMath.test.ts`
+- Hook (Task 3): `v2/contracts/HoodXHook.sol`, `v2/contracts/interfaces/IHoodXHook.sol`, `v2/contracts/test/TestCreate2Deployer.sol`, `v2/test/helpers/v4.ts`, `v2/test/hook.test.ts`
+- Escrow + payout targets (Task 4): `v2/contracts/FeeEscrowV2.sol`, `v2/contracts/StakingPoolV2.sol`, `v2/contracts/CreatorVaultV2.sol`, `v2/test/escrow.test.ts`
+- Factory (Task 5): `v2/contracts/LaunchFactoryV2.sol`, `v2/contracts/TokenDeployerV2.sol`, `v2/contracts/PairRegistryV2.sol` (or inside the factory if size allows), `v2/test/factory.test.ts`
+- Fork tests (Task 6): `v2/test/fork/rhMainnet.fork.test.ts`, `hardhat.config.js` (fork network)
+- Deploy + rehearsal (Task 7): `v2/scripts/mineHook.ts`, `v2/scripts/deploy.ts`, `v2/scripts/pairs.ts`, `v2/README-deploy.md`
 
 ---
 
 ### Task 1: Toolchain — V4 packages, 0.8.26, remapping, a real PoolManager in tests
 
-**Files:** `package.json`, `hardhat.config.js`, `remappings.txt`, `test/v2/poolManager.smoke.test.ts`
+**Files:** `package.json`, `hardhat.config.js`, `remappings.txt`, `v2/test/poolManager.smoke.test.ts`
 
 **Interfaces:** Produces a build where V2 files compile on 0.8.26 and `PoolManager`, `PoolSwapTest`, `PoolModifyLiquidityTest` artifacts are available to tests.
 
@@ -69,15 +69,15 @@
   forge-std/=node_modules/@uniswap/v4-periphery/lib/v4-core/lib/forge-std/src/
   ```
   (Brief §1.3 — without it, `IPoolManager to IPoolManager` conversion errors.)
-- [ ] **Step 4:** Write `test/v2/poolManager.smoke.test.ts` (follow the repo's existing TS test style — read `test/StakingPool.test.ts` for imports/network connect): deploy `PoolManager` with the deployer as owner, assert its runtime code size > 0, deploy `PoolSwapTest(pm)` and `PoolModifyLiquidityTest(pm)`, initialize a hookless pool of two freshly deployed mock ERC-20s (use an existing mock in `contracts/mocks/` or OpenZeppelin `ERC20Mock`) at tick 0 with fee 0 and tick spacing 60, add liquidity through `PoolModifyLiquidityTest`, swap through `PoolSwapTest`, assert the balances moved.
-- [ ] **Step 5:** Run `npx hardhat compile` then `npx hardhat test test/v2/poolManager.smoke.test.ts`, and the existing V1 suite `npx hardhat test` to confirm nothing regressed. Record the V1 test count before/after (identical).
+- [ ] **Step 4:** Write `v2/test/poolManager.smoke.test.ts` (follow the repo's existing TS test style — read `test/StakingPool.test.ts` for imports/network connect): deploy `PoolManager` with the deployer as owner, assert its runtime code size > 0, deploy `PoolSwapTest(pm)` and `PoolModifyLiquidityTest(pm)`, initialize a hookless pool of two freshly deployed mock ERC-20s (use an existing mock in `contracts/mocks/` or OpenZeppelin `ERC20Mock`) at tick 0 with fee 0 and tick spacing 60, add liquidity through `PoolModifyLiquidityTest`, swap through `PoolSwapTest`, assert the balances moved.
+- [ ] **Step 5:** Run `npx hardhat compile` then `npx hardhat test v2/test/poolManager.smoke.test.ts`, and the existing V1 suite `npx hardhat test` to confirm nothing regressed. Record the V1 test count before/after (identical).
 - [ ] **Step 6:** Commit: `V2 toolchain: Uniswap V4 packages, solc 0.8.26 for V2, a real PoolManager in tests`.
 
 ---
 
 ### Task 2: `HoodXFeeMath` — the fee, split and snipe arithmetic (pure, exhaustively tested)
 
-**Files:** `contracts/v2/libraries/HoodXFeeMath.sol`, `contracts/v2/test/FeeMathHarness.sol`, `test/v2/feeMath.test.ts`
+**Files:** `v2/contracts/libraries/HoodXFeeMath.sol`, `v2/contracts/test/FeeMathHarness.sol`, `v2/test/feeMath.test.ts`
 
 **Interfaces — Produces:**
 ```solidity
@@ -102,7 +102,7 @@ library HoodXFeeMath {
 ```
 Use OpenZeppelin `Math.mulDiv` (and `Math.Rounding.Ceil` / explicit ceil) — no overflow for 1e27-scale amounts.
 
-- [ ] **Step 1: tests first** in `test/v2/feeMath.test.ts` through `FeeMathHarness` (exposes each function as `external pure`). Cases (exact values):
+- [ ] **Step 1: tests first** in `v2/test/feeMath.test.ts` through `FeeMathHarness` (exposes each function as `external pure`). Cases (exact values):
   - `totalBps(0) == 100`, `totalBps(300) == 400`.
   - `feeOnGross(1e18, 100) == 1e16`; `feeOnGross(99, 100) == 0`; `feeOnGross(0, 100) == 0`.
   - `feeOnNet(3969407258688369, 100) == 40095022815035` (brief §3.4 exact-out buy row); `feeOnNet(1e17, 100) == 1010101010101011` (sell exact-out row); `feeOnNet(0, 100) == 0`.
@@ -117,7 +117,7 @@ Use OpenZeppelin `Math.mulDiv` (and `Math.Rounding.Ceil` / explicit ceil) — no
 
 ### Task 3: `HoodXHook` — pool gating, fees on all four swap shapes, snipe tax, exemptions, ledgers
 
-**Files:** `contracts/v2/HoodXHook.sol`, `contracts/v2/interfaces/IHoodXHook.sol`, `contracts/v2/test/TestCreate2Deployer.sol`, `test/v2/helpers/v4.ts`, `test/v2/hook.test.ts`
+**Files:** `v2/contracts/HoodXHook.sol`, `v2/contracts/interfaces/IHoodXHook.sol`, `v2/contracts/test/TestCreate2Deployer.sol`, `v2/test/helpers/v4.ts`, `v2/test/hook.test.ts`
 
 **Read first:** brief §3 (all), §4, §5 "Making removal impossible", §6 launch-buy context; the `LaunchHook` source on Sourcify.
 
@@ -152,8 +152,8 @@ interface IHoodXHook {
 ```
 The ERC-6909 claims are minted to the **escrow** address (`poolManager.mint(escrow, currency.toId(), amount)`); the hook keeps the ledgers above so the escrow knows what belongs to whom.
 
-- [ ] **Step 1: test helpers** `test/v2/helpers/v4.ts`: deploy PoolManager + PoolSwapTest; deploy `TestCreate2Deployer` (≈20 lines: `deploy(bytes32 salt, bytes initCode) returns address`); `mineHookSalt(deployer, initCode, 0x2ACC)` in JS (brief §4 recipe: `(addr & 0x3fff) == 0x2acc`); a test "factory" stand-in is NOT needed — tests call the hook's factory-only functions from a test EOA set as `factory` via `initialize`. Provide helpers to build a PoolKey (sorting currencies; native ETH = `0x0`), to swap exact-in/exact-out through PoolSwapTest with `MIN_PRICE_LIMIT/MAX_PRICE_LIMIT`, and to seed the single-sided position for tests via a small test-only `SeedHelper` contract that calls `unlock → modifyLiquidity` **as the registered factory** (the hook's `beforeAddLiquidity` allows only the factory address).
-- [ ] **Step 2: tests first** in `test/v2/hook.test.ts`, with a real PoolManager, an 18-decimal mock pair token and a 1e27 mock launched token, V1's ETH-calibrated range (brief §3.4: token as currency1 → `[46000, 206800]`, init at 206800; token as currency0 → `[-206800, -46000]`, init at -206800), base fee 100 bps, creator tax 0 unless stated:
+- [ ] **Step 1: test helpers** `v2/test/helpers/v4.ts`: deploy PoolManager + PoolSwapTest; deploy `TestCreate2Deployer` (≈20 lines: `deploy(bytes32 salt, bytes initCode) returns address`); `mineHookSalt(deployer, initCode, 0x2ACC)` in JS (brief §4 recipe: `(addr & 0x3fff) == 0x2acc`); a test "factory" stand-in is NOT needed — tests call the hook's factory-only functions from a test EOA set as `factory` via `initialize`. Provide helpers to build a PoolKey (sorting currencies; native ETH = `0x0`), to swap exact-in/exact-out through PoolSwapTest with `MIN_PRICE_LIMIT/MAX_PRICE_LIMIT`, and to seed the single-sided position for tests via a small test-only `SeedHelper` contract that calls `unlock → modifyLiquidity` **as the registered factory** (the hook's `beforeAddLiquidity` allows only the factory address).
+- [ ] **Step 2: tests first** in `v2/test/hook.test.ts`, with a real PoolManager, an 18-decimal mock pair token and a 1e27 mock launched token, V1's ETH-calibrated range (brief §3.4: token as currency1 → `[46000, 206800]`, init at 206800; token as currency0 → `[-206800, -46000]`, init at -206800), base fee 100 bps, creator tax 0 unless stated:
   - **Gating:** `initialize` callable once, by the deployer; callbacks revert `NotWired` before wiring. A pool with this hook initialised by anyone but the factory reverts. `addLiquidity` by anyone but the factory reverts; **`removeLiquidity` always reverts**, including by the factory. `registerPool` only by factory, only once per pool, rejects `creatorTaxBps > 300` and `whitelist.length > 10`.
   - **Fees on the four shapes** — reproduce brief §3.4 exactly (wei): buy exact-in 1 PAIR → escrow claim +0.01e18 PAIR, caller got 486,492,118.80…e18 TKN (assert to the wei using the value the test computes from a hookless control pool swapping 0.99 PAIR, so the assertion doesn't depend on transcription); buy exact-out 1,000,000 TKN → fee 40095022815035; sell exact-in 1,000,000 TKN → fee 1% of pool output; sell exact-out 0.1 PAIR → fee 1010101010101011. Ledgers: assert `platformOwed(pair)` += half the fee, `owed(id, BaseDest)` += half, `owed(id, Tax)` += 0. Repeat buy exact-in with creatorTaxBps 300: total 4%, split 0.5/0.5/3.
   - **Full fill or revert:** exact-out sell larger than the pool can pay reverts `PartialFillUnsupported`; exact-in buy that would overrun the range reverts `PartialFillUnsupported`.
@@ -172,7 +172,7 @@ The ERC-6909 claims are minted to the **escrow** address (`poolManager.mint(escr
 
 ### Task 4: `FeeEscrowV2`, `StakingPoolV2`, `CreatorVaultV2` — permissionless payouts, buy-back-and-burn, CTO flush
 
-**Files:** `contracts/v2/FeeEscrowV2.sol`, `contracts/v2/StakingPoolV2.sol`, `contracts/v2/CreatorVaultV2.sol`, `test/v2/escrow.test.ts`
+**Files:** `v2/contracts/FeeEscrowV2.sol`, `v2/contracts/StakingPoolV2.sol`, `v2/contracts/CreatorVaultV2.sol`, `v2/test/escrow.test.ts`
 
 **Interfaces — Produces:**
 ```solidity
@@ -205,7 +205,7 @@ contract CreatorVaultV2 {           // EIP-1167 clone
 - Creator dest: take to the vault, `notifyReward`.
 - Burn dest: inside the same unlock, swap the pair amount for the launched token in the launch's own pool (escrow is fee-exempt by the hook), with **per-call cap** `MAX_BUYBACK_BPS_OF_POOL`-style protection: cap the pair amount per call to `min(owed, maxBuybackPerCall)` where `maxBuybackPerCall` is a constant fraction of the pool's current pair-token balance (e.g. 1%) read via StateView-equivalent `poolManager` extsload helpers, and a `sqrtPriceLimitX96` bounding price impact to ≤ 2% for the call; unswapped remainder stays owed. Burn the received tokens (`LaunchToken` is ERC20Burnable; else send to `0x…dEaD`).
 - **CTO flush (modifies Task 3's `cto`):** `hook.cto(id)` must call `escrow.distribute(key)`-equivalent first so accrued amounts go to the old destinations, then flip. Implement as: `FeeEscrowV2.flushForCto(PoolKey)` callable only by the hook, invoked by `HoodXHook.cto` before setting the flags (adjust Task 3's `cto` accordingly — the hook stores the PoolKey per id at registration to make this possible).
-- [ ] **Step 1: tests first** `test/v2/escrow.test.ts` (reuse Task 3 helpers; build several swaps to accrue fees): `sweepPlatform(pair)` pays the fee wallet exactly the platform ledger and zeroes it (ERC-20 and native ETH pairs); `sweepPlatform(token)` pays the snipe tokens; `distribute` with Stakers pays the staking pool and stakers' `earned` grows pro rata (two stakers, 1:3 → 25/75 of the reward); with zero stake it carries over; Creator pays the vault and only the creator can claim; `setCreator` hand-over; Burn swaps within caps, burns, emits, leaves the remainder owed and respects the price limit; nobody can call `consume`/`flushForCto`/`notifyReward` except the right caller; reentrancy attempt via a malicious ETH recipient fails safely; `setFeeWallet` only owner; CTO flush then flip (fees accrued before CTO go to the creator vault, after go to stakers).
+- [ ] **Step 1: tests first** `v2/test/escrow.test.ts` (reuse Task 3 helpers; build several swaps to accrue fees): `sweepPlatform(pair)` pays the fee wallet exactly the platform ledger and zeroes it (ERC-20 and native ETH pairs); `sweepPlatform(token)` pays the snipe tokens; `distribute` with Stakers pays the staking pool and stakers' `earned` grows pro rata (two stakers, 1:3 → 25/75 of the reward); with zero stake it carries over; Creator pays the vault and only the creator can claim; `setCreator` hand-over; Burn swaps within caps, burns, emits, leaves the remainder owed and respects the price limit; nobody can call `consume`/`flushForCto`/`notifyReward` except the right caller; reentrancy attempt via a malicious ETH recipient fails safely; `setFeeWallet` only owner; CTO flush then flip (fees accrued before CTO go to the creator vault, after go to stakers).
 - [ ] **Step 2:** fail → **Step 3:** implement → **Step 4:** pass; sizes < 24,576; V1 tests pass.
 - [ ] **Step 5:** commit `V2: fee escrow with permissionless payouts, staking pools and creator vaults in the pair token, capped buy-back-and-burn, CTO flush`.
 
@@ -213,7 +213,7 @@ contract CreatorVaultV2 {           // EIP-1167 clone
 
 ### Task 5: `LaunchFactoryV2` (+ `TokenDeployerV2`, pair registry) — one-transaction launch
 
-**Files:** `contracts/v2/LaunchFactoryV2.sol`, `contracts/v2/TokenDeployerV2.sol`, `contracts/v2/PairRegistryV2.sol` (merge into the factory only if size allows), `test/v2/factory.test.ts`
+**Files:** `v2/contracts/LaunchFactoryV2.sol`, `v2/contracts/TokenDeployerV2.sol`, `v2/contracts/PairRegistryV2.sol` (merge into the factory only if size allows), `v2/test/factory.test.ts`
 
 **Read first:** brief §5 (seed mechanics, ticks per pair), §6 (sketch), §8 (size split); V1 `contracts/LaunchFactory.sol` (anti-spam, ticker rules, `LaunchToken` TokenInfo shape).
 
@@ -234,7 +234,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step {
 }
 ```
 Behaviour of `createToken` (brief §6): validate (pair enabled; tax ≤ 300; whitelist ≤ 10, no duplicates/zero; V1-style cooldown + ticker uniqueness); require `msg.value == creationFee + (pair is native ? firstBuyAmount : 0)` (exact — refund logic avoided); send the creation fee to `escrow.feeWallet()` (pull from the escrow's getter; if the transfer fails, revert); for ERC-20 pairs `transferFrom(creator, this, firstBuyAmount)` before the unlock; deploy the token via `TokenDeployerV2` (CREATE2, all supply to the factory); compute the PoolKey (fee 0, pair's tick spacing, hook); deploy the staking pool clone always and the creator vault clone only if either dest is Creator; `hook.registerPool(key, cfg, whitelist)` with `launchTs = block.timestamp`; `poolManager.initialize(key, sqrtPriceAt(initTick))`; if `firstBuyAmount > 0` → `hook.armLaunchBuy(id)`; `poolManager.unlock(...)` → callback: seed `modifyLiquidity(+L)` for the full supply over the pair's range (oriented by currency order), settle tokens, assert pair-side delta 0, then the creator's first buy (exact-in, price limit MIN/MAX), settle the pair, `take(token, creator, out)` with `out >= minTokensOut`; burn the unplaced token dust; emit `TokenLaunchedV2`.
-- [ ] **Step 1: tests first** `test/v2/factory.test.ts` with a real PoolManager + the real hook + escrow wired: launch against native ETH and against an 18-decimal and a 6-decimal mock pair (configure pair ranges per brief §5 table — for mocks use the 18-decimal ETH ticks and the USDG ticks); assert: the pool exists with the hook; the position holds all supply minus dust; liquidity can't be removed; the creation fee reached the fee wallet; msg.value mismatch reverts; disabled pair reverts; tax 301 / whitelist 11 revert; first buy delivers ≥ `minTokensOut` to the creator, pays base fee into the ledgers, and is NOT snipe-taxed; a third-party buy in the next block at t=launchTs+1 IS taxed 66%; whitelist recorded and honoured (via the mock router); cooldown and duplicate ticker revert; `setCreationFee` cap; sizes < 24,576; full launch gas reported.
+- [ ] **Step 1: tests first** `v2/test/factory.test.ts` with a real PoolManager + the real hook + escrow wired: launch against native ETH and against an 18-decimal and a 6-decimal mock pair (configure pair ranges per brief §5 table — for mocks use the 18-decimal ETH ticks and the USDG ticks); assert: the pool exists with the hook; the position holds all supply minus dust; liquidity can't be removed; the creation fee reached the fee wallet; msg.value mismatch reverts; disabled pair reverts; tax 301 / whitelist 11 revert; first buy delivers ≥ `minTokensOut` to the creator, pays base fee into the ledgers, and is NOT snipe-taxed; a third-party buy in the next block at t=launchTs+1 IS taxed 66%; whitelist recorded and honoured (via the mock router); cooldown and duplicate ticker revert; `setCreationFee` cap; sizes < 24,576; full launch gas reported.
 - [ ] **Step 2:** fail → **Step 3:** implement (split into TokenDeployerV2 + factory, and the registry if needed, to fit size) → **Step 4:** pass; V1 tests still pass.
 - [ ] **Step 5:** commit `V2: one-transaction launch into a locked V4 position, pair registry, creator first buy, creation fee`.
 
@@ -242,24 +242,24 @@ Behaviour of `createToken` (brief §6): validate (pair enabled; tax ≤ 300; whi
 
 ### Task 6: Fork tests on Robinhood mainnet (real PoolManager, Universal Routers, USDG)
 
-**Files:** `test/v2/fork/rhMainnet.fork.test.ts`, `hardhat.config.js`
+**Files:** `v2/test/fork/rhMainnet.fork.test.ts`, `hardhat.config.js`
 
 - [ ] **Step 1:** add the fork network and chain descriptor (brief §7.3): `chainDescriptors[4663]` gains `chainType: "generic"` and `hardforkHistory: { cancun: { blockNumber: 0 } }` (keep its existing `blockExplorers`); a network `rhfork` (`type: "edr-simulated"`, `chainType: "generic"`, `hardfork: "cancun"`, `chainId: 4663`, `forking: { url: "https://rpc.mainnet.chain.robinhood.com", blockNumber: <pin a recent block> }`). The fork test is skipped unless `HARDHAT_NETWORK`/the network is `rhfork` (so `npx hardhat test` stays offline).
 - [ ] **Step 2:** the test deploys the V2 stack on the fork (hook mined via the real Arachnid deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C`), registers native ETH and USDG (`0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, 6 decimals, ticks from brief §5), and:
   - launches an ETH-paired token with a first buy; buys and sells **through the real Universal Router `0x8876789976dEcBfCbBbe364623C63652db8C0904`** (`execute` with `V4_SWAP` actions per brief §7.3), asserting fees land in the ledgers and the V4Quoter `0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94` quote matches the executed output;
   - a whitelisted EOA buying through the real UR inside the snipe window is exempt; a non-whitelisted EOA is taxed;
   - launches a USDG-paired token (fund a test account with USDG by impersonating a holder found via Transfer logs), trades it, `distribute` and `sweepPlatform` pay out in USDG.
-- [ ] **Step 3:** run with `npx hardhat test test/v2/fork/rhMainnet.fork.test.ts --network rhfork`; pass. No mainnet transaction is ever sent (it's a local fork).
+- [ ] **Step 3:** run with `npx hardhat test v2/test/fork/rhMainnet.fork.test.ts --network rhfork`; pass. No mainnet transaction is ever sent (it's a local fork).
 - [ ] **Step 4:** commit `V2: fork tests against Robinhood mainnet — real PoolManager, Universal Router, Quoter, USDG`.
 
 ---
 
 ### Task 7: Deployment scripts and a full fork rehearsal (no mainnet transaction)
 
-**Files:** `scripts/v2/mineHook.ts`, `scripts/v2/deploy.ts`, `scripts/v2/pairs.ts`, `docs/v2-deploy.md`
+**Files:** `v2/scripts/mineHook.ts`, `v2/scripts/deploy.ts`, `v2/scripts/pairs.ts`, `v2/README-deploy.md`
 
-- [ ] **Step 1:** `scripts/v2/pairs.ts` exports the initial allowlist with ranges (ETH native; USDG; cbBTC `0xcec1…0be4` — read the full address from chain/explorer and its decimals on-chain; any tokenized stocks the owner confirms later are added by `setPair`), computed per brief §5 (document the assumed prices).
-- [ ] **Step 2:** `scripts/v2/deploy.ts`: deploys `HoodXHook` at a mined address through Arachnid (mining in `mineHook.ts`), `FeeEscrowV2`, `StakingPoolV2`/`CreatorVaultV2` implementations, `TokenDeployerV2`, `LaunchFactoryV2`; wires `hook.initialize(factory, escrow)` immediately after deploying the hook; sets the router allowlist; registers the pairs; sets the fee wallet `0x72388d2b7ABaC743107a3251C6652B9d49C215C4`; then starts `transferOwnership(SAFE)` on every Ownable2Step contract, where `SAFE` comes from an env var `V2_OWNER_SAFE` and the script refuses to run without it. It prints every address and writes them to `scripts/v2/deployed.<network>.json`. It refuses `--network robinhood` unless `CONFIRM_MAINNET=yes` is set.
-- [ ] **Step 3:** rehearse on the fork: `npx hardhat run scripts/v2/deploy.ts --network rhfork` with a test Safe address, then a scripted launch + trades against the rehearsal deployment; assert sizes, gas, and that ownership is pending to the Safe.
-- [ ] **Step 4:** `docs/v2-deploy.md`: prerequisites (Safe address, deployer funded, audit status), the exact commands, what to verify after each step (hook flags, wiring, pairs, ownership acceptance from the Safe), and rollback notes (nothing to roll back: V1 is untouched; a faulty V2 deployment is simply not linked in the frontend).
+- [ ] **Step 1:** `v2/scripts/pairs.ts` exports the initial allowlist with ranges (ETH native; USDG; cbBTC `0xcec1…0be4` — read the full address from chain/explorer and its decimals on-chain; any tokenized stocks the owner confirms later are added by `setPair`), computed per brief §5 (document the assumed prices).
+- [ ] **Step 2:** `v2/scripts/deploy.ts`: deploys `HoodXHook` at a mined address through Arachnid (mining in `mineHook.ts`), `FeeEscrowV2`, `StakingPoolV2`/`CreatorVaultV2` implementations, `TokenDeployerV2`, `LaunchFactoryV2`; wires `hook.initialize(factory, escrow)` immediately after deploying the hook; sets the router allowlist; registers the pairs; sets the fee wallet `0x72388d2b7ABaC743107a3251C6652B9d49C215C4`; then starts `transferOwnership(SAFE)` on every Ownable2Step contract, where `SAFE` comes from an env var `V2_OWNER_SAFE` and the script refuses to run without it. It prints every address and writes them to `v2/scripts/deployed.<network>.json`. It refuses `--network robinhood` unless `CONFIRM_MAINNET=yes` is set.
+- [ ] **Step 3:** rehearse on the fork: `npx hardhat run v2/scripts/deploy.ts --network rhfork` with a test Safe address, then a scripted launch + trades against the rehearsal deployment; assert sizes, gas, and that ownership is pending to the Safe.
+- [ ] **Step 4:** `v2/README-deploy.md`: prerequisites (Safe address, deployer funded, audit status), the exact commands, what to verify after each step (hook flags, wiring, pairs, ownership acceptance from the Safe), and rollback notes (nothing to roll back: V1 is untouched; a faulty V2 deployment is simply not linked in the frontend).
 - [ ] **Step 5:** commit `V2: deployment scripts, fork rehearsal, deploy runbook`.
