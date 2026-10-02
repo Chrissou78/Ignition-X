@@ -76,16 +76,36 @@ export function useLiveRewardTarget(
     mode,
     pool,
     vault,
+    vaultLoading,
     loading: poolLoading || vaultLoading || (hasPosition && (lockerLoading || positionLoading)),
   };
 }
 
-/** The decision both callers share. `ctoAt` is an extra override where the
- *  caller has it: a taken-over project is staking whatever a failed read says.
- *  When nothing can be established the old vault-only behaviour applies. */
-export function showCreatorPanel(opts: { vault: unknown; mode: LiveRewardMode; ctoAt?: string | null }): boolean {
-  if (!opts.vault) return false;
-  if (opts.mode === "creator") return true;
-  if (opts.mode === "staking") return false;
-  return !opts.ctoAt;
+/** The decision both callers share: "pending" while the answer is still being
+ *  read, otherwise which panel to render.
+ *
+ *  "pending" matters because an unsettled read looks exactly like "unknown",
+ *  and the fallback for unknown is the creator panel — so rendering before the
+ *  reads settle would flash the creator panel (and its claim button) on a
+ *  project that has since been switched to stakers. `pending` lets a caller
+ *  fold in loads of its own (the stake page's launch lookup).
+ *
+ *  Only once the reads HAVE settled and still prove nothing (a failed read, or
+ *  a position that is not this token's) does the fallback apply: `ctoAt` says
+ *  staking, and with no `ctoAt` the old vault-only behaviour. */
+export function chooseRewardPanel(opts: {
+  vault: unknown;
+  mode: LiveRewardMode;
+  loading: boolean;
+  vaultLoading: boolean;
+  ctoAt?: string | null;
+  pending?: boolean;
+}): "pending" | "creator" | "staking" {
+  if (opts.vaultLoading || opts.pending) return "pending";
+  // No vault at all: nothing else to wait for, it is a staking launch.
+  if (!opts.vault) return "staking";
+  if (opts.loading) return "pending";
+  if (opts.mode === "creator") return "creator";
+  if (opts.mode === "staking") return "staking";
+  return opts.ctoAt ? "staking" : "creator";
 }

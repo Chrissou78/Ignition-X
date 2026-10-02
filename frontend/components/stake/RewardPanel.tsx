@@ -17,7 +17,8 @@ import { CreatorFeePanel, useCreatorFeeVault } from "./CreatorFeePanel";
 import { LegacyVaultNote } from "./LegacyVaultNote";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
-import { showCreatorPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { chooseRewardPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
 
 export function RewardPanel({
   chain,
@@ -44,7 +45,7 @@ export function RewardPanel({
   const vault = useCreatorFeeVault(chain, tokenAddress);
 
   const needsLookup = positionId === undefined || positionId === null;
-  const { data: launchRow } = useQuery({
+  const { data: launchRow, isLoading: lookupLoading } = useQuery({
     queryKey: ["launchPositionCto", launchId],
     enabled: needsLookup,
     staleTime: 60_000,
@@ -60,9 +61,22 @@ export function RewardPanel({
   // creator": the position's live target decides (see useLiveRewardTarget).
   const live = useLiveRewardTarget(chain, tokenAddress, effectivePosition);
 
-  if (showCreatorPanel({ vault, mode: live.mode, ctoAt: effectiveCtoAt })) {
+  // The lookup's own load is part of the gate: until it returns there is no
+  // position (and no cto_at) to decide with, which would read as "unknown".
+  const choice = chooseRewardPanel({
+    vault,
+    mode: live.mode,
+    loading: live.loading,
+    vaultLoading: live.vaultLoading,
+    ctoAt: effectiveCtoAt,
+    pending: needsLookup && lookupLoading,
+  });
+
+  if (choice === "pending") return <Skeleton className="mt-3 h-24 w-full rounded-panel" />;
+
+  if (choice === "creator" && vault) {
     return (
-      <CreatorFeePanel chain={chain} vault={vault!} symbol={symbol} decimals={decimals} ctoAt={effectiveCtoAt} onChange={onChange} />
+      <CreatorFeePanel chain={chain} vault={vault} symbol={symbol} decimals={decimals} ctoAt={effectiveCtoAt} onChange={onChange} />
     );
   }
 

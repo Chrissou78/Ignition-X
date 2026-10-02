@@ -28,7 +28,7 @@ import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
 import { CreatorFeePanel, useCreatorFeeVault } from "@/components/stake/CreatorFeePanel";
 import { LegacyVaultNote } from "@/components/stake/LegacyVaultNote";
-import { showCreatorPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
+import { chooseRewardPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
 import { EditMetadataPanel } from "@/components/token/EditMetadataPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -96,7 +96,13 @@ export default function TokenDetailPage() {
   // A vault existing does not mean it is being paid: a switch or a takeover
   // leaves both mappings in place. The position's live target decides.
   const liveTarget = useLiveRewardTarget(chainConfig, tokenAddress, token?.position_id);
-  const creatorPanelShown = showCreatorPanel({ vault: creatorVault, mode: liveTarget.mode, ctoAt: token?.cto_at });
+  const rewardPanel = chooseRewardPanel({
+    vault: creatorVault,
+    mode: liveTarget.mode,
+    loading: liveTarget.loading,
+    vaultLoading: liveTarget.vaultLoading,
+    ctoAt: token?.cto_at,
+  });
   const moontok = useMoontok(chainConfig, tokenAddress);
 
   const { data: prices } = useTokenPrices([
@@ -353,7 +359,11 @@ export default function TokenDetailPage() {
                     the generic one still framed around a staking pool that does
                     not exist here. The burn history it also carried is still on
                     the Burns tab above. */}
-                {creatorPanelShown && creatorVault ? (
+                {rewardPanel === "pending" ? (
+                  // Neutral placeholder while the live fee target is read, so a
+                  // switched project never flashes the creator panel first.
+                  <Skeleton className="mt-3 h-40 w-full rounded-panel" />
+                ) : rewardPanel === "creator" && creatorVault ? (
                   <CreatorFeePanel
                     chain={chainConfig}
                     vault={creatorVault}

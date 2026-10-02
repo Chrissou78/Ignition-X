@@ -417,7 +417,10 @@ export function CtoPanel({
         <StepRow n={1} title="Deploy the staking pool" done={step1Done}>
           {!step1Done && (
             <button
-              disabled={busy || !chainReady || !poolAddress || step1Latched}
+              // deployRewardTargetFor has no guard against an existing pool, so
+              // a click while the pool read failed or has not answered would
+              // deploy a second one and orphan the first with its stakers.
+              disabled={busy || !chainReady || !poolAddress || step1Latched || poolReadFailed || stakingPoolRaw === undefined}
               onClick={() =>
                 sendTx(1, () =>
                   writeContractAsync({

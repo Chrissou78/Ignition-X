@@ -9,6 +9,7 @@
 // creator claiming the banked previewClaim amount, to the creator's wallet.
 "use client";
 
+import { useEffect } from "react";
 import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { creatorFeeVaultAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -42,10 +43,12 @@ export function LegacyVaultNote({
 
   const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContract();
   const { isLoading: confirming, isSuccess } = useWaitForTransactionReceipt({ hash, query: { enabled: !!hash } });
-  if (isSuccess) {
+  useEffect(() => {
+    if (!isSuccess) return;
     refetch();
     reset();
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSuccess]);
 
   return (
     <div className="mt-3 border border-line rounded-lg px-3 py-2 space-y-1.5">
