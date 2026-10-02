@@ -96,10 +96,13 @@ export default function DocsPage() {
 
             <Section id="launch" title="Launching a token">
               <p>
-                Head to <strong className="text-cream">Launch Pad</strong> and fill in a name, ticker, description, and
-                optional logo/banner/socials. Launching costs gas plus a small platform launch fee — there&rsquo;s no
-                presale round and no tokens set aside for the team; the deployer can optionally make a first buy in
-                the same transaction as the launch itself, at the very start of the curve.
+                Head to <strong className="text-cream">Launch Pad</strong> and fill in the three steps — identity (logo,
+                name, ticker, description), look &amp; socials (banner, website, X, Telegram, Discord and any other
+                links), and launch (an optional first buy, and where the trading fees go). The card beside the form
+                shows your token as it will appear, with the full cost, before you sign anything. Launching costs gas
+                plus a small platform launch fee — there&rsquo;s no presale round and no tokens set aside for the team;
+                the deployer can optionally make a first buy in the same transaction as the launch itself, at the very
+                start of the curve. Every token is paired with ETH.
               </p>
               <p>
                 Every launch mints the full supply (1,000,000,000 tokens) directly into a single-sided Uniswap V3
@@ -183,8 +186,11 @@ export default function DocsPage() {
                 itself and WETH, funded purely by real swap activity on that specific token.
               </p>
               <p>
-                Launches that chose creator fees have no staking pool at all, and their Stake page says so.
-                Check before buying a token expecting to stake it.
+                Launches that chose creator fees have no staking pool, and their Stake page says so — unless the
+                community took the project over (see CTOs below), in which case it gets a staking pool and its fees go
+                to stakers. The tag under each project&rsquo;s logo on the main page tells you which:{" "}
+                <strong className="text-cream">Stakers</strong> or <strong className="text-cream">Creator</strong>. Check it
+                before buying a token expecting to stake it.
               </p>
               <p>
                 Rewards accrue continuously; unstaking returns your staked balance, and any converted bonus rewards
@@ -234,13 +240,28 @@ export default function DocsPage() {
                 token.
               </p>
               <p>
-                <strong className="text-cream">Community takeover (CTO):</strong> a flagged project isn&rsquo;t necessarily
-                dead — a new community-led team can pick it up. Since the original logo/description/socials were set
-                by the original deployer at launch (and, for the logo/description/socials, can otherwise only be
-                changed by that same deployer&rsquo;s wallet), the platform team can step in and update a rugged
-                project&rsquo;s logo, banner, and social links on its behalf, so a legitimate CTO effort has a real way to
-                re-establish its presence even though the original wallet is gone. Reach out to the team directly to
-                request one.
+                <strong className="text-cream">Community takeover (CTO):</strong> a rugged or abandoned project isn&rsquo;t
+                necessarily dead — a community can pick it up. When the platform team activates a CTO:
+              </p>
+              <ul className="list-disc list-inside space-y-1 text-muted">
+                <li>
+                  the project&rsquo;s trading fees go to <strong className="text-cream">stakers</strong> for good — if it was a
+                  creator-fee launch, it gets a staking pool and the creator stops receiving new fees;
+                </li>
+                <li>
+                  the community&rsquo;s description and links replace the original team&rsquo;s, and the original deployer can no
+                  longer edit the project&rsquo;s info (the platform team can still update it, including the logo and
+                  banner, on the community&rsquo;s behalf);
+                </li>
+                <li>
+                  a gold <strong className="text-cream">CTO</strong> tag appears on the project&rsquo;s card and token page, with
+                  the date and the reason for the takeover.
+                </li>
+              </ul>
+              <p>
+                A CTO is one-way: it can&rsquo;t be reversed. Fees already collected into the creator&rsquo;s vault before the
+                takeover remain claimable by the original creator; everything after goes to stakers. Reach out to the
+                team directly to request one.
               </p>
             </Section>
 
@@ -269,7 +290,10 @@ export default function DocsPage() {
               </ul>
               <p className="text-muted">
                 The burn and the platform share are identical under both. The only thing that changes is who
-                receives the middle slice.
+                receives the middle slice. Each project&rsquo;s card on the main page and its token page carry a{" "}
+                <strong className="text-cream">Stakers</strong> or <strong className="text-cream">Creator</strong> tag, read
+                from the chain, so you can see which one applies. The only way a launch&rsquo;s choice changes after
+                launch is a community takeover, which always moves it to stakers.
               </p>
               <p>
                 Burns include both fees the FeeLocker itself routes to the zero address automatically, and any
