@@ -17,7 +17,7 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {IHoodXHook, PoolConfig, Dest, Bucket} from "./interfaces/IHoodXHook.sol";
-import {IHoodXEscrow, IRewardReceiver, IStakingPoolV2} from "./interfaces/IHoodXEscrow.sol";
+import {IHoodXEscrow, IRewardReceiver} from "./interfaces/IHoodXEscrow.sol";
 
 interface IBurnable {
     function burn(uint256 amount) external;
@@ -37,32 +37,39 @@ interface IBurnable {
 ///      and do not record a destination. Each `distribute` (and `cto`, through `flushForCto`) first
 ///      books them into this contract's per-destination ledger `pending(id, dest)` using the
 ///      destinations in force at that moment, then pays from `pending`. Whatever cannot be paid yet
-///      stays in `pending`:
-///      - Stakers, while the staking pool has no stake at all: the reward carries over to whoever
-///        stakes next, rather than being lost in an empty pool or sent elsewhere.
-///      - Burn, beyond the per-call cap, inside the snipe window, or already bought back this second.
-///      So for every launch: escrow claims in the pair token = platform ledger + hook ledgers +
-///      pending, summed over launches.
+///      stays in `pending`: Burn beyond the per-call cap, inside the snipe window or already bought back
+///      this second, and any destination whose payout failed (see below). So escrow claims in the pair
+///      token = platform ledger + hook ledgers + pending, summed over launches.
+///
+///      A Stakers payout always goes to the staking pool; if nothing is staked there, the pool forwards
+///      it to the platform fee wallet, as V1's StakingPool does.
+///
+///      Each destination is paid in its own `unlock`, wrapped in try/catch: a recipient that cannot be
+///      paid (an issuer-frozen vault, say) only defers its own destination, which stays in `pending`
+///      and emits `PayoutDeferred`; the other destination and the buy-back still go through. The same
+///      applies when `distribute` is called from inside another PoolManager unlock (a router or hook
+///      callback): unlocks cannot nest, so every payout is deferred and nothing moves. `sweepPlatform`
+///      has a single recipient and simply reverts in that case.
 contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyGuardTransient {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
-    /// @notice A buy-back spends at most 1% of the pool's pair-token reserve per call.
-    uint256 public constant MAX_BUYBACK_BPS = 100;
-    /// @notice A buy-back moves the launched token's price by at most 2% per call.
-    uint256 public constant MAX_PRICE_IMPACT_BPS = 200;
+    /// @notice A buy-back spends at most 0.25% of the pool's pair-token reserve per call.
+    uint256 public constant MAX_BUYBACK_BPS = 25;
+    /// @notice A buy-back moves the launched token's price by at most 0.5% per call.
+    uint256 public constant MAX_PRICE_IMPACT_BPS = 50;
     /// @notice No buy-back while the snipe tax is live (the first three seconds after launch): the
     ///         escrow's swaps pay no hook fees and no snipe tax, so a buy-back in the window would be
     ///         the one untaxed buy.
     uint256 public constant SNIPE_WINDOW = 3;
 
-    /// @dev sqrt(1 + MAX_PRICE_IMPACT_BPS / 1e4) = sqrt(1.02) = 1.009950493836207..., scaled by 1e12 and
-    ///      rounded down, so the limit it gives is always within 2%. Price is sqrtPrice squared.
-    uint256 private constant SQRT_IMPACT_E12 = 1_009_950_493_836;
+    /// @dev sqrt(1 + MAX_PRICE_IMPACT_BPS / 1e4) = sqrt(1.005) = 1.002496882788171..., scaled by 1e12 and
+    ///      rounded down, so the limit it gives is always within 0.5%. Price is sqrtPrice squared.
+    uint256 private constant SQRT_IMPACT_E12 = 1_002_496_882_788;
     uint256 private constant E12 = 1e12;
 
     uint8 private constant ACTION_SWEEP = 0;
-    uint8 private constant ACTION_DISTRIBUTE = 1;
+    uint8 private constant ACTION_PAY = 1;
 
     IPoolManager public immutable poolManager;
     IHoodXHook public immutable hook;
@@ -85,14 +92,15 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
     event BoughtBackAndBurned(PoolId indexed id, uint256 pairIn, uint256 tokensBurned);
     event PlatformSwept(Currency indexed c, uint256 amount);
     event FlushedForCto(PoolId indexed id, uint256 baseDest, uint256 tax);
+    event PayoutDeferred(PoolId indexed id, Dest dest);
 
+    /// @dev One destination's payout, carried through `unlock`. For Burn, `amount` is the pair to spend.
     struct Payout {
         PoolId id;
         PoolKey key;
         PoolConfig cfg;
-        uint256 toStakers;
-        uint256 toCreator;
-        uint256 burnIn;
+        Dest dest;
+        uint256 amount;
     }
 
     constructor(IPoolManager pm, IHoodXHook hook_, address owner_, address feeWallet_) Ownable(owner_) {
@@ -140,7 +148,8 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
 
     /// @notice Book a launch's accrued fees to its destinations and pay out what can be paid now.
     /// @dev Only pools registered with the hook, and always with the hook's stored key, so a buy-back
-    ///      (which pays no hook fees) can only ever run in a HoodX launch pool.
+    ///      (which pays no hook fees) can only ever run in a HoodX launch pool. Booking moves no tokens;
+    ///      each payout then runs in its own unlock (see the contract notes).
     function distribute(PoolKey calldata key) external nonReentrant {
         PoolId id = key.toId();
         PoolKey memory k = hook.poolKey(id);
@@ -148,15 +157,9 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         PoolConfig memory cfg = hook.config(id);
         _book(id, cfg);
 
-        uint256 toStakers = pending[id][Dest.Stakers];
-        if (toStakers > 0 && IStakingPoolV2(cfg.stakingPool).totalStaked() == 0) toStakers = 0;
-        uint256 toCreator = pending[id][Dest.Creator];
-        uint256 burnIn = _buybackAmount(id, cfg);
-        if (toStakers == 0 && toCreator == 0 && burnIn == 0) return;
-
-        poolManager.unlock(
-            abi.encode(ACTION_DISTRIBUTE, abi.encode(Payout(id, k, cfg, toStakers, toCreator, burnIn)))
-        );
+        _tryPay(Payout(id, k, cfg, Dest.Stakers, pending[id][Dest.Stakers]));
+        _tryPay(Payout(id, k, cfg, Dest.Creator, pending[id][Dest.Creator]));
+        _tryPay(Payout(id, k, cfg, Dest.Burn, _buybackAmount(id, cfg)));
     }
 
     /// @notice Hook only, from `cto` before it flips the destinations: book everything accrued so far
@@ -169,7 +172,7 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         emit FlushedForCto(id, base, tax);
     }
 
-    /// @notice The most a single buy-back may spend now: 1% of the pool's pair-token reserve at the
+    /// @notice The most a single buy-back may spend now: 0.25% of the pool's pair-token reserve at the
     ///         current price. V4 keeps no per-pool balances, so the reserve is the virtual one of the
     ///         in-range liquidity (L / sqrtP for currency0, L * sqrtP for currency1), which is also what
     ///         sets the price impact. Zero for a pool with no in-range liquidity or no price yet.
@@ -192,17 +195,13 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         } else {
             Payout memory p = abi.decode(data, (Payout));
             Currency pair = p.cfg.tokenIsCurrency0 ? p.key.currency1 : p.key.currency0;
-            if (p.toStakers > 0) {
-                pending[p.id][Dest.Stakers] -= p.toStakers;
-                _pay(pair, p.cfg.stakingPool, p.toStakers);
-                emit Distributed(p.id, Dest.Stakers, p.toStakers);
+            if (p.dest == Dest.Burn) {
+                _buyback(p, pair);
+            } else {
+                pending[p.id][p.dest] -= p.amount;
+                _pay(pair, p.dest == Dest.Stakers ? p.cfg.stakingPool : p.cfg.creatorVault, p.amount);
+                emit Distributed(p.id, p.dest, p.amount);
             }
-            if (p.toCreator > 0) {
-                pending[p.id][Dest.Creator] -= p.toCreator;
-                _pay(pair, p.cfg.creatorVault, p.toCreator);
-                emit Distributed(p.id, Dest.Creator, p.toCreator);
-            }
-            if (p.burnIn > 0) _buyback(p, pair);
         }
         return "";
     }
@@ -217,6 +216,16 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         if (base > 0) pending[id][cfg.baseDest] += base;
         tax = hook.consume(id, Bucket.Tax);
         if (tax > 0) pending[id][cfg.taxDest] += tax;
+    }
+
+    /// @dev One destination in its own unlock. If anything in it reverts, the whole unlock (ledger
+    ///      update included) is rolled back, so the amount simply stays in `pending` for a later call.
+    function _tryPay(Payout memory p) private {
+        if (p.amount == 0) return;
+        try poolManager.unlock(abi.encode(ACTION_PAY, abi.encode(p))) {}
+        catch {
+            emit PayoutDeferred(p.id, p.dest);
+        }
     }
 
     /// @dev Redeem `amount` of the escrow's claims and hand it to a reward receiver. Native ETH comes
@@ -251,7 +260,7 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         return reserve * MAX_BUYBACK_BPS / 10_000;
     }
 
-    /// @dev Exact-in buy of the launched token with up to `p.burnIn` of the pair, stopped at a price 2%
+    /// @dev Exact-in buy of the launched token with up to `p.amount` of the pair, stopped at a price 0.5%
     ///      away from the current one. Only what the pool actually took is paid (by burning that much of
     ///      the escrow's claims) and removed from the ledger; the tokens bought are burned. The swap's
     ///      sender is this contract, so the hook charges it nothing.
@@ -264,7 +273,7 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
 
         BalanceDelta d = poolManager.swap(
             p.key,
-            SwapParams({zeroForOne: zeroForOne, amountSpecified: -int256(p.burnIn), sqrtPriceLimitX96: limit}),
+            SwapParams({zeroForOne: zeroForOne, amountSpecified: -int256(p.amount), sqrtPriceLimitX96: limit}),
             ""
         );
         (int128 pairDelta, int128 tokenDelta) = zeroForOne ? (d.amount0(), d.amount1()) : (d.amount1(), d.amount0());
@@ -284,9 +293,9 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         emit BoughtBackAndBurned(p.id, paid, got);
     }
 
-    /// @dev sqrtPrice for a 2% move of the token's price in the buy direction, clamped inside the
+    /// @dev sqrtPrice for a 0.5% move of the token's price in the buy direction, clamped inside the
     ///      PoolManager's valid range. Buying with currency0 lowers sqrtPrice, with currency1 raises it;
-    ///      both roundings keep the move at or under 2%.
+    ///      both roundings keep the move at or under 0.5%.
     function _priceLimit(uint160 sqrtP, bool zeroForOne) private pure returns (uint160) {
         if (zeroForOne) {
             uint256 down = FullMath.mulDivRoundingUp(sqrtP, E12, SQRT_IMPACT_E12);

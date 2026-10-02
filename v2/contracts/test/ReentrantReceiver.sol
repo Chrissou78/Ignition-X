@@ -31,7 +31,16 @@ contract ReentrantReceiver {
         }
     }
 
+    /// @notice When set, every ETH payment to this contract reverts (a contract staker that cannot
+    ///         receive ETH).
+    bool public rejectEth;
+
+    function setRejectEth(bool reject) external {
+        rejectEth = reject;
+    }
+
     receive() external payable {
+        if (rejectEth) revert("no ETH");
         received += msg.value;
         if (target == address(0) || attempts > 0) return;
         attempts++;

@@ -7,18 +7,20 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 import {RewardReceiverBase} from "./RewardReceiverBase.sol";
-import {IStakingPoolV2} from "./interfaces/IHoodXEscrow.sol";
+import {IHoodXEscrow, IStakingPoolV2} from "./interfaces/IHoodXEscrow.sol";
 
 /// @title StakingPoolV2
 /// @notice One per launch (an EIP-1167 clone). Holders stake the launched token and earn the launch's
 ///         Stakers share of fees in the pair token, pro rata to their stake at the moment each reward
 ///         arrives. Rewards are only ever pulled by the staker.
-/// @dev Rewards arrive in lumps from FeeEscrowV2 (there is no streaming period), so each one is spread
-///      over the stake in place when it lands: a reward-per-share accumulator scaled by 1e36, with the
-///      division remainder carried into the next reward so nothing is lost to rounding in aggregate.
-///      The escrow never notifies a reward while nothing is staked; it keeps it owed instead (see
-///      FeeEscrowV2), so the zero-stake case never reaches this contract.
-contract StakingPoolV2 is RewardReceiverBase, IStakingPoolV2 {
+/// @dev Rewards arrive in lumps from FeeEscrowV2 and are credited instantly, as in V1's StakingPool:
+///      there is no streaming period. That means someone who stakes just before a `distribute` shares
+///      in everything accrued since the previous one; this is V1's accepted behaviour, kept on purpose.
+///      Each reward is spread over the stake in place when it lands with a reward-per-share accumulator
+///      scaled by 1e36; the division remainder is carried into the next reward, so the pool as a whole
+///      loses nothing to rounding. Each account's `earned` is floored, so per-account dust (at most one
+///      unit per account per checkpoint) stays in the pool.
+contract StakingPoolV2 is IStakingPoolV2, RewardReceiverBase {
     using SafeERC20 for IERC20;
 
     uint256 private constant PRECISION = 1e36;
@@ -34,16 +36,19 @@ contract StakingPoolV2 is RewardReceiverBase, IStakingPoolV2 {
     mapping(address account => uint256) private _paidPerShare;
     mapping(address account => uint256) private _stored;
 
-    error NoStakers();
     error ZeroAmount();
     error InsufficientStake();
 
     event Staked(address indexed account, uint256 amount);
     event Unstaked(address indexed account, uint256 amount);
+    event RewardSentToPlatform(address indexed feeWallet, uint256 amount);
 
-    function initialize(address stakingToken_, Currency rewardCurrency_, address escrow_) external {
+    constructor(address factory_, address escrow_) RewardReceiverBase(factory_, escrow_) {}
+
+    /// @notice Factory only, once per clone, in the launch transaction.
+    function initialize(address stakingToken_, Currency rewardCurrency_) external {
         if (stakingToken_ == address(0)) revert ZeroAddress();
-        _initializeReceiver(rewardCurrency_, escrow_);
+        _initializeReceiver(rewardCurrency_);
         stakingToken = IERC20(stakingToken_);
     }
 
@@ -69,18 +74,30 @@ contract StakingPoolV2 is RewardReceiverBase, IStakingPoolV2 {
 
     /// @notice Pay out everything the caller has earned so far. Unstaking does not forfeit rewards.
     function claim() external nonReentrant {
-        _checkpoint(msg.sender);
-        uint256 amount = _stored[msg.sender];
-        if (amount == 0) return;
-        _stored[msg.sender] = 0;
-        _send(msg.sender, amount);
+        _claim(msg.sender);
+    }
+
+    /// @notice Same, paid to `to`: lets a contract staker that cannot receive the reward currency
+    ///         (for example one that rejects ETH) send it somewhere that can.
+    function claim(address to) external nonReentrant {
+        if (to == address(0)) revert ZeroAddress();
+        _claim(to);
     }
 
     /// @notice Escrow only. Spreads `amount` over the current stake.
-    function notifyReward(uint256 amount) external payable {
+    function notifyReward(uint256 amount) external payable nonReentrant {
         _checkNotify(amount);
         uint256 staked = totalStaked;
-        if (staked == 0) revert NoStakers();
+        if (staked == 0) {
+            // Nobody is staked to receive these rewards — forward the whole amount straight to the
+            // platform fee wallet instead of stockpiling it in the contract for whoever happens to
+            // stake first (that would let the first staker claim the entire backlog as a windfall).
+            // Mirrors V1's StakingPool.notifyReward.
+            address wallet = IHoodXEscrow(escrow).feeWallet();
+            _transferReward(wallet, amount);
+            emit RewardSentToPlatform(wallet, amount);
+            return;
+        }
         uint256 scaled = amount * PRECISION + _remainder;
         uint256 inc = scaled / staked;
         _remainder = scaled - inc * staked;
@@ -90,6 +107,15 @@ contract StakingPoolV2 is RewardReceiverBase, IStakingPoolV2 {
 
     function earned(address account) public view returns (uint256) {
         return _stored[account] + Math.mulDiv(balanceOf[account], rewardPerShare - _paidPerShare[account], PRECISION);
+    }
+
+    function _claim(address to) private {
+        _checkpoint(msg.sender);
+        uint256 amount = _stored[msg.sender];
+        if (amount == 0) return;
+        _stored[msg.sender] = 0;
+        _transferReward(to, amount);
+        emit Claimed(msg.sender, to, amount);
     }
 
     function _checkpoint(address account) private {
