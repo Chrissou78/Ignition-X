@@ -159,10 +159,10 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         if (cfg.ctoDone) revert InvalidConfig();
         // Native ETH is the zero address and always sorts first, so it can only ever be the pair.
         if (cfg.tokenIsCurrency0 && key.currency0.isAddressZero()) revert BadTokenSide();
-        // Every destination the launch names must have somewhere to pay; Burn needs no address.
-        if ((cfg.baseDest == Dest.Stakers || cfg.taxDest == Dest.Stakers) && cfg.stakingPool == address(0)) {
-            revert MissingDestination();
-        }
+        // Every launch has a staking pool, whatever its destinations: `cto` can redirect both of them
+        // to stakers at any time, so there must always be stakers to redirect to. A Creator destination
+        // also needs the creator's vault; Burn needs no address.
+        if (cfg.stakingPool == address(0)) revert MissingDestination();
         if ((cfg.baseDest == Dest.Creator || cfg.taxDest == Dest.Creator) && cfg.creatorVault == address(0)) {
             revert MissingDestination();
         }
@@ -178,7 +178,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
             // whitelisting it would exempt everyone who trades through it.
             if (
                 w == address(0) || w == msg.sender || w == escrow || w == address(this) || w == address(poolManager)
-                    || routerAllowed[w]
+                    || routerAllowed[w] || !_isWallet(w)
             ) revert InvalidWhitelistEntry();
             _whitelist[id][w] = true;
         }
@@ -404,6 +404,20 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     // ---------------------------------------------------------------------------------------------
     // Internals
     // ---------------------------------------------------------------------------------------------
+
+    /// @dev Whitelist entries must be ordinary wallets. For a sender that is not an allowlisted router
+    ///      the hook treats the sender itself as the buyer, so a whitelisted contract (an aggregator, or
+    ///      any router not on the allowlist) would exempt everyone who trades through it and switch the
+    ///      snipe tax off for the whole launch. An address with no code is a wallet; so is an EIP-7702
+    ///      delegated EOA, whose code is exactly the 23-byte designator 0xef0100 ++ delegate address,
+    ///      because it is still one person's account. Anything else with code is refused.
+    function _isWallet(address a) private view returns (bool) {
+        uint256 size = a.code.length;
+        if (size == 0) return true;
+        if (size != 23) return false;
+        bytes memory c = a.code;
+        return c[0] == 0xef && c[1] == 0x01 && c[2] == 0x00;
+    }
 
     function _isRegistered(PoolId id) private view returns (bool) {
         return address(_keys[id].hooks) != address(0);

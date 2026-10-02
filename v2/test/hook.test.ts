@@ -492,14 +492,19 @@ describe("HoodXHook", () => {
       await expect(register(ctx, l.key, cfgFor(ctx, true, ts))).to.be.revertedWithCustomError(ctx.hook, "BadTokenSide");
     });
 
-    it("registerPool: every named destination needs an address (Burn needs none)", async () => {
+    it("registerPool: every launch has a staking pool; a Creator destination needs a vault (Burn needs none)", async () => {
       const ctx = await loadFixture(deployFixture);
       const l = await launch(ctx, { register: false });
       const base = (ts: number) => cfgFor(ctx, l.tokenIsCurrency0, ts);
       const Z = ethers.ZeroAddress;
       const bad = [
+        // No staking pool is refused for every combination of destinations, since cto() can always
+        // redirect both to stakers.
         (ts: number) => ({ ...base(ts), baseDest: Dest.Stakers, taxDest: Dest.Burn, stakingPool: Z }),
         (ts: number) => ({ ...base(ts), baseDest: Dest.Burn, taxDest: Dest.Stakers, stakingPool: Z }),
+        (ts: number) => ({ ...base(ts), baseDest: Dest.Creator, taxDest: Dest.Creator, stakingPool: Z }),
+        (ts: number) => ({ ...base(ts), baseDest: Dest.Burn, taxDest: Dest.Burn, stakingPool: Z, creatorVault: Z }),
+        // A Creator destination without a vault.
         (ts: number) => ({ ...base(ts), baseDest: Dest.Creator, taxDest: Dest.Burn, creatorVault: Z }),
         (ts: number) => ({ ...base(ts), baseDest: Dest.Burn, taxDest: Dest.Creator, creatorVault: Z }),
       ];
@@ -508,8 +513,44 @@ describe("HoodXHook", () => {
         await expect(register(ctx, l.key, mk(ts))).to.be.revertedWithCustomError(ctx.hook, "MissingDestination");
       }
       const ts = await nextTs();
-      await register(ctx, l.key, { ...base(ts), baseDest: Dest.Burn, taxDest: Dest.Burn, stakingPool: Z, creatorVault: Z });
-      expect((await ctx.hook.config(l.id)).baseDest).to.equal(BigInt(Dest.Burn));
+      await register(ctx, l.key, { ...base(ts), baseDest: Dest.Burn, taxDest: Dest.Burn, creatorVault: Z });
+      const cfg = await ctx.hook.config(l.id);
+      expect(cfg.baseDest).to.equal(BigInt(Dest.Burn));
+      expect(cfg.stakingPool).to.equal(ctx.carol.address);
+    });
+
+    it("registerPool: whitelist entries must be wallets (no code, or an EIP-7702 delegation)", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { register: false });
+      const delegate = await ctx.routerBad.getAddress();
+      const designator = (target: string) => ethers.concat(["0xef0100", target]);
+      // Contracts are refused: a router that is not allowlisted, a token, and any other code that is
+      // not a 7702 designator, even at the designator's length. (Malformed 0xef01-prefixed code cannot
+      // be tested: EIP-3541 forbids deploying it, and EDR refuses to hold it.)
+      const notWallets: string[] = [await ctx.routerBad.getAddress(), ctx.pairAddress];
+      for (const [i, code] of [
+        ethers.concat(["0x600100", delegate]), // 23 bytes, not the designator prefix
+        "0x00", // one stray byte
+      ].entries()) {
+        const addr = ethers.toBeHex(0xbad000 + i, 20);
+        await networkHelpers.setCode(addr, code);
+        notWallets.push(addr);
+      }
+      for (const w of notWallets) {
+        const ts = await nextTs();
+        await expect(register(ctx, l.key, cfgFor(ctx, l.tokenIsCurrency0, ts), [ctx.alice.address, w])).to.be.revertedWithCustomError(
+          ctx.hook,
+          "InvalidWhitelistEntry",
+        );
+      }
+      // A plain EOA and a 7702-delegated EOA (code = 0xef0100 ++ delegate) are accepted.
+      const delegated = ethers.Wallet.createRandom().address;
+      await networkHelpers.setCode(delegated, designator(delegate));
+      expect((await ethers.provider.getCode(delegated)).length).to.equal(2 + 23 * 2);
+      const ts = await nextTs();
+      await register(ctx, l.key, cfgFor(ctx, l.tokenIsCurrency0, ts), [ctx.alice.address, delegated]);
+      expect(await ctx.hook.isWhitelisted(l.id, ctx.alice.address)).to.equal(true);
+      expect(await ctx.hook.isWhitelisted(l.id, delegated)).to.equal(true);
     });
 
     it("registerPool: the whitelist cannot hold a blanket exemption", async () => {
