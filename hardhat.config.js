@@ -11,6 +11,14 @@ export default defineConfig({
     runOnCompile: false,
   },
   solidity: {
+    // Hardhat does not build npm dependencies on its own; these are the V4
+    // contracts the V2 tests deploy for real (a mock PoolManager would hide
+    // exactly the hook-permission and delta-accounting bugs we care about).
+    npmFilesToBuild: [
+      "@uniswap/v4-core/src/PoolManager.sol",
+      "@uniswap/v4-core/src/test/PoolSwapTest.sol",
+      "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol",
+    ],
     profiles: {
       default: {
         compilers: [
@@ -33,6 +41,16 @@ export default defineConfig({
             version: "0.7.6",
             settings: {
               optimizer: { enabled: true, runs: 200 },
+            },
+          },
+          // V2 (contracts/v2) and the Uniswap V4 core pin 0.8.26; it is a
+          // separate entry so V1's 0.8.24 output stays byte-identical.
+          {
+            version: "0.8.26",
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+              viaIR: true,
+              evmVersion: "cancun",
             },
           },
         ],
@@ -58,6 +76,16 @@ export default defineConfig({
             version: "0.7.6",
             settings: {
               optimizer: { enabled: true, runs: 200 },
+            },
+          },
+          // V2 (contracts/v2) and the Uniswap V4 core pin 0.8.26; it is a
+          // separate entry so V1's 0.8.24 output stays byte-identical.
+          {
+            version: "0.8.26",
+            settings: {
+              optimizer: { enabled: true, runs: 200 },
+              viaIR: true,
+              evmVersion: "cancun",
             },
           },
         ],

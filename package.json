@@ -13,6 +13,8 @@
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^3.0.7",
     "@solidstate/hardhat-contract-sizer": "^3.0.3",
     "@uniswap/deploy-v3": "github:Uniswap/deploy-v3",
+    "@uniswap/v4-core": "1.0.2",
+    "@uniswap/v4-periphery": "1.0.3",
     "dotenv": "^17.4.2",
     "hardhat": "^3.9.1"
   },

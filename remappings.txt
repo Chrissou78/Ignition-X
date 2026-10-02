@@ -1,0 +1,2 @@
+@uniswap/v4-core/=node_modules/@uniswap/v4-periphery/lib/v4-core/
+forge-std/=node_modules/@uniswap/v4-periphery/lib/v4-core/lib/forge-std/src/
