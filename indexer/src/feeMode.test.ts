@@ -4,7 +4,9 @@ import {
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
   InternalRpcError,
+  InvalidInputRpcError,
   RawContractError,
+  RpcRequestError,
 } from "viem";
 import { feeModeFor, firstNonZero, isMissingFunctionError } from "./feeMode.js";
 
@@ -60,6 +62,21 @@ check("isMissingFunctionError: a revert that carries data is NOT missing", !isMi
 check("isMissingFunctionError: a plain network error is NOT missing", !isMissingFunctionError(new Error("fetch failed")));
 check("isMissingFunctionError: a viem error with no revert cause is NOT missing", !isMissingFunctionError(new BaseError("HTTP request failed")));
 check("isMissingFunctionError: non-errors are NOT missing", !isMissingFunctionError(null) && !isMissingFunctionError("x"));
+
+// Alchemy-style: a missing getter comes back as RPC code -32000 "execution
+// reverted". viem leaves it as the raw RPC error unless it carries data.
+const rpc32000 = (data?: unknown) =>
+  new InvalidInputRpcError(
+    new RpcRequestError({ body: {}, url: "http://localhost", error: { code: -32000, message: "execution reverted", ...(data !== undefined ? { data } : {}) } })
+  );
+const wrapped = (cause: BaseError) => new ContractFunctionExecutionError(cause, { abi, functionName: "creatorFeeVaultOf" });
+check("isMissingFunctionError: -32000 'execution reverted' with no data is missing", isMissingFunctionError(wrapped(rpc32000())));
+check("isMissingFunctionError: -32000 'execution reverted' with data '0x' is missing", isMissingFunctionError(wrapped(rpc32000("0x"))));
+check("isMissingFunctionError: -32000 'execution reverted' with revert data is NOT missing", !isMissingFunctionError(wrapped(rpc32000("0x08c379a0"))));
+check(
+  "isMissingFunctionError: -32000 with some other message is NOT missing",
+  !isMissingFunctionError(wrapped(new InvalidInputRpcError(new RpcRequestError({ body: {}, url: "http://localhost", error: { code: -32000, message: "header not found" } }))))
+);
 
 console.log(failures === 0 ? "\nAll fee-mode checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

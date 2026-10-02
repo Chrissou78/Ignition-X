@@ -16,7 +16,8 @@ import { feeLockerAbi, launchFactoryAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { positionMatchesToken } from "@/lib/cto";
 
-export type LiveRewardMode = "staking" | "creator" | "unknown";
+import type { LiveRewardMode } from "@/lib/rewardPanel";
+export type { LiveRewardMode } from "@/lib/rewardPanel";
 
 const isSet = (a: string | undefined): a is `0x${string}` => Boolean(a) && a!.toLowerCase() !== zeroAddress;
 
@@ -81,31 +82,5 @@ export function useLiveRewardTarget(
   };
 }
 
-/** The decision both callers share: "pending" while the answer is still being
- *  read, otherwise which panel to render.
- *
- *  "pending" matters because an unsettled read looks exactly like "unknown",
- *  and the fallback for unknown is the creator panel — so rendering before the
- *  reads settle would flash the creator panel (and its claim button) on a
- *  project that has since been switched to stakers. `pending` lets a caller
- *  fold in loads of its own (the stake page's launch lookup).
- *
- *  Only once the reads HAVE settled and still prove nothing (a failed read, or
- *  a position that is not this token's) does the fallback apply: `ctoAt` says
- *  staking, and with no `ctoAt` the old vault-only behaviour. */
-export function chooseRewardPanel(opts: {
-  vault: unknown;
-  mode: LiveRewardMode;
-  loading: boolean;
-  vaultLoading: boolean;
-  ctoAt?: string | null;
-  pending?: boolean;
-}): "pending" | "creator" | "staking" {
-  if (opts.vaultLoading || opts.pending) return "pending";
-  // No vault at all: nothing else to wait for, it is a staking launch.
-  if (!opts.vault) return "staking";
-  if (opts.loading) return "pending";
-  if (opts.mode === "creator") return "creator";
-  if (opts.mode === "staking") return "staking";
-  return opts.ctoAt ? "staking" : "creator";
-}
+// The pure decision lives in lib/ so it can be tested without wagmi.
+export { chooseRewardPanel } from "@/lib/rewardPanel";

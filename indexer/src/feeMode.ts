@@ -34,23 +34,42 @@ export function firstNonZero(addresses: readonly string[]): string {
 }
 
 // True only when the contract itself answered that it has no such function, as
-// older deployments do: an empty return, or an "execution reverted" (RPC code
-// 3) carrying no revert data. Anything else is treated as transient. In
-// particular viem also maps any -32603 internal error that has a message to a
-// ContractFunctionRevertedError, and some RPCs answer a timeout that way, so
-// a revert error alone proves nothing. Swallowing a transient failure would
+// older deployments do: an empty return, or an "execution reverted" carrying
+// no revert data (RPC code 3, or code -32000 as some providers, Alchemy among
+// them, report it). Anything else is treated as transient. In particular viem
+// also maps any -32603 internal error that has a message to a
+// ContractFunctionRevertedError, and some RPCs answer a timeout that way, so a
+// revert error alone proves nothing. Swallowing a transient failure would
 // quietly shorten a lookup and turn a real answer into null.
+const hasRevertData = (data: unknown): boolean => {
+  if (typeof data === "string") return data !== "" && data !== "0x";
+  if (data && typeof data === "object") return hasRevertData((data as { data?: unknown }).data);
+  return false;
+};
+
 export function isMissingFunctionError(err: unknown): boolean {
   const walk = (err as { walk?: (fn: (e: unknown) => boolean) => unknown } | null)?.walk;
   if (typeof walk !== "function") return false;
   if (walk.call(err, (e: unknown) => e instanceof ContractFunctionZeroDataError)) return true;
 
   const reverted = walk.call(err, (e: unknown) => e instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | undefined;
-  if (!reverted) return false;
-  // A revert with data is a function that exists and chose to revert.
-  if (reverted.raw && reverted.raw !== "0x") return false;
-  const rpc = reverted.walk((e) => typeof (e as { code?: unknown }).code === "number") as { code?: number } | null;
-  return rpc?.code === 3;
+  if (reverted) {
+    // A revert with data is a function that exists and chose to revert.
+    if (reverted.raw && reverted.raw !== "0x") return false;
+    const rpc = reverted.walk((e) => typeof (e as { code?: unknown }).code === "number") as { code?: number } | null;
+    return rpc?.code === 3;
+  }
+
+  // viem only turns a -32000 into a revert error when it carries data, so a
+  // bare "execution reverted" -32000 arrives as the raw RPC error. Missing only
+  // if nothing in the chain carries revert data.
+  const isBareRevert = (e: unknown) => {
+    const x = e as { code?: unknown; details?: unknown; message?: unknown; shortMessage?: unknown };
+    if (x.code !== -32000) return false;
+    return [x.details, x.shortMessage, x.message].some((m) => typeof m === "string" && m.toLowerCase().includes("execution reverted"));
+  };
+  if (!walk.call(err, isBareRevert)) return false;
+  return !walk.call(err, (e: unknown) => hasRevertData((e as { data?: unknown }).data));
 }
 
 // Output order mirrors FeeLocker.sol's Position struct exactly; the tuple is

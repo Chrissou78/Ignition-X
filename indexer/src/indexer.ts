@@ -90,6 +90,12 @@ async function ensureChainRow(cfg: (typeof chains)[number]) {
   return inserted;
 }
 
+// Consecutive fee-mode resolve failures per chain, for the same fromBlock. In
+// memory only: a restart starts the count again, which at worst costs three
+// more attempts. See the retry cap in indexChain.
+const FEE_MODE_MAX_ATTEMPTS = 3;
+const feeModeFailures = new Map<string, { fromBlock: bigint; count: number }>();
+
 async function indexChain(cfg: (typeof chains)[number]) {
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
   const chainRow = await ensureChainRow(cfg);
@@ -210,16 +216,46 @@ async function indexChain(cfg: (typeof chains)[number]) {
         .eq("chain_id", chainRow.id)
         .eq("token_address", token);
       if (error) console.error(`[${cfg.slug}] fee mode update error for ${token}:`, error);
+      // A community takeover is one-way in the UI, so a chain that says
+      // "creator" for a taken-over launch means someone repointed it directly.
+      // The chain is the truth, so the mode is still written; just say so.
+      if (mode === "creator") {
+        const { data: ctoRow } = await supabase
+          .from("launches")
+          .select("cto_at")
+          .eq("chain_id", chainRow.id)
+          .eq("token_address", token)
+          .maybeSingle();
+        if (ctoRow?.cto_at) {
+          console.warn(
+            `[${cfg.slug}] WARNING fee mode: ${token} had a community takeover (cto_at ${ctoRow.cto_at}) but its fees now pay the creator vault — the chain was switched back after the CTO`
+          );
+        }
+      }
     } catch (err) {
       console.error(`[${cfg.slug}] fee mode resolve failed for position ${positionId}:`, err);
       feeModeFailure ??= err;
     }
   }
-  if (feeModeFailure) {
-    for (const launch of freshlyLaunched.splice(0)) {
-      verifyNewLaunch(cfg, launch).catch((err) => console.error(`[${cfg.slug}] verifyNewLaunch failed:`, err));
+  if (!feeModeFailure) {
+    feeModeFailures.delete(cfg.slug);
+  } else {
+    const prev = feeModeFailures.get(cfg.slug);
+    const count = prev && prev.fromBlock === fromBlock ? prev.count + 1 : 1;
+    feeModeFailures.set(cfg.slug, { fromBlock, count });
+    if (count < FEE_MODE_MAX_ATTEMPTS) {
+      for (const launch of freshlyLaunched.splice(0)) {
+        verifyNewLaunch(cfg, launch).catch((err) => console.error(`[${cfg.slug}] verifyNewLaunch failed:`, err));
+      }
+      throw feeModeFailure;
     }
-    throw feeModeFailure;
+    // A persistent failure on one range would otherwise halt this chain's
+    // indexing for good. Give up on the pills for this range and carry on;
+    // the backfill script heals them.
+    console.error(
+      `[${cfg.slug}] fee mode: giving up on blocks ${fromBlock}–${toBlock} after ${FEE_MODE_MAX_ATTEMPTS} attempts; run scripts/backfill-fee-mode.ts`
+    );
+    feeModeFailures.delete(cfg.slug);
   }
 
   const feeLockerLogs = await client.getLogs({

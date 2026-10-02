@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@across-protocol/contracts": "^5.0.24",
-    "@anthropic-ai/sdk": "^0.115.0",
     "@coral-xyz/anchor": "^0.32.1",
     "@lifi/sdk": "^4.3.0",
     "@lifi/sdk-provider-ethereum": "^4.0.8",

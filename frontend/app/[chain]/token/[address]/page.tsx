@@ -285,14 +285,28 @@ export default function TokenDetailPage() {
               dexUrl={dexUrl}
               moontok={moontok}
             />
-            {/* After a takeover the original owner must not see the edit panel:
-                the project's info is the community's now, and admins change it
-                from /admin. (/api/save-metadata refuses the deployer too.) */}
+            {/* After a takeover the original owner must not edit the project's
+                info: it is the community's now. The edit panel stays, though,
+                because its "Sign in as admin" path is the only place in the UI
+                that calls /api/save-metadata (/admin has no metadata editor).
+                With deployer undefined that is the only way in — and
+                /api/save-metadata refuses the deployer after a CTO anyway. */}
             {token.cto_at ? (
-              <p className="mb-6 -mt-4 text-xs text-muted">
-                Community takeover on {new Date(token.cto_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })} — this
-                project&rsquo;s info is managed by HoodXchange for its community.
-              </p>
+              <>
+                <p className="mb-3 -mt-4 text-xs text-muted">
+                  Community takeover on {new Date(token.cto_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })} — this
+                  project&rsquo;s info is managed by HoodXchange for its community.
+                </p>
+                <div className="mb-6">
+                  <EditMetadataPanel
+                    chain={chainConfig}
+                    tokenAddress={token.token_address as `0x${string}`}
+                    deployer={undefined}
+                    existing={token?.launch_metadata ?? null}
+                    onSaved={() => refetchToken()}
+                  />
+                </div>
+              </>
             ) : (
               onChainInfo && (
               <div className="mb-6 -mt-4">

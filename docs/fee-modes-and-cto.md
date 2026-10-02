@@ -23,11 +23,20 @@ The order matters: the frontend and indexer read new columns that the migration 
 
    The PM2 process is `hoodxchange`, never `hoodxchange-frontend`.
 
-3. Restart the indexer process. Find its PM2 name with `pm2 ls` — do not guess:
+3. Confirm which RPC the indexer uses (`RPC_URL_ROBINHOOD` in `indexer/.env`). Some
+   providers (Alchemy, for one) report a missing contract getter as a bare "execution
+   reverted" with RPC code -32000; the indexer treats that as "function missing", but it is
+   worth knowing which provider you are on if a fee-mode lookup ever fails.
+
+4. Restart the indexer process. Find its PM2 name with `pm2 ls` — do not guess:
 
    ```bash
    pm2 restart <indexer-process-name>
    ```
+
+   If a fee-mode lookup keeps failing on the same block range, the indexer retries three
+   times, then logs "fee mode: giving up on blocks X–Y" and moves on rather than stalling the
+   chain. Run the backfill (next section) to heal those launches.
 
 ## Backfill fee modes
 
@@ -39,8 +48,8 @@ cd indexer && npx tsx scripts/backfill-fee-mode.ts
 
 Review the output for "unresolved" or "mismatch" lines. These mean:
 
-- **Unresolved:** the launch's live fee target (as recorded in the admin console) matches
-  neither its pool nor its vault. The launch shows no fee pill.
+- **Unresolved:** the launch's on-chain fee target (what its locked position currently pays)
+  matches neither its pool nor its vault. The launch shows no fee pill.
 - **Mismatch:** the launch's fee-locker position belongs to another token in an older fee
   locker. The launch shows no fee pill.
 
@@ -49,6 +58,20 @@ Nothing is guessed. Launches with either state must be handled manually. Then ap
 ```bash
 cd indexer && npx tsx scripts/backfill-fee-mode.ts --apply
 ```
+
+## Before the first takeover
+
+A takeover replaces a project's public info, so confirm nobody but the server can write to
+`launch_metadata`: neither `anon` nor `authenticated` may have UPDATE or DELETE on it. These
+are read-only checks, run them in the Supabase SQL editor:
+
+```sql
+select grantee, privilege_type from information_schema.role_table_grants where table_name = 'launch_metadata';
+select * from pg_policies where tablename = 'launch_metadata';
+```
+
+If `anon` or `authenticated` shows UPDATE or DELETE (as a grant or a permissive policy), fix
+that before running a takeover.
 
 ## Running a community takeover
 

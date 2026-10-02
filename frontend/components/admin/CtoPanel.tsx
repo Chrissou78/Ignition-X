@@ -111,9 +111,18 @@ export function CtoPanel({
     let cancelled = false;
     setPrefillState("loading");
     (async () => {
+      // Scoped to this chain: the same address can exist on two chains, and an
+      // unscoped read would then match two rows and error out of maybeSingle.
+      const { data: chainRow, error: chainError } = await supabase.from("chains").select("id").eq("slug", chain.slug).maybeSingle();
+      if (cancelled) return;
+      if (chainError || !chainRow) {
+        setPrefillState("error");
+        return;
+      }
       const { data, error: readError } = await supabase
         .from("launch_metadata")
         .select("description, website_url, twitter_url, telegram_url, discord_url, extra_socials")
+        .eq("chain_id", chainRow.id)
         // ilike: the stored address is checksummed, the prop may not be.
         .ilike("token_address", tokenAddress)
         .maybeSingle();
@@ -135,7 +144,7 @@ export function CtoPanel({
     return () => {
       cancelled = true;
     };
-  }, [ctoAt, tokenAddress, prefillTry]);
+  }, [ctoAt, tokenAddress, chain.slug, prefillTry]);
 
   // ---- on-chain state ----
   const { data: stakingPoolRaw, refetch: refetchPool, isError: poolReadFailed } = useReadContract({
