@@ -28,12 +28,16 @@ export function RewardModePanel({
   poolAddress,
   positionId,
   creator,
+  ctoAt,
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
   poolAddress: `0x${string}` | undefined;
   positionId: number | string | undefined;
   creator: `0x${string}` | undefined;
+  /** Set once the community took the project over. A takeover is one-way, so
+   *  the switch back to creator fees is disabled below. */
+  ctoAt?: string | null;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
@@ -123,6 +127,10 @@ export function RewardModePanel({
   // Missing counterpart for the mode we'd switch TO.
   const needsDeploy = isCreatorMode ? !pool : !vaultAddr;
   const switchTarget = isCreatorMode ? pool : vaultAddr;
+  // After a community takeover the fees belong to stakers for good: switching
+  // to the creator vault would hand them back to the project's old owner. The
+  // staking-pool direction stays open (it is what a takeover itself does).
+  const blockedByCto = Boolean(ctoAt) && !isCreatorMode;
 
   return (
     <div className="border border-line rounded-lg p-3 space-y-2">
@@ -186,7 +194,7 @@ export function RewardModePanel({
         )}
 
         <button
-          disabled={busy || !switchTarget || positionId === undefined}
+          disabled={busy || !switchTarget || positionId === undefined || blockedByCto}
           onClick={() =>
             run(() =>
               writeContractAsync({
@@ -203,6 +211,8 @@ export function RewardModePanel({
         >
           {busy ? "Confirm…" : `${needsDeploy ? "2. " : ""}Switch to ${isCreatorMode ? "staking pool" : "creator fees"}`}
         </button>
+
+        {blockedByCto && <span className="text-[11px] text-gold-lite self-center">CTO — fees stay with stakers.</span>}
 
         <button onClick={refresh} className="text-[11px] text-muted hover:underline">
           Refresh

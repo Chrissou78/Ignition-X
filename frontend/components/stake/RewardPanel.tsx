@@ -21,6 +21,7 @@ export function RewardPanel({
   tokenAddress,
   symbol,
   decimals = 18,
+  ctoAt,
   onChange,
 }: {
   chain: ChainUiConfig;
@@ -28,13 +29,15 @@ export function RewardPanel({
   tokenAddress: `0x${string}`;
   symbol: string;
   decimals?: number;
+  /** The launch's cto_at when the caller has it (the created-projects list does). */
+  ctoAt?: string | null;
   onChange?: () => void;
 }) {
   const vault = useCreatorFeeVault(chain, tokenAddress);
 
   if (vault) {
     return (
-      <CreatorFeePanel chain={chain} vault={vault} symbol={symbol} decimals={decimals} onChange={onChange} />
+      <CreatorFeePanel chain={chain} vault={vault} symbol={symbol} decimals={decimals} ctoAt={ctoAt} onChange={onChange} />
     );
   }
 

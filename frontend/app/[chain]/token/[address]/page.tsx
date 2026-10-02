@@ -203,7 +203,26 @@ export default function TokenDetailPage() {
   const circulatingSupply = tokenReads?.[0]?.result;
   const onChainInfo = tokenReads?.[1]?.result;
 
-  const mergedMetadata = onChainInfo
+  // After a community takeover the on-chain TokenInfo (immutable, set by the
+  // original deployer) would keep showing the rugger's description and links,
+  // so everything but the logo comes from launch_metadata, which the takeover
+  // replaced with the community's info. The CTO keeps the logo, so it falls
+  // back to the on-chain one only if the row has none. There is no community
+  // Farcaster link, and the on-chain one is the creator's, so it is dropped.
+  const lm = token?.launch_metadata ?? null;
+  const mergedMetadata = token?.cto_at
+    ? {
+        description: lm?.description ?? null,
+        logo_url: lm?.logo_url ?? onChainInfo?.logo ?? null,
+        website_url: lm?.website_url ?? null,
+        twitter_url: lm?.twitter_url ?? null,
+        telegram_url: lm?.telegram_url ?? null,
+        discord_url: lm?.discord_url ?? null,
+        farcaster_url: null,
+        banner_url: lm?.banner_url ?? null,
+        extra_socials: lm?.extra_socials ?? [],
+      }
+    : onChainInfo
     ? {
         description: onChainInfo.description,
         logo_url: onChainInfo.logo,
@@ -254,7 +273,16 @@ export default function TokenDetailPage() {
               dexUrl={dexUrl}
               moontok={moontok}
             />
-            {onChainInfo && (
+            {/* After a takeover the original owner must not see the edit panel:
+                the project's info is the community's now, and admins change it
+                from /admin. (/api/save-metadata refuses the deployer too.) */}
+            {token.cto_at ? (
+              <p className="mb-6 -mt-4 text-xs text-muted">
+                Community takeover on {new Date(token.cto_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })} — this
+                project&rsquo;s info is managed by HoodXchange for its community.
+              </p>
+            ) : (
+              onChainInfo && (
               <div className="mb-6 -mt-4">
                 <EditMetadataPanel
                   chain={chainConfig}
@@ -264,6 +292,7 @@ export default function TokenDetailPage() {
                   onSaved={() => refetchToken()}
                 />
               </div>
+              )
             )}
             <MarketCapBar
               marketCapUsd={marketCapUsd}
@@ -326,6 +355,7 @@ export default function TokenDetailPage() {
                     nftTokenId={token.nft_token_id ?? undefined}
                     projectTokenIsToken0={projectTokenIsToken0}
                     positionId={token.position_id ?? undefined}
+                    ctoAt={token.cto_at}
                   />
                 ) : (
                   <ClaimFeesPanel

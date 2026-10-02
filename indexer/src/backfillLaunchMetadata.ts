@@ -58,14 +58,19 @@ export async function backfillMissingLogos() {
 
     const { data: launches } = await supabase
       .from("launches")
-      .select("id, token_address, launch_metadata (logo_url)")
+      .select("id, token_address, cto_at, launch_metadata (logo_url)")
       .eq("chain_id", chainRow.id);
     if (!launches || launches.length === 0) continue;
 
     // launch_metadata is a left join here — a launch with no row at all
     // comes back with launch_metadata: null, same "needs backfill" case as
     // a row that exists but has logo_url: null.
-    const broken = launches.filter((l) => !(l as any).launch_metadata?.logo_url);
+    //
+    // A community-takeover project is skipped even if its logo is missing: its
+    // displayed description and links are the community's, and the on-chain
+    // TokenInfo this job would copy them from is the original owner's. Healing
+    // one would put the rugger's text back over the takeover's.
+    const broken = launches.filter((l) => !(l as any).cto_at && !(l as any).launch_metadata?.logo_url);
     if (broken.length === 0) continue;
 
     const client = createPublicClient({ transport: http(cfg.rpcUrl) });

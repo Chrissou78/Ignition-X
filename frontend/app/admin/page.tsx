@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { RewardModePanel } from "@/components/admin/RewardModePanel";
+import { CtoPanel } from "@/components/admin/CtoPanel";
 import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
@@ -58,6 +59,10 @@ interface AdminProject {
   name: string;
   symbol: string;
   timestamp: string;
+  // Where the LP fees go now, and the community takeover if there was one.
+  fee_mode: "stakers" | "creator" | null;
+  cto_at: string | null;
+  cto_reason: string | null;
   chains: { slug: string; name: string } | null;
   fee_locker_positions: { staking_pool_address: string | null } | null;
   rugged_launches: { reason: string | null; flagged_by: string; flagged_at: string } | null;
@@ -237,6 +242,11 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                       Rugged
                     </span>
                   )}
+                  {p.cto_at && (
+                    <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-award-gold border border-award-gold/50 bg-award-gold/[0.10] rounded-full px-1.5 py-0.5 align-middle">
+                      CTO
+                    </span>
+                  )}
                   {p.hidden_launches && (
                     <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-1.5 py-0.5 align-middle">
                       Hidden
@@ -270,6 +280,24 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
                 positionId={selected.position_id}
                 creator={selected.creator as `0x${string}` | undefined}
+                ctoAt={selected.cto_at}
+              />
+            )}
+
+            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+              <CtoPanel
+                // Keyed by token so the form never carries one project's draft
+                // reason or links over to the next project selected.
+                key={selected.id}
+                chain={getChainConfig(selected.chains.slug)!}
+                tokenAddress={selected.token_address as `0x${string}`}
+                poolAddress={selected.pool_address as `0x${string}` | undefined}
+                positionId={selected.position_id}
+                ctoAt={selected.cto_at}
+                onDone={(ctoAt) => {
+                  setSelected({ ...selected, cto_at: ctoAt, fee_mode: "stakers" });
+                  setProjects((prev) => prev.map((p) => (p.id === selected.id ? { ...p, cto_at: ctoAt, fee_mode: "stakers" } : p)));
+                }}
               />
             )}
 
