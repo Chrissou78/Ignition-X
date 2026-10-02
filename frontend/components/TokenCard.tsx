@@ -151,9 +151,6 @@ export function TokenCard({
             {tvl?.tokenInPool != null && (
               <span className="font-mono">· {formatCompactNumber(tvl.tokenInPool, 1)} {launch.symbol}</span>
             )}
-            {tvl?.poolTvlUsd != null && (
-              <span className="font-mono text-cream/80">· {formatUsd(tvl.poolTvlUsd)}</span>
-            )}
           </div>
         )}
 

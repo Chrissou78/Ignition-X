@@ -24,6 +24,7 @@ import { MainSocialFields } from "@/components/create/MainSocialFields";
 import { FeeModeChoice } from "@/components/create/FeeModeChoice";
 import { TokenPreviewCard } from "@/components/create/TokenPreviewCard";
 import { LaunchSummary } from "@/components/create/LaunchSummary";
+import { LaunchedModal } from "@/components/create/LaunchedModal";
 
 function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | undefined) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -69,6 +70,11 @@ export default function CreateTokenPage() {
   const [creatorFees, setCreatorFees] = useState(false);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
+  // Set once the launch and its metadata cache write are finished: shows the
+  // pop-up with the contract address, which then opens the token page. Token
+  // pages only live on the root domain, never on a feature subdomain like
+  // create.hoodxchange.com, so it navigates via the subdomain-aware tokenHref.
+  const [launchFinished, setLaunchFinished] = useState(false);
 
   // NEW: pre-tx upload state
   const [isPreparing, setIsPreparing] = useState(false);
@@ -161,10 +167,9 @@ export default function CreateTokenPage() {
         .from("chains").select("id").eq("slug", chainConfig.slug).single();
       if (chainRowError || !chainRow) {
         setMetaStatus("failed");
-        // Token pages only ever live on the root domain, never on a feature
-        // subdomain like create.hoodxchange.com — router.push can't cross
-        // origins, so use a real navigation via the subdomain-aware helper.
-        window.location.href = tokenHref(chainConfig.slug, launchedToken, subdomain);
+        // The token is live either way: show the launched pop-up, which moves
+        // to the token page on its own.
+        setLaunchFinished(true);
         return;
       }
 
@@ -194,7 +199,7 @@ export default function CreateTokenPage() {
         console.error("Metadata cache save failed:", err);
         setMetaStatus("failed");
       }
-      window.location.href = tokenHref(chainConfig.slug, launchedToken, subdomain);
+      setLaunchFinished(true);
     })();
   }, [launchedToken, chainConfig, subdomain]);
 
@@ -406,7 +411,7 @@ export default function CreateTokenPage() {
                       {receipt.isLoading && "Waiting for confirmation…"}
                       {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
                       {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
-                      {launchedToken && metaStatus !== "saving" && "Launched! Redirecting…"}
+                      {launchedToken && metaStatus !== "saving" && "Launched!"}
                     </p>
                     <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-green text-xs">
                       View transaction
@@ -418,6 +423,15 @@ export default function CreateTokenPage() {
           </aside>
         </div>
       </main>
+      {launchFinished && launchedToken && (
+        <LaunchedModal
+          tokenAddress={launchedToken}
+          tokenPageHref={tokenHref(chainConfig.slug, launchedToken, subdomain)}
+          name={name.trim()}
+          symbol={symbol.trim()}
+          metadataFailed={metaStatus === "failed"}
+        />
+      )}
     </PageChrome>
   );
 }
