@@ -106,6 +106,8 @@ A **"Community takeover (CTO)"** block on the admin page's project detail, next 
   when `logo_url` is missing, so a kept logo means the community's socials are never overwritten by it).
 - `/api/save-metadata` lets the on-chain deployer edit their own metadata. Once `cto_at` is set it must **refuse the
   deployer path** (403 "This project was taken over by its community") and accept only the admin path.
+- The token page stops showing the deployer the `EditMetadataPanel` once `cto_at` is set, and shows a note that the
+  project's info is managed for its community. The original owner cannot modify the token's info by any route.
 
 ### One-way guards
 - `/api/admin/cto` has no undo. 
