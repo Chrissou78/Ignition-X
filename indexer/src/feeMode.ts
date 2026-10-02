@@ -33,14 +33,24 @@ export function firstNonZero(addresses: readonly string[]): string {
   return addresses.find((a) => a.toLowerCase() !== ZERO) ?? ZERO;
 }
 
-// True only when the contract answered that it has no such function (a revert
-// or an empty reply), as older deployments do. A network or RPC failure is NOT
-// "missing": swallowing it would quietly shorten a lookup and turn a real
-// answer into null.
+// True only when the contract itself answered that it has no such function, as
+// older deployments do: an empty return, or an "execution reverted" (RPC code
+// 3) carrying no revert data. Anything else is treated as transient. In
+// particular viem also maps any -32603 internal error that has a message to a
+// ContractFunctionRevertedError, and some RPCs answer a timeout that way, so
+// a revert error alone proves nothing. Swallowing a transient failure would
+// quietly shorten a lookup and turn a real answer into null.
 export function isMissingFunctionError(err: unknown): boolean {
   const walk = (err as { walk?: (fn: (e: unknown) => boolean) => unknown } | null)?.walk;
   if (typeof walk !== "function") return false;
-  return Boolean(walk.call(err, (e: unknown) => e instanceof ContractFunctionRevertedError || e instanceof ContractFunctionZeroDataError));
+  if (walk.call(err, (e: unknown) => e instanceof ContractFunctionZeroDataError)) return true;
+
+  const reverted = walk.call(err, (e: unknown) => e instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | undefined;
+  if (!reverted) return false;
+  // A revert with data is a function that exists and chose to revert.
+  if (reverted.raw && reverted.raw !== "0x") return false;
+  const rpc = reverted.walk((e) => typeof (e as { code?: unknown }).code === "number") as { code?: number } | null;
+  return rpc?.code === 3;
 }
 
 // Output order mirrors FeeLocker.sol's Position struct exactly; the tuple is
@@ -76,7 +86,7 @@ const rewardTargetAbi = [
 // ends the walk.
 export async function factoryChain(client: PublicClient, factory: `0x${string}`): Promise<`0x${string}`[]> {
   const chain: `0x${string}`[] = [factory];
-  while (chain.length < MAX_FACTORY_HOPS) {
+  for (;;) {
     const current = chain[chain.length - 1];
     let prev: string;
     try {
@@ -89,6 +99,10 @@ export async function factoryChain(client: PublicClient, factory: `0x${string}`)
     const next = getAddress(prev) as `0x${string}`;
     if (chain.some((c) => c.toLowerCase() === next.toLowerCase())) break;
     chain.push(next);
+    if (chain.length >= MAX_FACTORY_HOPS) {
+      console.warn(`factory chain capped at ${MAX_FACTORY_HOPS}; ${next} has a further previousFactory() that is not followed`);
+      break;
+    }
   }
   return chain;
 }
@@ -154,6 +168,7 @@ export async function resolveFeeModeForToken(
   const candidates = [knownPool ?? ZERO, pool, vault].filter(
     (a, i, all) => a.toLowerCase() !== ZERO && all.findIndex((b) => b.toLowerCase() === a.toLowerCase()) === i
   );
+  let mismatch: string | null = null;
   for (const candidate of candidates) {
     let locker: `0x${string}`;
     let id: bigint;
@@ -168,12 +183,17 @@ export async function resolveFeeModeForToken(
     }
     const pos = await client.readContract({ address: locker, abi: feeLockerPositionsAbi, functionName: "positions", args: [id] });
     if (pos[1].toLowerCase() !== token.toLowerCase()) {
-      return { status: "mismatch", detail: `${candidate} points at position ${id} on ${locker}, which belongs to ${pos[1]}` };
+      // A stale candidate (say, the pool recorded under an older locker) must
+      // not hide a good one; only report this if none of them matches.
+      mismatch ??= `${candidate} points at position ${id} on ${locker}, which belongs to ${pos[1]}`;
+      continue;
     }
     const mode = feeModeFor(pos[3], pool, vault);
     if (!mode) return { status: "unresolved", detail: `fee target ${pos[3]} is neither its pool (${pool}) nor its vault (${vault})` };
     return { status: "resolved", mode, via: "locker", target: pos[3] };
   }
+
+  if (mismatch) return { status: "mismatch", detail: mismatch };
 
   // No reward target could say where it is fed from. Before creator mode a
   // launch could only ever pay stakers, so a launch with a staking pool and no

@@ -52,10 +52,11 @@ for (const cfg of chains) {
     if (!rows || rows.length === 0) break;
 
     for (const row of rows as any[]) {
-      const token = getAddress(row.token_address) as `0x${string}`;
+      const label = String(row.token_address);
       // One-to-one on launch_id, but PostgREST may hand it back as a list.
       const flp = Array.isArray(row.fee_locker_positions) ? row.fee_locker_positions[0] : row.fee_locker_positions;
       try {
+        const token = getAddress(row.token_address) as `0x${string}`;
         const result = await resolveFeeModeForToken(client, chain, token, flp?.staking_pool_address ?? null);
         if (result.status === "mismatch") {
           console.warn(`[${cfg.slug}] ${token}: position/token mismatch — ${result.detail} — skipped`);
@@ -73,18 +74,20 @@ for (const cfg of chains) {
           counts.unchanged++;
           continue;
         }
-        counts.changed++;
-        const how = result.via === "locker" ? "" : " (stakers (pre-creator-mode inference))";
+        const how = result.via === "locker" ? "" : " (pre-creator-mode inference)";
         console.log(`[${cfg.slug}] ${token} ${row.fee_mode ?? "null"} → ${result.mode}${how}`);
         if (apply) {
           const { error: updateError } = await supabase.from("launches").update({ fee_mode: result.mode }).eq("id", row.id);
           if (updateError) {
+            // A failed write counts only as an error, not as written.
             console.error(`[${cfg.slug}] update failed for ${token}:`, updateError);
             counts.errors++;
+            continue;
           }
         }
+        counts.changed++;
       } catch (err) {
-        console.error(`[${cfg.slug}] could not resolve ${token}:`, err);
+        console.error(`[${cfg.slug}] could not resolve ${label}:`, err);
         counts.errors++;
       }
     }
