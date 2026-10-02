@@ -237,7 +237,7 @@ export default function ChainListingPage() {
                   where it is small. */}
               <Reveal mode="mount" delayMs={120} className="order-first lg:order-none justify-self-center">
                 <Image
-                  src="/hx-art/logo/hx-logo.png"
+                  src="/brand/ignitionx-logo-512.webp"
                   alt="HoodXchange — Launchpad for the people"
                   width={420}
                   height={420}
@@ -437,7 +437,7 @@ export default function ChainListingPage() {
               <div className="rounded-panel overflow-hidden border border-line shadow-panel">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/hx-art/bg/hx-banner-2400.jpg"
+                  src="/brand/ignitionx-banner-1600.webp"
                   alt="HoodXchange — Launchpad for the people"
                   className="w-full h-auto object-cover"
                   loading="lazy"

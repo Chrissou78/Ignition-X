@@ -7,7 +7,7 @@ export const WC_METADATA = {
   name: "HoodXchange",
   description: "Multi-chain token launchpad and swap",
   url: "https://hoodxchange.com",
-  icons: ["https://hoodxchange.com/logo.png"],
+  icons: ["https://hoodxchange.com/brand/ignitionx-logo-512.png"],
 };
 
 export const WALLETCONNECT_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "";

@@ -27,11 +27,12 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   icons: {
     icon: [
-      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/brand/ignitionx-logo-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
     ],
     shortcut: "/favicon.ico",
-    apple: "/apple-icon.png",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
     title: "HoodXchange — Launchpad for the People",
@@ -39,9 +40,8 @@ export const metadata: Metadata = {
       "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
     url: "https://hoodxchange.com",
     siteName: "HoodXchange",
-    // Was /logo.png declared as 1200x630 — it is square, so every preview
-    // cropped it. This is a real 1200x630: the badge on its circuit board.
-    images: [{ url: "/hx-art/bg/og-1200x630.jpg", width: 1200, height: 630, alt: "HoodXchange — Launchpad for the people" }],
+    // A real 1200x630, cover-fitted from the Ignition X banner.
+    images: [{ url: "/brand/og-1200x630.jpg", width: 1200, height: 630, alt: "HoodXchange — Launchpad for the people" }],
     type: "website",
   },
   twitter: {
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
     title: "HoodXchange — Launchpad for the People",
     description:
       "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
-    images: ["/hx-art/bg/og-1200x630.jpg"],
+    images: ["/brand/og-1200x630.jpg"],
   },
 };
 

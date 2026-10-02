@@ -151,7 +151,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           {/* The badge is cut out on transparency, so it sits on the board
               the way it does in the artwork: a drop shadow, not a halo. */}
           <Image
-            src="/hx-art/logo/hx-logo-256.webp"
+            src="/brand/ignitionx-logo-256.webp"
             alt="HoodXchange"
             width={36}
             height={36}
