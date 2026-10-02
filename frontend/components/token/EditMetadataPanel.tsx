@@ -4,9 +4,8 @@
 // (launch_metadata: description/logo_url/banner_url/socials) after launch —
 // closes a real gap: /api/save-metadata already existed, signature-verified
 // against the on-chain deployer, but nothing in the UI ever called it. If
-// the initial post-launch save (create/page.tsx's plain client-side insert,
-// or the Launch Wizard's equivalent) ever fails silently — closed tab,
-// network blip, whatever — there was previously no way to fix it short of
+// the initial post-launch save (create/page.tsx's plain client-side insert)
+// ever fails silently — closed tab, network blip, whatever — there was previously no way to fix it short of
 // a direct DB edit. Confirmed live: a real launch ended up with NO
 // launch_metadata row at all, which is exactly why its logo/banner were
 // missing on the main page (TokenCard has no on-chain fallback, unlike this
