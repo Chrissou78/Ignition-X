@@ -54,9 +54,11 @@ struct LaunchParams {
     TokenInfo info;
 }
 
-/// @notice What HoodXHook checks when it is wired: the factory must name it as its hook.
+/// @notice What HoodXHook checks when it is wired: the factory must name it as its hook and the same
+///         escrow, since the factory's staking pools and vaults only accept payouts from that escrow.
 interface IHoodXFactory {
     function hook() external view returns (address);
+    function escrow() external view returns (address);
 }
 
 /// @notice TokenDeployerV2, as the factory calls it.

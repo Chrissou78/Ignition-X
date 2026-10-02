@@ -42,6 +42,13 @@ interface IReceiverWiring {
     function factory() external view returns (address);
 }
 
+/// @dev The V1 LaunchFactory's views the ticker reservation reads. Every V1 generation has
+///      `tickerTaken`; `previousFactory` exists only from the generation that introduced it.
+interface IV1Factory {
+    function tickerTaken(bytes32 tickerHash) external view returns (bool);
+    function previousFactory() external view returns (address);
+}
+
 interface IBurnable {
     function burn(uint256 amount) external;
 }
@@ -52,8 +59,8 @@ interface IBurnable {
 ///         destination is the creator), registers the pool with the hook, initialises it, seeds the whole
 ///         supply as one single-sided position the hook will never let anyone remove, and makes the
 ///         creator's optional first buy, the one buy the snipe tax exempts.
-/// @dev The owner can only allowlist or disable pair tokens and set the creation fee, both for new
-///      launches only. Nothing the owner does reaches an existing pool.
+/// @dev The owner can only allowlist or disable pair tokens, for new launches only. Nothing the owner
+///      does reaches an existing pool. The creation fee is a constant.
 /// @dev `hook()` (the public getter below) is IHoodXFactory's `hook()`: HoodXHook checks it when it is
 ///      wired. The interface is not inherited only because the getter returns the typed IHoodXHook.
 contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransient {
@@ -61,17 +68,20 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     using SafeERC20 for IERC20;
 
     uint256 public constant TOTAL_SUPPLY = 1_000_000_000 ether;
-    uint256 public constant MAX_CREATION_FEE = 0.05 ether;
+    /// @notice Fixed: every launch pays exactly this, in ETH, to the escrow's fee wallet.
+    uint256 public constant CREATION_FEE = 0.0005 ether;
     uint256 public constant MAX_CREATOR_TAX_BPS = 300;
     uint256 public constant MAX_WHITELIST = 10;
     /// @notice The longest a launch may ask the site to keep it out of its lists (see LaunchParams).
     uint16 public constant MAX_STEALTH_MINUTES = 60;
     /// @notice V1's anti-spam rule, kept as a constant: the owner has no power over launches beyond the
-    ///         pair list and the creation fee.
+    ///         pair list.
     uint256 public constant LAUNCH_COOLDOWN = 1 hours;
     /// @notice Every pair's range is V1's width (brief §5): only its position moves with the pair's price
     ///         and decimals, so the curve has the same shape on every pair.
     int24 public constant RANGE_WIDTH = 160_800;
+    /// @notice How many V1 factory generations the ticker reservation follows through `previousFactory`.
+    uint256 public constant MAX_V1_HOPS = 8;
 
     IPoolManager public immutable poolManager;
     IHoodXHook public immutable hook;
@@ -81,8 +91,9 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     ///         breaks the factory <-> implementation address cycle.
     address public immutable stakingPoolImplementation;
     address public immutable creatorVaultImplementation;
-
-    uint256 public creationFee = 0.005 ether;
+    /// @notice The newest V1 LaunchFactory (zero on a chain without V1). Its tickers, and those of every
+    ///         generation before it, are reserved: a V2 launch cannot reuse them.
+    address public immutable v1Factory;
 
     mapping(Currency pair => PairConfig) private _pairs;
     mapping(address creator => uint256) public lastLaunchAt;
@@ -114,7 +125,8 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     error InvalidTicker();
     error TickerTaken();
     error WrongValue();
-    error CreationFeeTooHigh();
+    error MinOutWithoutFirstBuy();
+    error V1LookupOutOfGas();
     error FeeTransferFailed();
     error NotSingleSided();
     error FirstBuyNotFilled();
@@ -131,16 +143,24 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         Dest taxDest,
         uint16 stealthMinutes,
         address stakingPool,
-        address creatorVault
+        address creatorVault,
+        address[] whitelist,
+        uint256 firstBuyAmount,
+        uint256 firstBuyTokensOut
     );
-    event CreationFeeSet(uint256 fee);
     event PairSet(Currency indexed pair, PairConfig cfg);
 
-    /// @dev Deploy order: hook (mined CREATE2) -> escrow -> this factory -> hook.initialize(this, escrow).
-    ///      The escrow and hook must already agree with each other and on the PoolManager.
-    constructor(IPoolManager manager, IHoodXHook hook_, address escrow_, ITokenDeployerV2 tokenDeployer_, address owner_)
-        Ownable(owner_)
-    {
+    /// @dev Deploy order: hook (mined CREATE2) -> escrow -> token deployer -> this factory ->
+    ///      tokenDeployer.setFactory(this) -> hook.initialize(this, escrow). The escrow and hook must
+    ///      already agree with each other and on the PoolManager.
+    constructor(
+        IPoolManager manager,
+        IHoodXHook hook_,
+        address escrow_,
+        ITokenDeployerV2 tokenDeployer_,
+        address v1Factory_,
+        address owner_
+    ) Ownable(owner_) {
         if (
             address(manager) == address(0) || address(hook_) == address(0) || escrow_ == address(0)
                 || address(tokenDeployer_) == address(0)
@@ -153,6 +173,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         hook = hook_;
         escrow = escrow_;
         tokenDeployer = tokenDeployer_;
+        v1Factory = v1Factory_;
         // `new` only here: the implementations' creation code is part of this constructor, not of the
         // factory's runtime code.
         stakingPoolImplementation = address(new StakingPoolV2(address(this), escrow_));
@@ -163,21 +184,27 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     // Launch
     // ---------------------------------------------------------------------------------------------
 
-    /// @notice Launch a token against an allowlisted pair. `msg.value` must be exactly the creation fee,
+    /// @notice Launch a token against an allowlisted pair. `msg.value` must be exactly CREATION_FEE,
     ///         plus `firstBuyAmount` when the pair is native ETH; an ERC-20 first buy is pulled from the
     ///         caller, who must have approved this contract.
+    /// @dev The contracts cannot be changed later, so `TokenLaunchedV2` carries everything the site shows
+    ///      about a launch's exemptions: the whitelist (also emitted by the hook as `WhitelistSet`, the
+    ///      canonical record) and the creator's snipe-exempt first buy, in and out. The pool's tick spacing
+    ///      and start price are in the PoolManager's `Initialize` event in the same transaction, and in
+    ///      `hook.poolKey(id)` and the pool's slot0.
     function createToken(LaunchParams calldata p) external payable nonReentrant returns (address token, PoolId id) {
         PairConfig memory pc = _pairs[p.pair];
         if (!pc.enabled) revert PairNotEnabled();
         if (p.creatorTaxBps > MAX_CREATOR_TAX_BPS) revert CreatorTaxTooHigh();
         if (p.stealthMinutes > MAX_STEALTH_MINUTES) revert StealthTooLong();
+        // A minimum output with nothing to buy is a mistake in the caller, not a launch to make silently.
+        if (p.minTokensOut != 0 && p.firstBuyAmount == 0) revert MinOutWithoutFirstBuy();
         _checkWhitelist(p.whitelist);
         bytes32 tickerHash = _enforceAntiSpam(p.symbol);
 
         bool native = p.pair.isAddressZero();
-        uint256 fee = creationFee;
         // Exact, so there is never anything to refund.
-        if (msg.value != fee + (native ? p.firstBuyAmount : 0)) revert WrongValue();
+        if (msg.value != CREATION_FEE + (native ? p.firstBuyAmount : 0)) revert WrongValue();
         // Pulled before anything else happens, from the caller only (never from inside the callback).
         if (!native && p.firstBuyAmount > 0) {
             IERC20(Currency.unwrap(p.pair)).safeTransferFrom(msg.sender, address(this), p.firstBuyAmount);
@@ -217,8 +244,11 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
             tokenIsCurrency0 ? (-pc.tickUpper, -pc.tickLower) : (pc.tickLower, pc.tickUpper);
         poolManager.initialize(key, TickMath.getSqrtPriceAtTick(tokenIsCurrency0 ? tickLower : tickUpper));
         if (p.firstBuyAmount > 0) hook.armLaunchBuy(id);
-        poolManager.unlock(
-            abi.encode(Launch(key, tokenIsCurrency0, tickLower, tickUpper, p.firstBuyAmount, p.minTokensOut, msg.sender))
+        uint256 firstBuyTokensOut = abi.decode(
+            poolManager.unlock(
+                abi.encode(Launch(key, tokenIsCurrency0, tickLower, tickUpper, p.firstBuyAmount, p.minTokensOut, msg.sender))
+            ),
+            (uint256)
         );
 
         // What the seed could not place (a few wei of rounding) is burned, so no supply is left outside
@@ -226,7 +256,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         uint256 dust = IERC20(token).balanceOf(address(this));
         if (dust > 0) IBurnable(token).burn(dust);
 
-        _payCreationFee(fee);
+        _payCreationFee();
         emit TokenLaunchedV2(
             id,
             token,
@@ -237,12 +267,15 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
             p.taxDest,
             p.stealthMinutes,
             stakingPool,
-            creatorVault
+            creatorVault,
+            p.whitelist,
+            p.firstBuyAmount,
+            firstBuyTokensOut
         );
     }
 
     /// @dev Reached only from this contract's own `unlock` in `createToken` (the PoolManager calls back
-    ///      whoever unlocked it), so the data is always ours.
+    ///      whoever unlocked it), so the data is always ours. Returns the creator's first-buy output.
     function unlockCallback(bytes calldata raw) external returns (bytes memory) {
         if (msg.sender != address(poolManager)) revert NotPoolManager();
         Launch memory l = abi.decode(raw, (Launch));
@@ -271,6 +304,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         if (pairDelta != 0 || tokenDelta >= 0) revert NotSingleSided();
         _settle(token, uint256(-int256(tokenDelta)));
 
+        uint256 out;
         if (l.firstBuy > 0) {
             // Exact-in with the extreme price limit, as the hook's full-fill rule expects: the hook
             // reverts the whole launch rather than let the buy stop part-way through the range.
@@ -287,24 +321,17 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
             // Spending exactly the first buy leaves nothing in this contract (a buy too small to pay any
             // fee is not covered by the hook's full-fill rule, so it is checked here too).
             if (int256(pairIn) != -int256(l.firstBuy) || tokenOut <= 0) revert FirstBuyNotFilled();
-            uint256 out = uint256(int256(tokenOut));
+            out = uint256(int256(tokenOut));
             if (out < l.minOut) revert InsufficientOutput(out, l.minOut);
             _settle(pair, l.firstBuy);
             poolManager.take(token, l.creator, out);
         }
-        return "";
+        return abi.encode(out);
     }
 
     // ---------------------------------------------------------------------------------------------
     // Owner
     // ---------------------------------------------------------------------------------------------
-
-    /// @notice New launches only; existing pools never pay it again.
-    function setCreationFee(uint256 fee) external onlyOwner {
-        if (fee > MAX_CREATION_FEE) revert CreationFeeTooHigh();
-        creationFee = fee;
-        emit CreationFeeSet(fee);
-    }
 
     /// @notice Allowlist a pair token, re-peg its range, or disable it (`enabled = false`). This only
     ///         affects launches made afterwards: a pool's range and tick spacing are fixed at its launch.
@@ -337,14 +364,20 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     // Views
     // ---------------------------------------------------------------------------------------------
 
+    /// @notice The fixed creation fee, for the site to read.
+    function creationFee() external pure returns (uint256) {
+        return CREATION_FEE;
+    }
+
     function pairConfig(Currency pair) external view returns (PairConfig memory) {
         return _pairs[pair];
     }
 
-    /// @notice Whether a ticker is taken, ignoring case (the site checks before a creator signs).
-    ///         Reverts InvalidTicker for a ticker that could never be launched.
+    /// @notice Whether a ticker is taken on V2 or on any V1 generation, ignoring case (the site checks
+    ///         before a creator signs). Reverts InvalidTicker for a ticker that could never be launched.
     function isTickerTaken(string calldata symbol) external view returns (bool) {
-        return tickerOwner[_tickerHash(symbol)] != address(0);
+        bytes32 h = _tickerHash(symbol);
+        return tickerOwner[h] != address(0) || _takenOnV1(h);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -379,15 +412,54 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     }
 
     /// @dev V1's rules: one launch per creator per hour, and a ticker of 1-12 ASCII letters or digits
-    ///      (so no homoglyphs, invisible characters or emoji) that no launch has used, ignoring case.
+    ///      (so no homoglyphs, invisible characters or emoji) that no launch has used, ignoring case, on
+    ///      V2 or on V1.
     function _enforceAntiSpam(string calldata symbol) private returns (bytes32 tickerHash) {
         uint256 availableAt = lastLaunchAt[msg.sender] + LAUNCH_COOLDOWN;
         if (block.timestamp < availableAt) revert CooldownActive(availableAt);
         lastLaunchAt[msg.sender] = block.timestamp;
 
         tickerHash = _tickerHash(symbol);
-        if (tickerOwner[tickerHash] != address(0)) revert TickerTaken();
+        if (tickerOwner[tickerHash] != address(0) || _takenOnV1(tickerHash)) revert TickerTaken();
         tickerOwner[tickerHash] = msg.sender;
+    }
+
+    /// @dev V1's `tickerTaken` only covers its own launches (each generation starts with an empty
+    ///      mapping), so this walks the generations through `previousFactory`, newest first, up to
+    ///      MAX_V1_HOPS. The hash is V1's exactly: keccak256 of the ticker with A-Z lower-cased, which
+    ///      for the only tickers V2 accepts is what `_tickerHash` computes. Older generations have no
+    ///      `previousFactory`; the walk stops there.
+    function _takenOnV1(bytes32 tickerHash) private view returns (bool) {
+        address f = v1Factory;
+        for (uint256 i = 0; i < MAX_V1_HOPS && f != address(0); i++) {
+            (bool found, uint256 word) = _v1Read(f, abi.encodeCall(IV1Factory.tickerTaken, (tickerHash)));
+            if (found && word != 0) return true;
+            (found, word) = _v1Read(f, abi.encodeCall(IV1Factory.previousFactory, ()));
+            if (!found) break;
+            f = address(uint160(word));
+        }
+        return false;
+    }
+
+    /// @dev A raw view call that tolerates only a genuinely missing function: no code at `target`, a
+    ///      success with no return word (a fallback), or a revert with no data while gas was plentiful.
+    ///      A revert with data is a function that exists and chose to revert, so it is bubbled up; an
+    ///      empty revert that may have been out of gas reverts rather than be read as "not taken".
+    function _v1Read(address target, bytes memory data) private view returns (bool found, uint256 word) {
+        if (target.code.length == 0) return (false, 0);
+        uint256 gasBefore = gasleft();
+        (bool ok, bytes memory ret) = target.staticcall(data);
+        if (ok) {
+            if (ret.length < 32) return (false, 0);
+            return (true, abi.decode(ret, (uint256)));
+        }
+        if (ret.length > 0) {
+            assembly ("memory-safe") {
+                revert(add(ret, 0x20), mload(ret))
+            }
+        }
+        if (gasleft() <= gasBefore / 64) revert V1LookupOutOfGas();
+        return (false, 0);
     }
 
     /// @dev Validates the ticker and hashes its lower-case form.
@@ -405,8 +477,8 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         return keccak256(b);
     }
 
-    /// @dev The ticker hash is a salt that never repeats (tickers are never released), and the token
-    ///      deployer scopes it by this contract, so the CREATE2 address is always fresh. The token's
+    /// @dev The ticker hash is a salt that never repeats (tickers are never released), and only this
+    ///      contract may use the token deployer, so the CREATE2 address is always fresh. The token's
     ///      `deployer` field is always the caller, whatever was passed, as in V1.
     function _deployToken(LaunchParams calldata p, bytes32 tickerHash) private returns (address) {
         TokenInfo memory info = p.info;
@@ -452,9 +524,8 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
 
     /// @dev Straight to the escrow's current fee wallet, in ETH. If it cannot be paid the launch reverts:
     ///      the fee is never kept here, so this contract never holds ETH between transactions.
-    function _payCreationFee(uint256 fee) private {
-        if (fee == 0) return;
-        (bool ok,) = IHoodXEscrow(escrow).feeWallet().call{value: fee}("");
+    function _payCreationFee() private {
+        (bool ok,) = IHoodXEscrow(escrow).feeWallet().call{value: CREATION_FEE}("");
         if (!ok) revert FeeTransferFailed();
     }
 }

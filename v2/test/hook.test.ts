@@ -62,8 +62,8 @@ async function deployFixture() {
   const factory = await ethers.deployContract("SeedHelper", [v4.pmAddress]);
   const escrow = await ethers.deployContract("SeedHelper", [v4.pmAddress]);
   const hook = await deployHook(ethers, v4.pmAddress, deployer.address);
-  // The hook only wires to a factory that names it as its hook.
-  await factory.setHook(await hook.getAddress());
+  // The hook only wires to a factory that names it as its hook, and the same escrow.
+  await factory.setWiring(await hook.getAddress(), await escrow.getAddress());
   await hook.initialize(await factory.getAddress(), await escrow.getAddress());
 
   const pair = await ethers.deployContract("MockERC20", ["Pair", "PAIR"]);
@@ -337,7 +337,10 @@ describe("HoodXHook", () => {
       // the fresh hook; an account with no hook() at all is refused too.
       await expect(fresh.initialize(ctx.factoryAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
       await expect(fresh.initialize(ctx.alice.address, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
-      await ctx.factory.setHook(await fresh.getAddress());
+      // A factory that names this hook but another escrow is refused: its receivers would never be paid.
+      await ctx.factory.setWiring(await fresh.getAddress(), ctx.alice.address);
+      await expect(fresh.initialize(ctx.factoryAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
+      await ctx.factory.setWiring(await fresh.getAddress(), ctx.escrowAddress);
       await expect(fresh.connect(ctx.alice).initialize(ctx.factoryAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(
         fresh,
         "NotDeployer",
@@ -459,7 +462,9 @@ describe("HoodXHook", () => {
       const ts = await nextTs();
       await expect(register(ctx, l.key, cfgFor(ctx, l.tokenIsCurrency0, ts, 300), eleven.slice(0, 10)))
         .to.emit(ctx.hook, "PoolRegistered")
-        .withArgs(l.id, l.tokenAddress, l.pairAddress, 300, Dest.Stakers, Dest.Creator);
+        .withArgs(l.id, l.tokenAddress, l.pairAddress, 300, Dest.Stakers, Dest.Creator)
+        .and.to.emit(ctx.hook, "WhitelistSet")
+        .withArgs(l.id, eleven.slice(0, 10).map((a: string) => ethers.getAddress(a)));
       const ts2 = await nextTs();
       await expect(register(ctx, l.key, cfgFor(ctx, l.tokenIsCurrency0, ts2), [])).to.be.revertedWithCustomError(
         ctx.hook,

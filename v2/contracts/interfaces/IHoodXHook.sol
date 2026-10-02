@@ -68,6 +68,7 @@ interface IHoodXHook {
     event PoolRegistered(
         PoolId indexed id, address indexed token, Currency pair, uint16 creatorTaxBps, Dest baseDest, Dest taxDest
     );
+    event WhitelistSet(PoolId indexed id, address[] wallets);
     event FeeTaken(PoolId indexed id, uint256 platform, uint256 baseDest, uint256 tax);
     event SnipeTaxTaken(PoolId indexed id, address indexed buyer, uint256 tokens);
     event Cto(PoolId indexed id);

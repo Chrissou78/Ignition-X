@@ -23,8 +23,7 @@ const { loadFixture, time } = networkHelpers;
 const E18 = 10n ** 18n;
 const E6 = 10n ** 6n;
 const BPS = 10_000n;
-const CREATION_FEE = E18 / 200n; // 0.005 ether
-const MAX_CREATION_FEE = E18 / 20n; // 0.05 ether
+const CREATION_FEE = E18 / 2000n; // 0.0005 ether, fixed
 const Dest = { Stakers: 0, Creator: 1, Burn: 2 };
 const Bucket = { BaseDest: 0, Tax: 1 };
 const LaunchBuy = { None: 0n, Armed: 1n, Consumed: 2n };
@@ -100,14 +99,19 @@ async function deployFixture() {
   const escrowAddress = await escrow.getAddress();
   const tokenDeployer = await ethers.deployContract("TokenDeployerV2");
   const tokenDeployerAddress = await tokenDeployer.getAddress();
+  // The newest V1 factory, whose tickers (and its predecessors') V2 must not reuse.
+  const v1 = await ethers.deployContract("MockV1Factory");
+  const v1Address = await v1.getAddress();
   const factory = await ethers.deployContract("LaunchFactoryV2", [
     v4.pmAddress,
     hookAddress,
     escrowAddress,
     tokenDeployerAddress,
+    v1Address,
     deployer.address,
   ]);
   const factoryAddress = await factory.getAddress();
+  await tokenDeployer.setFactory(factoryAddress);
   await hook.initialize(factoryAddress, escrowAddress);
 
   // Pure tick and liquidity math only (its sqrtPriceAtTick / liquidityFor wrap TickMath and
@@ -153,6 +157,8 @@ async function deployFixture() {
     escrowAddress,
     tokenDeployer,
     tokenDeployerAddress,
+    v1,
+    v1Address,
     factory,
     factoryAddress,
     math,
@@ -311,8 +317,11 @@ describe("LaunchFactoryV2", () => {
       expect(await ctx.factory.poolManager()).to.equal(ctx.pmAddress);
       expect(await ctx.factory.tokenDeployer()).to.equal(ctx.tokenDeployerAddress);
       expect(await ctx.factory.owner()).to.equal(ctx.deployer.address);
+      expect(await ctx.factory.v1Factory()).to.equal(ctx.v1Address);
+      expect(await ctx.tokenDeployer.factory()).to.equal(ctx.factoryAddress);
+      // The creation fee is a constant; creationFee() is the same value, for the site.
+      expect(await ctx.factory.CREATION_FEE()).to.equal(CREATION_FEE);
       expect(await ctx.factory.creationFee()).to.equal(CREATION_FEE);
-      expect(await ctx.factory.MAX_CREATION_FEE()).to.equal(MAX_CREATION_FEE);
       expect(await ctx.hook.factory()).to.equal(ctx.factoryAddress);
       const staking = await ethers.getContractAt("StakingPoolV2", await ctx.factory.stakingPoolImplementation());
       const vault = await ethers.getContractAt("CreatorVaultV2", await ctx.factory.creatorVaultImplementation());
@@ -329,15 +338,18 @@ describe("LaunchFactoryV2", () => {
       const otherHook = await deployHook(ethers, ctx.pmAddress, ctx.deployer.address);
       const F = await ethers.getContractFactory("LaunchFactoryV2");
       await expect(
-        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       const otherPm = await ethers.deployContract("PoolManager", [ctx.deployer.address]);
       await expect(
-        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.deployer.address),
+        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
+      // A chain without V1 passes no V1 factory.
+      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.deployer.address);
+      expect(await noV1.v1Factory()).to.equal(ethers.ZeroAddress);
     });
 
     it("the hook can only be wired to a factory that names it as its hook", async () => {
@@ -347,6 +359,29 @@ describe("LaunchFactoryV2", () => {
       await expect(fresh.initialize(ctx.factoryAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
       // An account with no hook() at all.
       await expect(fresh.initialize(ctx.alice.address, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
+    });
+
+    it("the hook refuses an escrow other than the factory's, which would strand every fee", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const fresh = await deployHook(ethers, ctx.pmAddress, ctx.deployer.address);
+      const freshAddress = await fresh.getAddress();
+      const escrowA = await ethers.deployContract("FeeEscrowV2", [ctx.pmAddress, freshAddress, ctx.deployer.address, ctx.feeWallet.address]);
+      const escrowB = await ethers.deployContract("FeeEscrowV2", [ctx.pmAddress, freshAddress, ctx.deployer.address, ctx.feeWallet.address]);
+      const deployer2 = await ethers.deployContract("TokenDeployerV2");
+      const factory2 = await ethers.deployContract("LaunchFactoryV2", [
+        ctx.pmAddress,
+        freshAddress,
+        await escrowA.getAddress(),
+        await deployer2.getAddress(),
+        ethers.ZeroAddress,
+        ctx.deployer.address,
+      ]);
+      await expect(fresh.initialize(await factory2.getAddress(), await escrowB.getAddress())).to.be.revertedWithCustomError(
+        fresh,
+        "BadWiring",
+      );
+      await fresh.initialize(await factory2.getAddress(), await escrowA.getAddress());
+      expect(await fresh.escrow()).to.equal(await escrowA.getAddress());
     });
 
     it("the unlock callback is PoolManager-only", async () => {
@@ -420,6 +455,13 @@ describe("LaunchFactoryV2", () => {
         expect(await ctx.hook.launchBuyState(l.id)).to.equal(LaunchBuy.Consumed);
         await expect(l.receipt).to.not.emit(ctx.hook, "SnipeTaxTaken");
 
+        // The launch event carries the exemptions: the whitelist and the first buy, in and out; the
+        // hook's WhitelistSet is the canonical record of the whitelist.
+        expect(l.ev.args.whitelist).to.deep.equal([ctx.carol.address]);
+        expect(l.ev.args.firstBuyAmount).to.equal(shape.firstBuy);
+        expect(l.ev.args.firstBuyTokensOut).to.equal(creatorTokens);
+        await expect(l.receipt).to.emit(ctx.hook, "WhitelistSet").withArgs(l.id, [ctx.carol.address]);
+
         // The whitelist was recorded.
         expect(await ctx.hook.isWhitelisted(l.id, ctx.carol.address)).to.equal(true);
         expect(await ctx.hook.isWhitelisted(l.id, ctx.bob.address)).to.equal(false);
@@ -459,6 +501,9 @@ describe("LaunchFactoryV2", () => {
         expect(await ctx.pm.balanceOf(ctx.escrowAddress, currencyId(l.pairAddress))).to.equal(0n);
         // No pair tokens are in the pool: the position is single-sided.
         expect(await pairBalance(ctx, l.pairAddress, ctx.pmAddress)).to.equal(0n);
+        expect(l.ev.args.firstBuyAmount).to.equal(0n);
+        expect(l.ev.args.firstBuyTokensOut).to.equal(0n);
+        await expect(l.receipt).to.emit(ctx.hook, "WhitelistSet").withArgs(l.id, []);
       });
     }
 
@@ -485,7 +530,21 @@ describe("LaunchFactoryV2", () => {
       });
       await expect(l.receipt)
         .to.emit(ctx.factory, "TokenLaunchedV2")
-        .withArgs(l.id, l.tokenAddress, creator.address, l.pairAddress, 250, Dest.Creator, Dest.Burn, 0, l.stakingPool, l.creatorVault);
+        .withArgs(
+          l.id,
+          l.tokenAddress,
+          creator.address,
+          l.pairAddress,
+          250,
+          Dest.Creator,
+          Dest.Burn,
+          0,
+          l.stakingPool,
+          l.creatorVault,
+          [],
+          ERC20_SHAPE.firstBuy,
+          await l.token.balanceOf(creator.address),
+        );
       expect(await l.token.name()).to.equal("Hood Token");
       expect(await l.token.symbol()).to.equal("HOOD");
       expect(await l.token.deployer()).to.equal(creator.address);
@@ -569,6 +628,13 @@ describe("LaunchFactoryV2", () => {
         .withArgs(out, out + 1n);
       const l2 = await launch(again, NATIVE_SHAPE, { creator, symbol: "EXACT", minOut: out });
       expect(await l2.token.balanceOf(creator.address)).to.equal(out);
+    });
+
+    it("a minimum output without a first buy is refused", async () => {
+      const ctx = await loadFixture(deployFixture);
+      await expect(
+        ctx.factory.connect(ctx.creators[0]).createToken(launchParams(NATIVE, { firstBuy: 0n, minOut: 1n }), { value: CREATION_FEE }),
+      ).to.be.revertedWithCustomError(ctx.factory, "MinOutWithoutFirstBuy");
     });
 
     it("an ERC-20 first buy needs the creator's approval", async () => {
@@ -710,6 +776,49 @@ describe("LaunchFactoryV2", () => {
       await go(ctx.creators[1], "ABCDEFGHIJKL");
     });
 
+    it("tickers taken on V1 are reserved, case-insensitively, using V1's exact hash", async () => {
+      const ctx = await loadFixture(deployFixture);
+      // V1 records keccak256(bytes(_toLower(symbol))), lower-casing A-Z only.
+      const v1Hash = (t: string) => ethers.keccak256(ethers.toUtf8Bytes(t.toLowerCase()));
+      await ctx.v1.setTaken(v1Hash("Pepe"), true);
+      expect(await ctx.factory.isTickerTaken("PEPE")).to.equal(true);
+      const go = (creator: any, symbol: string) =>
+        ctx.factory.connect(creator).createToken(launchParams(NATIVE, { firstBuy: 0n, symbol }), { value: CREATION_FEE });
+      for (const [i, t] of ["pepe", "PEPE", "Pepe", "pEpE"].entries()) {
+        await expect(go(ctx.creators[i], t)).to.be.revertedWithCustomError(ctx.factory, "TickerTaken");
+      }
+      await go(ctx.creators[4], "PEPE2");
+    });
+
+    it("V1 generations are followed through previousFactory; a missing getter ends the walk, a real revert does not", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const v1Hash = (t: string) => ethers.keccak256(ethers.toUtf8Bytes(t.toLowerCase()));
+      const go = (creator: any, symbol: string) =>
+        ctx.factory.connect(creator).createToken(launchParams(NATIVE, { firstBuy: 0n, symbol }), { value: CREATION_FEE });
+      // newest (fixture) -> middle -> legacy (no previousFactory getter at all).
+      const middle = await ethers.deployContract("MockV1Factory");
+      const legacy = await ethers.deployContract("MockV1FactoryLegacy");
+      await ctx.v1.setPreviousFactory(await middle.getAddress());
+      await middle.setPreviousFactory(await legacy.getAddress());
+      await middle.setTaken(v1Hash("MID"), true);
+      await legacy.setTaken(v1Hash("OLD"), true);
+      await expect(go(ctx.creators[0], "mid")).to.be.revertedWithCustomError(ctx.factory, "TickerTaken");
+      await expect(go(ctx.creators[0], "Old")).to.be.revertedWithCustomError(ctx.factory, "TickerTaken");
+      // The legacy generation has no previousFactory: the walk stops there and a free ticker launches.
+      await go(ctx.creators[0], "FRESH");
+      // A previousFactory that is an account with no code also ends the walk.
+      await legacy.setTaken(v1Hash("OLD"), false);
+      await middle.setPreviousFactory(ctx.alice.address);
+      await go(ctx.creators[1], "FRESH2");
+      // A cycle is cut by the hop cap.
+      await middle.setPreviousFactory(ctx.v1Address);
+      await go(ctx.creators[2], "FRESH3");
+      // A generation whose lookup exists and reverts is not read as "not taken": the launch reverts.
+      const broken = await ethers.deployContract("MockV1FactoryReverting");
+      await middle.setPreviousFactory(await broken.getAddress());
+      await expect(go(ctx.creators[3], "FRESH4")).to.be.revertedWithCustomError(broken, "Broken");
+    });
+
     it("stealth mode: 0 to 60 minutes is accepted and emitted for the indexer, 61 reverts", async () => {
       const ctx = await loadFixture(deployFixture);
       expect(await ctx.factory.MAX_STEALTH_MINUTES()).to.equal(60n);
@@ -734,21 +843,13 @@ describe("LaunchFactoryV2", () => {
   });
 
   describe("owner", () => {
-    it("setCreationFee is owner-only and capped at 0.05 ether", async () => {
+    it("the creation fee is fixed at 0.0005 ether, with no setter", async () => {
       const ctx = await loadFixture(deployFixture);
-      await expect(ctx.factory.connect(ctx.alice).setCreationFee(0n)).to.be.revertedWithCustomError(
-        ctx.factory,
-        "OwnableUnauthorizedAccount",
-      );
-      await expect(ctx.factory.setCreationFee(MAX_CREATION_FEE + 1n)).to.be.revertedWithCustomError(ctx.factory, "CreationFeeTooHigh");
-      await expect(ctx.factory.setCreationFee(MAX_CREATION_FEE)).to.emit(ctx.factory, "CreationFeeSet").withArgs(MAX_CREATION_FEE);
+      expect(ctx.factory.interface.getFunction("setCreationFee")).to.equal(null);
       const before = await ethers.provider.getBalance(ctx.feeWallet.address);
       await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[0] });
-      expect((await ethers.provider.getBalance(ctx.feeWallet.address)) - before).to.equal(MAX_CREATION_FEE);
-      // A zero fee is allowed and sends nothing.
-      await ctx.factory.setCreationFee(0n);
       await launch(ctx, ERC20_SHAPE, { creator: ctx.creators[1] });
-      expect((await ethers.provider.getBalance(ctx.feeWallet.address)) - before).to.equal(MAX_CREATION_FEE);
+      expect((await ethers.provider.getBalance(ctx.feeWallet.address)) - before).to.equal(2n * CREATION_FEE);
     });
 
     it("setPair is owner-only and only accepts a sane range for the pair's decimals", async () => {
@@ -802,32 +903,49 @@ describe("LaunchFactoryV2", () => {
       expect(await ctx.factory.owner()).to.equal(ctx.bob.address);
     });
 
-    it("has no mutator beyond launching, the two owner setters and Ownable2Step", async () => {
+    it("has no mutator beyond launching, setPair and Ownable2Step", async () => {
       const { factory } = await loadFixture(deployFixture);
       const mutators = factory.interface.fragments
         .filter((f: any) => f.type === "function" && f.stateMutability !== "view" && f.stateMutability !== "pure")
         .map((f: any) => f.name)
         .sort();
       expect(mutators).to.deep.equal(
-        ["createToken", "unlockCallback", "setCreationFee", "setPair", "transferOwnership", "acceptOwnership"].sort(),
+        ["createToken", "unlockCallback", "setPair", "transferOwnership", "acceptOwnership"].sort(),
       );
     });
   });
 
   describe("TokenDeployerV2", () => {
-    it("mints to its caller at a caller-scoped CREATE2 address, so nobody can take a factory's token address", async () => {
+    it("deploys only for the factory, which its deployer sets once", async () => {
       const ctx = await loadFixture(deployFixture);
       const info = launchParams(NATIVE, { firstBuy: 0n }).info;
-      const salt = ethers.id("salt");
-      const tx = await ctx.tokenDeployer.connect(ctx.outsider).deployToken("Copy", "COPY", info, salt);
-      const r = await tx.wait();
-      const ev = r.logs.map((log: any) => ctx.tokenDeployer.interface.parseLog(log)).find((e: any) => e?.name === "TokenDeployed");
-      const token = await ethers.getContractAt("LaunchToken", ev.args.token);
-      expect(await token.balanceOf(ctx.outsider.address)).to.equal(TOTAL_SUPPLY);
-      const initCode = (await (await ethers.getContractFactory("LaunchToken")).getDeployTransaction("Copy", "COPY", ctx.outsider.address, info))
-        .data;
-      const scoped = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(["address", "bytes32"], [ctx.outsider.address, salt]));
-      expect(ev.args.token).to.equal(ethers.getCreate2Address(ctx.tokenDeployerAddress, scoped, ethers.keccak256(initCode)));
+      await expect(ctx.tokenDeployer.connect(ctx.outsider).deployToken("Copy", "COPY", info, ethers.id("salt"))).to.be.revertedWithCustomError(
+        ctx.tokenDeployer,
+        "NotFactory",
+      );
+      await expect(ctx.tokenDeployer.setFactory(ctx.alice.address)).to.be.revertedWithCustomError(ctx.tokenDeployer, "AlreadySet");
+      const fresh = await ethers.deployContract("TokenDeployerV2");
+      expect(await fresh.deployer()).to.equal(ctx.deployer.address);
+      // Nothing can be deployed before the factory is set.
+      await expect(fresh.deployToken("Copy", "COPY", info, ethers.ZeroHash)).to.be.revertedWithCustomError(fresh, "NotFactory");
+      await expect(fresh.connect(ctx.outsider).setFactory(ctx.alice.address)).to.be.revertedWithCustomError(fresh, "NotDeployer");
+      await expect(fresh.setFactory(ethers.ZeroAddress)).to.be.revertedWithCustomError(fresh, "ZeroAddress");
+      await expect(fresh.setFactory(ctx.alice.address)).to.emit(fresh, "FactorySet").withArgs(ctx.alice.address);
+      // The factory gets the whole supply.
+      const token = await fresh.connect(ctx.alice).deployToken.staticCall("Copy", "COPY", info, ethers.ZeroHash);
+      await fresh.connect(ctx.alice).deployToken("Copy", "COPY", info, ethers.ZeroHash);
+      expect(await (await ethers.getContractAt("LaunchToken", token)).balanceOf(ctx.alice.address)).to.equal(TOTAL_SUPPLY);
+    });
+
+    it("a factory whose token deployer is not wired to it cannot launch", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const unwired = await ethers.deployContract("TokenDeployerV2");
+      const F = await ethers.getContractFactory("LaunchFactoryV2");
+      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ethers.ZeroAddress, ctx.deployer.address);
+      await f2.setPair(NATIVE, pairCfg(18, ETH_RANGE));
+      await expect(
+        f2.connect(ctx.creators[0]).createToken(launchParams(NATIVE, { firstBuy: 0n }), { value: CREATION_FEE }),
+      ).to.be.revertedWithCustomError(unwired, "NotFactory");
     });
   });
 

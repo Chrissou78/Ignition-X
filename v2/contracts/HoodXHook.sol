@@ -140,10 +140,11 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
                 || factory_ == address(poolManager) || escrow_ == address(poolManager)
         ) revert BadWiring();
         // The factory builds every PoolKey with its own `hook`, so a factory that names another hook could
-        // never launch a pool here. The call is raw so that an account without `hook()` (an EOA, a wrong
-        // contract) is refused with BadWiring rather than an opaque revert.
-        (bool ok, bytes memory ret) = factory_.staticcall(abi.encodeCall(IHoodXFactory.hook, ()));
-        if (!ok || ret.length < 32 || abi.decode(ret, (uint256)) != uint256(uint160(address(this)))) revert BadWiring();
+        // never launch a pool here; and its staking pools and vaults accept payouts only from its own
+        // escrow, so a different escrow here would strand every fee. The calls are raw so that an account
+        // without these getters (an EOA, a wrong contract) is refused with BadWiring, not an opaque revert.
+        if (!_names(factory_, IHoodXFactory.hook.selector, address(this))) revert BadWiring();
+        if (!_names(factory_, IHoodXFactory.escrow.selector, escrow_)) revert BadWiring();
         factory = factory_;
         escrow = escrow_;
         emit Wired(factory_, escrow_);
@@ -189,6 +190,8 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
             ) revert InvalidWhitelistEntry();
             _whitelist[id][w] = true;
         }
+        // The canonical on-chain record of who is exempt from the snipe tax, emitted even when empty.
+        emit WhitelistSet(id, whitelist);
         (Currency token, Currency pair) =
             cfg.tokenIsCurrency0 ? (key.currency0, key.currency1) : (key.currency1, key.currency0);
         emit PoolRegistered(id, Currency.unwrap(token), pair, cfg.creatorTaxBps, cfg.baseDest, cfg.taxDest);
@@ -428,6 +431,12 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         if (size != 23) return false;
         bytes memory c = a.code;
         return c[0] == 0xef && c[1] == 0x01 && c[2] == 0x00;
+    }
+
+    /// @dev Whether `target.<selector>()` answers with exactly `expected`.
+    function _names(address target, bytes4 selector, address expected) private view returns (bool) {
+        (bool ok, bytes memory ret) = target.staticcall(abi.encodeWithSelector(selector));
+        return ok && ret.length >= 32 && abi.decode(ret, (uint256)) == uint256(uint160(expected));
     }
 
     function _isRegistered(PoolId id) private view returns (bool) {
