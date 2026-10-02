@@ -8,7 +8,7 @@ import {
   RawContractError,
   RpcRequestError,
 } from "viem";
-import { feeModeFor, firstNonZero, isMissingFunctionError } from "./feeMode.js";
+import { factoryChain, feeModeFor, firstNonZero, isMissingFunctionError, rewardTargetsOf } from "./feeMode.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -77,6 +77,34 @@ check(
   "isMissingFunctionError: -32000 with some other message is NOT missing",
   !isMissingFunctionError(wrapped(new InvalidInputRpcError(new RpcRequestError({ body: {}, url: "http://localhost", error: { code: -32000, message: "header not found" } }))))
 );
+
+// The configured factory itself may predate previousFactory() and
+// creatorFeeVaultOf (testnet's does): that ends the walk / means "no vault",
+// while a transient failure on it must still surface.
+{
+  const F = "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd" as const;
+  const TOKEN = "0x4444444444444444444444444444444444444444" as const;
+  const fake = (onCall: (fn: string) => unknown) =>
+    ({ readContract: async ({ functionName }: { functionName: string }) => onCall(functionName) }) as any;
+
+  const oldFactory = fake((fn) => {
+    if (fn === "previousFactory" || fn === "creatorFeeVaultOf") throw bareRevert;
+    if (fn === "stakingPoolOf") return POOL;
+    throw new Error(`unexpected ${fn}`);
+  });
+  const chain = await factoryChain(oldFactory, F);
+  check("factoryChain: a configured factory without previousFactory() is the whole chain", chain.length === 1 && chain[0] === F, JSON.stringify(chain));
+  const targets = await rewardTargetsOf(oldFactory, chain, TOKEN);
+  check("rewardTargetsOf: a configured factory without creatorFeeVaultOf has no vault", targets.pool === POOL && targets.vault === ZERO, JSON.stringify(targets));
+
+  const flaky = fake(() => { throw internalTimeout; });
+  let threw = false;
+  try { await factoryChain(flaky, F); } catch { threw = true; }
+  check("factoryChain: a transient error on the configured factory still throws", threw);
+  threw = false;
+  try { await rewardTargetsOf(flaky, [F], TOKEN); } catch { threw = true; }
+  check("rewardTargetsOf: a transient error on the configured factory still throws", threw);
+}
 
 console.log(failures === 0 ? "\nAll fee-mode checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

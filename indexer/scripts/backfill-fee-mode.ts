@@ -34,7 +34,14 @@ for (const cfg of chains) {
   }
 
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
-  const chain = await factoryChain(client, cfg.factoryAddress);
+  // One chain's RPC trouble must not stop the others from being backfilled.
+  let chain: `0x${string}`[];
+  try {
+    chain = await factoryChain(client, cfg.factoryAddress);
+  } catch (err) {
+    console.error(`[${cfg.slug}] could not read the factory chain — skipping this chain:`, err);
+    continue;
+  }
   console.log(`[${cfg.slug}] factory chain: ${chain.join(" -> ")}`);
 
   // by-mode totals are over resolved launches; changed + unchanged is the same

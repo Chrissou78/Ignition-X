@@ -111,7 +111,11 @@ export async function factoryChain(client: PublicClient, factory: `0x${string}`)
     try {
       prev = await client.readContract({ address: current, abi: factoryAbi, functionName: "previousFactory" });
     } catch (err) {
-      if (chain.length > 1 && isMissingFunctionError(err)) break;
+      // A factory that predates previousFactory() simply has no predecessor
+      // to follow — including the configured one (testnet's still does). Only
+      // a genuinely missing getter ends the walk; anything else may be a
+      // passing RPC failure and must not shorten the chain silently.
+      if (isMissingFunctionError(err)) break;
       throw err;
     }
     if (prev.toLowerCase() === ZERO) break;
@@ -139,8 +143,11 @@ export async function rewardTargetsOf(
       try {
         found.push(await client.readContract({ address: chain[i], abi: factoryAbi, functionName, args: [token] }));
       } catch (err) {
-        // The current factory has both getters; only an older one may lack one.
-        if (i > 0 && isMissingFunctionError(err)) continue;
+        // A factory from before creator mode has no creatorFeeVaultOf — and
+        // that can be the configured one (testnet's is). A genuinely missing
+        // getter means "none here"; any other error may be transient and is
+        // rethrown rather than read as "no vault".
+        if (isMissingFunctionError(err)) continue;
         throw err;
       }
       // Newer factories win, so stop at the first hit.
