@@ -79,7 +79,8 @@ export function TokenCard({
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
       className={`group flex gap-3 p-3 bg-grad-panel border rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-silver hover:shadow-goldGlow ${
-        launch.isFlashing ? "border-ignite shadow-igniteGlow animate-pulse" : "border-line"
+        // The flash marks a real buy just landed (useRecentBuyFlashes): a buy signal, so green, not the blue brand accent.
+        launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-line"
       }`}
       style={
         bannerUrl

@@ -380,7 +380,7 @@ export function BuySellPanel({
 
       {isConnected && !needsApproval && (
         <div onClick={handleSwap}>
-          <Button variant={isBuy ? "green" : "danger"} disabled={isSwapping || isSwapConfirming || !canSwap}>
+          <Button variant={isBuy ? "signal" : "danger"} disabled={isSwapping || isSwapConfirming || !canSwap}>
             {isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}
           </Button>
         </div>

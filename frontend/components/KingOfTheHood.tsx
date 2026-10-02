@@ -50,7 +50,8 @@ export function KingOfTheHood({
     <a
       href={`/${chain.slug}/token/${launch.token_address}`}
       className={`flex gap-4 items-center p-4 rounded-panel border relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-goldGlow ${
-        launch.isFlashing ? "border-ignite shadow-igniteGlow animate-pulse" : "border-gold/40"
+        // The flash marks a real buy just landed (useRecentBuyFlashes): a buy signal, so green, not the blue brand accent.
+        launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-gold/40"
       }`}
       style={{
         background: bannerUrl
