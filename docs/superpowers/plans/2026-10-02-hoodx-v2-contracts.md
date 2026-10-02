@@ -15,7 +15,7 @@
 - **V1 is untouched, down to its build output:** V2 is a **separate Hardhat project in `v2/`** (its own `package.json`, `hardhat.config.js`, `remappings.txt`, `contracts/`, `test/`, `scripts/`). The repo-root Hardhat project, its config, its dependencies and V1's artifacts (including metadata hashes) do not change. `LaunchToken.sol` is copied verbatim into `v2/contracts/LaunchToken.sol` (and compiled there with 0.8.24) rather than imported across projects. Run V2 commands from `v2/`.
 - V2 files: `pragma solidity 0.8.26;`, compiled with `{ version: "0.8.26", settings: { optimizer: { enabled: true, runs: 200 }, viaIR: true, evmVersion: "cancun" } }`.
 - Constants, immutable in code (no setter may exist): `BASE_FEE_BPS = 100`, `PLATFORM_SHARE_BPS = 50`, `DEST_SHARE_BPS = 50`, `MAX_CREATOR_TAX_BPS = 300`, `MAX_WHITELIST = 10`, snipe schedule by whole seconds since launch `[9900, 6600, 3300]` then 0 (t ≥ 3), `MAX_CREATION_FEE = 0.05 ether`, `TOTAL_SUPPLY = 1_000_000_000 ether`, pool LP fee `0`, hook flags `0x2ACC`.
-- Default creation fee **0.005 ether**, owner-settable ≤ `MAX_CREATION_FEE`.
+- Creation fee **fixed at 0.0005 ether** (constant `CREATION_FEE`, no setter) — human decision 2026-10-02.
 - Fees (base + creator tax) are always taken in the **pair token**; the snipe tax (buys only) in the **launched token**, from the output, credited to the **platform** ledger (fee wallet).
 - Fee split: `fee = floor-or-ceil(gross × totalBps / 1e4)` once; `platform = fee × 50 / totalBps`, `base dest = fee × 50 / totalBps`, `creator tax = fee − platform − base dest` (the remainder) — the parts always sum to exactly the delta returned.
 - Rounding: exact-in fees floor, exact-out fees ceil (brief §3.3); every returned delta through `SafeCast.toInt128`.

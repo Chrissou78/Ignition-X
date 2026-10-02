@@ -30,7 +30,7 @@ of contracts at new addresses. Off-chain, every launch is tagged V1 or V2 (sub-p
 | Creator tax | Optional **0–3%** on top, fixed at launch, in the pair token, with its own destination (same three choices). |
 | Snipe tax | **Buys only**, **99% at launch decaying to 0 over 3 seconds**, stepped per second (99% → 66% → 33% → 0; this chain packs ~10 blocks per timestamp). Taken in the **launched token** from the buyer's output and sent to the **platform fee wallet**. |
 | Exemptions | The creator's **first buy in the launch transaction: exempt and uncapped**. Up to **10 whitelisted wallets**, fixed at launch, exempt from the snipe tax, **publicly shown** with what each bought in the launch window. |
-| Creation fee | **0.005 ETH** to the fee wallet in the launch transaction (native ETH regardless of pair); owner-adjustable within a **hard cap of 0.05 ETH**. |
+| Creation fee | **0.0005 ETH, fixed** (a constant — nobody can change it), to the fee wallet in the launch transaction (native ETH regardless of pair). |
 | CTO | One-way owner action moving a launch's destinations to stakers. |
 | Ownership | A Safe multisig. It can add/disable pairs, set the fee wallet, set the creation fee (≤ cap) and run CTOs. It can never change the 0.5% platform share, the 1% base, the 3% tax cap, the snipe schedule, or anyone's locked liquidity. |
 
