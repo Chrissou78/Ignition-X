@@ -1,7 +1,6 @@
 # Fee modes and community takeover — operations
 
-Fee modes track which fee locker each launch uses. Community takeover (CTO) transfers
-operator control from the deployer to a staking pool owned by the community.
+Every launch's trading fees go either to people who stake the token (Stakers) or to its creator (Creator), set at launch; the site shows this as a fee pill. A community takeover (CTO) is for a rugged or abandoned project: an admin sends its fees to stakers for good and replaces its description and links with the community's.
 
 ## First deploy — in this order
 
