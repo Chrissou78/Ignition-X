@@ -1,0 +1,806 @@
+import { expect } from "chai";
+import { network } from "hardhat";
+import { anyValue } from "@nomicfoundation/hardhat-ethers-chai-matchers/withArgs";
+import {
+  NATIVE,
+  RANGE,
+  SETTLE_WITH_TOKENS,
+  TOTAL_SUPPLY,
+  MIN_SQRT_PRICE,
+  MAX_SQRT_PRICE,
+  buildKey,
+  currencyId,
+  deployHook,
+  deployV4,
+  getSqrtPrice,
+  lt,
+  poolId,
+  swapParams,
+} from "./helpers/v4.js";
+
+// FeeEscrowV2, StakingPoolV2 and CreatorVaultV2 against a real v4-core PoolManager and the real
+// HoodXHook: fees are accrued by real swaps, and every payout goes through unlock -> burn -> take.
+const { ethers, networkHelpers } = await network.create({ override: { allowBlocksWithSameTimestamp: true } });
+const { loadFixture, time } = networkHelpers;
+
+const E18 = 10n ** 18n;
+const Q96 = 2n ** 96n;
+const Dest = { Stakers: 0, Creator: 1, Burn: 2 };
+const Bucket = { BaseDest: 0, Tax: 1 };
+
+// The three pool shapes a launch can have: an ERC-20 pair on either side, and native ETH (always
+// currency0, so the launched token is always currency1).
+const SHAPES = [
+  { name: "ERC-20 pair, token is currency1", native: false, tokenIsCurrency0: false },
+  { name: "ERC-20 pair, token is currency0", native: false, tokenIsCurrency0: true },
+  { name: "native ETH pair", native: true, tokenIsCurrency0: false },
+];
+
+async function deployFixture() {
+  const [deployer, alice, bob, carol, dave, feeWallet, outsider] = await ethers.getSigners();
+  const v4 = await deployV4(ethers, deployer.address);
+  const hook = await deployHook(ethers, v4.pmAddress, deployer.address);
+  const hookAddress = await hook.getAddress();
+  const escrow = await ethers.deployContract("FeeEscrowV2", [v4.pmAddress, hookAddress, deployer.address, feeWallet.address]);
+  const escrowAddress = await escrow.getAddress();
+  const factory = await ethers.deployContract("SeedHelper", [v4.pmAddress]);
+  const factoryAddress = await factory.getAddress();
+  await hook.initialize(factoryAddress, escrowAddress);
+
+  const stakingImpl = await ethers.deployContract("StakingPoolV2");
+  const vaultImpl = await ethers.deployContract("CreatorVaultV2");
+  const cloner = await ethers.deployContract("TestCloner");
+
+  const pair = await ethers.deployContract("MockERC20", ["Pair", "PAIR"]);
+  const traders = [deployer, alice, bob, carol, dave, outsider];
+  for (const s of traders) {
+    await pair.mint(s.address, 10n ** 25n);
+    await pair.connect(s).approve(await v4.swapRouter.getAddress(), ethers.MaxUint256);
+  }
+  return {
+    ...v4,
+    hook,
+    hookAddress,
+    escrow,
+    escrowAddress,
+    factory,
+    factoryAddress,
+    stakingImpl,
+    vaultImpl,
+    cloner,
+    pair,
+    pairAddress: await pair.getAddress(),
+    traders,
+    deployer,
+    alice,
+    bob,
+    carol,
+    dave,
+    feeWallet,
+    outsider,
+  };
+}
+
+type Ctx = Awaited<ReturnType<typeof deployFixture>>;
+
+async function cloneOf(ctx: Ctx, impl: any, name: string) {
+  const r = await (await ctx.cloner.clone(await impl.getAddress())).wait();
+  const ev = r.logs.map((l: any) => ctx.cloner.interface.parseLog(l)).find((e: any) => e?.name === "Cloned");
+  return ethers.getContractAt(name, ev.args.clone);
+}
+
+type LaunchOpts = {
+  native?: boolean;
+  tokenIsCurrency0?: boolean;
+  creatorTaxBps?: number;
+  baseDest?: number;
+  taxDest?: number;
+  inWindow?: boolean;
+};
+
+async function nextTs() {
+  const ts = (await time.latest()) + 1;
+  await time.setNextBlockTimestamp(ts);
+  return ts;
+}
+
+/// A launch as the factory will make it: the real LaunchToken (minted to the factory), a staking pool
+/// and a creator vault cloned and initialised with the escrow, then register + initialise + seed in one
+/// factory transaction.
+async function launch(ctx: Ctx, o: LaunchOpts = {}) {
+  const native = o.native ?? false;
+  const pairAddress = native ? NATIVE : ctx.pairAddress;
+  const wantToken0 = native ? false : (o.tokenIsCurrency0 ?? false);
+  let token: any;
+  for (;;) {
+    token = await ethers.deployContract("LaunchToken", [
+      "Launched",
+      "TKN",
+      ctx.factoryAddress,
+      [ctx.alice.address, "", "", ["", "", "", "", ""]],
+    ]);
+    if (lt(await token.getAddress(), pairAddress) === wantToken0) break;
+  }
+  const tokenAddress = await token.getAddress();
+  const { key, tokenIsCurrency0 } = buildKey(tokenAddress, pairAddress, ctx.hookAddress);
+  const id = poolId(ethers, key);
+  const range = tokenIsCurrency0 ? RANGE.tokenIsCurrency0 : RANGE.tokenIsCurrency1;
+  const sqrtPrice = await ctx.factory.sqrtPriceAtTick(range.initTick);
+  const L = await ctx.factory.liquidityFor(range.tickLower, range.tickUpper, tokenIsCurrency0, TOTAL_SUPPLY);
+
+  const staking: any = await cloneOf(ctx, ctx.stakingImpl, "StakingPoolV2");
+  await staking.initialize(tokenAddress, pairAddress, ctx.escrowAddress);
+  const vault: any = await cloneOf(ctx, ctx.vaultImpl, "CreatorVaultV2");
+  await vault.initialize(ctx.alice.address, pairAddress, ctx.escrowAddress);
+  for (const s of ctx.traders) {
+    await token.connect(s).approve(await ctx.swapRouter.getAddress(), ethers.MaxUint256);
+    await token.connect(s).approve(await staking.getAddress(), ethers.MaxUint256);
+  }
+
+  const launchTs = await nextTs();
+  const cfg = {
+    tokenIsCurrency0,
+    launchTs,
+    creatorTaxBps: o.creatorTaxBps ?? 0,
+    baseDest: o.baseDest ?? Dest.Stakers,
+    taxDest: o.taxDest ?? Dest.Stakers,
+    ctoDone: false,
+    creator: ctx.alice.address,
+    stakingPool: await staking.getAddress(),
+    creatorVault: await vault.getAddress(),
+  };
+  await ctx.factory.batch(
+    [ctx.hookAddress, ctx.pmAddress, ctx.factoryAddress],
+    [
+      ctx.hook.interface.encodeFunctionData("registerPool", [key, cfg, []]),
+      ctx.pm.interface.encodeFunctionData("initialize", [key, sqrtPrice]),
+      ctx.factory.interface.encodeFunctionData("modifyLiquidity", [key, range.tickLower, range.tickUpper, L]),
+    ],
+  );
+  if (!o.inWindow) await time.increase(10);
+  return {
+    token,
+    tokenAddress,
+    pairAddress,
+    native,
+    key,
+    id,
+    tokenIsCurrency0,
+    buyZeroForOne: !tokenIsCurrency0,
+    staking,
+    stakingAddress: await staking.getAddress(),
+    vault,
+    vaultAddress: await vault.getAddress(),
+    cfg,
+    launchTs,
+  };
+}
+
+type Launch = Awaited<ReturnType<typeof launch>>;
+
+function buy(ctx: Ctx, l: Launch, signer: any, amountIn: bigint) {
+  return ctx.swapRouter
+    .connect(signer)
+    .swap(l.key, swapParams(l.buyZeroForOne, -amountIn), SETTLE_WITH_TOKENS, "0x", { value: l.native ? amountIn : 0n });
+}
+
+function sell(ctx: Ctx, l: Launch, signer: any, tokensIn: bigint) {
+  return ctx.swapRouter.connect(signer).swap(l.key, swapParams(!l.buyZeroForOne, -tokensIn), SETTLE_WITH_TOKENS, "0x");
+}
+
+async function pairBalance(ctx: Ctx, l: Launch, who: string): Promise<bigint> {
+  return l.native ? ethers.provider.getBalance(who) : ctx.pair.balanceOf(who);
+}
+
+async function claims(ctx: Ctx, currency: string): Promise<bigint> {
+  return ctx.pm.balanceOf(ctx.escrowAddress, currencyId(currency));
+}
+
+/// The hook's two per-launch ledgers.
+async function hookOwed(ctx: Ctx, l: Launch) {
+  return (await ctx.hook.owed(l.id, Bucket.BaseDest)) + (await ctx.hook.owed(l.id, Bucket.Tax));
+}
+
+/// Everything still owed for one launch, wherever it sits: the hook's ledgers (not yet booked) plus
+/// the escrow's per-destination ledgers (booked, not yet paid).
+async function totalOwed(ctx: Ctx, l: Launch) {
+  let sum = await hookOwed(ctx, l);
+  for (const d of [Dest.Stakers, Dest.Creator, Dest.Burn]) sum += await ctx.escrow.pending(l.id, d);
+  return sum;
+}
+
+/// The escrow's ERC-6909 claims are exactly what all ledgers say is owed (single-launch tests only).
+async function expectClaimsMatchLedgers(ctx: Ctx, l: Launch) {
+  expect(await claims(ctx, l.pairAddress)).to.equal((await ctx.hook.platformOwed(l.pairAddress)) + (await totalOwed(ctx, l)));
+  expect(await claims(ctx, l.tokenAddress)).to.equal(await ctx.hook.platformOwed(l.tokenAddress));
+}
+
+/// Liquidity and price straight from PoolManager storage (StateLibrary layout).
+async function poolLiquidity(ctx: Ctx, id: string): Promise<bigint> {
+  const stateSlot = BigInt(ethers.keccak256(ethers.concat([id, ethers.toBeHex(6, 32)])));
+  const word = await ctx.pm.getFunction("extsload(bytes32)")(ethers.toBeHex(stateSlot + 3n, 32));
+  return BigInt(word) & ((1n << 128n) - 1n);
+}
+
+/// The cap the brief asks for, restated: 1% of the pool's pair-token reserve at the current price
+/// (the virtual reserve of the in-range liquidity, since V4 keeps no per-pool balances).
+async function expectedCap(ctx: Ctx, l: Launch) {
+  const L = await poolLiquidity(ctx, l.id);
+  const sqrtP = await getSqrtPrice(ethers, ctx.pm, l.id);
+  const reserve = l.tokenIsCurrency0 ? (L * sqrtP) / Q96 : (L * Q96) / sqrtP;
+  return (reserve * 100n) / 10_000n;
+}
+
+/// Price of the launched token in the pair token moved by at most 2% (in the buy direction).
+function expectWithinTwoPercent(l: Launch, before: bigint, after: bigint) {
+  if (l.tokenIsCurrency0) {
+    // Pair is currency1: buying raises sqrtPrice.
+    expect(after).to.be.greaterThanOrEqual(before);
+    expect(after * after * 100n).to.be.lessThanOrEqual(before * before * 102n);
+  } else {
+    // Pair is currency0: buying lowers sqrtPrice.
+    expect(after).to.be.lessThanOrEqual(before);
+    expect(before * before * 100n).to.be.lessThanOrEqual(after * after * 102n);
+  }
+}
+
+async function gasCost(tx: any): Promise<bigint> {
+  const r = await (await tx).wait();
+  return r.gasUsed * r.gasPrice;
+}
+
+describe("FeeEscrowV2", () => {
+  describe("wiring and owner", () => {
+    it("exposes its wiring and the buy-back limits", async () => {
+      const ctx = await loadFixture(deployFixture);
+      expect(await ctx.escrow.poolManager()).to.equal(ctx.pmAddress);
+      expect(await ctx.escrow.hook()).to.equal(ctx.hookAddress);
+      expect(await ctx.escrow.owner()).to.equal(ctx.deployer.address);
+      expect(await ctx.escrow.feeWallet()).to.equal(ctx.feeWallet.address);
+      expect(await ctx.escrow.MAX_BUYBACK_BPS()).to.equal(100n);
+      expect(await ctx.escrow.MAX_PRICE_IMPACT_BPS()).to.equal(200n);
+      expect(await ctx.escrow.SNIPE_WINDOW()).to.equal(3n);
+    });
+
+    it("refuses zero addresses at construction", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const F = await ethers.getContractFactory("FeeEscrowV2");
+      const a = ctx.feeWallet.address;
+      await expect(F.deploy(ethers.ZeroAddress, ctx.hookAddress, a, a)).to.be.revertedWithCustomError(ctx.escrow, "ZeroAddress");
+      await expect(F.deploy(ctx.pmAddress, ethers.ZeroAddress, a, a)).to.be.revertedWithCustomError(ctx.escrow, "ZeroAddress");
+      await expect(F.deploy(ctx.pmAddress, ctx.hookAddress, a, ethers.ZeroAddress)).to.be.revertedWithCustomError(
+        ctx.escrow,
+        "ZeroAddress",
+      );
+    });
+
+    it("setFeeWallet is owner-only and refuses zero; ownership is two-step and cannot be renounced", async () => {
+      const ctx = await loadFixture(deployFixture);
+      await expect(ctx.escrow.connect(ctx.alice).setFeeWallet(ctx.alice.address)).to.be.revertedWithCustomError(
+        ctx.escrow,
+        "OwnableUnauthorizedAccount",
+      );
+      await expect(ctx.escrow.setFeeWallet(ethers.ZeroAddress)).to.be.revertedWithCustomError(ctx.escrow, "ZeroAddress");
+      await expect(ctx.escrow.setFeeWallet(ctx.dave.address)).to.emit(ctx.escrow, "FeeWalletSet").withArgs(ctx.dave.address);
+      expect(await ctx.escrow.feeWallet()).to.equal(ctx.dave.address);
+      await expect(ctx.escrow.renounceOwnership()).to.be.revertedWithCustomError(ctx.escrow, "RenounceDisabled");
+      await ctx.escrow.transferOwnership(ctx.bob.address);
+      expect(await ctx.escrow.owner()).to.equal(ctx.deployer.address);
+      await ctx.escrow.connect(ctx.bob).acceptOwnership();
+      expect(await ctx.escrow.owner()).to.equal(ctx.bob.address);
+    });
+
+    it("has no mutator beyond the listed ones", async () => {
+      const { escrow } = await loadFixture(deployFixture);
+      const mutators = escrow.interface.fragments
+        .filter((f: any) => f.type === "function" && f.stateMutability !== "view" && f.stateMutability !== "pure")
+        .map((f: any) => f.name)
+        .sort();
+      expect(mutators).to.deep.equal(
+        ["distribute", "sweepPlatform", "flushForCto", "setFeeWallet", "unlockCallback", "transferOwnership", "acceptOwnership"].sort(),
+      );
+    });
+  });
+
+  describe("access control", () => {
+    it("only the escrow can consume the hook's ledgers", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx);
+      await buy(ctx, l, ctx.bob, E18);
+      await expect(ctx.hook.connect(ctx.outsider).consume(l.id, Bucket.BaseDest)).to.be.revertedWithCustomError(ctx.hook, "NotEscrow");
+      await expect(ctx.hook.connect(ctx.outsider).consumePlatform(l.pairAddress)).to.be.revertedWithCustomError(
+        ctx.hook,
+        "NotEscrow",
+      );
+    });
+
+    it("only the hook can flush for CTO", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx);
+      await expect(ctx.escrow.connect(ctx.deployer).flushForCto(l.key)).to.be.revertedWithCustomError(ctx.escrow, "NotHook");
+      await expect(ctx.escrow.connect(ctx.outsider).flushForCto(l.key)).to.be.revertedWithCustomError(ctx.escrow, "NotHook");
+    });
+
+    it("only the PoolManager can call unlockCallback", async () => {
+      const ctx = await loadFixture(deployFixture);
+      await expect(ctx.escrow.connect(ctx.outsider).unlockCallback("0x")).to.be.revertedWithCustomError(ctx.escrow, "NotPoolManager");
+    });
+
+    it("only the escrow can notify rewards to a staking pool or a vault", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx);
+      await expect(l.staking.connect(ctx.outsider).notifyReward(1n)).to.be.revertedWithCustomError(l.staking, "NotEscrow");
+      await expect(l.vault.connect(ctx.outsider).notifyReward(1n)).to.be.revertedWithCustomError(l.vault, "NotEscrow");
+      await expect(l.vault.connect(ctx.alice).notifyReward(1n)).to.be.revertedWithCustomError(l.vault, "NotEscrow");
+    });
+
+    it("clones initialise once, and the implementations cannot be initialised at all", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx);
+      await expect(l.staking.initialize(l.tokenAddress, l.pairAddress, ctx.outsider.address)).to.be.revertedWithCustomError(
+        l.staking,
+        "AlreadyInitialized",
+      );
+      await expect(l.vault.initialize(ctx.outsider.address, l.pairAddress, ctx.outsider.address)).to.be.revertedWithCustomError(
+        l.vault,
+        "AlreadyInitialized",
+      );
+      await expect(ctx.stakingImpl.initialize(l.tokenAddress, l.pairAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(
+        ctx.stakingImpl,
+        "AlreadyInitialized",
+      );
+      await expect(ctx.vaultImpl.initialize(ctx.alice.address, l.pairAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(
+        ctx.vaultImpl,
+        "AlreadyInitialized",
+      );
+      const fresh: any = await cloneOf(ctx, ctx.stakingImpl, "StakingPoolV2");
+      await expect(fresh.initialize(ethers.ZeroAddress, l.pairAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(
+        fresh,
+        "ZeroAddress",
+      );
+      await expect(fresh.initialize(l.tokenAddress, l.pairAddress, ethers.ZeroAddress)).to.be.revertedWithCustomError(
+        fresh,
+        "ZeroAddress",
+      );
+      const freshVault: any = await cloneOf(ctx, ctx.vaultImpl, "CreatorVaultV2");
+      await expect(freshVault.initialize(ethers.ZeroAddress, l.pairAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(
+        freshVault,
+        "ZeroAddress",
+      );
+    });
+
+    it("distribute refuses a pool that is not registered with the hook", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx);
+      const fake = { ...l.key, tickSpacing: 60 };
+      await expect(ctx.escrow.distribute(fake)).to.be.revertedWithCustomError(ctx.escrow, "NotRegistered");
+      const otherHook = { ...l.key, hooks: ctx.outsider.address };
+      await expect(ctx.escrow.distribute(otherHook)).to.be.revertedWithCustomError(ctx.escrow, "NotRegistered");
+    });
+  });
+
+  for (const shape of SHAPES) {
+    describe(`sweepPlatform (${shape.name})`, () => {
+      it("pays the fee wallet exactly the platform ledger of the pair token and zeroes it", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 200 });
+        await buy(ctx, l, ctx.bob, E18);
+        await sell(ctx, l, ctx.bob, (await l.token.balanceOf(ctx.bob.address)) / 2n);
+        const owed = await ctx.hook.platformOwed(l.pairAddress);
+        expect(owed).to.be.greaterThan(0n);
+        const claims0 = await claims(ctx, l.pairAddress);
+        const before = await pairBalance(ctx, l, ctx.feeWallet.address);
+        await expect(ctx.escrow.connect(ctx.outsider).sweepPlatform(l.pairAddress))
+          .to.emit(ctx.escrow, "PlatformSwept")
+          .withArgs(l.pairAddress, owed);
+        expect((await pairBalance(ctx, l, ctx.feeWallet.address)) - before).to.equal(owed);
+        expect(await ctx.hook.platformOwed(l.pairAddress)).to.equal(0n);
+        expect(claims0 - (await claims(ctx, l.pairAddress))).to.equal(owed);
+        // The per-launch ledgers are untouched.
+        await expectClaimsMatchLedgers(ctx, l);
+        // Nothing left: a second sweep is a no-op, not a revert.
+        await expect(ctx.escrow.sweepPlatform(l.pairAddress)).not.to.emit(ctx.escrow, "PlatformSwept");
+        expect((await pairBalance(ctx, l, ctx.feeWallet.address)) - before).to.equal(owed);
+      });
+
+      it("pays the snipe-tax tokens to the fee wallet", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, inWindow: true });
+        await time.setNextBlockTimestamp(l.launchTs + 1);
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        const owed = await ctx.hook.platformOwed(l.tokenAddress);
+        expect(owed).to.be.greaterThan(0n);
+        await expect(ctx.escrow.sweepPlatform(l.tokenAddress))
+          .to.emit(ctx.escrow, "PlatformSwept")
+          .withArgs(l.tokenAddress, owed);
+        expect(await l.token.balanceOf(ctx.feeWallet.address)).to.equal(owed);
+        expect(await ctx.hook.platformOwed(l.tokenAddress)).to.equal(0n);
+        expect(await claims(ctx, l.tokenAddress)).to.equal(0n);
+      });
+    });
+
+    describe(`stakers (${shape.name})`, () => {
+      it("pays the staking pool, and two stakers at 1:3 earn 25% / 75% of the reward", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 100 });
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        await buy(ctx, l, ctx.carol, E18 / 10n);
+        const S = 10n ** 24n;
+        await l.staking.connect(ctx.bob).stake(S);
+        await l.staking.connect(ctx.carol).stake(3n * S);
+        expect(await l.staking.totalStaked()).to.equal(4n * S);
+        await buy(ctx, l, ctx.dave, E18);
+        const R = await hookOwed(ctx, l);
+        expect(R).to.be.greaterThan(0n);
+        const poolBefore = await pairBalance(ctx, l, l.stakingAddress);
+        await expect(ctx.escrow.connect(ctx.outsider).distribute(l.key))
+          .to.emit(ctx.escrow, "Distributed")
+          .withArgs(l.id, Dest.Stakers, R)
+          .and.to.emit(l.staking, "RewardNotified")
+          .withArgs(R);
+        expect((await pairBalance(ctx, l, l.stakingAddress)) - poolBefore).to.equal(R);
+        expect(await hookOwed(ctx, l)).to.equal(0n);
+        expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(0n);
+        expect(await l.staking.earned(ctx.bob.address)).to.equal(R / 4n);
+        expect(await l.staking.earned(ctx.carol.address)).to.equal((3n * R) / 4n);
+        await expectClaimsMatchLedgers(ctx, l);
+
+        // Claims pay exactly what was earned, once.
+        const b0 = await pairBalance(ctx, l, ctx.bob.address);
+        const cost = await gasCost(l.staking.connect(ctx.bob).claim());
+        expect((await pairBalance(ctx, l, ctx.bob.address)) - b0 + (l.native ? cost : 0n)).to.equal(R / 4n);
+        expect(await l.staking.earned(ctx.bob.address)).to.equal(0n);
+        const b1 = await pairBalance(ctx, l, ctx.bob.address);
+        const cost2 = await gasCost(l.staking.connect(ctx.bob).claim());
+        expect((await pairBalance(ctx, l, ctx.bob.address)) - b1 + (l.native ? cost2 : 0n)).to.equal(0n);
+
+        // A staker who joins later earns nothing from rewards notified before they joined.
+        await buy(ctx, l, ctx.dave, E18 / 10n);
+        await l.staking.connect(ctx.dave).stake(S);
+        expect(await l.staking.earned(ctx.dave.address)).to.equal(0n);
+
+        // Unstaking returns the tokens and keeps what was earned claimable.
+        const t0 = await l.token.balanceOf(ctx.carol.address);
+        await l.staking.connect(ctx.carol).unstake(3n * S);
+        expect((await l.token.balanceOf(ctx.carol.address)) - t0).to.equal(3n * S);
+        expect(await l.staking.earned(ctx.carol.address)).to.equal((3n * R) / 4n);
+        expect(await l.staking.totalStaked()).to.equal(2n * S);
+        await expect(l.staking.connect(ctx.carol).unstake(1n)).to.be.revertedWithCustomError(l.staking, "InsufficientStake");
+        await expect(l.staking.connect(ctx.carol).stake(0n)).to.be.revertedWithCustomError(l.staking, "ZeroAmount");
+      });
+
+      it("with zero total stake the reward carries over until someone stakes", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape });
+        await buy(ctx, l, ctx.bob, E18);
+        const R = await hookOwed(ctx, l);
+        const poolBefore = await pairBalance(ctx, l, l.stakingAddress);
+        await expect(ctx.escrow.distribute(l.key)).not.to.emit(ctx.escrow, "Distributed");
+        expect(await pairBalance(ctx, l, l.stakingAddress)).to.equal(poolBefore);
+        // Still owed to the stakers, now in the escrow's own ledger.
+        expect(await totalOwed(ctx, l)).to.equal(R);
+        expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(R);
+        await expectClaimsMatchLedgers(ctx, l);
+
+        await l.staking.connect(ctx.bob).stake(10n ** 24n);
+        await expect(ctx.escrow.distribute(l.key)).to.emit(ctx.escrow, "Distributed").withArgs(l.id, Dest.Stakers, R);
+        expect(await l.staking.earned(ctx.bob.address)).to.equal(R);
+        expect(await totalOwed(ctx, l)).to.equal(0n);
+      });
+    });
+
+    describe(`creator vault (${shape.name})`, () => {
+      it("pays the vault; only the creator can claim; setCreator hands over", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 300, baseDest: Dest.Creator, taxDest: Dest.Creator });
+        await buy(ctx, l, ctx.bob, E18);
+        const R = await hookOwed(ctx, l);
+        await expect(ctx.escrow.distribute(l.key))
+          .to.emit(ctx.escrow, "Distributed")
+          .withArgs(l.id, Dest.Creator, R)
+          .and.to.emit(l.vault, "RewardNotified")
+          .withArgs(R);
+        expect(await pairBalance(ctx, l, l.vaultAddress)).to.equal(R);
+        expect(await l.vault.claimable()).to.equal(R);
+        await expectClaimsMatchLedgers(ctx, l);
+
+        await expect(l.vault.connect(ctx.bob).claim()).to.be.revertedWithCustomError(l.vault, "NotCreator");
+        const a0 = await pairBalance(ctx, l, ctx.alice.address);
+        const cost = await gasCost(l.vault.connect(ctx.alice).claim());
+        expect((await pairBalance(ctx, l, ctx.alice.address)) - a0 + (l.native ? cost : 0n)).to.equal(R);
+        expect(await l.vault.claimable()).to.equal(0n);
+
+        // Hand-over: creator only, never to zero; the old creator loses the claim.
+        await expect(l.vault.connect(ctx.bob).setCreator(ctx.bob.address)).to.be.revertedWithCustomError(l.vault, "NotCreator");
+        await expect(l.vault.connect(ctx.alice).setCreator(ethers.ZeroAddress)).to.be.revertedWithCustomError(l.vault, "ZeroAddress");
+        await expect(l.vault.connect(ctx.alice).setCreator(ctx.carol.address))
+          .to.emit(l.vault, "CreatorSet")
+          .withArgs(ctx.carol.address);
+        expect(await l.vault.creator()).to.equal(ctx.carol.address);
+        await buy(ctx, l, ctx.bob, E18);
+        const R2 = await hookOwed(ctx, l);
+        await ctx.escrow.distribute(l.key);
+        await expect(l.vault.connect(ctx.alice).claim()).to.be.revertedWithCustomError(l.vault, "NotCreator");
+        const c0 = await pairBalance(ctx, l, ctx.carol.address);
+        const cost2 = await gasCost(l.vault.connect(ctx.carol).claim());
+        expect((await pairBalance(ctx, l, ctx.carol.address)) - c0 + (l.native ? cost2 : 0n)).to.equal(R2);
+      });
+
+      it("splits a launch whose two buckets go to different destinations", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 200, baseDest: Dest.Stakers, taxDest: Dest.Creator });
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        await l.staking.connect(ctx.bob).stake(10n ** 24n);
+        await buy(ctx, l, ctx.dave, E18);
+        const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
+        const tax = await ctx.hook.owed(l.id, Bucket.Tax);
+        await expect(ctx.escrow.distribute(l.key))
+          .to.emit(ctx.escrow, "Distributed")
+          .withArgs(l.id, Dest.Stakers, base)
+          .and.to.emit(ctx.escrow, "Distributed")
+          .withArgs(l.id, Dest.Creator, tax);
+        expect(await l.staking.earned(ctx.bob.address)).to.equal(base);
+        expect(await l.vault.claimable()).to.equal(tax);
+      });
+    });
+
+    describe(`buy-back and burn (${shape.name})`, () => {
+      it("buys within the per-call cap and the 2% price limit, burns, emits, and leaves the rest owed", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 300, baseDest: Dest.Burn, taxDest: Dest.Burn });
+        await buy(ctx, l, ctx.bob, E18);
+        const booked = await hookOwed(ctx, l);
+        const cap = await ctx.escrow.maxBuybackPerCall(l.id);
+        expect(cap).to.equal(await expectedCap(ctx, l));
+        expect(booked).to.be.greaterThan(cap);
+        const platformPair = await ctx.hook.platformOwed(l.pairAddress);
+        const supply0 = await l.token.totalSupply();
+        const price0 = await getSqrtPrice(ethers, ctx.pm, l.id);
+
+        const tx = await ctx.escrow.connect(ctx.outsider).distribute(l.key);
+        const rc = await tx.wait();
+        const ev = rc.logs
+          .map((x: any) => {
+            try {
+              return ctx.escrow.interface.parseLog(x);
+            } catch {
+              return null;
+            }
+          })
+          .find((e: any) => e?.name === "BoughtBackAndBurned");
+        expect(ev, "BoughtBackAndBurned").to.not.equal(undefined);
+        const pairIn: bigint = ev.args.pairIn;
+        const burned: bigint = ev.args.tokensBurned;
+        expect(ev.args.id).to.equal(l.id);
+        await expect(tx).to.emit(ctx.escrow, "Distributed").withArgs(l.id, Dest.Burn, pairIn);
+        expect(pairIn).to.be.greaterThan(0n);
+        expect(pairIn).to.be.lessThanOrEqual(cap);
+        expect(burned).to.be.greaterThan(0n);
+        expect(supply0 - (await l.token.totalSupply())).to.equal(burned);
+        expect(await l.token.balanceOf(ctx.escrowAddress)).to.equal(0n);
+        const price1 = await getSqrtPrice(ethers, ctx.pm, l.id);
+        expectWithinTwoPercent(l, price0, price1);
+        // In one position, 1% of the reserve would move the price by about 2.01%, so here it is the 2%
+        // limit that stops the swap: it spends a little under the cap and moves the price almost
+        // exactly 2%.
+        expect(pairIn).to.be.lessThan(cap);
+        const [hi, lo] = l.tokenIsCurrency0 ? [price1, price0] : [price0, price1];
+        expect(hi * hi * 10_000n).to.be.greaterThanOrEqual(lo * lo * 10_199n);
+        // The rest stays owed to the burn.
+        expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.equal(booked - pairIn);
+        expect(await hookOwed(ctx, l)).to.equal(0n);
+        // The escrow's own swap paid no hook fees.
+        expect(await ctx.hook.platformOwed(l.pairAddress)).to.equal(platformPair);
+        expect(await ctx.hook.platformOwed(l.tokenAddress)).to.equal(0n);
+        await expectClaimsMatchLedgers(ctx, l);
+
+        // At most one buy-back per pool per second: a second call in the same second buys nothing.
+        const ts = await time.latest();
+        await time.setNextBlockTimestamp(ts);
+        await expect(ctx.escrow.distribute(l.key)).not.to.emit(ctx.escrow, "BoughtBackAndBurned");
+        expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.equal(booked - pairIn);
+        // The next second it continues.
+        await time.increase(1);
+        await expect(ctx.escrow.distribute(l.key)).to.emit(ctx.escrow, "BoughtBackAndBurned");
+        expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.be.lessThan(booked - pairIn);
+        await expectClaimsMatchLedgers(ctx, l);
+      });
+
+      it("drains the whole burn ledger over enough calls", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 0, baseDest: Dest.Burn, taxDest: Dest.Burn });
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        for (let i = 0; i < 20 && (await totalOwed(ctx, l)) > 0n; i++) {
+          await ctx.escrow.distribute(l.key);
+          await time.increase(1);
+        }
+        expect(await totalOwed(ctx, l)).to.equal(0n);
+        await expectClaimsMatchLedgers(ctx, l);
+      });
+
+      it("refuses to buy back inside the snipe window, and buys from launchTs + 3", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 300, baseDest: Dest.Burn, taxDest: Dest.Burn, inWindow: true });
+        await time.setNextBlockTimestamp(l.launchTs + 1);
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        const booked = await hookOwed(ctx, l);
+        expect(booked).to.be.greaterThan(0n);
+        await time.setNextBlockTimestamp(l.launchTs + 2);
+        await expect(ctx.escrow.distribute(l.key)).not.to.emit(ctx.escrow, "BoughtBackAndBurned");
+        expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.equal(booked);
+        await time.setNextBlockTimestamp(l.launchTs + 3);
+        await expect(ctx.escrow.distribute(l.key)).to.emit(ctx.escrow, "BoughtBackAndBurned");
+      });
+    });
+  }
+
+  describe("reentrancy", () => {
+    it("a fee wallet that re-enters on receiving ETH is refused, and is paid exactly once", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native: true });
+      const evil = await ethers.deployContract("ReentrantReceiver");
+      const evilAddress = await evil.getAddress();
+      await ctx.escrow.setFeeWallet(evilAddress);
+      await buy(ctx, l, ctx.bob, E18);
+      const owed = await ctx.hook.platformOwed(NATIVE);
+
+      // Bubbling the failure makes the whole sweep revert: nothing moves, the ledger stays.
+      await evil.arm(ctx.escrowAddress, ctx.escrow.interface.encodeFunctionData("sweepPlatform", [NATIVE]), true);
+      await expect(ctx.escrow.sweepPlatform(NATIVE)).to.revert(ethers);
+      expect(await ctx.hook.platformOwed(NATIVE)).to.equal(owed);
+      expect(await ethers.provider.getBalance(evilAddress)).to.equal(0n);
+
+      // Swallowing it: the re-entry fails with the guard's error and the wallet is paid once.
+      await evil.arm(ctx.escrowAddress, ctx.escrow.interface.encodeFunctionData("distribute", [l.key]), false);
+      await ctx.escrow.sweepPlatform(NATIVE);
+      expect(await evil.reentered()).to.equal(false);
+      expect(await evil.attempts()).to.equal(1n);
+      expect((await evil.lastError()).slice(0, 10)).to.equal(
+        ctx.escrow.interface.getError("ReentrancyGuardReentrantCall")!.selector,
+      );
+      expect(await ethers.provider.getBalance(evilAddress)).to.equal(owed);
+      expect(await ctx.hook.platformOwed(NATIVE)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("a staker that re-enters claim on receiving ETH is refused, and is paid exactly once", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native: true });
+      const evil = await ethers.deployContract("ReentrantReceiver");
+      const evilAddress = await evil.getAddress();
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      const S = 10n ** 24n;
+      await l.token.connect(ctx.bob).transfer(evilAddress, S);
+      await evil.exec(l.tokenAddress, l.token.interface.encodeFunctionData("approve", [l.stakingAddress, S]));
+      await evil.exec(l.stakingAddress, l.staking.interface.encodeFunctionData("stake", [S]));
+      await buy(ctx, l, ctx.dave, E18);
+      await ctx.escrow.distribute(l.key);
+      const earned = await l.staking.earned(evilAddress);
+      expect(earned).to.be.greaterThan(0n);
+
+      await evil.arm(l.stakingAddress, l.staking.interface.encodeFunctionData("claim"), false);
+      await evil.exec(l.stakingAddress, l.staking.interface.encodeFunctionData("claim"));
+      expect(await evil.reentered()).to.equal(false);
+      expect((await evil.lastError()).slice(0, 10)).to.equal(
+        l.staking.interface.getError("ReentrancyGuardReentrantCall")!.selector,
+      );
+      expect(await ethers.provider.getBalance(evilAddress)).to.equal(earned);
+      expect(await l.staking.earned(evilAddress)).to.equal(0n);
+    });
+
+    it("rejects stray ETH: only the PoolManager may pay the escrow, and the clones take ETH only with a reward", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native: true });
+      await expect(ctx.outsider.sendTransaction({ to: ctx.escrowAddress, value: 1n })).to.be.revertedWithCustomError(
+        ctx.escrow,
+        "NotPoolManager",
+      );
+      await expect(ctx.outsider.sendTransaction({ to: l.stakingAddress, value: 1n })).to.revert(ethers);
+      await expect(ctx.outsider.sendTransaction({ to: l.vaultAddress, value: 1n })).to.revert(ethers);
+    });
+  });
+
+  describe("CTO flush", () => {
+    it("fees accrued before CTO go to the creator vault, fees after go to stakers", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { creatorTaxBps: 200, baseDest: Dest.Creator, taxDest: Dest.Creator });
+      await buy(ctx, l, ctx.bob, E18);
+      await buy(ctx, l, ctx.carol, E18 / 10n);
+      await l.staking.connect(ctx.carol).stake(10n ** 24n);
+      const before = await hookOwed(ctx, l);
+      expect(before).to.be.greaterThan(0n);
+
+      await expect(ctx.hook.connect(ctx.outsider).cto(l.id)).to.be.revertedWithCustomError(ctx.hook, "OwnableUnauthorizedAccount");
+      const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
+      const tax = await ctx.hook.owed(l.id, Bucket.Tax);
+      await expect(ctx.hook.cto(l.id))
+        .to.emit(ctx.escrow, "FlushedForCto")
+        .withArgs(l.id, base, tax)
+        .and.to.emit(ctx.hook, "Cto")
+        .withArgs(l.id);
+      // Booked to the destination in force before the flip.
+      expect(await ctx.escrow.pending(l.id, Dest.Creator)).to.equal(before);
+      expect(await hookOwed(ctx, l)).to.equal(0n);
+      const cfg = await ctx.hook.config(l.id);
+      expect(cfg.baseDest).to.equal(BigInt(Dest.Stakers));
+      expect(cfg.taxDest).to.equal(BigInt(Dest.Stakers));
+      await expectClaimsMatchLedgers(ctx, l);
+
+      await buy(ctx, l, ctx.dave, E18);
+      const after = await hookOwed(ctx, l);
+      expect(after).to.be.greaterThan(0n);
+      await expect(ctx.escrow.distribute(l.key))
+        .to.emit(ctx.escrow, "Distributed")
+        .withArgs(l.id, Dest.Creator, before)
+        .and.to.emit(ctx.escrow, "Distributed")
+        .withArgs(l.id, Dest.Stakers, after);
+      expect(await l.vault.claimable()).to.equal(before);
+      expect(await l.staking.earned(ctx.carol.address)).to.equal(after);
+      expect(await totalOwed(ctx, l)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("a burn ledger booked before CTO is still bought back and burned after it", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { creatorTaxBps: 300, baseDest: Dest.Burn, taxDest: Dest.Burn });
+      await buy(ctx, l, ctx.bob, E18);
+      const before = await hookOwed(ctx, l);
+      await ctx.hook.cto(l.id);
+      expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.equal(before);
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      const after = await hookOwed(ctx, l);
+      // No stakers yet: the post-CTO share carries over, the burn proceeds.
+      const supply0 = await l.token.totalSupply();
+      await expect(ctx.escrow.distribute(l.key)).to.emit(ctx.escrow, "BoughtBackAndBurned");
+      expect(await l.token.totalSupply()).to.be.lessThan(supply0);
+      expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(after);
+      expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.be.lessThan(before);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("with Stakers already the destination, CTO books the stakers' share and pays it later", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { creatorTaxBps: 100 });
+      await buy(ctx, l, ctx.bob, E18);
+      const before = await hookOwed(ctx, l);
+      await ctx.hook.cto(l.id);
+      expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(before);
+      await l.staking.connect(ctx.bob).stake(10n ** 24n);
+      await ctx.escrow.distribute(l.key);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(before);
+    });
+  });
+
+  describe("gas", () => {
+    it("reports gas for distribute, sweep, stake and claim", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const rows: string[] = [];
+      const g = async (name: string, p: Promise<any>) => {
+        const r = await (await p).wait();
+        rows.push(`${name}: ${r.gasUsed}`);
+        return r.gasUsed as bigint;
+      };
+      for (const native of [false, true]) {
+        const tag = native ? "ETH" : "ERC-20";
+        const l = await launch(ctx, { native, creatorTaxBps: 200, baseDest: Dest.Stakers, taxDest: Dest.Creator });
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        await g(`[${tag}] stake (first)`, l.staking.connect(ctx.bob).stake(10n ** 24n));
+        await buy(ctx, l, ctx.dave, E18);
+        await g(`[${tag}] distribute (stakers + creator)`, ctx.escrow.distribute(l.key));
+        await buy(ctx, l, ctx.dave, E18);
+        await g(`[${tag}] distribute again (stakers + creator, warm)`, ctx.escrow.distribute(l.key));
+        await g(`[${tag}] sweepPlatform(pair)`, ctx.escrow.sweepPlatform(l.pairAddress));
+        await g(`[${tag}] staking claim`, l.staking.connect(ctx.bob).claim());
+        await g(`[${tag}] vault claim`, l.vault.connect(ctx.alice).claim());
+
+        const b = await launch(ctx, { native, creatorTaxBps: 300, baseDest: Dest.Burn, taxDest: Dest.Burn });
+        await buy(ctx, b, ctx.bob, E18);
+        const used = await g(`[${tag}] distribute (buy-back and burn)`, ctx.escrow.distribute(b.key));
+        expect(used).to.be.lessThan(400_000n);
+        await g(`[${tag}] distribute (nothing to do)`, ctx.escrow.distribute(b.key));
+        await g(`[${tag}] hook.cto (flush + flip)`, ctx.hook.cto(b.id));
+      }
+      console.log("      " + rows.join("\n      "));
+    });
+  });
+});

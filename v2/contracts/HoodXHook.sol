@@ -18,6 +18,7 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 import {HoodXFeeMath} from "./libraries/HoodXFeeMath.sol";
 import {IHoodXHook, PoolConfig, Dest, Bucket} from "./interfaces/IHoodXHook.sol";
+import {IHoodXEscrow} from "./interfaces/IHoodXEscrow.sol";
 
 /// @title HoodXHook
 /// @notice The one Uniswap V4 hook shared by every HoodX V2 launch. It is not upgradeable, so every
@@ -253,12 +254,16 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     }
 
     /// @inheritdoc IHoodXHook
-    /// @dev Only redirects where future fees are owed; it moves nothing already accrued (Task 4's
-    ///      escrow flushes the old ledgers first). There is no inverse.
+    /// @dev Only redirects where future fees are owed. The ledgers do not record a destination, so the
+    ///      escrow first books everything accrued so far to the destinations it accrued under; only
+    ///      then are they flipped. The flush moves no tokens, so it cannot be blocked by a token, and if
+    ///      it ever reverted the CTO would revert with it rather than misdirect old fees. There is no
+    ///      inverse.
     function cto(PoolId id) external onlyOwner {
         if (!_isRegistered(id)) revert NotRegistered();
         PoolConfig storage c = _config[id];
         if (c.ctoDone) revert CtoAlreadyDone();
+        IHoodXEscrow(escrow).flushForCto(_keys[id]);
         c.baseDest = Dest.Stakers;
         c.taxDest = Dest.Stakers;
         c.ctoDone = true;

@@ -24,6 +24,7 @@ contract SeedHelper is IUnlockCallback {
     IPoolManager public immutable manager;
 
     event Swapped(int128 amount0, int128 amount1);
+    event FlushedForCto(bytes32 id);
 
     error NotManager();
 
@@ -32,6 +33,12 @@ contract SeedHelper is IUnlockCallback {
     }
 
     receive() external payable {}
+
+    /// @notice Stands in for FeeEscrowV2's flush when this contract plays the escrow: the hook calls it
+    ///         from `cto` before flipping the destinations, and the event lets tests see that it did.
+    function flushForCto(PoolKey calldata key) external {
+        emit FlushedForCto(keccak256(abi.encode(key)));
+    }
 
     /// @notice Call `target` as this contract, bubbling up any revert unchanged.
     function exec(address target, bytes calldata data) external payable returns (bytes memory ret) {

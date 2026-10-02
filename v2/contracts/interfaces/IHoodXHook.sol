@@ -99,5 +99,7 @@ interface IHoodXHook {
     function setRouter(address router, bool allowed) external;
 
     /// @notice Owner only, one way: send both of a launch's destinations to its stakers from now on.
+    ///         Calls the escrow's `flushForCto` first, so fees accrued before the switch stay with the
+    ///         destinations they accrued under.
     function cto(PoolId id) external;
 }

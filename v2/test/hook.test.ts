@@ -1043,7 +1043,13 @@ describe("HoodXHook", () => {
       const l = await launch(ctx, { creatorTaxBps: 200 });
       await expect(ctx.hook.connect(ctx.alice).cto(l.id)).to.be.revertedWithCustomError(ctx.hook, "OwnableUnauthorizedAccount");
       await expect(ctx.hook.cto(ethers.ZeroHash)).to.be.revertedWithCustomError(ctx.hook, "NotRegistered");
-      await expect(ctx.hook.cto(l.id)).to.emit(ctx.hook, "Cto").withArgs(l.id);
+      // The escrow is asked to flush the old ledgers before the flip (Task 4; here the escrow is the
+      // test helper, which only records the call).
+      await expect(ctx.hook.cto(l.id))
+        .to.emit(ctx.hook, "Cto")
+        .withArgs(l.id)
+        .and.to.emit(ctx.escrow, "FlushedForCto")
+        .withArgs(l.id);
       const cfg = await ctx.hook.config(l.id);
       expect(cfg.baseDest).to.equal(BigInt(Dest.Stakers));
       expect(cfg.taxDest).to.equal(BigInt(Dest.Stakers));
