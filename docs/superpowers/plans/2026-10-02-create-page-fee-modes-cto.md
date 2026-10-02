@@ -13,8 +13,9 @@
 ## Global Constraints
 
 - **No contract changes.** CTO uses LaunchFactory `deployRewardTargetFor(token, pool, positionId, false, 0x0)` and `setPositionRewardTarget(positionId, newTarget)` (both `onlyOwner`; ABI already in `frontend/config/abis.ts` `launchFactoryAbi`).
-- Fee modes: `'stakers' | 'creator'`; display labels **Stakers** (green), **Creator** (silver), **CTO** (award-gold, replaces the mode pill). No pill when `fee_mode` is null.
-- Pill tooltips (exact): Stakers — "Trading fees pay holders who stake this token."; Creator — "Trading fees go to the creator's wallet."; CTO — "Community takeover on {date}: {reason}. Fees now go to stakers."
+- Fee modes: `'stakers' | 'creator'`; display labels **Stakers** (green), **Creator** (silver). The **CTO** tag (award-gold) is a separate tag, shown in addition to the fee mode (after a CTO the mode reads Stakers). No fee-mode pill when `fee_mode` is null; no CTO tag when `cto_at` is null.
+- Card layout (user-specified): on the main-page project cards, the logo column holds the logo and, stacked one under another beneath it, **Dex Paid**, the **fee mode**, then the **CTO** tag. The live/ongoing badge stays top-right. Dex Paid moves out of the card's stats row into this stack.
+- Tooltips (exact): Stakers — "Trading fees pay holders who stake this token."; Creator — "Trading fees go to the creator's wallet."; CTO tag — "Community takeover on {date}: {reason}. Fees now go to stakers."
 - CTO is **one-way**: nothing may unset `cto_at`; `RewardModePanel` must not switch a CTO project to creator fees.
 - CTO reason: required, **10–280 characters**, public.
 - `cto_previous_socials` is **never public**: it lives in `launch_cto_history` (service role only), not on `launches`.
@@ -514,7 +515,7 @@ git commit -m "Indexer: keep each launch's fee mode current from LaunchRewardMod
 
 ---
 
-### Task 4: The fee-mode pill on cards and the token header
+### Task 4: Fee-mode pill and CTO tag on cards and the token header
 
 **Files:**
 - Create: `frontend/lib/feeModePill.ts`, `frontend/lib/feeModePill.test.mts`, `frontend/components/FeeModePill.tsx`
@@ -524,8 +525,9 @@ git commit -m "Indexer: keep each launch's fee mode current from LaunchRewardMod
 - Consumes: `launches.fee_mode`, `cto_at`, `cto_reason` (Task 2) — the list and detail queries already `select("*")` from `launches`, so the columns arrive without query changes.
 - Produces:
   - `type FeeMode = "stakers" | "creator"`
-  - `feeModePill(feeMode: FeeMode | null | undefined, ctoAt: string | null | undefined, ctoReason: string | null | undefined): { label: "Stakers" | "Creator" | "CTO"; tone: "green" | "silver" | "gold"; title: string } | null`
-  - `<FeeModePill feeMode ctoAt ctoReason size? />` with `size: "sm" | "md"` (`sm` for cards, `md` for the header)
+  - `feeModePill(feeMode: FeeMode | null | undefined): { label: "Stakers" | "Creator"; tone: "green" | "silver"; title: string } | null`
+  - `ctoTag(ctoAt: string | null | undefined, ctoReason: string | null | undefined): { label: "CTO"; title: string } | null`
+  - `<FeeModePill feeMode size? />` and `<CtoTag ctoAt ctoReason size? />` from `frontend/components/FeeModePill.tsx`, `size: "sm" | "md"` (`sm` for cards, `md` for the header)
   - `LaunchRow` gains `fee_mode: FeeMode | null; cto_at: string | null; cto_reason: string | null`
 
 - [ ] **Step 1: Failing test**
@@ -533,7 +535,7 @@ git commit -m "Indexer: keep each launch's fee mode current from LaunchRewardMod
 Create `frontend/lib/feeModePill.test.mts`:
 
 ```ts
-import { feeModePill } from "./feeModePill.js";
+import { feeModePill, ctoTag } from "./feeModePill.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -541,18 +543,20 @@ function check(name: string, cond: boolean, detail?: string) {
   if (!cond) failures++;
 }
 
-const s = feeModePill("stakers", null, null);
+const s = feeModePill("stakers");
 check("stakers label", s?.label === "Stakers" && s.tone === "green");
 check("stakers tooltip", s?.title === "Trading fees pay holders who stake this token.", s?.title);
-const c = feeModePill("creator", null, null);
+const c = feeModePill("creator");
 check("creator label", c?.label === "Creator" && c.tone === "silver");
 check("creator tooltip", c?.title === "Trading fees go to the creator's wallet.", c?.title);
-const t = feeModePill("creator", "2026-10-02T12:00:00Z", "dev sold everything on day two");
-check("CTO replaces the mode pill", t?.label === "CTO" && t.tone === "gold");
+check("no mode, no pill", feeModePill(null) === null);
+check("undefined mode, no pill", feeModePill(undefined) === null);
+
+const t = ctoTag("2026-10-02T12:00:00Z", "dev sold everything on day two");
+check("CTO tag label", t?.label === "CTO");
 check("CTO tooltip names the date and reason", Boolean(t?.title.startsWith("Community takeover on ")) && Boolean(t?.title.endsWith(": dev sold everything on day two. Fees now go to stakers.")), t?.title);
-check("no mode, no pill", feeModePill(null, null, null) === null);
-check("undefined mode, no pill", feeModePill(undefined, undefined, undefined) === null);
-check("CTO shows even before fee_mode is indexed", feeModePill(null, "2026-10-02T12:00:00Z", "abandoned by the deployer")?.label === "CTO");
+check("no takeover, no tag", ctoTag(null, null) === null);
+check("undefined takeover, no tag", ctoTag(undefined, undefined) === null);
 
 console.log(failures === 0 ? "\nAll fee-pill checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);
@@ -562,23 +566,23 @@ Run: `cd frontend && npx tsx lib/feeModePill.test.mts` → FAIL (module missing)
 - [ ] **Step 2: `frontend/lib/feeModePill.ts`**
 
 ```ts
-// What the fee pill says for a launch. A CTO outranks the mode: after a
-// takeover the fees go to stakers, and the reason it happened is the more
-// useful thing to read.
+// What the fee-mode pill and the CTO tag say for a launch. They are two
+// separate facts and shown separately: where the fees go, and whether the
+// community took the project over (after which the fees go to stakers).
 export type FeeMode = "stakers" | "creator";
 
 export function feeModePill(
-  feeMode: FeeMode | null | undefined,
-  ctoAt: string | null | undefined,
-  ctoReason: string | null | undefined
-): { label: "Stakers" | "Creator" | "CTO"; tone: "green" | "silver" | "gold"; title: string } | null {
-  if (ctoAt) {
-    const date = new Date(ctoAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-    return { label: "CTO", tone: "gold", title: `Community takeover on ${date}: ${ctoReason ?? ""}. Fees now go to stakers.` };
-  }
+  feeMode: FeeMode | null | undefined
+): { label: "Stakers" | "Creator"; tone: "green" | "silver"; title: string } | null {
   if (feeMode === "stakers") return { label: "Stakers", tone: "green", title: "Trading fees pay holders who stake this token." };
   if (feeMode === "creator") return { label: "Creator", tone: "silver", title: "Trading fees go to the creator's wallet." };
   return null;
+}
+
+export function ctoTag(ctoAt: string | null | undefined, ctoReason: string | null | undefined): { label: "CTO"; title: string } | null {
+  if (!ctoAt) return null;
+  const date = new Date(ctoAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return { label: "CTO", title: `Community takeover on ${date}: ${ctoReason ?? ""}. Fees now go to stakers.` };
 }
 ```
 Run the test → "All fee-pill checks passed."
@@ -586,46 +590,40 @@ Run the test → "All fee-pill checks passed."
 - [ ] **Step 3: `frontend/components/FeeModePill.tsx`**
 
 ```tsx
-// The fee-mode pill, styled to sit beside the Dex Paid badge: the same size
-// and weight, so the two read as one row of facts about the token.
+// The fee-mode pill and the CTO tag, styled like the Dex Paid badge so the
+// three read as one set of facts about the token: on the main-page cards they
+// stack under the logo; in the token header they sit side by side.
 import { Coins, Users, Flag } from "lucide-react";
-import { feeModePill, type FeeMode } from "@/lib/feeModePill";
+import { feeModePill, ctoTag, type FeeMode } from "@/lib/feeModePill";
 
-const TONE: Record<"green" | "silver" | "gold", string> = {
+const TONE = {
   green: "text-green border-green/45 bg-green/[0.08]",
   silver: "text-silver border-silver/45 bg-silver/[0.08]",
   gold: "text-award-gold border-award-gold/50 bg-award-gold/[0.10]",
-};
+} as const;
 
-export function FeeModePill({
-  feeMode,
-  ctoAt,
-  ctoReason,
-  size = "sm",
-}: {
-  feeMode: FeeMode | null | undefined;
-  ctoAt: string | null | undefined;
-  ctoReason: string | null | undefined;
-  size?: "sm" | "md";
-}) {
-  const pill = feeModePill(feeMode, ctoAt, ctoReason);
-  if (!pill) return null;
-  const Icon = pill.label === "CTO" ? Flag : pill.label === "Stakers" ? Users : Coins;
-  if (size === "sm") {
-    return (
-      <span className={`inline-flex items-center gap-0.5 font-bold ${TONE[pill.tone].split(" ")[0]}`} title={pill.title}>
-        <Icon size={10} /> {pill.label}
-      </span>
-    );
-  }
-  return (
-    <span
-      className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide border rounded-full px-2.5 py-1 ${TONE[pill.tone]}`}
-      title={pill.title}
-    >
-      <Icon size={12} /> {pill.label}
+function Tag({ tone, title, size, icon: Icon, label }: { tone: keyof typeof TONE; title: string; size: "sm" | "md"; icon: typeof Coins; label: string }) {
+  return size === "sm" ? (
+    <span className={`inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full ${TONE[tone]}`} title={title}>
+      <Icon size={9} /> {label}
+    </span>
+  ) : (
+    <span className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide border rounded-full px-2.5 py-1 ${TONE[tone]}`} title={title}>
+      <Icon size={12} /> {label}
     </span>
   );
+}
+
+export function FeeModePill({ feeMode, size = "sm" }: { feeMode: FeeMode | null | undefined; size?: "sm" | "md" }) {
+  const pill = feeModePill(feeMode);
+  if (!pill) return null;
+  return <Tag tone={pill.tone} title={pill.title} size={size} icon={pill.label === "Stakers" ? Users : Coins} label={pill.label} />;
+}
+
+export function CtoTag({ ctoAt, ctoReason, size = "sm" }: { ctoAt: string | null | undefined; ctoReason: string | null | undefined; size?: "sm" | "md" }) {
+  const tag = ctoTag(ctoAt, ctoReason);
+  if (!tag) return null;
+  return <Tag tone="gold" title={tag.title} size={size} icon={Flag} label={tag.label} />;
 }
 ```
 Check `award-gold`, `silver`, `green` are Tailwind colour names in `frontend/tailwind.config.js` (they are, per the rebrand) so `text-award-gold`, `border-silver/45` etc. generate.
@@ -641,21 +639,38 @@ Check `award-gold`, `silver`, `green` are Tailwind colour names in `frontend/tai
   cto_at: string | null;
   cto_reason: string | null;
   ```
-- `frontend/components/TokenCard.tsx` (~line 145): the row renders when `athUsd != null || volumeUsd != null || dexPaid`. Make it also render when there is a pill: compute `const hasFeePill = Boolean(launch.cto_at || launch.fee_mode);` and use `(athUsd != null || volumeUsd != null || dexPaid || hasFeePill)`; after the `dexPaid` span add `<FeeModePill feeMode={launch.fee_mode} ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />`.
-- `frontend/components/KingOfTheHood.tsx` (~line 98–110): the same change in its badge row.
-- `frontend/components/token/TokenHeader.tsx`: add props `feeMode?: "stakers" | "creator" | null; ctoAt?: string | null; ctoReason?: string | null;`. The badge block (~line 221) renders when `dexPaid || moontok?.listed` — include `feeMode || ctoAt` in that condition and render `<FeeModePill feeMode={feeMode} ctoAt={ctoAt} ctoReason={ctoReason} size="md" />` first in the `flex justify-end gap-1.5` row.
-- `frontend/app/[chain]/token/[address]/page.tsx` (~line 250): pass `feeMode={token?.fee_mode ?? null} ctoAt={token?.cto_at ?? null} ctoReason={token?.cto_reason ?? null}` to `TokenHeader`.
+- **`frontend/components/TokenCard.tsx` — the stack under the logo (user-specified layout).** The card is a horizontal flex (`<a className="group flex gap-3 …">`) with `<Badge launch={launch} />` (the live/ongoing icons, top-right — leave it exactly as is), then the 70×70 logo `div`, then the content column. Wrap the logo in a left column and stack the tags under it, in this order — Dex Paid, fee mode, CTO:
+  ```tsx
+      <div className="w-[70px] shrink-0 flex flex-col items-stretch gap-1">
+        {/* the existing 70×70 logo div goes here, unchanged */}
+        {dexPaid && (
+          <span
+            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-green border-green/45 bg-green/[0.08]"
+            title="Enhanced Token Info paid for on Dexscreener"
+          >
+            <BadgeCheck size={9} /> Dex Paid
+          </span>
+        )}
+        <FeeModePill feeMode={launch.fee_mode} />
+        <CtoTag ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />
+      </div>
+  ```
+  (Move the real logo `div` into that slot — the finished file has no placeholder comment.) REMOVE the `dexPaid` span from the stats row (~line 157) and change that row's condition to `(athUsd != null || volumeUsd != null)`. Keep the 70px logo square. Check that `Badge` (top-right) does not overlap the stack.
+- **`frontend/components/KingOfTheHood.tsx`**: read it first. If it has a logo column, use the same stack under the logo; if it is a wide hero card where a row reads better, put the three side by side in its existing badge row (~line 98–110) in the same order. Say which in the report.
+- **`frontend/components/token/TokenHeader.tsx`**: add props `feeMode?: "stakers" | "creator" | null; ctoAt?: string | null; ctoReason?: string | null;`. The badge block (~line 221) renders when `dexPaid || moontok?.listed` — include `feeMode || ctoAt` in that condition and render, after the Dex Paid badge in the `flex justify-end gap-1.5` row, `<FeeModePill feeMode={feeMode} size="md" />` then `<CtoTag ctoAt={ctoAt} ctoReason={ctoReason} size="md" />`.
+- **`frontend/app/[chain]/token/[address]/page.tsx`** (~line 250): pass `feeMode={token?.fee_mode ?? null} ctoAt={token?.cto_at ?? null} ctoReason={token?.cto_reason ?? null}` to `TokenHeader`.
 
 - [ ] **Step 5: Verify**
 
 Run: `cd frontend && npx tsc --noEmit --incremental false -p . && npx tsx lib/feeModePill.test.mts`
 Expected: tsc exit 0; all checks pass.
+Then preview the main page in the Browser pane (dev server). `fee_mode` is null locally until the migration and backfill run, so to see the stack temporarily hard-code `feeMode="stakers"` and a `ctoAt` on the cards, take a screenshot at desktop and at mobile width, then REMOVE the hard-coding before committing. Confirm: logo, then Dex Paid / fee mode / CTO stacked under it; live/ongoing icons still top-right; the card height doesn't grow beyond what the content column already needs.
 
 - [ ] **Step 6: Commit**
 
 ```bash
 git add frontend/lib/feeModePill.ts frontend/lib/feeModePill.test.mts frontend/components/FeeModePill.tsx frontend/lib/api.ts frontend/components/TokenCard.tsx frontend/components/KingOfTheHood.tsx frontend/components/token/TokenHeader.tsx "frontend/app/[chain]/token/[address]/page.tsx"
-git commit -m "Fee-mode pill (Stakers / Creator / CTO) beside Dex Paid on cards and the token header"
+git commit -m "Cards: Dex Paid, fee mode and CTO stacked under the logo; the same tags in the token header"
 ```
 
 ---
@@ -1042,7 +1057,7 @@ Move the existing "More socials" editor JSX from `page.tsx` (lines ~313–397) i
 
 - [ ] **Step 4: `FeeModeChoice.tsx`**
 
-Move the "Where the LP trading fees go" block (page.tsx lines ~417–458) into this component with props `{ creatorFees: boolean; onChange: (v: boolean) => void; disabled?: boolean }`. Keep both explanatory paragraphs word for word. Change the card labels to **Stakers** (with the hint "Holders stake your token and earn the fees. You receive nothing from them.") and **Creator** (hint "The fees accrue to you and you claim them yourself. No staking for holders."), and put a `<FeeModePill feeMode={creatorFees ? "creator" : "stakers"} ctoAt={null} ctoReason={null} />` in each card's corner. Stakers stays the default (the page's `useState(false)`).
+Move the "Where the LP trading fees go" block (page.tsx lines ~417–458) into this component with props `{ creatorFees: boolean; onChange: (v: boolean) => void; disabled?: boolean }`. Keep both explanatory paragraphs word for word. Change the card labels to **Stakers** (with the hint "Holders stake your token and earn the fees. You receive nothing from them.") and **Creator** (hint "The fees accrue to you and you claim them yourself. No staking for holders."), and put a `<FeeModePill feeMode={creatorFees ? "creator" : "stakers"} />` in each card's corner. Stakers stays the default (the page's `useState(false)`).
 
 - [ ] **Step 5: `TokenPreviewCard.tsx`**
 
@@ -1098,7 +1113,7 @@ export function TokenPreviewCard({
         </div>
         <div className="mt-2 flex items-center gap-2 flex-wrap">
           <div className="font-display font-black text-lg leading-tight truncate">{name.trim() || "Your token"}</div>
-          <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} ctoAt={null} ctoReason={null} />
+          <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} />
         </div>
         <div className="text-xs font-mono text-muted">${(symbol.trim() || "TICKER").toUpperCase()}</div>
         {description.trim() && <p className="text-xs text-muted mt-2 line-clamp-3">{description.trim()}</p>}
