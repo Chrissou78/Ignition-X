@@ -232,7 +232,7 @@ export default function LockPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-2xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Utilities</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Utilities</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98] inline-flex items-center gap-2">
             <LockIcon size={28} className="text-gold" /> Token Locker
           </h1>
@@ -384,7 +384,7 @@ export default function LockPage() {
                     <p className="text-xs text-muted">
                       {tranches > 0 && amount > 0n ? (
                         <>
-                          <span className="text-green-lite">
+                          <span className="text-ignite-lite">
                             {(100 / tranches).toFixed(tranches > 20 ? 2 : 1)}% ({formatTokenAmount(amount / BigInt(tranches), tokenDecimals)}{" "}
                             {tokenSymbol ? `$${tokenSymbol}` : "tokens"})
                           </span>{" "}
@@ -563,7 +563,7 @@ function ScheduleGroup({
     <Panel className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="font-bold">
-          {formatTokenAmount(total, decimals)} <span className="text-green font-mono text-sm">${symbol}</span>
+          {formatTokenAmount(total, decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
           <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-gold border border-gold/40 bg-gold/10 rounded-full px-2 py-0.5 align-middle">
             Vesting · {locks.length} parts
           </span>
@@ -618,7 +618,7 @@ function PublicLockRow({ chain, lock }: { chain: NonNullable<ReturnType<typeof g
     <Panel className="space-y-1">
       <div className="flex items-center justify-between">
         <span className="font-bold">
-          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-green font-mono text-sm">${symbol}</span>
+          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
         </span>
         {lock.withdrawn ? (
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">
@@ -709,7 +709,7 @@ function LockRow({
       <div className="flex items-center justify-between gap-2">
         <span className={partLabel ? "text-xs" : "font-bold"}>
           {partLabel && <span className="text-muted mr-2">{partLabel}</span>}
-          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-green font-mono text-sm">${symbol}</span>
+          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
         </span>
         {lock.withdrawn ? (
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">

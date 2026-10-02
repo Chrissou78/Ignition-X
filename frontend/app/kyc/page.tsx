@@ -164,7 +164,7 @@ export default function KYCPage() {
       <Nav activeChainSlug="robinhood" />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Identity verification</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Identity verification</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">KYC</h1>
           <p className="text-muted text-sm mt-2">
             Required to invest in or launch a Music RWA campaign. Documents are stored privately and reviewed by the
@@ -187,7 +187,7 @@ export default function KYCPage() {
               onClick={() => { setLevel(LEVEL_INVESTOR); setStep("form"); }}
               className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-silver transition-colors text-left"
             >
-              <UserCheck className="text-green" size={22} />
+              <UserCheck className="text-ignite" size={22} />
               <div>
                 <div className="font-bold text-sm">Investor</div>
                 <div className="text-xs text-muted">Basic ID verification — lets you invest in campaigns.</div>
@@ -198,7 +198,7 @@ export default function KYCPage() {
               onClick={() => { setLevel(LEVEL_ARTIST); setStep("form"); }}
               className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-silver transition-colors text-left"
             >
-              <Mic className="text-green" size={22} />
+              <Mic className="text-ignite" size={22} />
               <div>
                 <div className="font-bold text-sm">Artist</div>
                 <div className="text-xs text-muted">ID + liveness check — required to launch a campaign.</div>

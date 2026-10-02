@@ -299,7 +299,7 @@ export default function CreateNFTCollectionPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-5xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Fixed-price mint</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Fixed-price mint</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Create a collection</h1>
           <p className="text-muted text-sm mt-2">
             Deploys your NFT collection with a fixed mint price and supply — buyers mint directly, resell on the
@@ -497,7 +497,7 @@ export default function CreateNFTCollectionPage() {
                   onClick={() => setMintMode(m.value)}
                   className={`w-full text-left rounded border px-3 py-2 ${mintMode === m.value ? "border-silver bg-white/[0.06]" : "border-line"}`}
                 >
-                  <div className={`text-sm font-semibold ${mintMode === m.value ? "text-green" : "text-cream"}`}>{m.label}</div>
+                  <div className={`text-sm font-semibold ${mintMode === m.value ? "text-ignite" : "text-cream"}`}>{m.label}</div>
                   <div className="text-[11px] text-muted mt-0.5">{m.blurb}</div>
                 </button>
               ))}

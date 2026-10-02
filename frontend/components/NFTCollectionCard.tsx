@@ -61,7 +61,7 @@ export function NFTCollectionCard({ chain, collection }: { chain: ChainUiConfig;
         )}
 
         <div className="mt-auto pt-2 flex items-center gap-2.5 text-[11.5px]">
-          <span className="text-green font-bold font-mono">
+          <span className="text-ignite font-bold font-mono">
             {Number(formatEther(BigInt(collection.mint_price))).toFixed(4)} ETH mint
           </span>
           {collection.floor_price && (

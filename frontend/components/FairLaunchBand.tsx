@@ -92,7 +92,7 @@ function FairnessCard({
       >
         <Icon className="mx-auto mb-2 text-chrome" size={30} strokeWidth={2} />
         <div className="font-display font-bold uppercase text-lg text-chrome">{title}</div>
-        <div className="font-display font-black uppercase text-sm mt-1 text-green">
+        <div className="font-display font-black uppercase text-sm mt-1 text-ignite">
           {claim}
         </div>
         <div className="text-muted text-xs mt-3">{desc}</div>
@@ -104,7 +104,7 @@ function FairnessCard({
     <div className="border border-line rounded-2xl p-7 text-center bg-gradient-to-b from-[#181D23]/90 to-[#12161B]/90 shadow-panel">
       <Icon className="mx-auto mb-2 text-silver" size={30} strokeWidth={2} />
       <div className="font-display font-bold uppercase text-lg">{title}</div>
-      <div className="font-display font-black uppercase text-sm mt-1 text-green">{claim}</div>
+      <div className="font-display font-black uppercase text-sm mt-1 text-ignite">{claim}</div>
       <div className="text-muted text-xs mt-3">{desc}</div>
     </div>
   );

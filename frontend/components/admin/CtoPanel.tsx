@@ -413,7 +413,7 @@ export function CtoPanel({
             type="button"
             onClick={() => setExtra((prev) => [...prev, { platform: SOCIAL_PLATFORMS[0].id, url: "" }])}
             disabled={formLocked}
-            className="text-[11px] text-green hover:underline disabled:opacity-40"
+            className="text-[11px] text-ignite hover:underline disabled:opacity-40"
           >
             + Add a link
           </button>
@@ -441,7 +441,7 @@ export function CtoPanel({
                   })
                 )
               }
-              className="text-[11px] font-bold text-green hover:underline disabled:opacity-40"
+              className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40"
             >
               {busy && txStep === 1 ? "Confirm…" : "Deploy staking pool"}
             </button>
@@ -472,7 +472,7 @@ export function CtoPanel({
                   })
                 )
               }
-              className="text-[11px] font-bold text-green hover:underline disabled:opacity-40"
+              className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40"
               title={step1Done ? undefined : "Deploy the staking pool first"}
             >
               {busy && txStep === 2 ? "Confirm…" : "Point the fees at the staking pool"}

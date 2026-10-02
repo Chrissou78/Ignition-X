@@ -39,7 +39,7 @@ function shortenAddress(addr: string) {
 function Badge({ launch }: { launch: EnrichedLaunch }) {
   if (launch.status === "graduated") {
     return (
-      <span className="absolute top-2.5 right-3 inline-flex items-center gap-0.5 text-[9px] font-mono uppercase tracking-wide text-green">
+      <span className="absolute top-2.5 right-3 inline-flex items-center gap-0.5 text-[9px] font-mono uppercase tracking-wide text-ignite">
         <Lock size={10} /> live
       </span>
     );
@@ -48,7 +48,7 @@ function Badge({ launch }: { launch: EnrichedLaunch }) {
     return <Flame size={14} className="absolute top-2.5 right-3 text-down animate-pulse" />;
   }
   if (launch.status === "new") {
-    return <span className="absolute top-2.5 right-3 text-[9px] font-bold text-green border border-green rounded px-1 py-px">NEW</span>;
+    return <span className="absolute top-2.5 right-3 text-[9px] font-bold text-ignite border border-ignite rounded px-1 py-px">NEW</span>;
   }
   return null;
 }
@@ -79,7 +79,7 @@ export function TokenCard({
     <a
       href={tokenHref(chain.slug, launch.token_address, subdomain)}
       className={`group flex gap-3 p-3 bg-grad-panel border rounded-panel relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:border-silver hover:shadow-goldGlow ${
-        launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-line"
+        launch.isFlashing ? "border-ignite shadow-igniteGlow animate-pulse" : "border-line"
       }`}
       style={
         bannerUrl
@@ -100,12 +100,12 @@ export function TokenCard({
           {logoUrl ? (
             <Image src={logoUrl} alt={launch.symbol} width={70} height={70} className="object-cover w-full h-full" />
           ) : (
-            <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
+            <span className="font-display font-black text-lg text-ignite">{launch.symbol.slice(0, 2)}</span>
           )}
         </div>
         {dexPaid && (
           <span
-            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-green border-green/45 bg-green/[0.08]"
+            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-ignite border-ignite/45 bg-ignite/[0.08]"
             title="Enhanced Token Info paid for on Dexscreener"
           >
             <BadgeCheck size={9} /> Dex Paid
@@ -125,7 +125,7 @@ export function TokenCard({
         {description && <p className="text-[11.5px] text-cream/80 leading-tight line-clamp-2 mt-0.5">{description}</p>}
 
         <div className="mt-auto pt-2 flex items-center gap-2.5 text-[11.5px]">
-          <span className="text-green font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</span>
+          <span className="text-ignite font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</span>
           <span className="text-muted inline-flex items-center gap-1">
             <MessageCircle size={12} /> {launch.swapCount24h}
           </span>

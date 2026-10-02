@@ -215,7 +215,7 @@ export function RewardModePanel({
                 })
               )
             }
-            className="text-[11px] font-bold text-green hover:underline disabled:opacity-40"
+            className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40"
           >
             {busy ? "Confirm…" : `1. Deploy ${isCreatorMode ? "staking pool" : "creator vault"}`}
           </button>

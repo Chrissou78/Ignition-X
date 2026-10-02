@@ -101,7 +101,7 @@ export function TraitsEditor({
             <button
               type="button"
               onClick={() => update(ti, { ...trait, values: [...trait.values, { value: "", weight: 1 }] })}
-              className="text-xs text-green hover:underline inline-flex items-center gap-1"
+              className="text-xs text-ignite hover:underline inline-flex items-center gap-1"
             >
               <Plus size={12} /> Add value
             </button>
@@ -112,7 +112,7 @@ export function TraitsEditor({
       <button
         type="button"
         onClick={() => onChange([...traits, { name: "", values: [{ value: "", weight: 1 }] }])}
-        className="text-xs text-green hover:underline inline-flex items-center gap-1"
+        className="text-xs text-ignite hover:underline inline-flex items-center gap-1"
       >
         <Plus size={13} /> Add trait
       </button>

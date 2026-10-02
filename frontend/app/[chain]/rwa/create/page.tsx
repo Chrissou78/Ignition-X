@@ -185,7 +185,7 @@ export default function CreateCampaignPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Music RWA</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Music RWA</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Launch a campaign</h1>
           <p className="text-muted text-sm mt-2">
             Raise USDG from investors in exchange for a revenue-share token — a binding agreement commits you to

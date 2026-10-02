@@ -268,7 +268,7 @@ export default function CreateTokenPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-6xl mx-auto px-4 pt-28 pb-16">
         <div className="text-center mb-8">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Gas-only · fair launch · LP locked</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Gas-only · fair launch · LP locked</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Launch a token</h1>
           <p className="text-muted text-sm mt-2">
             Deploys your token, seeds Uniswap V3 liquidity, and locks it permanently — all in one transaction.
@@ -413,7 +413,7 @@ export default function CreateTokenPage() {
                       {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
                       {launchedToken && metaStatus !== "saving" && "Launched!"}
                     </p>
-                    <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-green text-xs">
+                    <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-ignite text-xs">
                       View transaction
                     </a>
                   </div>

@@ -24,7 +24,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid #46E08A;
+  outline: 2px solid #3AA8FF;
   outline-offset: 2px;
 }
 
@@ -92,34 +92,44 @@ a {
   color: transparent;
 }
 
-/* The one green word in the hero, in the logo's X green: polished green
-   metal — bright banding like the chrome lettering, then a stepped extrusion
-   underneath for depth. drop-shadow rather than text-shadow, because with the
-   gradient clipped to the glyphs a text-shadow paints over the fill instead of
-   behind it; each drop-shadow stacks on the one before, which is what builds
-   the extruded edge. */
-.text-hodl {
-  background: linear-gradient(180deg, #F5FFF9 0%, #B9FFD7 20%, #5AF09A 40%, #0F6E3C 49%, #1FA862 53%, #46E08A 72%, #C8FFE0 100%);
+/* The one lit word in the hero, in the logo's engine-flame blue: polished
+   blue metal — the same banding as the chrome lettering (bright top, a dark
+   horizon line just under the middle, a lit lower half), then a stepped
+   extrusion underneath for depth, then the flame's glow. drop-shadow rather
+   than text-shadow, because with the gradient clipped to the glyphs a
+   text-shadow paints over the fill instead of behind it; each drop-shadow
+   stacks on the one before, which is what builds the extruded edge. The
+   extrusion runs from the flame's falloff (#1462C8) down to near-black navy,
+   so the letters read as blue steel standing on the board rather than as a
+   flat blue fill.
+
+   Named text-ignite-metal, not text-ignite: the "ignite" colour token already
+   generates a text-ignite utility (plain blue text, used across the site), and
+   a global class of the same name would override it and turn every blue label
+   into this headline treatment. */
+.text-ignite-metal {
+  background: linear-gradient(180deg, #F4FBFF 0%, #BFE9FF 20%, #5CBBFF 40%, #0B3E86 49%, #1767D0 53%, #3AA8FF 72%, #C9EEFF 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   filter:
-    drop-shadow(0 1px 0 #24B066)
-    drop-shadow(0 1px 0 #1C9152)
-    drop-shadow(0 1px 0 #157443)
-    drop-shadow(0 1px 0 #105A34)
-    drop-shadow(0 1px 0 #0B4126)
-    drop-shadow(0 1px 0 #072B19)
+    drop-shadow(0 1px 0 #1F7AE0)
+    drop-shadow(0 1px 0 #1864C0)
+    drop-shadow(0 1px 0 #134F9C)
+    drop-shadow(0 1px 0 #0E3C78)
+    drop-shadow(0 1px 0 #0A2B57)
+    drop-shadow(0 1px 0 #061C3A)
     drop-shadow(0 8px 12px rgba(0, 0, 0, 0.7))
-    drop-shadow(0 0 22px rgba(70, 224, 138, 0.3));
+    drop-shadow(0 0 24px rgba(58, 168, 255, 0.38));
 }
 
+/* "Live" indicator: the blue under-light, not a status colour. */
 .pulse-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #46E08A;
-  box-shadow: 0 0 8px #46E08A;
+  background: #3AA8FF;
+  box-shadow: 0 0 8px #3AA8FF;
   animation: pulse-dot-blink 1.8s infinite;
 }
 

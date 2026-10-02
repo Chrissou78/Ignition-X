@@ -283,7 +283,7 @@ export default function DisperseTokensPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Batch send</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Batch send</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Disperse tokens</h1>
           <p className="text-muted text-sm mt-2">
             Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses.
@@ -389,7 +389,7 @@ export default function DisperseTokensPage() {
           )}
 
           {isSuccess && allBatchesSent && (
-            <p className="text-green-400 text-sm mt-2">
+            <p className="text-green-lite text-sm mt-2">
               {batches.length > 1 ? `All ${batches.length} batches confirmed.` : "Disperse transaction confirmed."}
             </p>
           )}

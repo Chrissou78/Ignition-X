@@ -90,7 +90,7 @@ function Row({
         {!editing ? (
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs text-cream break-all">{current ?? "—"}</span>
-            <button onClick={() => { setValue(current ?? ""); setEditing(true); }} className="text-[11px] text-green hover:underline">
+            <button onClick={() => { setValue(current ?? ""); setEditing(true); }} className="text-[11px] text-ignite hover:underline">
               Edit
             </button>
           </div>
@@ -102,7 +102,7 @@ function Row({
               placeholder={field.kind === "bps" ? "500" : "0x…"}
               className={`${field.kind === "bps" ? "w-20" : "w-[26rem] max-w-full"} bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream`}
             />
-            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-green hover:underline disabled:opacity-40">
+            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40">
               {isPending || waiting ? "Confirm…" : "Save"}
             </button>
             <button onClick={() => { setEditing(false); setError(null); }} className="text-[11px] text-muted hover:underline">

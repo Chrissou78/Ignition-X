@@ -145,7 +145,7 @@ export function AgreementSignPanel({
         </Button>
       ) : (
         <div className="space-y-2">
-          <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-green hover:underline text-sm inline-block">
+          <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-ignite hover:underline text-sm inline-block">
             Review agreement PDF ↗
           </a>
           {!signed ? (

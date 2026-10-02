@@ -187,7 +187,7 @@ export function TokenHeader({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <span className="text-3xl font-display font-bold text-green">{symbol.charAt(0)}</span>
+              <span className="text-3xl font-display font-bold text-ignite">{symbol.charAt(0)}</span>
             )}
           </div>
 
@@ -199,7 +199,7 @@ export function TokenHeader({
               </span>
             </div>
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
-              <span className="text-green font-bold">${symbol}</span>
+              <span className="text-ignite font-bold">${symbol}</span>
               <span>·</span>
               <button onClick={handleCopy} className="hover:text-chrome transition-colors inline-flex items-center gap-1" title="Copy contract address">
                 {copied ? (
@@ -242,14 +242,14 @@ export function TokenHeader({
                       href={dexUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-silver transition-colors"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-ignite border border-ignite/45 bg-ignite/[0.08] rounded-full px-2.5 py-1 hover:border-silver transition-colors"
                       title="Enhanced Token Info has been paid for on Dexscreener — opens dexscreener.com"
                     >
                       <BadgeCheck size={12} /> Dex Paid
                     </a>
                   ) : (
                     <span
-                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-ignite border border-ignite/45 bg-ignite/[0.08] rounded-full px-2.5 py-1"
                       title="Enhanced Token Info has been paid for on Dexscreener"
                     >
                       <BadgeCheck size={12} /> Dex Paid

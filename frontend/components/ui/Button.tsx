@@ -24,7 +24,9 @@ export function Button({
   const sizing = size === "sm" ? "px-4 py-2 text-sm" : "px-6 py-3 text-base";
   const variantClass =
     variant === "green"
-      ? "bg-grad-chrome text-[#06110B] shadow-goldGlow hover:brightness-110"
+      ? // The primary brand button. Named "green" from before the steel pass;
+        // it is chrome lit by the logo's blue flame, not green.
+        "bg-grad-chrome text-[#06110B] shadow-chromeIgnite hover:brightness-110"
       : variant === "signal"
       ? // The action that executes a trade — the one place a filled button stays green.
         "bg-grad-green text-[#06110B] shadow-greenGlow hover:brightness-110"

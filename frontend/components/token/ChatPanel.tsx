@@ -34,7 +34,7 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
         {!loading && messages.length === 0 && <p className="text-muted text-sm">No messages yet. Say hi.</p>}
         {messages.map((m) => (
           <div key={m.id} className="text-sm">
-            <span className="font-mono text-xs text-green-lite">{shortenAddress(m.sender_address)}</span>
+            <span className="font-mono text-xs text-ignite-lite">{shortenAddress(m.sender_address)}</span>
             <span className="text-cream ml-2">{m.message}</span>
           </div>
         ))}

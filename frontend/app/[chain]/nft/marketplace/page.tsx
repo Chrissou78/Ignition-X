@@ -51,7 +51,7 @@ export default function NFTMarketplacePage() {
         <AdminGate message="The NFT launchpad is admin-only for now, while it's still in dev/test — sign to confirm access.">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">NFT Launchpad</div>
+              <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">NFT Launchpad</div>
               <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Marketplace</h1>
             </div>
             <select

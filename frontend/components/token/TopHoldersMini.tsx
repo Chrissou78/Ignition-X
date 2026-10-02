@@ -31,7 +31,7 @@ export function TopHoldersMini({
         {holders?.map((h, i) => (
           <div key={h.address} className="flex justify-between text-xs">
             <span className="text-muted">{i + 1}. {shortenAddress(h.address)}</span>
-            <span className="text-green-lite">{h.percentage.toFixed(2)}%</span>
+            <span className="text-ignite-lite">{h.percentage.toFixed(2)}%</span>
           </div>
         ))}
       </div>

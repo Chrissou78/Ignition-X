@@ -30,7 +30,7 @@ const STATE_LABEL: Record<MusicCampaignRow["state"], string> = {
   failed: "Failed",
 };
 const STATE_CLASS: Record<MusicCampaignRow["state"], string> = {
-  active: "text-green border-green/40 bg-green/10",
+  active: "text-ignite border-ignite/40 bg-ignite/10",
   funded: "text-gold border-gold/40 bg-gold/10",
   failed: "text-red-400 border-red-400/40 bg-red-400/10",
 };
@@ -81,7 +81,7 @@ export default function RwaPage() {
         <AdminGate message="Music RWA is admin-only for now, while it's still in dev/test — sign to confirm access.">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Music RWA</div>
+              <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Music RWA</div>
               <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Campaigns</h1>
               <p className="text-muted text-sm mt-2 max-w-lg">
                 Invest in a share of an artist&rsquo;s future music earnings, or launch your own revenue-share campaign.

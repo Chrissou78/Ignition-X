@@ -41,7 +41,7 @@ export default function StakePage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-32 pb-16 space-y-10">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Your wallet</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Your wallet</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Staking</h1>
         </div>
 
@@ -75,7 +75,7 @@ export default function StakePage() {
                   <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-200 hover:border-silver/50">
                     <div className="flex items-center justify-between">
                       <span className="font-bold">
-                        {l.name} <span className="text-green">${l.symbol}</span>
+                        {l.name} <span className="text-ignite">${l.symbol}</span>
                       </span>
                       <button onClick={() => toggle(l.id)} className="text-xs text-muted hover:text-gold transition-colors">
                         {isOpen(l.id) ? "Hide staking ▾" : "Stake ▸"}
@@ -104,7 +104,7 @@ export default function StakePage() {
                     <div className="flex justify-between items-center">
                       <div className="flex-1 flex justify-between items-center">
                         <span>
-                          {h.name} <span className="text-green-lite text-sm">${h.symbol}</span>
+                          {h.name} <span className="text-ignite-lite text-sm">${h.symbol}</span>
                           {h.staked > 0 && (
                             <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2 py-0.5 align-middle">
                               Staked
@@ -112,7 +112,7 @@ export default function StakePage() {
                           )}
                         </span>
                         <span className="text-right mr-3">
-                          <span className="block font-mono text-sm text-green-lite">
+                          <span className="block font-mono text-sm text-ignite-lite">
                             {h.balance.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                           </span>
                           {h.staked > 0 && (

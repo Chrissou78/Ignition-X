@@ -28,7 +28,7 @@ const LEVEL_INVESTOR = 1;
 
 const STATE_LABEL: Record<MusicCampaignRow["state"], string> = { active: "Active", funded: "Funded", failed: "Failed" };
 const STATE_CLASS: Record<MusicCampaignRow["state"], string> = {
-  active: "text-green border-green/40 bg-green/10",
+  active: "text-ignite border-ignite/40 bg-ignite/10",
   funded: "text-gold border-gold/40 bg-gold/10",
   failed: "text-red-400 border-red-400/40 bg-red-400/10",
 };

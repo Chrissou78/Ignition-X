@@ -142,7 +142,7 @@ export function HoldersList({
               <td className="px-4 py-3 font-mono text-xs text-cream">
                 {h.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </td>
-              <td className="px-4 py-3 text-green-lite">{h.percentage.toFixed(2)}%</td>
+              <td className="px-4 py-3 text-ignite-lite">{h.percentage.toFixed(2)}%</td>
             </tr>
           ))}
         </tbody>

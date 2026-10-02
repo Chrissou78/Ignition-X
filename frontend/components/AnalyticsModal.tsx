@@ -107,7 +107,7 @@ export function AnalyticsModal({
         </button>
 
         <div className="flex items-center gap-3 mb-1 pr-8">
-          <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green">Launchpad analytics</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-ignite">Launchpad analytics</div>
           <StatsSnapshotButton data={snapshotData} disabled={pending} />
         </div>
         <h2 className="font-display font-black uppercase text-2xl md:text-3xl leading-[0.95] mb-1">
@@ -199,7 +199,7 @@ export function AnalyticsModal({
 function StatCard({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string | null }) {
   return (
     <div className="rounded-xl border border-line bg-bg/50 p-3">
-      <Icon className="text-green mb-1.5" size={18} strokeWidth={2} />
+      <Icon className="text-ignite mb-1.5" size={18} strokeWidth={2} />
       {value === null ? (
         <Skeleton className="h-6 w-20" />
       ) : (

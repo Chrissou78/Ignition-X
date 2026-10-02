@@ -152,7 +152,7 @@ export default function CalculatorPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div>
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2 inline-flex items-center gap-2">
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2 inline-flex items-center gap-2">
             <Calculator size={14} /> Profit Calculator
           </div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
@@ -245,7 +245,7 @@ export default function CalculatorPage() {
             <button
               type="button"
               onClick={() => handleTargetChange(graduationMarketCapUsd)}
-              className="text-[11px] text-green-lite hover:text-chrome underline mt-1"
+              className="text-[11px] text-ignite-lite hover:text-chrome underline mt-1"
             >
               Jump to graduation market cap ({formatUsd(graduationMarketCapUsd)})
             </button>

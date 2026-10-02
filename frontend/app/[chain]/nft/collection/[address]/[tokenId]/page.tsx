@@ -155,7 +155,7 @@ export default function NFTTokenPage() {
           ) : (
             <>
               <div className="text-center">
-                <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">
+                <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">
                   {collection.name} <span className="font-mono">${collection.symbol}</span>
                 </div>
                 <h1 className="font-display font-black uppercase text-2xl">Token #{tokenId}</h1>

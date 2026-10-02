@@ -278,7 +278,7 @@ export default function LeaderboardPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-green-lite font-mono text-right">{r.launchCount}</td>
+                        <td className="px-4 py-3 text-ignite-lite font-mono text-right">{r.launchCount}</td>
                         <td className="px-4 py-3 text-right font-mono text-gold-lite">{athUsd != null ? formatUsd(athUsd) : "—"}</td>
                         <td className="px-4 py-3 text-right font-mono text-cream">{volumeUsd != null ? formatUsd(volumeUsd) : "—"}</td>
                         <td className="px-4 py-3 text-right font-mono text-cream">{r.holderCount.toLocaleString()}</td>

@@ -18,7 +18,8 @@ import { Camera, Check } from "lucide-react";
 const C = {
   bg: "#12161B",
   line: "#2A3138",
-  green: "#46E08A",
+  // Brand accent (the logo's blue) for the note line; green only for "up".
+  igniteLite: "#8FDCFF",
   greenLite: "#8FF5BA",
   cream: "#E6EAED",
   silver: "#C9D0D6",
@@ -121,7 +122,7 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
     y += 28;
   }
   if (d.note) {
-    g.fillStyle = C.greenLite;
+    g.fillStyle = C.igniteLite;
     g.font = sans(15, 600);
     g.fillText(d.note, PAD, y);
   }

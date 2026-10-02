@@ -75,7 +75,7 @@ export function CrossChainProgress({ route }: { route: RouteExtended | null }) {
                     href={action.txLink}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs text-green underline shrink-0"
+                    className="text-xs text-ignite underline shrink-0"
                   >
                     View tx
                   </a>

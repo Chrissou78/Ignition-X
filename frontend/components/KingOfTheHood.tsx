@@ -50,7 +50,7 @@ export function KingOfTheHood({
     <a
       href={`/${chain.slug}/token/${launch.token_address}`}
       className={`flex gap-4 items-center p-4 rounded-panel border relative overflow-hidden transition-all duration-150 hover:-translate-y-0.5 hover:shadow-goldGlow ${
-        launch.isFlashing ? "border-green shadow-greenGlow animate-pulse" : "border-gold/40"
+        launch.isFlashing ? "border-ignite shadow-igniteGlow animate-pulse" : "border-gold/40"
       }`}
       style={{
         background: bannerUrl
@@ -66,7 +66,7 @@ export function KingOfTheHood({
         </span>
         {dexPaid && (
           <span
-            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-green border-green/45 bg-green/[0.08]"
+            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-ignite border-ignite/45 bg-ignite/[0.08]"
             title="Enhanced Token Info paid for on Dexscreener"
           >
             <BadgeCheck size={9} /> Dex Paid
@@ -93,12 +93,12 @@ export function KingOfTheHood({
             created by <b className="text-cream">{shortenAddress(launch.creator)}</b> · <TimeAgo iso={launch.timestamp} /> ago
           </div>
           <div className="font-display font-bold text-xl uppercase tracking-wide truncate mt-0.5">
-            {launch.name} <span className="text-green text-base normal-case font-mono">${launch.symbol}</span>
+            {launch.name} <span className="text-ignite text-base normal-case font-mono">${launch.symbol}</span>
           </div>
           {description && <p className="text-[13px] text-cream/80 leading-snug line-clamp-2 mt-1 max-w-[60ch]">{description}</p>}
         </div>
         <div className="flex items-center gap-3.5 flex-wrap text-[13px] mt-2">
-          <span className="text-green font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "—"} mcap</span>
+          <span className="text-ignite font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "—"} mcap</span>
           {launch.change24h != null && (
             <span className={`font-bold text-xs px-2 py-0.5 rounded-md ${up ? "bg-green/10 text-green" : "bg-down/10 text-down"}`}>
               {up ? "▲" : "▼"} {Math.abs(launch.change24h).toFixed(1)}%

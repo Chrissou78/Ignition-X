@@ -206,7 +206,7 @@ export default function ChainListingPage() {
                 </Reveal>
                 <Reveal mode="mount" delayMs={160}>
                   <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
-                    <span className="text-chrome">Launch. Trade.</span> <span className="text-hodl">HODL.</span>
+                    <span className="text-chrome">Launch. Trade.</span> <span className="text-ignite-metal">HODL.</span>
                   </h1>
                 </Reveal>
                 {/* The one differentiator that isn't ours to build — it comes from
@@ -453,7 +453,7 @@ export default function ChainListingPage() {
             <Reveal>
               <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-steel mb-2">The exchange</div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
-                <span className="text-chrome">Take from the rigged game.</span><br />Hand it to the <span className="text-green">People</span>.
+                <span className="text-chrome">Take from the rigged game.</span><br />Hand it to the <span className="text-ignite">People</span>.
               </h2>
             </Reveal>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 mt-10 items-center">

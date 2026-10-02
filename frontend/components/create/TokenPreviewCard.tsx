@@ -80,7 +80,7 @@ export function TokenPreviewCard({
             {logo ? (
               <img src={logo} alt="" className="w-full h-full object-cover" />
             ) : (
-              <span className="text-3xl font-display font-bold text-green">{ticker.charAt(0) || "?"}</span>
+              <span className="text-3xl font-display font-bold text-ignite">{ticker.charAt(0) || "?"}</span>
             )}
           </div>
           <div className="mt-3 flex items-center gap-2 min-w-0">
@@ -91,7 +91,7 @@ export function TokenPreviewCard({
               <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} size="md" />
             </span>
           </div>
-          <div className={`text-[13px] font-mono font-bold mt-0.5 ${ticker ? "text-green" : "text-muted"}`}>
+          <div className={`text-[13px] font-mono font-bold mt-0.5 ${ticker ? "text-ignite" : "text-muted"}`}>
             ${ticker || "TICKER"}
           </div>
           <p className={`text-xs mt-3 leading-relaxed line-clamp-3 break-words ${description.trim() ? "text-cream/90" : "text-muted/70 italic"}`}>

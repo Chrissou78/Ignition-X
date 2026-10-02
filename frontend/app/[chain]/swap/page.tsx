@@ -1035,7 +1035,7 @@ export default function SwapPage() {
 
         {!isTelegram && (
           <div className="text-center mb-2">
-            <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Trade instantly</div>
+            <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Trade instantly</div>
             <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
               {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}
             </h1>
@@ -1376,7 +1376,7 @@ export default function SwapPage() {
           )}
 
           {!useLifi && routeLabel && (
-            <p className="text-xs text-green mb-2">Route: {routeLabel}</p>
+            <p className="text-xs text-ignite mb-2">Route: {routeLabel}</p>
           )}
 
           {!useLifi && rate !== null && tokenIn && tokenOut && (

@@ -142,7 +142,7 @@ export function LpPositionCard({
         Range: {formatNumber(priceLo, 6)} – {formatNumber(priceHi, 6)} {projectSymbol} per {chain.nativeCurrencyLabel}
       </p>
       <p className="text-xs text-muted">
-        MC range: <span className="text-green-lite">{formatMcValue(mcLow)}</span> – <span className="text-green-lite">{formatMcValue(mcHigh)}</span>
+        MC range: <span className="text-ignite-lite">{formatMcValue(mcLow)}</span> – <span className="text-ignite-lite">{formatMcValue(mcHigh)}</span>
       </p>
 
       <div className="flex items-center justify-between text-xs">

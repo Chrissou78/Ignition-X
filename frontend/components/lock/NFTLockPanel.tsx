@@ -260,7 +260,7 @@ function NFTLockRow({
     <Panel className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="font-bold">
-          LP position <span className="text-green font-mono text-sm">#{lock.tokenId.toString()}</span>
+          LP position <span className="text-ignite font-mono text-sm">#{lock.tokenId.toString()}</span>
         </span>
         {lock.withdrawn ? (
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">

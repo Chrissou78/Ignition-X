@@ -415,7 +415,7 @@ export function TradesTable({
                       onClick={() => setWalletFilter(t.wallet!)}
                       title="Filter trades by this wallet"
                       className={`inline-flex items-center transition-colors ${
-                        walletNeedle === t.wallet.toLowerCase() ? "text-green" : "text-muted hover:text-chrome"
+                        walletNeedle === t.wallet.toLowerCase() ? "text-ignite" : "text-muted hover:text-chrome"
                       }`}
                     >
                       <ListFilter size={11} />

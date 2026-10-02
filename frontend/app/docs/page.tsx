@@ -30,7 +30,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
   return (
     <section id={id} className="scroll-mt-24">
       <Panel>
-        <h2 className="font-display font-black uppercase text-xl mb-3 text-green">{title}</h2>
+        <h2 className="font-display font-black uppercase text-xl mb-3 text-ignite">{title}</h2>
         <div className="space-y-3 text-sm text-cream/90 leading-relaxed">{children}</div>
       </Panel>
     </section>
@@ -43,7 +43,7 @@ export default function DocsPage() {
       <Nav activeChainSlug="robinhood" />
       <main className="max-w-6xl mx-auto px-4 pt-28 pb-20">
         <div className="mb-10">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Docs</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Docs</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98] mb-3">
             How HoodXchange works
           </h1>

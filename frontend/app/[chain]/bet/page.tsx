@@ -2,7 +2,7 @@
 
 // PROBETS — sports betting and prediction markets.
 //
-// Deliberately NOT in the platform's green palette: this is a separate product
+// Deliberately NOT in the platform's steel-and-blue palette: this is a separate product
 // with its own identity (navy / orange / gold, shield-and-chevron), so the
 // colours come from lib/probets/theme.ts rather than the shared tokens.
 //

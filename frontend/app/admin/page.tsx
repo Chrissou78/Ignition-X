@@ -221,7 +221,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
       <Panel>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Projects</h2>
-          <button onClick={loadProjects} className="text-xs text-green hover:underline">
+          <button onClick={loadProjects} className="text-xs text-ignite hover:underline">
             {loadingList ? "Loading…" : "Refresh"}
           </button>
         </div>
@@ -644,7 +644,7 @@ function VariableRow({
             <span className="font-mono text-sm text-cream">{displayValue}</span>
           )}
           {def && (
-            <button onClick={() => setEditing(true)} className="text-[11px] text-green hover:underline shrink-0">
+            <button onClick={() => setEditing(true)} className="text-[11px] text-ignite hover:underline shrink-0">
               Edit
             </button>
           )}
@@ -659,7 +659,7 @@ function VariableRow({
           <button
             onClick={submit}
             disabled={isPending || waiting}
-            className="text-[11px] font-bold text-green hover:underline disabled:opacity-40 shrink-0"
+            className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40 shrink-0"
           >
             {isPending || waiting ? "Confirm…" : "Save"}
           </button>
@@ -727,7 +727,7 @@ function FeeLockerBpsEditor({
             <span className="font-mono text-sm text-cream">
               {contract.variables[fieldA]} / {contract.variables[fieldB]}
             </span>
-            <button onClick={() => setEditing(true)} className="text-[11px] text-green hover:underline">
+            <button onClick={() => setEditing(true)} className="text-[11px] text-ignite hover:underline">
               Edit
             </button>
           </div>
@@ -736,7 +736,7 @@ function FeeLockerBpsEditor({
             <input value={a} onChange={(e) => setA(e.target.value)} className="w-20 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream" />
             <span className="text-muted text-xs">/</span>
             <input value={b} onChange={(e) => setB(e.target.value)} className="w-20 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream" />
-            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-green hover:underline disabled:opacity-40">
+            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40">
               {isPending || waiting ? "Confirm…" : "Save"}
             </button>
             <button onClick={() => setEditing(false)} className="text-[11px] text-muted hover:underline">
@@ -948,7 +948,7 @@ function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapsho
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Fee wallets</h2>
-        <button onClick={onRefresh} className="text-xs text-green hover:underline">{loading ? "Refreshing…" : "Refresh"}</button>
+        <button onClick={onRefresh} className="text-xs text-ignite hover:underline">{loading ? "Refreshing…" : "Refresh"}</button>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Panel className="hover:-translate-y-0">
@@ -1088,7 +1088,7 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
 
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Contracts</h2>
-        <button onClick={loadData} className="text-xs text-green hover:underline">
+        <button onClick={loadData} className="text-xs text-ignite hover:underline">
           {loading ? "Refreshing…" : "Refresh"}
         </button>
       </div>
@@ -1207,12 +1207,12 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
               </button>
             ))}
           </div>
-          <button onClick={() => { setLoaded(false); }} className="text-xs text-green hover:underline">
+          <button onClick={() => { setLoaded(false); }} className="text-xs text-ignite hover:underline">
             {loading ? "Refreshing…" : "Refresh"}
           </button>
         </div>
         {applications.map((app) => (
-          <Panel key={app.id} className={`cursor-pointer ${selected?.id === app.id ? "border-green" : ""}`}>
+          <Panel key={app.id} className={`cursor-pointer ${selected?.id === app.id ? "border-ignite" : ""}`}>
             <div onClick={() => setSelected(app)}>
               <div className="flex justify-between items-baseline">
                 <span className="font-bold text-sm">{app.firstName} {app.lastName}</span>
@@ -1245,11 +1245,11 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
             {selected.documents.map((doc) => (
               <div key={doc.id} className="text-xs">
                 {docUrls[doc.id] ? (
-                  <a href={docUrls[doc.id]} target="_blank" rel="noreferrer" className="text-green hover:underline">
+                  <a href={docUrls[doc.id]} target="_blank" rel="noreferrer" className="text-ignite hover:underline">
                     {doc.document_type} ↗
                   </a>
                 ) : (
-                  <button onClick={() => viewDocument(doc.id)} className="text-green hover:underline">
+                  <button onClick={() => viewDocument(doc.id)} className="text-ignite hover:underline">
                     View {doc.document_type}
                   </button>
                 )}
