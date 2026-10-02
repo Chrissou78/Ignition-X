@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-react";
+import { FeeModePill, CtoTag } from "@/components/FeeModePill";
 import { ChainBadge } from "@/components/ChainBadge";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
@@ -42,6 +43,9 @@ export function TokenHeader({
   metadata,
   metadataLoading = false,
   dexPaid = false,
+  feeMode,
+  ctoAt,
+  ctoReason,
   dexUrl,
   moontok,
   decimals = 18,
@@ -59,6 +63,11 @@ export function TokenHeader({
   metadata: Metadata | null;
   metadataLoading?: boolean;
   dexPaid?: boolean;
+  /** Where this token's LP fees go, and its community takeover if it had one.
+   *  Shown beside Dex Paid so the three facts read as one set. */
+  feeMode?: "stakers" | "creator" | null;
+  ctoAt?: string | null;
+  ctoReason?: string | null;
   /** Dexscreener page for this token. Only linked here, not on the cards —
    *  TokenCard and KingOfTheHood wrap the whole card in an anchor, and an
    *  anchor inside an anchor is invalid and makes the click ambiguous. */
@@ -218,7 +227,7 @@ export function TokenHeader({
           </div>
 
           <div className="ml-auto text-right">
-            {(dexPaid || moontok?.listed) && (
+            {(dexPaid || feeMode || ctoAt || moontok?.listed) && (
               <div className="mb-1 flex justify-end gap-1.5">
                 {/* Still says the same thing; it now also goes there. The
                     badge is a claim about Dexscreener, so being able to check
@@ -246,6 +255,8 @@ export function TokenHeader({
                       <BadgeCheck size={12} /> Dex Paid
                     </span>
                   ))}
+                <FeeModePill feeMode={feeMode} size="md" />
+                <CtoTag ctoAt={ctoAt} ctoReason={ctoReason} size="md" />
                 {/* A link, not a verification claim. Being indexed on Moontok
                     is not something the project paid for the way Dex Paid is,
                     so this says where it is listed and takes you there — it

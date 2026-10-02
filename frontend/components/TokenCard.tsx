@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { Lock, Flame, MessageCircle, Trophy, Droplet, BadgeCheck } from "lucide-react";
+import { FeeModePill, CtoTag } from "@/components/FeeModePill";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, formatCompactNumber, withProtocol } from "@/lib/format";
@@ -92,12 +93,26 @@ export function TokenCard({
     >
       <Badge launch={launch} />
 
-      <div className="w-[70px] h-[70px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
-        {logoUrl ? (
-          <Image src={logoUrl} alt={launch.symbol} width={70} height={70} className="object-cover w-full h-full" />
-        ) : (
-          <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
+      {/* The logo column: Dex Paid, the fee mode and the CTO tag stack under
+          the logo, in that order, so the stats rows keep to numbers. */}
+      <div className="w-[70px] shrink-0 flex flex-col items-stretch gap-1">
+        <div className="w-[70px] h-[70px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
+          {logoUrl ? (
+            <Image src={logoUrl} alt={launch.symbol} width={70} height={70} className="object-cover w-full h-full" />
+          ) : (
+            <span className="font-display font-black text-lg text-green">{launch.symbol.slice(0, 2)}</span>
+          )}
+        </div>
+        {dexPaid && (
+          <span
+            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-green border-green/45 bg-green/[0.08]"
+            title="Enhanced Token Info paid for on Dexscreener"
+          >
+            <BadgeCheck size={9} /> Dex Paid
+          </span>
         )}
+        <FeeModePill feeMode={launch.fee_mode} />
+        <CtoTag ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />
       </div>
 
       <div className="min-w-0 flex-1 flex flex-col">
@@ -142,7 +157,7 @@ export function TokenCard({
           </div>
         )}
 
-        {(athUsd != null || volumeUsd != null || dexPaid) && (
+        {(athUsd != null || volumeUsd != null) && (
           <div className="mt-1 flex items-center gap-2.5 text-[10px] text-muted flex-wrap">
             {athUsd != null && (
               <span className="inline-flex items-center gap-1" title="All-time high market cap">
@@ -152,14 +167,6 @@ export function TokenCard({
             {volumeUsd != null && (
               <span className="inline-flex items-center gap-1" title="All-time trading volume">
                 <Droplet size={10} /> {formatUsd(volumeUsd)}
-              </span>
-            )}
-            {dexPaid && (
-              <span
-                className="inline-flex items-center gap-0.5 text-green font-bold"
-                title="Enhanced Token Info paid for on Dexscreener"
-              >
-                <BadgeCheck size={10} /> Dex Paid
               </span>
             )}
           </div>

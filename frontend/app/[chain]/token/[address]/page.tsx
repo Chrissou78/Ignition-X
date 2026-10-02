@@ -248,6 +248,9 @@ export default function TokenDetailPage() {
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
               dexPaid={dexPaid}
+              feeMode={token?.fee_mode ?? null}
+              ctoAt={token?.cto_at ?? null}
+              ctoReason={token?.cto_reason ?? null}
               dexUrl={dexUrl}
               moontok={moontok}
             />

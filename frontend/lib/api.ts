@@ -21,6 +21,12 @@ export interface LaunchRow {
   // this over re-deriving "graduated" from a live ethCollected reading.
   graduated: boolean;
   graduated_at: string | null;
+  // Where this launch's LP fees go now (indexer-maintained; null until
+  // indexed), and its community takeover if it had one — see
+  // indexer/migrations/2026-10-02-launch-fee-mode-cto.sql.
+  fee_mode: "stakers" | "creator" | null;
+  cto_at: string | null;
+  cto_reason: string | null;
 }
 
 export interface CreatorRankRow {
