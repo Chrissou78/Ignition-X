@@ -17,6 +17,26 @@ export const factoryEventsAbi = [
       { name: "stakingPool", type: "address", indexed: false },
     ],
   },
+  // Which contract receives a launch's LP fees: emitted once at launch and again
+  // whenever an admin switch or a community takeover repoints the position.
+  {
+    type: "event",
+    name: "LaunchRewardMode",
+    inputs: [
+      { name: "positionId", type: "uint256", indexed: true },
+      { name: "token", type: "address", indexed: true },
+      { name: "creatorFees", type: "bool", indexed: false },
+      { name: "rewardTarget", type: "address", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "PositionRewardTargetChanged",
+    inputs: [
+      { name: "positionId", type: "uint256", indexed: true },
+      { name: "newTarget", type: "address", indexed: false },
+    ],
+  },
 ] as const;
 
 export const feeLockerEventsAbi = [

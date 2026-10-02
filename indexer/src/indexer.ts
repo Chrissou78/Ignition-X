@@ -30,6 +30,7 @@ import { refreshDailyStats } from "./dailyStats.js";
 import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
+import { resolveFeeMode } from "./feeMode.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -178,6 +179,30 @@ async function indexChain(cfg: (typeof chains)[number]) {
     ],
     functionName: "feeLocker",
   })) as `0x${string}`;
+
+  // --- 1b. Fee mode: set at launch, changed by an admin switch or a CTO ---
+  // Both events resolve the same way — read the live target and compare it
+  // with the launch's pool and vault — so a switch and the original launch
+  // can never disagree about what the pill says.
+  for (const log of launchLogs) {
+    if (log.eventName !== "LaunchRewardMode" && log.eventName !== "PositionRewardTargetChanged") continue;
+    const { positionId } = log.args as any;
+    try {
+      const { token, mode, target } = await resolveFeeMode(client, cfg.factoryAddress, feeLockerAddress, positionId as bigint);
+      if (!mode) {
+        console.warn(`[${cfg.slug}] fee mode: position ${positionId} pays ${target}, which is neither its pool nor its vault`);
+        continue;
+      }
+      const { error } = await supabase
+        .from("launches")
+        .update({ fee_mode: mode })
+        .eq("chain_id", chainRow.id)
+        .eq("token_address", token);
+      if (error) console.error(`[${cfg.slug}] fee mode update error for ${token}:`, error);
+    } catch (err) {
+      console.error(`[${cfg.slug}] fee mode resolve failed for position ${positionId}:`, err);
+    }
+  }
 
   const feeLockerLogs = await client.getLogs({
     address: feeLockerAddress,
