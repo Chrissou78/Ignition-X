@@ -32,7 +32,7 @@ of contracts at new addresses. Off-chain, every launch is tagged V1 or V2 (sub-p
 | Exemptions | The creator's **first buy in the launch transaction: exempt and uncapped**. Up to **10 whitelisted wallets**, fixed at launch, exempt from the snipe tax, **publicly shown** with what each bought in the launch window. |
 | Creation fee | **0.0005 ETH, fixed** (a constant — nobody can change it), to the fee wallet in the launch transaction (native ETH regardless of pair). |
 | CTO | One-way owner action moving a launch's destinations to stakers. |
-| Ownership | A Safe multisig. It can add/disable pairs, set the fee wallet, set the creation fee (≤ cap) and run CTOs. It can never change the 0.5% platform share, the 1% base, the 3% tax cap, the snipe schedule, or anyone's locked liquidity. |
+| Ownership | A Safe multisig. It can add/disable pairs, set the fee wallet and run CTOs. It can never change the 0.5% platform share, the 1% base, the 3% tax cap, the snipe schedule, or anyone's locked liquidity. |
 
 Acknowledged risks the owner accepted:
 - **Whitelist reach.** The hook identifies the trader (see Buyer identity) but cannot see who receives the tokens, so a
@@ -111,7 +111,7 @@ npm `@uniswap/v4-core@1.0.2` and `@uniswap/v4-periphery@1.0.3` (with the remappi
 
 ## Constants (immutable in code)
 `BASE_FEE_BPS = 100`, `PLATFORM_SHARE_BPS = 50`, `MAX_CREATOR_TAX_BPS = 300`, `MAX_WHITELIST = 10`,
-`SNIPE_STEPS = [9900, 6600, 3300]` (seconds 0, 1, 2), `MAX_CREATION_FEE = 0.05 ether`, `TOTAL_SUPPLY = 1e27`.
+`SNIPE_STEPS = [9900, 6600, 3300]` (seconds 0, 1, 2), `TOTAL_SUPPLY = 1e27`.
 
 ## Testing
 - **Unit and integration tests in Hardhat with a real v4-core PoolManager** deployed in the test (no mocks of V4):
