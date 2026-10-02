@@ -45,6 +45,7 @@ async function deployFixture() {
   const escrowAddress = await escrow.getAddress();
   const factory = await ethers.deployContract("SeedHelper", [v4.pmAddress]);
   const factoryAddress = await factory.getAddress();
+  await factory.setHook(hookAddress);
   await hook.initialize(factoryAddress, escrowAddress);
 
   // The cloner plays the launch factory: the implementations only accept initialisation from it.

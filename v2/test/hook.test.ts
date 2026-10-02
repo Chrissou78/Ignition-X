@@ -62,6 +62,8 @@ async function deployFixture() {
   const factory = await ethers.deployContract("SeedHelper", [v4.pmAddress]);
   const escrow = await ethers.deployContract("SeedHelper", [v4.pmAddress]);
   const hook = await deployHook(ethers, v4.pmAddress, deployer.address);
+  // The hook only wires to a factory that names it as its hook.
+  await factory.setHook(await hook.getAddress());
   await hook.initialize(await factory.getAddress(), await escrow.getAddress());
 
   const pair = await ethers.deployContract("MockERC20", ["Pair", "PAIR"]);
@@ -331,6 +333,11 @@ describe("HoodXHook", () => {
     it("initialize is one-shot and deployer-only", async () => {
       const ctx = await loadFixture(deployFixture);
       const fresh = await deployHook(ethers, ctx.pmAddress, ctx.deployer.address);
+      // The fixture's factory helper names the fixture's hook, so this one is refused until it names
+      // the fresh hook; an account with no hook() at all is refused too.
+      await expect(fresh.initialize(ctx.factoryAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
+      await expect(fresh.initialize(ctx.alice.address, ctx.escrowAddress)).to.be.revertedWithCustomError(fresh, "BadWiring");
+      await ctx.factory.setHook(await fresh.getAddress());
       await expect(fresh.connect(ctx.alice).initialize(ctx.factoryAddress, ctx.escrowAddress)).to.be.revertedWithCustomError(
         fresh,
         "NotDeployer",

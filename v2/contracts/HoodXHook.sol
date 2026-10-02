@@ -19,6 +19,7 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {HoodXFeeMath} from "./libraries/HoodXFeeMath.sol";
 import {IHoodXHook, PoolConfig, Dest, Bucket} from "./interfaces/IHoodXHook.sol";
 import {IHoodXEscrow} from "./interfaces/IHoodXEscrow.sol";
+import {IHoodXFactory} from "./interfaces/ILaunchFactoryV2.sol";
 
 /// @title HoodXHook
 /// @notice The one Uniswap V4 hook shared by every HoodX V2 launch. It is not upgradeable, so every
@@ -129,7 +130,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     /// @dev Until this runs, `factory` is zero, so no pool can be initialised (beforeInitialize
     ///      reverts NotWired) and nothing else in the hook is reachable. The deploy script runs it
     ///      straight after deployment. The factory and escrow must differ, because a swap by the
-    ///      escrow is fee-free and a factory swap must never be.
+    ///      escrow is fee-free and a factory swap must never be, and the factory must name this hook.
     function initialize(address factory_, address escrow_) external {
         if (msg.sender != deployer) revert NotDeployer();
         if (factory != address(0)) revert AlreadyWired();
@@ -138,6 +139,11 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
             factory_ == escrow_ || factory_ == address(this) || escrow_ == address(this)
                 || factory_ == address(poolManager) || escrow_ == address(poolManager)
         ) revert BadWiring();
+        // The factory builds every PoolKey with its own `hook`, so a factory that names another hook could
+        // never launch a pool here. The call is raw so that an account without `hook()` (an EOA, a wrong
+        // contract) is refused with BadWiring rather than an opaque revert.
+        (bool ok, bytes memory ret) = factory_.staticcall(abi.encodeCall(IHoodXFactory.hook, ()));
+        if (!ok || ret.length < 32 || abi.decode(ret, (uint256)) != uint256(uint160(address(this)))) revert BadWiring();
         factory = factory_;
         escrow = escrow_;
         emit Wired(factory_, escrow_);

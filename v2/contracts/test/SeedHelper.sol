@@ -23,6 +23,10 @@ contract SeedHelper is IUnlockCallback {
 
     IPoolManager public immutable manager;
 
+    /// @notice What the hook reads when it is wired to this contract as its factory: the real factory
+    ///         names its hook, so tests set this before `hook.initialize`.
+    address public hook;
+
     event Swapped(int128 amount0, int128 amount1);
     event FlushedForCto(bytes32 id);
 
@@ -33,6 +37,10 @@ contract SeedHelper is IUnlockCallback {
     }
 
     receive() external payable {}
+
+    function setHook(address hook_) external {
+        hook = hook_;
+    }
 
     /// @notice Stands in for FeeEscrowV2's flush when this contract plays the escrow: the hook calls it
     ///         from `cto` before flipping the destinations, and the event lets tests see that it did.
