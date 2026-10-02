@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   // submission batch (docs + form data), re-checked per upload so a
   // document can't be attached to someone else's application by replaying
   // a stolen applicationId alone.
-  const message = `HoodXchange KYC document upload\napplicationId:${applicationId}\ntimestamp:${timestamp}`;
+  const message = `Ignition X KYC document upload\napplicationId:${applicationId}\ntimestamp:${timestamp}`;
   let recovered: boolean;
   try {
     recovered = await verifyMessage({ address: wallet as `0x${string}`, message, signature: signature as `0x${string}` });

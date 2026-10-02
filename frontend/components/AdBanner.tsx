@@ -8,7 +8,7 @@ export function AdBanner({ chainId }: { chainId: number }) {
 
   if (!ad) {
     return (
-      <a href="mailto:info@hoodxchange.com" className="block w-full h-16 border border-dashed border-line rounded-lg flex items-center justify-center text-muted text-sm hover:border-silver">
+      <a href="mailto:contact@ignition-x.com" className="block w-full h-16 border border-dashed border-line rounded-lg flex items-center justify-center text-muted text-sm hover:border-silver">
         Advertise here — contact us
       </a>
     );

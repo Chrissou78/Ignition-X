@@ -34,7 +34,7 @@ export function isAdminWallet(wallet: string | undefined | null): boolean {
 }
 
 export function buildAdminSignPayload(timestamp: number): string {
-  return `HoodXchange admin access\ntimestamp:${timestamp}`;
+  return `Ignition X admin access\ntimestamp:${timestamp}`;
 }
 
 // Client-safe counterpart to getAdminWallets() above — wallet addresses
@@ -80,9 +80,9 @@ export function buildAdminActionPayload(action: AdminAction, timestamp: number):
     // A takeover moves no ETH and names no transaction here: what the
     // signature has to pin is which project and why, so it cannot be
     // replayed against another launch or with a different public reason.
-    return ["HoodXchange admin action", "kind:cto", `token:${action.token.toLowerCase()}`, `reason:${action.reason}`, `timestamp:${timestamp}`].join("\n");
+    return ["Ignition X admin action", "kind:cto", `token:${action.token.toLowerCase()}`, `reason:${action.reason}`, `timestamp:${timestamp}`].join("\n");
   }
-  const lines = ["HoodXchange admin action", `kind:${action.kind}`];
+  const lines = ["Ignition X admin action", `kind:${action.kind}`];
   if (action.kind === "convert") lines.push(`deposit:${action.depositId}`);
   lines.push(`eth:${action.ethAmount}`, `tx:${action.txHash.toLowerCase()}`, `timestamp:${timestamp}`);
   return lines.join("\n");

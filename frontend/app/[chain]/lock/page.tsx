@@ -1,7 +1,7 @@
 "use client";
 
-// lock.hoodxchange.com — TokenLocker's frontend. Two sections: create a
-// new lock (token + amount + unlock date, auto-detects a HoodXchange
+// lock.ignition-x.com — TokenLocker's frontend. Two sections: create a
+// new lock (token + amount + unlock date, auto-detects an Ignition X
 // launch's own staking pool so the lock earns yield while it's held), and
 // "My locks" (claim/withdraw once unlockTime passes). See
 // contracts/TokenLocker.sol for the actual mechanics — this page never
@@ -113,7 +113,7 @@ export default function LockPage() {
   const allowance = (tokenInfoQuery.data?.[3]?.result as bigint | undefined) ?? 0n;
   const tokenIsValidErc20 = tokenInfoQuery.isSuccess && tokenInfoQuery.data?.[0]?.status === "success";
 
-  // Auto-detects a HoodXchange launch's own staking pool for this token —
+  // Auto-detects an Ignition X launch's own staking pool for this token —
   // null means "not a launch we know about" (or lookup still pending),
   // which just means the lock will hold the balance instead of staking it.
   const stakingPoolQuery = useQuery({
@@ -237,7 +237,7 @@ export default function LockPage() {
             <LockIcon size={28} className="text-gold" /> Token Locker
           </h1>
           <p className="text-muted text-sm mt-2">
-            Lock any token for a chosen duration. If it&rsquo;s a HoodXchange launch with a staking pool, the locked
+            Lock any token for a chosen duration. If it&rsquo;s an Ignition X launch with a staking pool, the locked
             balance earns yield the whole time — 10% of the yield only (never your principal) goes to the platform
             when you unlock.
           </p>

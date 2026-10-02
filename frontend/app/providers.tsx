@@ -34,11 +34,11 @@ import { SuiWalletProvider } from "@/lib/suiWallet";
 import { WC_METADATA } from "@/lib/walletConnectMeta";
 
 // Every feature (swap, stake, create, ...) lives on its own subdomain
-// (swap.hoodxchange.com, stake.hoodxchange.com, ...) via middleware.ts's
+// (swap.ignition-x.com, stake.ignition-x.com, ...) via middleware.ts's
 // redirects, which makes each one a separate browser origin. wagmi's default
 // storage is window.localStorage, which browsers partition per-origin — so a
 // wallet connected on one subdomain looked "disconnected" on every other one.
-// Cookies scoped to the parent domain (.hoodxchange.com) are shared across
+// Cookies scoped to the parent domain (.ignition-x.com) are shared across
 // all subdomains, so we use those instead — falling back to an unscoped
 // cookie (defaults to the current host) for local dev, since a cookie's
 // domain attribute must match the current host or a parent of it.
@@ -50,7 +50,7 @@ function readCookie(name: string): string | null {
 
 function cookieDomainAttr(): string {
   if (typeof window === "undefined") return "";
-  return window.location.hostname.endsWith("hoodxchange.com") ? "; domain=.hoodxchange.com" : "";
+  return window.location.hostname.endsWith("ignition-x.com") ? "; domain=.ignition-x.com" : "";
 }
 
 const crossSubdomainCookieStorage = {
@@ -97,13 +97,13 @@ function isTelegramMiniApp(): boolean {
 }
 
 export const wagmiConfig = getDefaultConfig({
-  appName: "HoodXchange",
+  appName: "Ignition X",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
   wallets: isTelegramMiniApp()
     ? [{ groupName: "Wallet", wallets: [walletConnectWallet] }]
     : [
         // Robinhood Wallet first — it's the flagship wallet for the chain
-        // HoodXchange itself runs on. See lib/robinhoodWalletConnector.ts
+        // Ignition X itself runs on. See lib/robinhoodWalletConnector.ts
         // for why this is a branded WalletConnect shortcut, not a separate
         // integration.
         { groupName: "Popular", wallets: [robinhoodWallet, metaMaskWallet, trustWallet, phantomWallet] },
@@ -129,7 +129,7 @@ export const wagmiConfig = getDefaultConfig({
     // console error. publicnode's endpoint allows browser CORS.
     [ethereumMainnet.id]: http("https://ethereum-rpc.publicnode.com"),
   },
-  storage: createStorage({ storage: crossSubdomainCookieStorage, key: "hoodxchange.wallet" }),
+  storage: createStorage({ storage: crossSubdomainCookieStorage, key: "ignitionx.wallet" }),
 });
 
 const queryClient = new QueryClient();

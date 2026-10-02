@@ -67,7 +67,7 @@ export function AnalyticsModal({
         eyebrow: "Launchpad analytics",
         title: `The numbers on ${chain.name}`,
         note: `Onchain activity · ${periodLabel}`,
-        filename: `hoodxchange-${chain.slug}-${period}`,
+        filename: `ignitionx-${chain.slug}-${period}`,
         rows: [
           [
             {

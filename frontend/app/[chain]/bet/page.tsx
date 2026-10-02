@@ -118,7 +118,7 @@ export default function ProbetsPage() {
           </h1>
           <p className="text-sm mt-3 max-w-xl mx-auto" style={{ color: PB.ink }}>
             NFL and NCAA, settled from the scoreboard. Your balance is ETH: deposit ETH, USDG or any token launched on
-            HoodXchange and it becomes ETH you bet with and are paid in.
+            Ignition X and it becomes ETH you bet with and are paid in.
           </p>
         </div>
 

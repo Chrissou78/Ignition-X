@@ -238,7 +238,7 @@ export default function ChainListingPage() {
               <Reveal mode="mount" delayMs={120} className="order-first lg:order-none justify-self-center">
                 <Image
                   src="/brand/ignitionx-logo-512.webp"
-                  alt="HoodXchange — Launchpad for the people"
+                  alt="Ignition X — Launchpad for the people"
                   width={420}
                   height={420}
                   priority
@@ -438,7 +438,7 @@ export default function ChainListingPage() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/brand/ignitionx-banner-1600.webp"
-                  alt="HoodXchange — Launchpad for the people"
+                  alt="Ignition X — Launchpad for the people"
                   className="w-full h-auto object-cover"
                   loading="lazy"
                 />

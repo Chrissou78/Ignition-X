@@ -73,7 +73,7 @@ export default function CreateTokenPage() {
   // Set once the launch and its metadata cache write are finished: shows the
   // pop-up with the contract address, which then opens the token page. Token
   // pages only live on the root domain, never on a feature subdomain like
-  // create.hoodxchange.com, so it navigates via the subdomain-aware tokenHref.
+  // create.ignition-x.com, so it navigates via the subdomain-aware tokenHref.
   const [launchFinished, setLaunchFinished] = useState(false);
 
   // NEW: pre-tx upload state
@@ -289,7 +289,7 @@ export default function CreateTokenPage() {
                     <label className="text-sm text-muted block mb-1">Token name</label>
                     <input
                       className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors"
-                      placeholder="e.g. Hood X"
+                      placeholder="e.g. Ignition X"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       disabled={Boolean(submittedHash)}
@@ -300,7 +300,7 @@ export default function CreateTokenPage() {
                     <label className="text-sm text-muted block mb-1">Ticker (max 12 characters)</label>
                     <input
                       className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono uppercase"
-                      placeholder="e.g. $HOODX"
+                      placeholder="e.g. $IGNX"
                       value={symbol}
                       maxLength={12}
                       onChange={(e) => setSymbol(e.target.value)}

@@ -483,7 +483,7 @@ export const nftRevenueDistributorAbi = [
   { type: "error", name: "IncorrectPayment", inputs: [] },
 ] as const;
 
-// --- Token Locker (lock.hoodxchange.com) ---
+// --- Token Locker (lock.ignition-x.com) ---
 // One fixed contract per chain, never redeployed per lock — see
 // contracts/TokenLocker.sol. `lock`'s `stakingPool` arg is optional
 // (address(0) = plain hold, no yield); when supplied it's verified

@@ -295,7 +295,7 @@ export default function TokenDetailPage() {
               <>
                 <p className="mb-3 -mt-4 text-xs text-muted">
                   Community takeover on {new Date(token.cto_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })} — this
-                  project&rsquo;s info is managed by HoodXchange for its community.
+                  project&rsquo;s info is managed by Ignition X for its community.
                 </p>
                 <div className="mb-6">
                   <EditMetadataPanel

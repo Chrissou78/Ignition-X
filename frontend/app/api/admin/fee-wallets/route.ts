@@ -17,7 +17,7 @@ const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, proces
 const MAX_TOKENS_CHECKED = 150;
 
 // Read-only balance snapshot for the platform's real-money fee wallets,
-// across every chain HoodXchange's swap actually touches — not just
+// across every chain Ignition X's swap actually touches — not just
 // Robinhood. Two distinct wallets, per the addresses given directly (not
 // derived from anywhere in config, since the cross-chain one isn't wired
 // into config/chains.ts at all):

@@ -32,7 +32,7 @@ function bumpCounter(key: string): number {
 /// their own swap/bridge already succeeded.
 export async function maybeClaimSwapBridgeFees(chain: ChainUiConfig, outputToken?: `0x${string}`) {
   if (typeof window === "undefined") return;
-  const count = bumpCounter(`hoodxchange.feeClaimCounter.${chain.chainId}`);
+  const count = bumpCounter(`ignitionx.feeClaimCounter.${chain.chainId}`);
   if (count % SWAP_BRIDGE_CLAIM_INTERVAL !== 0) return;
 
   const tokens = new Set<`0x${string}`>([chain.wethAddress]);
@@ -60,7 +60,7 @@ export async function maybeClaimSwapBridgeFees(chain: ChainUiConfig, outputToken
 /// if any, was funded with native ETH instead of an ERC20 transfer.
 export async function maybeClaimLpFees(chain: ChainUiConfig, token0: `0x${string}`, token1: `0x${string}`) {
   if (typeof window === "undefined") return;
-  const count = bumpCounter(`hoodxchange.lpFeeClaimCounter.${chain.chainId}`);
+  const count = bumpCounter(`ignitionx.lpFeeClaimCounter.${chain.chainId}`);
   if (count % LP_CLAIM_INTERVAL !== 0) return;
 
   const tokens = new Set<`0x${string}`>([token0, token1, zeroAddress]);

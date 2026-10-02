@@ -69,7 +69,7 @@ export interface ChainUiConfig {
   usdgAddress?: `0x${string}`;
   testnetMockUsdgAddress?: `0x${string}`;
   musicCampaignFactoryAddress?: `0x${string}`;
-  // Token Locker (lock.hoodxchange.com) — one fixed contract per chain.
+  // Token Locker (lock.ignition-x.com) — one fixed contract per chain.
   tokenLockerAddress?: `0x${string}`;
 }
 
@@ -150,7 +150,7 @@ export const chains: ChainUiConfig[] = [
     nftFactoryAddress: "0x271baFcC798EAEe64F4FE3603A33261afe02570a",
     nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
-    // TokenLocker (lock.hoodxchange.com) — mainnet's first and only
+    // TokenLocker (lock.ignition-x.com) — mainnet's first and only
     // TokenLocker deployment. This comment used to say "V3"; it is in fact
     // V5, confirmed on 2026-08-15 by diffing Blockscout's verified source
     // against contracts/TokenLocker.sol — byte-identical, 31,294 characters

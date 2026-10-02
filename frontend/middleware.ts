@@ -14,7 +14,7 @@ const CHAIN_FEATURES: Record<string, string> = {
   rwa: "rwa",
   nft: "nft",
   lock: "lock",
-  // PROBETS lives on bet.hoodxchange.com. Without an entry here the
+  // PROBETS lives on bet.ignition-x.com. Without an entry here the
   // subdomain resolves to the root app and never reaches /[chain]/bet —
   // registering it in lib/routes.ts alone only fixes the links pointing AT
   // it, not the routing once you arrive.
@@ -27,7 +27,7 @@ const DEFAULT_CHAIN = "robinhood";
 // Public-URL comparison. Distinct from the above because the two now live in
 // different namespaces: what appears in a URL is the numeric routeSlug.
 const DEFAULT_ROUTE_SLUG = routeSlugFor(DEFAULT_CHAIN);
-const ROOT_DOMAINS = ["hoodxchange.com", "www.hoodxchange.com"];
+const ROOT_DOMAINS = ["ignition-x.com", "www.ignition-x.com"];
 
 // Single source of truth for "is this segment a chain, not a resource id" —
 // pulled from config/chains.ts so this list can never drift out of sync
@@ -93,7 +93,7 @@ export function middleware(req: NextRequest) {
   if (ROOT_DOMAINS.includes(hostname)) {
     const segments = pathname.split("/").filter(Boolean);
 
-    // chain-scoped features -> feature.hoodxchange.com[/chain]/[...rest]
+    // chain-scoped features -> feature.ignition-x.com[/chain]/[...rest]
     // segments[0] being a known feature is unambiguous (chain implied as
     // default). Otherwise, segments[0] is only treated as a chain if it's
     // actually one of ours — this is what stops arbitrary paths like
@@ -120,7 +120,7 @@ export function middleware(req: NextRequest) {
       const chainSegment = routeSlugFor(chain) === DEFAULT_ROUTE_SLUG ? "" : `/${routeSlugFor(chain)}`;
       const restSegment = rest.length ? `/${rest.join("/")}` : "";
       const redirectUrl = new URL(
-        `https://${feature}.hoodxchange.com${chainSegment}${restSegment}`,
+        `https://${feature}.ignition-x.com${chainSegment}${restSegment}`,
         req.url
       );
       return NextResponse.redirect(redirectUrl, 308);
@@ -172,7 +172,7 @@ export const config = {
   // The trailing `|.*\..*` exclusion is the important addition: any path
   // segment containing a dot (icons/eth.svg, token-fallback.svg, manifest
   // files, etc.) is a static asset request, not a page route — without it,
-  // hitting a feature subdomain (swap.hoodxchange.com/icons/eth.svg) got
+  // hitting a feature subdomain (swap.ignition-x.com/icons/eth.svg) got
   // rewritten into a nonexistent page path (/robinhood/swap/icons/eth.svg)
   // by the same subdomain logic that rewrites real page routes, 404-ing
   // every local static asset referenced from any feature subdomain.

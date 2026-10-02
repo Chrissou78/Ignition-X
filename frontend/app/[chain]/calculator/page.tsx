@@ -2,7 +2,7 @@
 
 // Profit / entry calculator — inspired by the reference page at
 // sportsbrackets.net/brackets-robinhood-calculator (dollar-in / ownership-%
-// sliders against a live price feed). Deliberately built from HoodXchange's
+// sliders against a live price feed). Deliberately built from Ignition X's
 // own already-existing utilities rather than any new price-fetching or
 // bonding-curve math:
 //   - previewTokensOut()/GRADUATION_ETH_THRESHOLD/GRADUATION_MARKET_CAP_ETH

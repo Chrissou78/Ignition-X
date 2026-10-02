@@ -13,10 +13,10 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://hoodxchange.com"),
+  metadataBase: new URL("https://ignition-x.com"),
   title: {
-    default: "HoodXchange — Launchpad for the People",
-    template: "%s | HoodXchange",
+    default: "Ignition X — Launchpad for the People",
+    template: "%s | Ignition X",
   },
   // The affiliation clause is carried in the metadata, not just the footer,
   // because automated brand-protection scanners read the served HTML head.
@@ -35,18 +35,18 @@ export const metadata: Metadata = {
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
-    title: "HoodXchange — Launchpad for the People",
+    title: "Ignition X — Launchpad for the People",
     description:
       "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
-    url: "https://hoodxchange.com",
-    siteName: "HoodXchange",
+    url: "https://ignition-x.com",
+    siteName: "Ignition X",
     // A real 1200x630, cover-fitted from the Ignition X banner.
-    images: [{ url: "/brand/og-1200x630.jpg", width: 1200, height: 630, alt: "HoodXchange — Launchpad for the people" }],
+    images: [{ url: "/brand/og-1200x630.jpg", width: 1200, height: 630, alt: "Ignition X — Launchpad for the people" }],
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "HoodXchange — Launchpad for the People",
+    title: "Ignition X — Launchpad for the People",
     description:
       "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
     images: ["/brand/og-1200x630.jpg"],
@@ -61,8 +61,8 @@ export const viewport: Viewport = {
 
 // Root domain used to detect "no ecosystem-feature subdomain" requests
 // (apex site, www, local dev) so they don't get misread as a feature slug.
-const ROOT_DOMAIN = "hoodxchange.com";
-const DEFAULT_SUBDOMAIN = "hoodxchange";
+const ROOT_DOMAIN = "ignition-x.com";
+const DEFAULT_SUBDOMAIN = "ignitionx";
 const NON_FEATURE_PREFIXES = new Set(["www", "localhost", "127"]);
 
 function resolveSubdomain(host: string): string {

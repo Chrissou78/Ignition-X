@@ -5,14 +5,14 @@
 // domain (it is neither a CHAIN_FEATURES entry nor a known chain slug, so
 // Case 1 does not redirect it). Feature subdomains rewrite every path into
 // /[chain]/[feature]/..., which is why SiteDisclaimer links here with an
-// absolute https://hoodxchange.com URL rather than a relative one.
+// absolute https://ignition-x.com URL rather than a relative one.
 import type { Metadata } from "next";
 import { PageChrome } from "@/components/ui/PageChrome";
 
 export const metadata: Metadata = {
   title: "Disclaimer & Trademark Notice",
   description:
-    "HoodXchange is an independent project, not affiliated with, endorsed by, or operated by Robinhood Markets, Inc. HoodXchange has no user accounts and never requests passwords, credentials or personal identification.",
+    "Ignition X is an independent project, not affiliated with, endorsed by, or operated by Robinhood Markets, Inc. Ignition X has no user accounts and never requests passwords, credentials or personal identification.",
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -35,7 +35,7 @@ export default function DisclaimerPage() {
 
         <Section title="No affiliation with Robinhood Markets, Inc.">
           <p>
-            HoodXchange is an independent, community-built project. It is{" "}
+            Ignition X is an independent, community-built project. It is{" "}
             <span className="text-cream font-bold">
               not affiliated with, endorsed by, sponsored by, or operated by
             </span>{" "}
@@ -44,14 +44,14 @@ export default function DisclaimerPage() {
           </p>
           <p>
             No relationship, partnership, authorisation or approval of any kind exists or
-            is implied between HoodXchange and Robinhood Markets, Inc. Nothing on this site
+            is implied between Ignition X and Robinhood Markets, Inc. Nothing on this site
             should be read as originating from that company.
           </p>
         </Section>
 
         <Section title="Why the word appears at all">
           <p>
-            HoodXchange is an application deployed on a public blockchain network known as
+            Ignition X is an application deployed on a public blockchain network known as
             Robinhood Chain. Identifying which network an application runs on is
             necessary information for anyone using it — a wallet must be connected to the
             correct network, and funds sent to the wrong one can be lost.
@@ -59,7 +59,7 @@ export default function DisclaimerPage() {
           <p>
             Where the site displays &ldquo;Robinhood Chain&rdquo; it refers only to that
             blockchain network. Those names, and any related trademarks and logos, are the
-            property of their respective owners. HoodXchange claims no rights in them and
+            property of their respective owners. Ignition X claims no rights in them and
             uses them solely to identify the network.
           </p>
           <p>
@@ -73,20 +73,20 @@ export default function DisclaimerPage() {
 
         <Section title="No accounts, no credentials, no personal data">
           <p>
-            HoodXchange has{" "}
+            Ignition X has{" "}
             <span className="text-cream font-bold">no user accounts and no login</span>. There
             is nothing to sign up for and nothing to sign in to.
           </p>
           <p>
-            HoodXchange will never ask you for a password, account credentials, a
+            Ignition X will never ask you for a password, account credentials, a
             two-factor code, government identification, a card or bank account number, or a
             wallet seed phrase or private key. No page on this site requests or accepts any
-            of these. If you ever encounter a page claiming to be HoodXchange and asking for
+            of these. If you ever encounter a page claiming to be Ignition X and asking for
             any of them, it is not us — do not enter anything, and treat it as fraudulent.
           </p>
           <p>
             All interaction happens through a self-custodial wallet that you control. You
-            approve every transaction in your own wallet software, and HoodXchange never
+            approve every transaction in your own wallet software, and Ignition X never
             holds your keys.
           </p>
         </Section>
@@ -95,7 +95,7 @@ export default function DisclaimerPage() {
           <p>
             Nothing on this site is investment, financial, legal or tax advice, and nothing
             here is a recommendation to buy or sell any asset. Tokens launched or traded
-            through HoodXchange are created by third parties, not by HoodXchange, and are
+            through Ignition X are created by third parties, not by Ignition X, and are
             not vetted, endorsed or guaranteed by it. Digital assets are volatile and you
             can lose the entire value of what you put in.
           </p>
@@ -105,8 +105,8 @@ export default function DisclaimerPage() {
           <p>
             For trademark, abuse or security enquiries, including anything on this page,
             contact{" "}
-            <a href="mailto:contact@hoodxchange.com" className="text-gold-lite hover:text-gold underline">
-              contact@hoodxchange.com
+            <a href="mailto:contact@ignition-x.com" className="text-gold-lite hover:text-gold underline">
+              contact@ignition-x.com
             </a>
             . Reports are read and acted on.
           </p>

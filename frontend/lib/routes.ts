@@ -9,7 +9,7 @@ const seg = routeSlugFor;
 
 const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "rwa", "nft", "lock", "bet"];
 const ALL_SUBDOMAINS = [...CHAIN_FEATURES];
-const ROOT_DOMAIN = "hoodxchange.com";
+const ROOT_DOMAIN = "ignition-x.com";
 // Compared against a routeSlug, because that is what reaches the path
 // builders after seg(). Was "robinhood"; leaving it as the name slug meant
 // the default chain's segment stopped being omitted and every subdomain link

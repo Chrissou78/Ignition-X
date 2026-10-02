@@ -1,7 +1,7 @@
 "use client";
 
 // components/lock/NFTLockPanel.tsx — locking Uniswap-V3-style LP position
-// NFTs, the other half of lock.hoodxchange.com. TokenLocker has supported
+// NFTs, the other half of lock.ignition-x.com. TokenLocker has supported
 // this since V2 (lockNFT/unlockNFT/collectNFTFees) but there was no UI for
 // it, so the page only ever offered ERC-20 locks.
 //

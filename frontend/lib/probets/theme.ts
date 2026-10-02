@@ -1,6 +1,6 @@
 // PROBETS' colours, declared in one place so the bet page and the ops console
 // cannot drift apart.
-// Steel, like the rest of HoodXchange. PROBETS used to carry its own navy and
+// Steel, like the rest of Ignition X. PROBETS used to carry its own navy and
 // orange identity; the keys keep their old names so every surface follows
 // from here, but none of them is blue or orange any more.
 //   navy / navyDeep  panel gradient, and the dark text on silver buttons

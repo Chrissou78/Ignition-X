@@ -65,7 +65,7 @@ export function MarketCard({
                 className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded"
                 style={{ background: PB.gold, color: PB.navyDeep }}
               >
-                HoodXchange
+                Ignition X
               </span>
             )}
             {market.event?.state === "in" && (

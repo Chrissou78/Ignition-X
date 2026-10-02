@@ -293,7 +293,7 @@ function InvestPanel({
     setProofPending(true);
     try {
       const timestamp = Date.now();
-      const message = `HoodXchange KYC proof request\napplicationId:${approvedApp.id}\ntimestamp:${timestamp}`;
+      const message = `Ignition X KYC proof request\napplicationId:${approvedApp.id}\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
 
       const res = await fetch("/api/kyc/generate-proof", {

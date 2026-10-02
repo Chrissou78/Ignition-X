@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { chains } from "@/config/chains";
 
-const ROOT_DOMAIN = "https://hoodxchange.com";
+const ROOT_DOMAIN = "https://ignition-x.com";
 const FEATURES = ["swap", "create", "pool", "leaderboard", "stake", "disperse"];
 
 // Only apex-domain URLs go here — the feature subdomains are blocked from

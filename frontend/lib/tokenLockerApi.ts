@@ -1,4 +1,4 @@
-// frontend/lib/tokenLockerApi.ts — lock.hoodxchange.com's off-chain data
+// frontend/lib/tokenLockerApi.ts — lock.ignition-x.com's off-chain data
 // layer, mirroring nftApi.ts/musicRwaApi.ts's conventions against
 // public.token_locks (see indexer/migrations/2026-08-10-token-locker.sql).
 import { ChainUiConfig } from "@/config/chains";
@@ -69,7 +69,7 @@ export async function getLocksForToken(chain: ChainUiConfig, tokenAddress: strin
 }
 
 // Public transparency browse, unfiltered — the "All locks" section on
-// lock.hoodxchange.com. No wallet/owner needed; this is deliberately
+// lock.ignition-x.com. No wallet/owner needed; this is deliberately
 // readable by anyone (see the migration's public `grant select` — same
 // reasoning as getLocksForToken above, just without narrowing to one
 // token).
@@ -89,7 +89,7 @@ export async function getRecentLocks(chain: ChainUiConfig, limit = 50): Promise<
   return data ?? [];
 }
 
-// Looks up a HoodXchange launch's own staking pool address (already
+// Looks up an Ignition X launch's own staking pool address (already
 // indexed at launch time — see fee_locker_positions.staking_pool_address),
 // so the create-lock form can auto-fill it instead of asking the user to
 // paste a pool address themselves. Returns null for anything that isn't a

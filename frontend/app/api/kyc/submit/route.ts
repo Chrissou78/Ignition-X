@@ -22,7 +22,7 @@ const LEVEL_ARTIST = 2;
 const AUTO_APPROVE_MIN_CONFIDENCE = 80;
 
 function buildSignPayload(timestamp: number) {
-  return `HoodXchange KYC submission\ntimestamp:${timestamp}`;
+  return `Ignition X KYC submission\ntimestamp:${timestamp}`;
 }
 
 export async function POST(req: NextRequest) {

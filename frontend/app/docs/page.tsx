@@ -45,7 +45,7 @@ export default function DocsPage() {
         <div className="mb-10">
           <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Docs</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98] mb-3">
-            How HoodXchange works
+            How Ignition X works
           </h1>
           <p className="text-muted max-w-2xl">
             A launchpad and DEX built on Robinhood Chain — fair-launch tokens with a bonding curve seeded straight
@@ -72,7 +72,7 @@ export default function DocsPage() {
           <div className="space-y-6 min-w-0">
             <Section id="overview" title="Overview">
               <p>
-                HoodXchange lets anyone launch a token with no presale and no team allocation — every token starts on
+                Ignition X lets anyone launch a token with no presale and no team allocation — every token starts on
                 a bonding curve, and as people buy, the price rises along a fixed curve until the launch
                 &ldquo;graduates&rdquo; into a fully-formed, permanently-locked Uniswap V3 liquidity position. There&rsquo;s no
                 separate migration step: the pool is live and tradeable from the very first block.

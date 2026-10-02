@@ -29,7 +29,7 @@ function isSafeOptionalUrl(url: unknown): boolean {
 }
 
 function buildSignPayload(chainId: number, tokenAddress: string, nonceTimestamp: number) {
-  return `HoodXchange metadata update\nchainId:${chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${nonceTimestamp}`;
+  return `Ignition X metadata update\nchainId:${chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${nonceTimestamp}`;
 }
 
 export async function POST(req: NextRequest) {

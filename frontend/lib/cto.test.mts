@@ -56,11 +56,11 @@ check("a non-address output does not match", !positionMatchesToken(undefined as 
 
 console.log("\nSigned payload");
 const p = buildAdminActionPayload({ kind: "cto", token: TOKEN, reason: "dev sold everything on day two" }, 123);
-check("payload names the token in lowercase and the reason", p === `HoodXchange admin action\nkind:cto\ntoken:${TOKEN.toLowerCase()}\nreason:dev sold everything on day two\ntimestamp:123`, p);
+check("payload names the token in lowercase and the reason", p === `Ignition X admin action\nkind:cto\ntoken:${TOKEN.toLowerCase()}\nreason:dev sold everything on day two\ntimestamp:123`, p);
 const conv = buildAdminActionPayload({ kind: "convert", depositId: 7, ethAmount: "1", txHash: "0xAB" }, 5);
-check("existing convert payload unchanged", conv === "HoodXchange admin action\nkind:convert\ndeposit:7\neth:1\ntx:0xab\ntimestamp:5", conv);
+check("existing convert payload unchanged", conv === "Ignition X admin action\nkind:convert\ndeposit:7\neth:1\ntx:0xab\ntimestamp:5", conv);
 const sweep = buildAdminActionPayload({ kind: "fee_sweep", ethAmount: "2", txHash: "0xCD" }, 6);
-check("existing fee_sweep payload unchanged", sweep === "HoodXchange admin action\nkind:fee_sweep\neth:2\ntx:0xcd\ntimestamp:6", sweep);
+check("existing fee_sweep payload unchanged", sweep === "Ignition X admin action\nkind:fee_sweep\neth:2\ntx:0xcd\ntimestamp:6", sweep);
 
 console.log(failures === 0 ? "\nAll CTO checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

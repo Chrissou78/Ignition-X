@@ -152,14 +152,14 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
               the way it does in the artwork: a drop shadow, not a halo. */}
           <Image
             src="/brand/ignitionx-logo-256.webp"
-            alt="HoodXchange"
+            alt="Ignition X"
             width={36}
             height={36}
             priority
             className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.7)] w-[30px] h-[30px] sm:w-9 sm:h-9"
           />
           <span className="font-display text-base sm:text-xl uppercase tracking-wide whitespace-nowrap">
-            HOOD<span className="text-ignite">X</span>CHANGE
+            IGNITION <span className="text-ignite">X</span>
           </span>
           {activeChain?.isTestnet && (
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-400">

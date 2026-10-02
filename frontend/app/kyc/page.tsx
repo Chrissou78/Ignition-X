@@ -78,7 +78,7 @@ export default function KYCPage() {
   async function createDraftApplication(): Promise<number> {
     if (!sender) throw new Error("Not connected");
     const timestamp = Date.now();
-    const message = `HoodXchange KYC submission\ntimestamp:${timestamp}`;
+    const message = `Ignition X KYC submission\ntimestamp:${timestamp}`;
     const signature = await signMessageAsync({ message });
 
     const res = await fetch("/api/kyc/submit", {
@@ -97,7 +97,7 @@ export default function KYCPage() {
   async function uploadDocument(appId: number, file: File, documentTypeLabel: string) {
     if (!sender) return;
     const timestamp = Date.now();
-    const message = `HoodXchange KYC document upload\napplicationId:${appId}\ntimestamp:${timestamp}`;
+    const message = `Ignition X KYC document upload\napplicationId:${appId}\ntimestamp:${timestamp}`;
     const signature = await signMessageAsync({ message });
 
     const formData = new FormData();
@@ -136,7 +136,7 @@ export default function KYCPage() {
       }
 
       const timestamp = Date.now();
-      const message = `HoodXchange KYC submission\ntimestamp:${timestamp}`;
+      const message = `Ignition X KYC submission\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
 
       const res = await fetch("/api/kyc/submit", {

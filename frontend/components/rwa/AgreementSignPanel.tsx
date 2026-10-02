@@ -53,7 +53,7 @@ export function AgreementSignPanel({
     setError(null);
     try {
       const timestamp = Date.now();
-      const message = `HoodXchange agreement generation request\ncampaign:${campaignName}\ntimestamp:${timestamp}`;
+      const message = `Ignition X agreement generation request\ncampaign:${campaignName}\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
 
       const res = await fetch("/api/music-rwa/agreement/generate", {

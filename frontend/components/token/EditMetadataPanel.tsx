@@ -91,7 +91,7 @@ export function EditMetadataPanel({
     setAdminError(null);
     try {
       const timestamp = Date.now();
-      const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
+      const message = `Ignition X admin access\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
       setAdminAuth({ wallet: address, signature, timestamp });
     } catch (err: any) {
@@ -133,7 +133,7 @@ export function EditMetadataPanel({
         const timestamp = Date.now();
         // Must match /api/save-metadata's buildSignPayload exactly, or
         // verifyMessage() will never recover the deployer's own address.
-        const message = `HoodXchange metadata update\nchainId:${chain.chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${timestamp}`;
+        const message = `Ignition X metadata update\nchainId:${chain.chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${timestamp}`;
         payload.signature = await signMessageAsync({ message });
         payload.timestamp = timestamp;
       } else if (adminAuth) {
@@ -198,7 +198,7 @@ export function EditMetadataPanel({
         </button>
       </div>
       <p className="text-[11px] text-muted mb-3">
-        {isDeployer ? "Only you (the deployer) can do this" : "Only a HoodXchange admin can do this"} — saving signs a message with your wallet to prove it. Logo/description/
+        {isDeployer ? "Only you (the deployer) can do this" : "Only an Ignition X admin can do this"} — saving signs a message with your wallet to prove it. Logo/description/
         website/X/Telegram/Discord shown on this page itself always come from what was set on-chain at launch and
         can&rsquo;t change here — this fixes what shows on the main page&rsquo;s project cards (and the banner, which has no
         on-chain form at all) if the original save ever failed.

@@ -1,13 +1,13 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
 
-const ROOT_DOMAIN = "hoodxchange.com";
+const ROOT_DOMAIN = "ignition-x.com";
 
 export const dynamic = "force-dynamic";
 
 // The feature subdomains (swap., create., pool., leaderboard.,
-// stake., disperse.) serve the exact same pages as hoodxchange.com/<chain>/
-// <feature> under a path — they exist for the "swap.hoodxchange.com" style
+// stake., disperse.) serve the exact same pages as ignition-x.com/<chain>/
+// <feature> under a path — they exist for the "swap.ignition-x.com" style
 // URLs some users expect, not as separate content. Letting Google crawl
 // both would read as duplicate content and dilute which URL actually ranks.
 // Only the apex domain is meant to be indexed.
