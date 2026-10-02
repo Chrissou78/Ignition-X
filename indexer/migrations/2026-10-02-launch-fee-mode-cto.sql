@@ -21,7 +21,7 @@ create table if not exists public.launch_cto_history (
   previous_metadata jsonb,
   created_at timestamptz not null default now()
 );
-alter table public.launch_cto_history disable row level security;
+alter table public.launch_cto_history enable row level security; -- no policies: only the service role, which bypasses RLS, can touch it
 revoke all on public.launch_cto_history from anon, authenticated;
 grant all on public.launch_cto_history to service_role;
 
@@ -80,7 +80,7 @@ begin
     nullif(p_metadata->>'twitter_url', ''),
     nullif(p_metadata->>'telegram_url', ''),
     nullif(p_metadata->>'discord_url', ''),
-    coalesce(p_metadata->'extra_socials', '[]'::jsonb)
+    case when jsonb_typeof(p_metadata->'extra_socials') = 'array' then p_metadata->'extra_socials' else '[]'::jsonb end
   )
   on conflict (chain_id, token_address) do update set
     description = excluded.description,
