@@ -30,7 +30,7 @@ import { refreshDailyStats } from "./dailyStats.js";
 import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
-import { resolveFeeMode } from "./feeMode.js";
+import { factoryChain, resolveFeeMode } from "./feeMode.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -182,17 +182,28 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
   // --- 1b. Fee mode: set at launch, changed by an admin switch or a CTO ---
   // Both events resolve the same way — read the live target and compare it
-  // with the launch's pool and vault — so a switch and the original launch
-  // can never disagree about what the pill says.
+  // with the launch's pool and vault (across every factory generation) — so a
+  // switch and the original launch can never disagree about what the pill says.
+  //
+  // A failed chain read is rethrown after the loop so this whole pass retries:
+  // the cursor only advances at the end of indexChain, and a swallowed error
+  // here would leave the pill wrong until the next backfill. Nothing before
+  // this point is hurt by a retry — the launch upsert above is idempotent, and
+  // every balance/stake/swap write comes after it — except that a retried
+  // pass no longer sees the launch as new, so verification is fired first.
+  let feeModeFailure: unknown = null;
+  let launchFactories: `0x${string}`[] | null = null;
   for (const log of launchLogs) {
     if (log.eventName !== "LaunchRewardMode" && log.eventName !== "PositionRewardTargetChanged") continue;
     const { positionId } = log.args as any;
     try {
-      const { token, mode, target } = await resolveFeeMode(client, cfg.factoryAddress, feeLockerAddress, positionId as bigint);
-      if (!mode) {
-        console.warn(`[${cfg.slug}] fee mode: position ${positionId} pays ${target}, which is neither its pool nor its vault`);
-        continue;
-      }
+      launchFactories ??= await factoryChain(client, cfg.factoryAddress);
+      const { token, mode, target } = await resolveFeeMode(client, cfg.factoryAddress, feeLockerAddress, positionId as bigint, launchFactories);
+      // The reads worked but the target is neither the pool nor the vault.
+      // After a retarget that means the old pill is stale, so clear it; at
+      // launch there is no old pill to clear, so just report it.
+      if (!mode) console.warn(`[${cfg.slug}] fee mode: position ${positionId} pays ${target}, which is neither its pool nor its vault`);
+      if (!mode && log.eventName === "LaunchRewardMode") continue;
       const { error } = await supabase
         .from("launches")
         .update({ fee_mode: mode })
@@ -201,7 +212,14 @@ async function indexChain(cfg: (typeof chains)[number]) {
       if (error) console.error(`[${cfg.slug}] fee mode update error for ${token}:`, error);
     } catch (err) {
       console.error(`[${cfg.slug}] fee mode resolve failed for position ${positionId}:`, err);
+      feeModeFailure ??= err;
     }
+  }
+  if (feeModeFailure) {
+    for (const launch of freshlyLaunched.splice(0)) {
+      verifyNewLaunch(cfg, launch).catch((err) => console.error(`[${cfg.slug}] verifyNewLaunch failed:`, err));
+    }
+    throw feeModeFailure;
   }
 
   const feeLockerLogs = await client.getLogs({

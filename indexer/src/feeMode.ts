@@ -5,9 +5,17 @@
 // pool and which is its creator vault; comparing the live target with those
 // two says the mode. An address that is neither is reported as null rather
 // than guessed — a wrong "Stakers" pill would be a claim about someone's money.
-import { getAddress, type PublicClient } from "viem";
+//
+// Launches made through a superseded factory are recorded only in THAT
+// factory's mappings (the current factory falls back to its predecessor for
+// stakingPoolOf but not for creatorFeeVaultOf), so every lookup here walks the
+// chain of factories through previousFactory().
+import { ContractFunctionRevertedError, ContractFunctionZeroDataError, getAddress, type PublicClient } from "viem";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
+// A launch's factory is at most a few generations back; the cap also keeps a
+// misconfigured cycle from walking forever.
+const MAX_FACTORY_HOPS = 5;
 
 export type FeeMode = "stakers" | "creator";
 
@@ -17,6 +25,22 @@ export function feeModeFor(target: string, stakingPool: string, vault: string): 
   if (stakingPool.toLowerCase() !== ZERO && t === stakingPool.toLowerCase()) return "stakers";
   if (vault.toLowerCase() !== ZERO && t === vault.toLowerCase()) return "creator";
   return null;
+}
+
+// First real address in the list, or the zero address. Pure so the
+// "newest factory wins, zero means unset" rule can be tested without a chain.
+export function firstNonZero(addresses: readonly string[]): string {
+  return addresses.find((a) => a.toLowerCase() !== ZERO) ?? ZERO;
+}
+
+// True only when the contract answered that it has no such function (a revert
+// or an empty reply), as older deployments do. A network or RPC failure is NOT
+// "missing": swallowing it would quietly shorten a lookup and turn a real
+// answer into null.
+export function isMissingFunctionError(err: unknown): boolean {
+  const walk = (err as { walk?: (fn: (e: unknown) => boolean) => unknown } | null)?.walk;
+  if (typeof walk !== "function") return false;
+  return Boolean(walk.call(err, (e: unknown) => e instanceof ContractFunctionRevertedError || e instanceof ContractFunctionZeroDataError));
 }
 
 // Output order mirrors FeeLocker.sol's Position struct exactly; the tuple is
@@ -35,25 +59,127 @@ const feeLockerPositionsAbi = [
   },
 ] as const;
 
-const factoryTargetsAbi = [
+const factoryAbi = [
   { type: "function", name: "stakingPoolOf", stateMutability: "view", inputs: [{ name: "token", type: "address" }], outputs: [{ type: "address" }] },
   { type: "function", name: "creatorFeeVaultOf", stateMutability: "view", inputs: [{ name: "", type: "address" }], outputs: [{ type: "address" }] },
+  { type: "function", name: "previousFactory", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
 ] as const;
+
+// StakingPool and CreatorFeeVault both record which locker and position feed them.
+const rewardTargetAbi = [
+  { type: "function", name: "feeLocker", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  { type: "function", name: "feeLockerPositionId", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+] as const;
+
+// The current factory followed by each superseded one. The current factory's
+// reads are never swallowed; an older one that predates previousFactory() just
+// ends the walk.
+export async function factoryChain(client: PublicClient, factory: `0x${string}`): Promise<`0x${string}`[]> {
+  const chain: `0x${string}`[] = [factory];
+  while (chain.length < MAX_FACTORY_HOPS) {
+    const current = chain[chain.length - 1];
+    let prev: string;
+    try {
+      prev = await client.readContract({ address: current, abi: factoryAbi, functionName: "previousFactory" });
+    } catch (err) {
+      if (chain.length > 1 && isMissingFunctionError(err)) break;
+      throw err;
+    }
+    if (prev.toLowerCase() === ZERO) break;
+    const next = getAddress(prev) as `0x${string}`;
+    if (chain.some((c) => c.toLowerCase() === next.toLowerCase())) break;
+    chain.push(next);
+  }
+  return chain;
+}
+
+// The token's staking pool and creator vault, from the newest factory that
+// knows of each.
+export async function rewardTargetsOf(
+  client: PublicClient,
+  chain: readonly `0x${string}`[],
+  token: `0x${string}`
+): Promise<{ pool: string; vault: string }> {
+  const read = async (functionName: "stakingPoolOf" | "creatorFeeVaultOf") => {
+    const found: string[] = [];
+    for (let i = 0; i < chain.length; i++) {
+      try {
+        found.push(await client.readContract({ address: chain[i], abi: factoryAbi, functionName, args: [token] }));
+      } catch (err) {
+        // The current factory has both getters; only an older one may lack one.
+        if (i > 0 && isMissingFunctionError(err)) continue;
+        throw err;
+      }
+      // Newer factories win, so stop at the first hit.
+      if (firstNonZero(found) !== ZERO) break;
+    }
+    return firstNonZero(found);
+  };
+  const [pool, vault] = await Promise.all([read("stakingPoolOf"), read("creatorFeeVaultOf")]);
+  return { pool, vault };
+}
 
 export async function resolveFeeMode(
   client: PublicClient,
   factory: `0x${string}`,
   feeLocker: `0x${string}`,
-  positionId: bigint
+  positionId: bigint,
+  chain?: readonly `0x${string}`[]
 ): Promise<{ token: `0x${string}`; mode: FeeMode | null; target: string }> {
   const pos = await client.readContract({ address: feeLocker, abi: feeLockerPositionsAbi, functionName: "positions", args: [positionId] });
   const token = getAddress(pos[1]) as `0x${string}`;
   const target = pos[3];
-  const [pool, vault] = await Promise.all([
-    client.readContract({ address: factory, abi: factoryTargetsAbi, functionName: "stakingPoolOf", args: [token] }),
-    // Factories from before creator mode have no creatorFeeVaultOf; treat a
-    // failed read as "no vault", which is true for them.
-    client.readContract({ address: factory, abi: factoryTargetsAbi, functionName: "creatorFeeVaultOf", args: [token] }).catch(() => ZERO),
-  ]);
-  return { token, mode: feeModeFor(target, pool as string, vault as string), target };
+  const { pool, vault } = await rewardTargetsOf(client, chain ?? (await factoryChain(client, factory)), token);
+  return { token, mode: feeModeFor(target, pool, vault), target };
+}
+
+export type TokenFeeMode =
+  | { status: "resolved"; mode: FeeMode; via: "locker" | "pre-creator-mode inference"; target: string }
+  | { status: "mismatch"; detail: string }
+  | { status: "unresolved"; detail: string };
+
+// Resolves by TOKEN rather than by a stored position id. Position ids are only
+// meaningful against the FeeLocker that issued them, and a launch can predate
+// the current locker, so the reward target itself is asked which locker and
+// position feed it, and that locker is then asked who it pays. `knownPool` is
+// the pool the indexer recorded at PositionLocked time, if any.
+export async function resolveFeeModeForToken(
+  client: PublicClient,
+  chain: readonly `0x${string}`[],
+  token: `0x${string}`,
+  knownPool?: string | null
+): Promise<TokenFeeMode> {
+  const { pool, vault } = await rewardTargetsOf(client, chain, token);
+
+  const candidates = [knownPool ?? ZERO, pool, vault].filter(
+    (a, i, all) => a.toLowerCase() !== ZERO && all.findIndex((b) => b.toLowerCase() === a.toLowerCase()) === i
+  );
+  for (const candidate of candidates) {
+    let locker: `0x${string}`;
+    let id: bigint;
+    try {
+      [locker, id] = await Promise.all([
+        client.readContract({ address: candidate as `0x${string}`, abi: rewardTargetAbi, functionName: "feeLocker" }),
+        client.readContract({ address: candidate as `0x${string}`, abi: rewardTargetAbi, functionName: "feeLockerPositionId" }),
+      ]);
+    } catch (err) {
+      if (isMissingFunctionError(err)) continue; // an older pool without the getters; try the next candidate
+      throw err;
+    }
+    const pos = await client.readContract({ address: locker, abi: feeLockerPositionsAbi, functionName: "positions", args: [id] });
+    if (pos[1].toLowerCase() !== token.toLowerCase()) {
+      return { status: "mismatch", detail: `${candidate} points at position ${id} on ${locker}, which belongs to ${pos[1]}` };
+    }
+    const mode = feeModeFor(pos[3], pool, vault);
+    if (!mode) return { status: "unresolved", detail: `fee target ${pos[3]} is neither its pool (${pool}) nor its vault (${vault})` };
+    return { status: "resolved", mode, via: "locker", target: pos[3] };
+  }
+
+  // No reward target could say where it is fed from. Before creator mode a
+  // launch could only ever pay stakers, so a launch with a staking pool and no
+  // vault in any factory is safe to call that; anything else is not.
+  if (pool.toLowerCase() !== ZERO && vault.toLowerCase() === ZERO) {
+    return { status: "resolved", mode: "stakers", via: "pre-creator-mode inference", target: pool };
+  }
+  return { status: "unresolved", detail: `no reward target exposes its locker (pool ${pool}, vault ${vault})` };
 }
