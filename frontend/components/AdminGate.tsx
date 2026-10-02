@@ -7,7 +7,7 @@ import { Panel } from "@/components/ui/Panel";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 
 // Shared client-side gate for features that are admin-only for now (dev/test
-// mode) — same signed-message pattern as app/[chain]/launch/page.tsx, but
+// mode) — same signed-message pattern as app/admin/page.tsx, but
 // with two differences:
 //   - Auto-authenticates: a recognized admin wallet (isPublicAdminWallet,
 //     checked against NEXT_PUBLIC_ADMIN_WALLETS) gets signed in the moment

@@ -11,7 +11,6 @@ const CHAIN_FEATURES: Record<string, string> = {
   pool: "pool",
   leaderboard: "leaderboard",
   stake: "stake",
-  launch: "launch",
   rwa: "rwa",
   nft: "nft",
   lock: "lock",

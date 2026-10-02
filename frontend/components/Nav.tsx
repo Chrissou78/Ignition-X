@@ -91,7 +91,6 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       key: "launchpad",
       label: "Launchpad",
       items: [
-        { feature: "launch", label: "Launch" },
         { feature: "create", label: "Create" },
         { feature: "nft", label: "NFT" },
         // Still admin-gated on the page itself; the entry stays visible so
