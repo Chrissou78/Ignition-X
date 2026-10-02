@@ -5,6 +5,7 @@ const { ethers } = await network.create();
 
 // sqrt(1.0001^0) * 2^96 — the price at tick 0, i.e. one token0 per token1.
 const SQRT_PRICE_1_1 = 2n ** 96n;
+// TickMath.MIN_SQRT_PRICE + 1: the lowest price limit a zeroForOne swap may use.
 const MIN_SQRT_PRICE_PLUS_ONE = 4295128740n;
 const TICK_SPACING = 60;
 

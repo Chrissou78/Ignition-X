@@ -4,6 +4,24 @@ import hardhatToolboxMochaEthers from "@nomicfoundation/hardhat-toolbox-mocha-et
 import hardhatVerify from "@nomicfoundation/hardhat-verify";
 import hardhatContractSizer from "@solidstate/hardhat-contract-sizer";
 
+// V1 files with a caret pragma (^0.8.19 / ^0.8.24) would otherwise be picked up
+// by the 0.8.26 compiler that V2 needs, which silently changes V1's deployed
+// bytecode. These overrides pin each one to the exact 0.8.24 settings V1 has
+// always used, so adding 0.8.26 never moves a V1 compiler output.
+const v1Settings = {
+  version: "0.8.24",
+  settings: {
+    optimizer: { enabled: true, runs: 200 },
+    viaIR: true,
+    evmVersion: "cancun",
+  },
+};
+const v1CaretPragmaOverrides = {
+  "contracts/DisperseFee.sol": v1Settings,
+  "contracts/LiquidityFeeRouter.sol": v1Settings,
+  "contracts/PlatformFeeRouterV2.sol": v1Settings,
+};
+
 export default defineConfig({
   plugins: [hardhatToolboxMochaEthers, hardhatVerify, hardhatContractSizer],
   contractSizer: {
@@ -54,6 +72,7 @@ export default defineConfig({
             },
           },
         ],
+        overrides: v1CaretPragmaOverrides,
       },
       production: {
         compilers: [
@@ -89,6 +108,7 @@ export default defineConfig({
             },
           },
         ],
+        overrides: v1CaretPragmaOverrides,
       },
     },
   },
