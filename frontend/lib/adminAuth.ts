@@ -12,7 +12,8 @@ import { verifyMessage } from "viem";
 
 export type AdminAction =
   | { kind: "convert"; depositId: number; ethAmount: string; txHash: string }
-  | { kind: "fee_sweep"; ethAmount: string; txHash: string };
+  | { kind: "fee_sweep"; ethAmount: string; txHash: string }
+  | { kind: "cto"; token: string; reason: string };
 
 function getAdminWallets(): Set<string> {
   return new Set(
@@ -75,6 +76,12 @@ export async function verifyAdmin(wallet: string, signature: string, timestamp: 
 }
 
 export function buildAdminActionPayload(action: AdminAction, timestamp: number): string {
+  if (action.kind === "cto") {
+    // A takeover moves no ETH and names no transaction here: what the
+    // signature has to pin is which project and why, so it cannot be
+    // replayed against another launch or with a different public reason.
+    return ["HoodXchange admin action", "kind:cto", `token:${action.token.toLowerCase()}`, `reason:${action.reason}`, `timestamp:${timestamp}`].join("\n");
+  }
   const lines = ["HoodXchange admin action", `kind:${action.kind}`];
   if (action.kind === "convert") lines.push(`deposit:${action.depositId}`);
   lines.push(`eth:${action.ethAmount}`, `tx:${action.txHash.toLowerCase()}`, `timestamp:${timestamp}`);
