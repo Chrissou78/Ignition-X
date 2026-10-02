@@ -968,6 +968,14 @@ Add the optional prop `ctoAt?: string | null`. When it is set and the panel woul
 
 `frontend/app/[chain]/token/[address]/page.tsx` (~line 254) renders `<EditMetadataPanel … deployer={onChainInfo.deployer} …/>` so the on-chain deployer can edit the token's info. When `token?.cto_at` is set, do not render `EditMetadataPanel` at all; render instead a one-line muted note: "Community takeover on {date} — this project's info is managed by HoodXchange for its community." (Admins edit a CTO project's info from `/admin`; `/api/save-metadata` already refuses the deployer after a CTO — Task 5.) Also check `frontend/components/token/EditMetadataPanel.tsx` (or wherever it lives) for any other write it makes besides `/api/save-metadata` (e.g. a direct Supabase write or a banner upload that saves a URL); if there is one, guard it the same way and report it.
 
+- [ ] **Step 5c: After a CTO the token page shows the community's info, not the on-chain creator's**
+
+`frontend/app/[chain]/token/[address]/page.tsx` (~lines 206–220) builds `mergedMetadata` preferring the on-chain `getTokenInfo()` description and socials over `launch_metadata`. After a CTO that would keep showing the rugger's description and links (the on-chain `TokenInfo` is immutable). When `token?.cto_at` is set, use `token.launch_metadata` for description, website, X, Telegram, Discord, banner and extra links, and keep `logo_url` as `token.launch_metadata?.logo_url ?? onChainInfo?.logo` (the CTO keeps the logo). Comment why. Then `grep -rn "getTokenInfo\|onChainInfo\|socials\.\(website\|twitter\|telegram\|discord\)" frontend/app frontend/components` and apply the same precedence anywhere else the on-chain socials/description are DISPLAYED for a token (not where the deployer address is read); list each place in the report.
+
+- [ ] **Step 5d: The indexer's logo self-heal must not overwrite a CTO project**
+
+`indexer/src/backfillLaunchMetadata.ts` rewrites description and socials from on-chain data for any launch whose `launch_metadata.logo_url` is missing. Add `cto_at` to its `launches` select and skip launches with `cto_at` set (comment why: their displayed info is the community's, and the on-chain info is the rugger's). Include this file in the commit.
+
 - [ ] **Step 6: Verify**
 
 Run: `cd frontend && npx tsc --noEmit --incremental false -p .` → exit 0.
@@ -976,7 +984,7 @@ Start the dev server with the Browser pane (`.claude/launch.json` — if it has 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add frontend/components/admin/CtoPanel.tsx frontend/app/admin/page.tsx frontend/app/api/admin/projects/route.ts frontend/components/admin/RewardModePanel.tsx frontend/components/stake/CreatorFeePanel.tsx "frontend/app/[chain]/token/[address]/page.tsx"
+git add frontend/components/admin/CtoPanel.tsx frontend/app/admin/page.tsx frontend/app/api/admin/projects/route.ts frontend/components/admin/RewardModePanel.tsx frontend/components/stake/CreatorFeePanel.tsx "frontend/app/[chain]/token/[address]/page.tsx" indexer/src/backfillLaunchMetadata.ts
 git commit -m "Admin: one-way community takeover (deploy pool, point fees, record); CTO guards on the fee panels; the original owner loses the edit panel"
 ```
 (Also add whichever file renders `CreatorFeePanel` if you changed it.)
