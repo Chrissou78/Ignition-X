@@ -16,8 +16,8 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
-import {IHoodXHook, PoolConfig, Dest, Bucket} from "./interfaces/IHoodXHook.sol";
-import {IHoodXEscrow, IRewardReceiver} from "./interfaces/IHoodXEscrow.sol";
+import {IIgnitionXHook, PoolConfig, Dest, Bucket} from "./interfaces/IIgnitionXHook.sol";
+import {IIgnitionXEscrow, IRewardReceiver} from "./interfaces/IIgnitionXEscrow.sol";
 
 interface IBurnable {
     function burn(uint256 amount) external;
@@ -50,7 +50,7 @@ interface IBurnable {
 ///      applies when `distribute` is called from inside another PoolManager unlock (a router or hook
 ///      callback): unlocks cannot nest, so every payout is deferred and nothing moves. `sweepPlatform`
 ///      has a single recipient and simply reverts in that case.
-contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyGuardTransient {
+contract FeeEscrowV2 is IUnlockCallback, IIgnitionXEscrow, Ownable2Step, ReentrancyGuardTransient {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
@@ -72,7 +72,7 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
     uint8 private constant ACTION_PAY = 1;
 
     IPoolManager public immutable poolManager;
-    IHoodXHook public immutable hook;
+    IIgnitionXHook public immutable hook;
 
     address public feeWallet;
 
@@ -103,7 +103,7 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
         uint256 amount;
     }
 
-    constructor(IPoolManager pm, IHoodXHook hook_, address owner_, address feeWallet_) Ownable(owner_) {
+    constructor(IPoolManager pm, IIgnitionXHook hook_, address owner_, address feeWallet_) Ownable(owner_) {
         if (address(pm) == address(0) || address(hook_) == address(0) || feeWallet_ == address(0)) {
             revert ZeroAddress();
         }
@@ -148,7 +148,7 @@ contract FeeEscrowV2 is IUnlockCallback, IHoodXEscrow, Ownable2Step, ReentrancyG
 
     /// @notice Book a launch's accrued fees to its destinations and pay out what can be paid now.
     /// @dev Only pools registered with the hook, and always with the hook's stored key, so a buy-back
-    ///      (which pays no hook fees) can only ever run in a HoodX launch pool. Booking moves no tokens;
+    ///      (which pays no hook fees) can only ever run in an Ignition X launch pool. Booking moves no tokens;
     ///      each payout then runs in its own unlock (see the contract notes).
     function distribute(PoolKey calldata key) external nonReentrant {
         PoolId id = key.toId();

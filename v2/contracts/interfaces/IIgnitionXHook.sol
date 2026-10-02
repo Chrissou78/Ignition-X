@@ -34,9 +34,9 @@ struct PoolConfig {
     address creatorVault;
 }
 
-/// @title IHoodXHook
-/// @notice The single shared, non-upgradeable Uniswap V4 hook behind every HoodX V2 pool.
-interface IHoodXHook {
+/// @title IIgnitionXHook
+/// @notice The single shared, non-upgradeable Uniswap V4 hook behind every Ignition X V2 pool.
+interface IIgnitionXHook {
     error NotDeployer();
     error NotFactory();
     error NotEscrow();

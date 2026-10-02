@@ -16,13 +16,13 @@ import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/Pool
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
-import {HoodXFeeMath} from "./libraries/HoodXFeeMath.sol";
-import {IHoodXHook, PoolConfig, Dest, Bucket} from "./interfaces/IHoodXHook.sol";
-import {IHoodXEscrow} from "./interfaces/IHoodXEscrow.sol";
-import {IHoodXFactory} from "./interfaces/ILaunchFactoryV2.sol";
+import {IgnitionXFeeMath} from "./libraries/IgnitionXFeeMath.sol";
+import {IIgnitionXHook, PoolConfig, Dest, Bucket} from "./interfaces/IIgnitionXHook.sol";
+import {IIgnitionXEscrow} from "./interfaces/IIgnitionXEscrow.sol";
+import {IIgnitionXFactory} from "./interfaces/ILaunchFactoryV2.sol";
 
-/// @title HoodXHook
-/// @notice The one Uniswap V4 hook shared by every HoodX V2 launch. It is not upgradeable, so every
+/// @title IgnitionXHook
+/// @notice The one Uniswap V4 hook shared by every Ignition X V2 launch. It is not upgradeable, so every
 ///         rule below is permanent:
 ///         - only the factory may create a pool with this hook, and only for a launch it registered;
 ///         - only the factory may add liquidity (the launch seed), and nobody, ever, may remove it;
@@ -34,14 +34,14 @@ import {IHoodXFactory} from "./interfaces/ILaunchFactoryV2.sol";
 ///           escrow, and the hook only keeps the ledgers that say whose they are.
 /// @dev Deployed through CREATE2 at an address whose low 14 bits are 0x2ACC (BaseHook checks this in
 ///      the constructor), then wired once to the factory and escrow (brief §4, option a).
-contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
+contract IgnitionXHook is BaseHook, Ownable2Step, IIgnitionXHook {
     using PoolIdLibrary for PoolKey;
     using SafeCast for uint256;
 
-    uint256 public constant BASE_FEE_BPS = HoodXFeeMath.BASE_FEE_BPS;
-    uint256 public constant PLATFORM_SHARE_BPS = HoodXFeeMath.PLATFORM_SHARE_BPS;
-    uint256 public constant DEST_SHARE_BPS = HoodXFeeMath.DEST_SHARE_BPS;
-    uint256 public constant MAX_CREATOR_TAX_BPS = HoodXFeeMath.MAX_CREATOR_TAX_BPS;
+    uint256 public constant BASE_FEE_BPS = IgnitionXFeeMath.BASE_FEE_BPS;
+    uint256 public constant PLATFORM_SHARE_BPS = IgnitionXFeeMath.PLATFORM_SHARE_BPS;
+    uint256 public constant DEST_SHARE_BPS = IgnitionXFeeMath.DEST_SHARE_BPS;
+    uint256 public constant MAX_CREATOR_TAX_BPS = IgnitionXFeeMath.MAX_CREATOR_TAX_BPS;
     uint256 public constant MAX_WHITELIST = 10;
 
     /// @notice The two Universal Routers deployed on Robinhood Chain. Both return the account that
@@ -126,7 +126,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     // Wiring and registration
     // ---------------------------------------------------------------------------------------------
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     /// @dev Until this runs, `factory` is zero, so no pool can be initialised (beforeInitialize
     ///      reverts NotWired) and nothing else in the hook is reachable. The deploy script runs it
     ///      straight after deployment. The factory and escrow must differ, because a swap by the
@@ -143,14 +143,14 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         // never launch a pool here; and its staking pools and vaults accept payouts only from its own
         // escrow, so a different escrow here would strand every fee. The calls are raw so that an account
         // without these getters (an EOA, a wrong contract) is refused with BadWiring, not an opaque revert.
-        if (!_names(factory_, IHoodXFactory.hook.selector, address(this))) revert BadWiring();
-        if (!_names(factory_, IHoodXFactory.escrow.selector, escrow_)) revert BadWiring();
+        if (!_names(factory_, IIgnitionXFactory.hook.selector, address(this))) revert BadWiring();
+        if (!_names(factory_, IIgnitionXFactory.escrow.selector, escrow_)) revert BadWiring();
         factory = factory_;
         escrow = escrow_;
         emit Wired(factory_, escrow_);
     }
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     /// @dev The key is stored so the escrow (and anyone else) can recover a pool's currencies from
     ///      its id. Registration is what makes a pool initialisable, so every pool that can ever
     ///      swap has a config: no swap path reads an unregistered pool.
@@ -197,7 +197,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         emit PoolRegistered(id, Currency.unwrap(token), pair, cfg.creatorTaxBps, cfg.baseDest, cfg.taxDest);
     }
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     /// @dev One-shot per pool: once armed it can only be consumed, never re-armed, so the exemption
     ///      cannot be reused by a later factory swap.
     function armLaunchBuy(PoolId id) external onlyFactory {
@@ -244,25 +244,25 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     // Escrow and owner
     // ---------------------------------------------------------------------------------------------
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     function consume(PoolId id, Bucket b) external onlyEscrow returns (uint256 amount) {
         amount = _owed[id][b];
         _owed[id][b] = 0;
     }
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     function consumePlatform(Currency c) external onlyEscrow returns (uint256 amount) {
         amount = _platformOwed[c];
         _platformOwed[c] = 0;
     }
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     function setRouter(address router, bool allowed) external onlyOwner {
         routerAllowed[router] = allowed;
         emit RouterSet(router, allowed);
     }
 
-    /// @inheritdoc IHoodXHook
+    /// @inheritdoc IIgnitionXHook
     /// @dev Only redirects where future fees are owed. The ledgers do not record a destination, so the
     ///      escrow first books everything accrued so far to the destinations it accrued under; only
     ///      then are they flipped. The flush moves no tokens, so it cannot be blocked by a token, and if
@@ -272,7 +272,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         if (!_isRegistered(id)) revert NotRegistered();
         PoolConfig storage c = _config[id];
         if (c.ctoDone) revert CtoAlreadyDone();
-        IHoodXEscrow(escrow).flushForCto(_keys[id]);
+        IIgnitionXEscrow(escrow).flushForCto(_keys[id]);
         c.baseDest = Dest.Stakers;
         c.taxDest = Dest.Stakers;
         c.ctoDone = true;
@@ -366,7 +366,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         // The launched token is the specified side. An exact-out buy inside the snipe window would have
         // to pull up to 100x its output from the pool to tax it, and runs out of range far sooner; the
         // UI buys exact-in, so the shape is simply refused for those three seconds.
-        if (isBuy && HoodXFeeMath.snipeBps(c.launchTs, block.timestamp) > 0) {
+        if (isBuy && IgnitionXFeeMath.snipeBps(c.launchTs, block.timestamp) > 0) {
             revert ExactOutputDisabledDuringSnipe();
         }
         return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
@@ -407,9 +407,9 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         // exact-out buy. Nothing was taken on the specified side, so a partial fill is harmless here:
         // the fee is charged on what actually traded.
         uint256 magnitude = pairDelta < 0 ? uint256(-int256(pairDelta)) : uint256(int256(pairDelta));
-        uint256 bps = HoodXFeeMath.totalBps(c.creatorTaxBps);
+        uint256 bps = IgnitionXFeeMath.totalBps(c.creatorTaxBps);
         uint256 unspecifiedFee =
-            exactIn ? HoodXFeeMath.feeOnGross(magnitude, bps) : HoodXFeeMath.feeOnNet(magnitude, bps);
+            exactIn ? IgnitionXFeeMath.feeOnGross(magnitude, bps) : IgnitionXFeeMath.feeOnNet(magnitude, bps);
         if (unspecifiedFee == 0) return (IHooks.afterSwap.selector, 0);
         _accrueFee(id, tokenIsCurrency0 ? key.currency1 : key.currency0, unspecifiedFee, c.creatorTaxBps);
         return (IHooks.afterSwap.selector, unspecifiedFee.toInt128());
@@ -446,10 +446,10 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     /// @dev Fee on the specified pair amount: floored on an exact-in buy's input, ceiled on an
     ///      exact-out sell's output so that it is the full rate of the gross the pool pays out.
     function _specifiedFee(int256 amountSpecified, bool exactIn, uint16 creatorTaxBps) private pure returns (uint256) {
-        uint256 bps = HoodXFeeMath.totalBps(creatorTaxBps);
+        uint256 bps = IgnitionXFeeMath.totalBps(creatorTaxBps);
         // Negating type(int256).min would overflow; this form cannot.
         uint256 amount = exactIn ? uint256(-(amountSpecified + 1)) + 1 : uint256(amountSpecified);
-        return exactIn ? HoodXFeeMath.feeOnGross(amount, bps) : HoodXFeeMath.feeOnNet(amount, bps);
+        return exactIn ? IgnitionXFeeMath.feeOnGross(amount, bps) : IgnitionXFeeMath.feeOnNet(amount, bps);
     }
 
     /// @dev Split the fee once and credit the three ledgers, then mint the whole fee to the escrow in
@@ -457,7 +457,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
     ///      credited whenever it is non-zero, not only when there is a creator tax: with no tax an odd
     ///      fee still leaves its last wei there.
     function _accrueFee(PoolId id, Currency pair, uint256 fee, uint16 creatorTaxBps) private {
-        (uint256 platform, uint256 baseDest, uint256 tax) = HoodXFeeMath.split(fee, creatorTaxBps);
+        (uint256 platform, uint256 baseDest, uint256 tax) = IgnitionXFeeMath.split(fee, creatorTaxBps);
         _platformOwed[pair] += platform;
         _owed[id][Bucket.BaseDest] += baseDest;
         if (tax > 0) _owed[id][Bucket.Tax] += tax;
@@ -471,7 +471,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         private
         returns (uint256 tax)
     {
-        uint256 rate = HoodXFeeMath.snipeBps(c.launchTs, block.timestamp);
+        uint256 rate = IgnitionXFeeMath.snipeBps(c.launchTs, block.timestamp);
         if (rate == 0 || tokenOut <= 0) return 0;
 
         // Exemption 1: the factory's single armed buy, in the launch second itself.
@@ -488,7 +488,7 @@ contract HoodXHook is BaseHook, Ownable2Step, IHoodXHook {
         address buyer = routerAllowed[sender] ? _routerMsgSender(sender) : sender;
         if (buyer != address(0) && _whitelist[id][buyer]) return 0;
 
-        tax = HoodXFeeMath.feeOnGross(uint256(int256(tokenOut)), rate);
+        tax = IgnitionXFeeMath.feeOnGross(uint256(int256(tokenOut)), rate);
         if (tax == 0) return 0;
         Currency token = c.tokenIsCurrency0 ? key.currency0 : key.currency1;
         _platformOwed[token] += tax;

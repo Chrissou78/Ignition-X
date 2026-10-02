@@ -7,7 +7,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 import {RewardReceiverBase} from "./RewardReceiverBase.sol";
-import {IHoodXEscrow, IStakingPoolV2} from "./interfaces/IHoodXEscrow.sol";
+import {IIgnitionXEscrow, IStakingPoolV2} from "./interfaces/IIgnitionXEscrow.sol";
 
 /// @title StakingPoolV2
 /// @notice One per launch (an EIP-1167 clone). Holders stake the launched token and earn the launch's
@@ -93,7 +93,7 @@ contract StakingPoolV2 is IStakingPoolV2, RewardReceiverBase {
             // platform fee wallet instead of stockpiling it in the contract for whoever happens to
             // stake first (that would let the first staker claim the entire backlog as a windfall).
             // Mirrors V1's StakingPool.notifyReward.
-            address wallet = IHoodXEscrow(escrow).feeWallet();
+            address wallet = IIgnitionXEscrow(escrow).feeWallet();
             _transferReward(wallet, amount);
             emit RewardSentToPlatform(wallet, amount);
             return;

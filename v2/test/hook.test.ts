@@ -46,7 +46,7 @@ const BRIEF = {
   sellExactOutFee: 1010101010101011n,
 };
 
-// The fee arithmetic, restated independently of HoodXFeeMath.
+// The fee arithmetic, restated independently of IgnitionXFeeMath.
 const feeOnGross = (x: bigint, bps: bigint) => (x * bps) / BPS;
 const feeOnNet = (x: bigint, bps: bigint) => (x * bps + (BPS - bps) - 1n) / (BPS - bps);
 function split(fee: bigint, taxBps: bigint) {
@@ -305,7 +305,7 @@ function expectSplit(d: Record<keyof State, bigint>, fee: bigint, taxBps: bigint
   expect(d.tax).to.equal(p.tax);
 }
 
-describe("HoodXHook", () => {
+describe("IgnitionXHook", () => {
   describe("constants and address", () => {
     it("exposes the fixed economics as public constants", async () => {
       const { hook } = await loadFixture(deployFixture);

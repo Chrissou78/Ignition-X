@@ -13,7 +13,7 @@ import {LaunchToken, LauncherTypes} from "./LaunchToken.sol";
 /// @dev The factory is set once, by the account that deployed this contract, straight after the factory
 ///      is deployed: the factory takes this contract's address in its constructor, so this contract
 ///      cannot take the factory's in its own. Until then nothing can be deployed. Restricting the caller
-///      means every token this contract creates is a HoodX launch, and nobody can occupy an address the
+///      means every token this contract creates is an Ignition X launch, and nobody can occupy an address the
 ///      factory will use.
 contract TokenDeployerV2 {
     address public immutable deployer;

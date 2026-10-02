@@ -19,15 +19,15 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
-import {IHoodXHook, PoolConfig, Dest} from "./interfaces/IHoodXHook.sol";
-import {IHoodXEscrow, IRewardReceiver} from "./interfaces/IHoodXEscrow.sol";
+import {IIgnitionXHook, PoolConfig, Dest} from "./interfaces/IIgnitionXHook.sol";
+import {IIgnitionXEscrow, IRewardReceiver} from "./interfaces/IIgnitionXEscrow.sol";
 import {
     ITokenDeployerV2, LaunchParams, PairConfig, TokenInfo
 } from "./interfaces/ILaunchFactoryV2.sol";
 import {StakingPoolV2} from "./StakingPoolV2.sol";
 import {CreatorVaultV2} from "./CreatorVaultV2.sol";
 
-/// @dev The few views of other HoodX contracts the factory reads that are not in their interfaces.
+/// @dev The few views of other Ignition X contracts the factory reads that are not in their interfaces.
 interface IFeeEscrowWiring {
     function hook() external view returns (address);
     function poolManager() external view returns (address);
@@ -54,15 +54,15 @@ interface IBurnable {
 }
 
 /// @title LaunchFactoryV2
-/// @notice Launches a HoodX V2 token in one transaction: it takes the creation fee, deploys the token
+/// @notice Launches an Ignition X V2 token in one transaction: it takes the creation fee, deploys the token
 ///         (the whole supply to this contract), clones the launch's staking pool (and creator vault, if a
 ///         destination is the creator), registers the pool with the hook, initialises it, seeds the whole
 ///         supply as one single-sided position the hook will never let anyone remove, and makes the
 ///         creator's optional first buy, the one buy the snipe tax exempts.
 /// @dev The owner can only allowlist or disable pair tokens, for new launches only. Nothing the owner
 ///      does reaches an existing pool. The creation fee is a constant.
-/// @dev `hook()` (the public getter below) is IHoodXFactory's `hook()`: HoodXHook checks it when it is
-///      wired. The interface is not inherited only because the getter returns the typed IHoodXHook.
+/// @dev `hook()` (the public getter below) is IIgnitionXFactory's `hook()`: IgnitionXHook checks it when it is
+///      wired. The interface is not inherited only because the getter returns the typed IIgnitionXHook.
 contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransient {
     using PoolIdLibrary for PoolKey;
     using SafeERC20 for IERC20;
@@ -84,7 +84,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     uint256 public constant MAX_V1_HOPS = 8;
 
     IPoolManager public immutable poolManager;
-    IHoodXHook public immutable hook;
+    IIgnitionXHook public immutable hook;
     address public immutable escrow;
     ITokenDeployerV2 public immutable tokenDeployer;
     /// @notice Deployed by the constructor with this factory and the escrow as immutables, which is what
@@ -155,7 +155,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     ///      already agree with each other and on the PoolManager.
     constructor(
         IPoolManager manager,
-        IHoodXHook hook_,
+        IIgnitionXHook hook_,
         address escrow_,
         ITokenDeployerV2 tokenDeployer_,
         address v1Factory_,
@@ -525,7 +525,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     /// @dev Straight to the escrow's current fee wallet, in ETH. If it cannot be paid the launch reverts:
     ///      the fee is never kept here, so this contract never holds ETH between transactions.
     function _payCreationFee() private {
-        (bool ok,) = IHoodXEscrow(escrow).feeWallet().call{value: CREATION_FEE}("");
+        (bool ok,) = IIgnitionXEscrow(escrow).feeWallet().call{value: CREATION_FEE}("");
         if (!ok) revert FeeTransferFailed();
     }
 }

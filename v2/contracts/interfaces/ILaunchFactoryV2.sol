@@ -3,7 +3,7 @@ pragma solidity 0.8.26;
 
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
-import {Dest} from "./IHoodXHook.sol";
+import {Dest} from "./IIgnitionXHook.sol";
 
 /// @notice The same shapes as `LauncherTypes.Socials` and `LauncherTypes.TokenInfo` in LaunchToken.sol.
 ///         LaunchToken is compiled with 0.8.24 (it is V1's file, byte for byte), so this 0.8.26 code
@@ -36,7 +36,7 @@ struct PairConfig {
 }
 
 /// @notice Everything a creator chooses for a launch.
-/// @dev `stealthMinutes` is a display preference for the HoodX site only: the site leaves the token out
+/// @dev `stealthMinutes` is a display preference for the Ignition X site only: the site leaves the token out
 ///      of its lists until `launchTs + stealthMinutes` (a direct link still works). The contracts do
 ///      nothing with it beyond checking its bound and emitting it, and it cannot hide anything on-chain:
 ///      the token, the pool and every event are public from the launch block.
@@ -54,9 +54,9 @@ struct LaunchParams {
     TokenInfo info;
 }
 
-/// @notice What HoodXHook checks when it is wired: the factory must name it as its hook and the same
+/// @notice What IgnitionXHook checks when it is wired: the factory must name it as its hook and the same
 ///         escrow, since the factory's staking pools and vaults only accept payouts from that escrow.
-interface IHoodXFactory {
+interface IIgnitionXFactory {
     function hook() external view returns (address);
     function escrow() external view returns (address);
 }

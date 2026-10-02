@@ -3,14 +3,14 @@ pragma solidity 0.8.26;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
-/// @title HoodXFeeMath
-/// @notice Pure arithmetic for the HoodX V2 hook: the pair-token fee, its three-way split and the
+/// @title IgnitionXFeeMath
+/// @notice Pure arithmetic for the Ignition X V2 hook: the pair-token fee, its three-way split and the
 ///         stepped snipe-tax rate. Kept free of state so every rounding decision can be tested
 ///         exhaustively, and so the hook's swap path has no arithmetic that could revert for
 ///         reasons other than the documented ones (a revert would freeze a non-upgradeable pool).
 /// @dev Every product goes through `Math.mulDiv`, which uses a 512-bit intermediate, so 1e27-scale
 ///      token amounts times a basis-point rate can never overflow.
-library HoodXFeeMath {
+library IgnitionXFeeMath {
     uint256 internal constant BPS = 10_000;
     uint256 internal constant BASE_FEE_BPS = 100;
     uint256 internal constant PLATFORM_SHARE_BPS = 50;

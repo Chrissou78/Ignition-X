@@ -1,8 +1,8 @@
 {
-  "name": "hoodxchange-v2",
+  "name": "ignitionx-v2",
   "version": "1.0.0",
   "private": true,
-  "description": "HoodX V2 contracts (Uniswap V4 hook). A separate Hardhat project so V1's build output stays untouched.",
+  "description": "Ignition X V2 contracts (Uniswap V4 hook). A separate Hardhat project so V1's build output stays untouched.",
   "type": "module",
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^3.0.7",

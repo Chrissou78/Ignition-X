@@ -6,7 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
-import {IRewardReceiver} from "./interfaces/IHoodXEscrow.sol";
+import {IRewardReceiver} from "./interfaces/IIgnitionXEscrow.sol";
 
 /// @title RewardReceiverBase
 /// @notice What StakingPoolV2 and CreatorVaultV2 share: both are EIP-1167 clones that the escrow pays a

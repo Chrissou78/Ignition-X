@@ -19,7 +19,7 @@ import {
 } from "./helpers/v4.js";
 
 // FeeEscrowV2, StakingPoolV2 and CreatorVaultV2 against a real v4-core PoolManager and the real
-// HoodXHook: fees are accrued by real swaps, and every payout goes through unlock -> burn -> take.
+// IgnitionXHook: fees are accrued by real swaps, and every payout goes through unlock -> burn -> take.
 const { ethers, networkHelpers } = await network.create({ override: { allowBlocksWithSameTimestamp: true } });
 const { loadFixture, time } = networkHelpers;
 

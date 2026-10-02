@@ -8,7 +8,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 ///         accrued so far is booked to the destinations in force when it accrued (the hook's ledgers
 ///         do not record a destination, so the order is what makes this correct). Staking pools read
 ///         `feeWallet` to forward a reward that arrives while nothing is staked.
-interface IHoodXEscrow {
+interface IIgnitionXEscrow {
     function flushForCto(PoolKey calldata key) external;
     function feeWallet() external view returns (address);
 }

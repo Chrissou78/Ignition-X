@@ -15,7 +15,7 @@ import {
   swapParams,
 } from "./helpers/v4.js";
 
-// LaunchFactoryV2 against a real v4-core PoolManager, the real HoodXHook and the real FeeEscrowV2:
+// LaunchFactoryV2 against a real v4-core PoolManager, the real IgnitionXHook and the real FeeEscrowV2:
 // every launch is the one createToken transaction production will send.
 const { ethers, networkHelpers } = await network.create({ override: { allowBlocksWithSameTimestamp: true } });
 const { loadFixture, time } = networkHelpers;
@@ -65,7 +65,7 @@ const SHAPES: Shape[] = [
 const NATIVE_SHAPE = SHAPES[0];
 const ERC20_SHAPE = SHAPES[2];
 
-// The fee arithmetic, restated independently of HoodXFeeMath.
+// The fee arithmetic, restated independently of IgnitionXFeeMath.
 function split(fee: bigint, taxBps: bigint) {
   const total = 100n + taxBps;
   const platform = (fee * 50n) / total;
@@ -217,7 +217,7 @@ function launchParams(pairAddress: string, o: LaunchOpts & { firstBuy: bigint })
     info: {
       deployer: o.deployerField ?? ethers.ZeroAddress,
       logo: "ipfs://logo",
-      description: "A HoodX launch",
+      description: "An Ignition X launch",
       socials: { telegram: "t.me/launch", twitter: "@launch", discord: "", website: "https://launch.example", farcaster: "" },
     },
   };
@@ -952,7 +952,7 @@ describe("LaunchFactoryV2", () => {
   describe("size and gas", () => {
     it("every contract fits, and the factory's initcode (with both implementations) fits", async () => {
       const rows: string[] = [];
-      for (const name of ["LaunchFactoryV2", "TokenDeployerV2", "HoodXHook", "FeeEscrowV2", "StakingPoolV2", "CreatorVaultV2"]) {
+      for (const name of ["LaunchFactoryV2", "TokenDeployerV2", "IgnitionXHook", "FeeEscrowV2", "StakingPoolV2", "CreatorVaultV2"]) {
         const a = await hre.artifacts.readArtifact(name);
         const runtime = (a.deployedBytecode.length - 2) / 2;
         const init = (a.bytecode.length - 2) / 2;

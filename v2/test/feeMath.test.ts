@@ -22,7 +22,7 @@ function randBig(next: () => number, bits: number): bigint {
   return v & ((1n << BigInt(bits)) - 1n);
 }
 
-describe("HoodXFeeMath", () => {
+describe("IgnitionXFeeMath", () => {
   let h: any;
   before(async () => {
     h = await ethers.deployContract("FeeMathHarness");

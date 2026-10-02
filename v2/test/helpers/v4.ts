@@ -105,16 +105,16 @@ export async function mineHookSalt(
   throw new Error("no salt found");
 }
 
-/// Deploy HoodXHook at a mined address through a CREATE2 deployer, as production does through the
+/// Deploy IgnitionXHook at a mined address through a CREATE2 deployer, as production does through the
 /// Arachnid deployer. `hookDeployer` is the account allowed to wire it (and its first owner).
 export async function deployHook(ethers: any, pmAddress: string, hookDeployer: string) {
   const create2 = await ethers.deployContract("TestCreate2Deployer");
   const create2Address = await create2.getAddress();
-  const factory = await ethers.getContractFactory("HoodXHook");
+  const factory = await ethers.getContractFactory("IgnitionXHook");
   const tx = await factory.getDeployTransaction(pmAddress, hookDeployer);
   const { salt, address } = await mineHookSalt(ethers, create2Address, tx.data);
   await (await create2.deploy(salt, tx.data)).wait();
-  return ethers.getContractAt("HoodXHook", address);
+  return ethers.getContractAt("IgnitionXHook", address);
 }
 
 /// The interface of v4-core's CustomRevert.WrappedError, which the PoolManager uses to wrap every
