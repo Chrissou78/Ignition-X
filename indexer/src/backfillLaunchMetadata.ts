@@ -3,7 +3,7 @@
 // — LaunchToken.sol stores logo/description/socials on-chain at construction
 // time (see contracts/LaunchToken.sol's own doc comment: "metadata is
 // portable and doesn't depend on any off-chain database"), but the main
-// page's TokenCard/KingOfTheHood cards only ever read launch_metadata.logo_url
+// page's TokenCard/TopIgnitor cards only ever read launch_metadata.logo_url
 // from Supabase, with no on-chain fallback the way the token detail page has
 // (app/[chain]/token/[address]/page.tsx's mergedMetadata always prefers
 // getTokenInfo() over the DB row). If the optimistic save-metadata call after

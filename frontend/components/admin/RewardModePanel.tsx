@@ -163,7 +163,7 @@ export function RewardModePanel({
             isCreatorMode
               ? "text-gold-lite border-gold/40 bg-gold/10"
               : isStakingMode
-                ? "text-green border-green/40 bg-green/10"
+                ? "text-ignite border-ignite/45 bg-ignite/[0.08]"
                 : "text-muted border-line"
           }`}
         >

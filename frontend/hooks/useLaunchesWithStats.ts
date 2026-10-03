@@ -234,7 +234,8 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   }, [enriched, flashingIds]);
 
   // Highest trendingScore wins — see the comment on its computation above
-  // for what goes into it (volume/trades/ATH mcap/holders, equal-weighted).
+  // for what goes into it (volume/trades/ATH mcap/holders, weighted per
+  // TOP_IGNITOR_WEIGHTS — 7d volume counts most).
   const topIgnitor = useMemo(() => {
     if (enrichedWithFlash.length === 0) return null;
     return [...enrichedWithFlash].sort((a, b) => b.trendingScore - a.trendingScore)[0];

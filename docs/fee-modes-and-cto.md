@@ -99,7 +99,7 @@ vault before the takeover remain claimable by the creator; uncollected fees go t
 After a successful CTO:
 
 - The gold CTO pill (with date and reason) appears stacked under the logo on project cards
-  and under the crown on the King of the Hood card, and in the token header.
+  and under the crown on the Top Ignitor card, and in the token header.
 - Staking shows on the token page.
 - The creator panel explains the takeover.
 - The token page displays the community's description and links.
