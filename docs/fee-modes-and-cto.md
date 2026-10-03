@@ -107,7 +107,7 @@ After a successful CTO:
 
 ## The AI launch wizard is gone
 
-The launch page (`/launch` and `launch.hoodxchange.com`) no longer exists:
+The launch page (`/launch` and `launch.ignition-x.com`, or `launch.hoodxchange.com` before the rename) no longer exists:
 
 - Remove the `launch` subdomain's DNS record if present.
 - Remove any reverse-proxy entry for it.

@@ -19,12 +19,12 @@ every launch on the platform, not one.
 |---|---|
 | Contract | `0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361` |
 | Chain | Robinhood Chain (EVM, chain id **4663**) |
-| Suggested label | `HoodXchange: Disperse (Multisender)` |
+| Suggested label | `Ignition X: Disperse (Multisender)` |
 | Category | Multisender / batch transfer utility |
 | Source verified | Yes — Blockscout, `contracts/DisperseFee.sol` |
 | Explorer | https://robinhoodchain.blockscout.com/address/0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361 |
-| Project | HoodXchange — https://hoodxchange.com |
-| This tool | https://disperse.hoodxchange.com |
+| Project | Ignition X — https://ignition-x.com |
+| This tool | https://disperse.ignition-x.com |
 | Owner/admin | `0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e` |
 | Fee recipient | `0x72388d2b7ABaC743107a3251C6652B9d49C215C4` |
 | Fee model | Flat 0.0005 ETH per transaction, accrued in-contract |

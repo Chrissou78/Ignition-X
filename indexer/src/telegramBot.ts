@@ -14,7 +14,7 @@ import "dotenv/config";
 import { Bot, InlineKeyboard } from "grammy";
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const SWAP_APP_URL = process.env.TELEGRAM_SWAP_APP_URL ?? "https://swap.hoodxchange.com";
+const SWAP_APP_URL = process.env.TELEGRAM_SWAP_APP_URL ?? "https://swap.ignition-x.com";
 
 if (!BOT_TOKEN) {
   console.error(

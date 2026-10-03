@@ -1265,7 +1265,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
   }
 
-  // --- 9. Token Locker (lock.hoodxchange.com) ---
+  // --- 9. Token Locker (lock.ignition-x.com) ---
   // Skipped entirely for a chain with no TokenLocker deployed yet
   // (tokenLockerAddress undefined) — same not-yet-deployed-on-this-chain
   // pattern as the NFT/Music RWA sections above.
