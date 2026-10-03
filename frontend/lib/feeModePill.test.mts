@@ -7,7 +7,7 @@ function check(name: string, cond: boolean, detail?: string) {
 }
 
 const s = feeModePill("stakers");
-check("stakers label", s?.label === "Stakers" && s.tone === "green");
+check("stakers label", s?.label === "Stakers" && s.tone === "ignite");
 check("stakers tooltip", s?.title === "Trading fees pay holders who stake this token.", s?.title);
 const c = feeModePill("creator");
 check("creator label", c?.label === "Creator" && c.tone === "silver");

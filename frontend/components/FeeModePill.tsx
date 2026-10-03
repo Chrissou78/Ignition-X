@@ -5,7 +5,7 @@ import { Coins, Users, Flag } from "lucide-react";
 import { feeModePill, ctoTag, type FeeMode } from "@/lib/feeModePill";
 
 const TONE = {
-  green: "text-green border-green/45 bg-green/[0.08]",
+  ignite: "text-ignite border-ignite/45 bg-ignite/[0.08]",
   silver: "text-silver border-silver/45 bg-silver/[0.08]",
   gold: "text-award-gold border-award-gold/50 bg-award-gold/[0.10]",
 } as const;

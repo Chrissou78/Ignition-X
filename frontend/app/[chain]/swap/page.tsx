@@ -1075,7 +1075,7 @@ export default function SwapPage() {
             <CrossChainProgress route={pendingResumeRoute} />
             {lifiQuote.error && <p className="text-sm text-red-400">{lifiQuote.error}</p>}
             <div className="flex gap-2">
-              <Button variant="signal" onClick={handleResumeSwap} disabled={lifiQuote.executing}>
+              <Button variant="ignite" onClick={handleResumeSwap} disabled={lifiQuote.executing}>
                 {lifiQuote.executing ? ccStatusText || "Resuming..." : "Resume swap"}
               </Button>
               <Button variant="ghost" onClick={handleDismissPendingRoute} disabled={lifiQuote.executing}>
@@ -1467,7 +1467,7 @@ export default function SwapPage() {
                 </p>
               </div>
             ) : (
-              <Button variant="signal" onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
+              <Button variant="ignite" onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
@@ -1510,7 +1510,7 @@ export default function SwapPage() {
                 )
               )}
               <div className={awaitingSecondHop && !secondHopMessage && !isPending && !isConfirming ? "rounded-full ring-2 ring-amber-400 animate-pulse" : ""}>
-                <Button variant="signal" onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
+                <Button variant="ignite" onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
                   {isPending || isConfirming ? "Swapping..." : awaitingSecondHop ? "Confirm swap 2 of 2" : "Swap"}
                 </Button>
               </div>

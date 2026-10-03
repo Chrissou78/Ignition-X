@@ -5,8 +5,8 @@ export type FeeMode = "stakers" | "creator";
 
 export function feeModePill(
   feeMode: FeeMode | null | undefined
-): { label: "Stakers" | "Creator"; tone: "green" | "silver"; title: string } | null {
-  if (feeMode === "stakers") return { label: "Stakers", tone: "green", title: "Trading fees pay holders who stake this token." };
+): { label: "Stakers" | "Creator"; tone: "ignite" | "silver"; title: string } | null {
+  if (feeMode === "stakers") return { label: "Stakers", tone: "ignite", title: "Trading fees pay holders who stake this token." };
   if (feeMode === "creator") return { label: "Creator", tone: "silver", title: "Trading fees go to the creator's wallet." };
   return null;
 }

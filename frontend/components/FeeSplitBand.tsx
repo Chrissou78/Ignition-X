@@ -58,25 +58,25 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
         </Reveal>
 
         <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto mb-10 items-stretch">
-          <div className="border border-burn/40 rounded-2xl p-7 text-center bg-gradient-to-b from-[#181D23]/90 to-[#12161B]/90 shadow-panel">
-            <Flame className="mx-auto mb-1 text-burn" size={30} strokeWidth={2} />
-            <div className="font-display font-black text-5xl md:text-6xl leading-none text-burn">{pct(tokenBurnBps)}</div>
+          <div className="border border-silver/40 rounded-2xl p-7 text-center bg-gradient-to-b from-[#181D23]/90 to-[#12161B]/90 shadow-panel">
+            <Flame className="mx-auto mb-1 text-silver" size={30} strokeWidth={2} />
+            <div className="font-display font-black text-5xl md:text-6xl leading-none text-silver">{pct(tokenBurnBps)}</div>
             <div className="font-display font-bold uppercase text-lg mt-1">Burned</div>
             <div className="text-muted text-xs mt-2">Project token supply — gone forever</div>
           </div>
 
           <div
-            className="border border-green/45 rounded-2xl p-7 text-center sm:-translate-y-2 shadow-panel relative overflow-hidden"
-            style={{ background: "linear-gradient(180deg, rgba(70,224,138,.10), rgba(70,224,138,.02)), rgba(18,22,27,.92)" }}
+            className="border border-ignite/45 rounded-2xl p-7 text-center sm:-translate-y-2 shadow-panel relative overflow-hidden"
+            style={{ background: "linear-gradient(180deg, rgba(58,168,255,.10), rgba(58,168,255,.02)), rgba(18,22,27,.92)" }}
           >
-            <Gift className="mx-auto mb-1 text-green" size={30} strokeWidth={2} />
+            <Gift className="mx-auto mb-1 text-ignite" size={30} strokeWidth={2} />
             <div
               className="font-display font-black text-4xl md:text-5xl leading-none"
-              style={{ background: "linear-gradient(180deg, #8FF5BA, #46E08A 60%, #1F9E5A)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
+              style={{ background: "linear-gradient(180deg, #A6E6FF, #3AA8FF 60%, #1462C8)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}
             >
               {pct(tokenStakingBps)} · {pct(wethStakingBps)}
             </div>
-            <div className="font-display font-bold uppercase text-lg mt-1 text-green-lite">Stakers or creator</div>
+            <div className="font-display font-bold uppercase text-lg mt-1 text-ignite-lite">Stakers or creator</div>
             <div className="text-muted text-xs mt-2">
               Token side · {chain.nativeCurrencyLabel} side — to a staking pool, or to the creator
             </div>
@@ -94,10 +94,10 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
           <div>
             <div className="text-[11px] text-muted uppercase tracking-wide mb-1">Project token fees</div>
             <div className="flex h-4 rounded-full overflow-hidden border border-line text-[10px] font-bold uppercase">
-              <div className="bg-burn flex items-center justify-center text-[#1a1204]" style={{ width: `${tokenBurnBps / 100}%` }}>
+              <div className="bg-grad-chrome flex items-center justify-center text-[#0A0D11]" style={{ width: `${tokenBurnBps / 100}%` }}>
                 {tokenBurnBps >= 1200 && `${pct(tokenBurnBps)} burn`}
               </div>
-              <div className="bg-grad-green flex items-center justify-center text-[#06110B]" style={{ width: `${tokenStakingBps / 100}%` }}>
+              <div className="bg-grad-ignite flex items-center justify-center text-[#04121F]" style={{ width: `${tokenStakingBps / 100}%` }}>
                 {tokenStakingBps >= 1200 && `${pct(tokenStakingBps)} rewards`}
               </div>
             </div>
@@ -105,7 +105,7 @@ export function FeeSplitBand({ chain }: { chain: ChainUiConfig }) {
           <div>
             <div className="text-[11px] text-muted uppercase tracking-wide mb-1">{chain.nativeCurrencyLabel} fees</div>
             <div className="flex h-4 rounded-full overflow-hidden border border-line text-[10px] font-bold uppercase">
-              <div className="bg-grad-green flex items-center justify-center text-[#06110B]" style={{ width: `${wethStakingBps / 100}%` }}>
+              <div className="bg-grad-ignite flex items-center justify-center text-[#04121F]" style={{ width: `${wethStakingBps / 100}%` }}>
                 {wethStakingBps >= 1200 && `${pct(wethStakingBps)} rewards`}
               </div>
               <div className="bg-grad-chrome flex items-center justify-center text-[#0A0D11]" style={{ width: `${wethPlatformBps / 100}%` }}>
