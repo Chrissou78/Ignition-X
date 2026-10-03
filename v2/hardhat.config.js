@@ -1,13 +1,43 @@
 import "dotenv/config";
-import { defineConfig } from "hardhat/config";
+import { configVariable, defineConfig } from "hardhat/config";
 import hardhatToolboxMochaEthers from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
+import hardhatVerify from "@nomicfoundation/hardhat-verify";
 import hardhatContractSizer from "@solidstate/hardhat-contract-sizer";
+
+// The compilers for every build profile.
+const COMPILERS = [
+  // V2 contracts and the Uniswap V4 core.
+  {
+    version: "0.8.26",
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+      viaIR: true,
+      evmVersion: "cancun",
+    },
+  },
+  // LaunchToken.sol is copied verbatim from V1 and keeps V1's exact
+  // compiler settings, so its bytecode matches what V1 deploys.
+  {
+    version: "0.8.24",
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+      viaIR: true,
+      evmVersion: "cancun",
+    },
+  },
+];
 
 // V2 is its own Hardhat project (not part of the repo-root one) so that adding
 // the 0.8.26 compiler and the Uniswap V4 packages can never change a single
 // byte of V1's build output, metadata hashes included.
 export default defineConfig({
-  plugins: [hardhatToolboxMochaEthers, hardhatContractSizer],
+  plugins: [hardhatToolboxMochaEthers, hardhatVerify, hardhatContractSizer],
+  // Robinhood Chain's explorer is a Blockscout instance (its chain descriptor below), which needs no API
+  // key. Etherscan is off because no key is configured for it; Sourcify stays on as a second record.
+  verify: {
+    blockscout: { enabled: true },
+    etherscan: { enabled: false },
+  },
   contractSizer: {
     strict: true,
     runOnCompile: false,
@@ -29,7 +59,20 @@ export default defineConfig({
       },
     },
   },
+  // Chain-specific addresses for a deployment live in scripts/chains.ts; a chain added there also needs
+  // its network below and its descriptor above (for verification), and a test checks the explorer URLs
+  // agree.
   networks: {
+    // Robinhood Chain mainnet, with the same variable names as the repo-root project. Nothing in V2 sends
+    // a transaction here by accident: scripts/deploy.ts refuses any live network without
+    // CONFIRM_MAINNET=yes, and the tests never select it.
+    robinhood: {
+      type: "http",
+      chainType: "generic",
+      chainId: 4663,
+      url: configVariable("RH_MAINNET_RPC_URL"),
+      accounts: [configVariable("MAINNET_PRIVATE_KEY")],
+    },
     // A local fork of Robinhood Chain mainnet for test/fork: the real PoolManager, Universal Routers,
     // V4Quoter and USDG, with every transaction mined locally and nothing ever sent to the chain.
     // chainId is set because EDR would otherwise report 31337.
@@ -47,7 +90,7 @@ export default defineConfig({
       chainId: 4663,
       forking: {
         url: "https://rpc.mainnet.chain.robinhood.com",
-        blockNumber: process.env.RH_FORK_BLOCK ? Number(process.env.RH_FORK_BLOCK) : 78642811,
+        blockNumber: process.env.RH_FORK_BLOCK ? Number(process.env.RH_FORK_BLOCK) : 78889237,
       },
     },
   },
@@ -61,29 +104,13 @@ export default defineConfig({
       "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol",
     ],
     profiles: {
-      default: {
-        compilers: [
-          // V2 contracts and the Uniswap V4 core.
-          {
-            version: "0.8.26",
-            settings: {
-              optimizer: { enabled: true, runs: 200 },
-              viaIR: true,
-              evmVersion: "cancun",
-            },
-          },
-          // LaunchToken.sol is copied verbatim from V1 and keeps V1's exact
-          // compiler settings, so its bytecode matches what V1 deploys.
-          {
-            version: "0.8.24",
-            settings: {
-              optimizer: { enabled: true, runs: 200 },
-              viaIR: true,
-              evmVersion: "cancun",
-            },
-          },
-        ],
-      },
+      default: { compilers: COMPILERS },
+      // Deployment and verification use the production profile (hardhat-verify defaults to it). Left
+      // undefined, Hardhat would derive it from `default` with the compiler versions only, dropping viaIR
+      // and the EVM version, and the hook does not even compile that way ("stack too deep"). Declared
+      // explicitly it differs from `default` only in Hardhat's isolated builds, which change nothing but
+      // the metadata hash at the end of the bytecode.
+      production: { compilers: COMPILERS },
     },
   },
 });

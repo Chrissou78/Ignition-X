@@ -1,0 +1,206 @@
+# Ignition X V2: deploy runbook
+
+How to deploy the V2 contracts (Uniswap V4 hook launchpad) to Robinhood Chain mainnet (chain id 4663),
+check the result, hand ownership to the Safe and verify the sources. Every command runs from `v2/`.
+
+> **Audit.** No professional audit of V2 has been done. The contracts are non-upgradeable and every
+> launch locks its liquidity in a pool that only this hook controls, so a bug cannot be patched after
+> launch. A professional audit is strongly recommended before real funds flow through V2.
+
+## What gets deployed
+
+| Step | Transaction | Notes |
+|---|---|---|
+| 1 | `IgnitionXHook` through the Arachnid CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C` | Mined salt so the address's low 14 bits are the hook flags `0x2ACC`. The deployer EOA is a constructor argument, so the hook address depends on which EOA deploys. |
+| 2 | `FeeEscrowV2(poolManager, hook, deployer, feeWallet)` | Fee wallet `0x72388d2b7ABaC743107a3251C6652B9d49C215C4` is set here. |
+| 3 | `TokenDeployerV2()` | Ownerless. |
+| 4 | `LaunchFactoryV2(poolManager, hook, escrow, tokenDeployer, v1Factory, deployer)` | Deploys the `StakingPoolV2` and `CreatorVaultV2` implementations in its constructor. `v1Factory` = `0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a` (V1 tickers stay reserved). |
+| 5 | `tokenDeployer.setFactory(factory)` | One-shot. |
+| 6 | `hook.initialize(factory, escrow)` | One-shot. |
+| 7 | `hook.setRouter` | Only if the hook's built-in router allowlist differs from `scripts/chains.ts`. On 4663 both Universal Routers (`0x8876…0904`, `0x204F…0498`) are already allowlisted by the constructor, so nothing is sent. |
+| 8 | `factory.setPair` × 3 | ETH (native) `[46000, 206800]`, USDG `[243400, 404200]`, cbBTC `[312600, 473400]` (`scripts/pairs.ts` documents the assumed prices). |
+| 9 | `transferOwnership(V2_OWNER_SAFE)` on hook, escrow, factory | Step one of Ownable2Step. The Safe then accepts (below). |
+
+The creation fee is the constant 0.0005 ETH; there is nothing to set. Every step waits for its receipt,
+checks its status and checks that code exists at each new address before the next step uses it: a
+failed CREATE2 or deployment never leads to wiring the one-shot `initialize` to an empty address.
+
+The rehearsal measured about **10.93M gas** for the whole deployment (hook 2.59M, escrow 1.89M, token
+deployer 2.10M, factory 3.91M, the rest under 0.1M each). The fork does not charge Robinhood Chain's
+L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the execution part is around
+0.0003 ETH. Fund the deployer with **0.05 ETH** and check the balance printed at the start.
+
+## Prerequisites
+
+1. **The owner Safe** is deployed on Robinhood Chain with its final signers and threshold. Its address
+   is `V2_OWNER_SAFE`. The deploy refuses an address without code on a live network.
+2. **A fresh deployer EOA**, funded (see above). It owns everything until the Safe accepts, and it is
+   baked into the hook address, so use the same address for the rehearsal and the real deploy.
+3. **Audit status** decided (see the note at the top).
+4. Dependencies installed and the suites green:
+
+   ```bash
+   npm ci
+   npx hardhat test                                                  # offline, 190 passing
+   RH_FORK_BLOCK=<latest-50> npx hardhat test test/fork/rhMainnet.fork.test.ts --network rhfork   # 11 passing
+   ```
+
+## Environment
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `RH_MAINNET_RPC_URL` | `--network robinhood` | Robinhood Chain RPC, e.g. `https://rpc.mainnet.chain.robinhood.com`. Same name as the repo-root project. |
+| `MAINNET_PRIVATE_KEY` | `--network robinhood` | The deployer EOA's key. Same name as the repo-root project. Prefer the Hardhat keystore (`npx hardhat keystore set MAINNET_PRIVATE_KEY`) to a `.env` file. |
+| `V2_OWNER_SAFE` | `scripts/deploy.ts` | The Safe that will own hook, escrow and factory. Required. |
+| `CONFIRM_MAINNET` | `scripts/deploy.ts` | Must be exactly `yes` for any live network, every run. |
+| `RH_FORK_BLOCK` | `--network rhfork` | Block the local fork starts from. The public RPC is pruned to about the last 6,200 blocks (10 to 17 minutes), so set it to a block from the last few minutes. |
+| `V2_DEPLOYER` | `scripts/rehearse.ts` (optional) | The real deployer's address, impersonated on the fork, so the rehearsal predicts the mainnet addresses. No key needed. |
+| `EXPECT_OWNERSHIP` | `scripts/check.ts` (optional) | `pending` or `accepted`. |
+
+A recent fork block, from a shell:
+
+```bash
+B=$(( $(curl -s -X POST -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' https://rpc.mainnet.chain.robinhood.com | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(parseInt(JSON.parse(s).result,16)))') - 50 ))
+```
+
+## 1. Rehearse on a fork (no transaction leaves the machine)
+
+```bash
+RH_FORK_BLOCK=$B V2_DEPLOYER=<deployer address> \
+  npx hardhat run --build-profile production scripts/rehearse.ts --network rhfork
+```
+
+It runs the real deployment code with a stand-in Safe (an address given code on the fork), reads the
+addresses back from `scripts/deployed.rhfork.json` (git-ignored), runs every check from step 3 below,
+launches a token on ETH, USDG and cbBTC, buys and sells one through the live Universal Router (the
+six-field V4 swap params), has the stand-in Safe accept ownership, checks again, and confirms the
+deployer can no longer use owner functions. It exits non-zero on any failure. With `V2_DEPLOYER` set,
+the printed addresses are the ones mainnet will get, as long as the deployer sends no other
+transaction in between (the escrow, token deployer and factory addresses follow its nonce).
+
+`scripts/deploy.ts` itself can also be run on the fork, exactly as on mainnet:
+
+```bash
+RH_FORK_BLOCK=$B V2_OWNER_SAFE=<any address> npx hardhat run --build-profile production scripts/deploy.ts --network rhfork
+```
+
+## 2. Deploy
+
+```bash
+export RH_MAINNET_RPC_URL=https://rpc.mainnet.chain.robinhood.com
+npx hardhat keystore set MAINNET_PRIVATE_KEY          # once; or export it for this shell only
+V2_OWNER_SAFE=<safe address> CONFIRM_MAINNET=yes \
+  npx hardhat run --build-profile production scripts/deploy.ts --network robinhood
+```
+
+PowerShell:
+
+```powershell
+$env:RH_MAINNET_RPC_URL = "https://rpc.mainnet.chain.robinhood.com"
+$env:V2_OWNER_SAFE = "<safe address>"
+$env:CONFIRM_MAINNET = "yes"
+npx hardhat run --build-profile production scripts/deploy.ts --network robinhood
+Remove-Item Env:CONFIRM_MAINNET
+```
+
+The script refuses, before sending anything, when: `CONFIRM_MAINNET` is not `yes`; `V2_OWNER_SAFE` is
+missing, malformed, the zero address, the deployer, or has no code; the chain id has no entry in
+`scripts/chains.ts`; the build profile is not `production` (verification compiles with it, and the
+hook address depends on the exact bytecode); `scripts/deployed.robinhood.json` already exists.
+
+It prints each address as it goes and writes `scripts/deployed.robinhood.json` after the stack, after
+configuration and after the ownership transfer (`status` says how far it got), with every address,
+the hook salt, the constructor arguments and the gas of each transaction. **Commit that file.**
+
+If it stops part-way, read the record and the printed error. Do not re-run blindly: a second run
+deploys a new, separate stack (the mined hook salt skips the occupied address). An incomplete stack is
+harmless as long as nothing links to it (see rollback). Move the record aside before deploying again.
+
+## 3. Check the deployment
+
+```bash
+EXPECT_OWNERSHIP=pending npx hardhat run --build-profile production scripts/check.ts --network robinhood
+```
+
+Read-only. It checks, against the record and `scripts/chains.ts`:
+
+- **Sizes:** every contract has code and is under 24,576 bytes.
+- **Hook flags:** the hook address's low 14 bits are `0x2ACC`, and the address is the CREATE2 address
+  of this repository's production build with the recorded salt (so the deployed hook is this code).
+- **Wiring:** `hook.poolManager/factory/escrow`, `escrow.hook`, `tokenDeployer.factory`,
+  `factory.hook/escrow/tokenDeployer/v1Factory`, the two implementations, `escrow.feeWallet`,
+  `factory.creationFee() = 0.0005 ETH`.
+- **Routers:** exactly the configured Universal Routers are allowlisted.
+- **Pairs:** each configured pair is enabled with its decimals and range.
+- **Ownership:** `owner()` is still the deployer and `pendingOwner()` is the Safe, on hook, escrow
+  and factory.
+
+## 4. The Safe accepts ownership
+
+In the Safe (Transaction Builder), one batch or three transactions, each with no value and no
+arguments:
+
+| Contract | Address (from the record) | Call |
+|---|---|---|
+| IgnitionXHook | `contracts.IgnitionXHook.address` | `acceptOwnership()` |
+| FeeEscrowV2 | `contracts.FeeEscrowV2.address` | `acceptOwnership()` |
+| LaunchFactoryV2 | `contracts.LaunchFactoryV2.address` | `acceptOwnership()` |
+
+`TokenDeployerV2` and the two implementations have no owner. Until the Safe accepts, the deployer EOA
+is still the owner; do this promptly. If `V2_OWNER_SAFE` turns out to be wrong, the deployer can call
+`transferOwnership(<right Safe>)` again, which replaces the pending owner. `renounceOwnership` is
+disabled on all three.
+
+Then:
+
+```bash
+EXPECT_OWNERSHIP=accepted npx hardhat run --build-profile production scripts/check.ts --network robinhood
+```
+
+From here on the owner (the Safe) can only add or disable pairs (`factory.setPair`), set the fee
+wallet (`escrow.setFeeWallet`), manage the router allowlist (`hook.setRouter`) and run `hook.cto`.
+
+## 5. Verify the sources (Blockscout)
+
+`deploy.ts` prints these with the real addresses; the pattern is:
+
+```bash
+npx hardhat verify blockscout --network robinhood --contract contracts/IgnitionXHook.sol:IgnitionXHook <hook> <poolManager> <deployer>
+npx hardhat verify blockscout --network robinhood --contract contracts/FeeEscrowV2.sol:FeeEscrowV2 <escrow> <poolManager> <hook> <deployer> <feeWallet>
+npx hardhat verify blockscout --network robinhood --contract contracts/TokenDeployerV2.sol:TokenDeployerV2 <tokenDeployer>
+npx hardhat verify blockscout --network robinhood --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 <factory> <poolManager> <hook> <escrow> <tokenDeployer> <v1Factory> <deployer>
+npx hardhat verify blockscout --network robinhood --contract contracts/StakingPoolV2.sol:StakingPoolV2 <stakingPoolImplementation> <factory> <escrow>
+npx hardhat verify blockscout --network robinhood --contract contracts/CreatorVaultV2.sol:CreatorVaultV2 <creatorVaultImplementation> <factory> <escrow>
+```
+
+hardhat-verify compiles with the `production` profile, the same one the deploy used, and reads the
+Blockscout instance from the chain descriptor in `hardhat.config.js` (no API key needed). Connecting to
+`--network robinhood` needs `RH_MAINNET_RPC_URL` (and may ask for `MAINNET_PRIVATE_KEY`, which
+verification does not use). `npx hardhat verify` without `blockscout` also tries Sourcify. The
+per-launch staking pools and vaults are minimal clones of the verified implementations; launched
+tokens are `contracts/LaunchToken.sol:LaunchToken`.
+
+## 6. Link it
+
+Only after steps 3 to 5 pass: put the addresses from `scripts/deployed.robinhood.json` into the
+frontend, indexer and bots. Every swap encoder must use the Universal Router's six-field
+`ExactInputSingleParams` (`scripts/lib/universalRouter.ts`); the five-field npm v4-periphery 1.0.3
+layout reverts on every ERC-20 pair.
+
+## Rollback
+
+There is nothing to roll back. V1 is untouched by any of this and keeps working. A faulty V2
+deployment is simply not linked in the frontend: with no site pointing at it, nobody launches on it.
+If a problem is found after linking, unlink it in the frontend and, from the Safe, disable every pair
+(`setPair(pair, { enabled: false, ... })`) so no new launch can be made; existing pools cannot be
+changed by anyone, by design.
+
+## Adding a chain later
+
+The contracts are chain-agnostic. A new chain is an entry in `scripts/chains.ts` (PoolManager,
+Universal Routers verified to implement `msgSender()`, V4Quoter, Permit2, wrapped native, V1 factory or
+the zero address, CREATE2 deployer, fee wallet, pairs computed with `scripts/pairs.ts`, explorer), a
+network and a chain descriptor in `hardhat.config.js` (the offline tests check the explorer URLs
+agree), then this runbook from step 1. The hook's constructor allowlists the two Robinhood Chain
+routers; on another chain the deploy disables them automatically if they are not in that chain's
+config.

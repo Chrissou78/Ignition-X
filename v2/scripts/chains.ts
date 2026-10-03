@@ -1,0 +1,74 @@
+// Everything chain-specific a V2 deployment needs, one entry per chain id. The contracts themselves are
+// the same on every chain; adding a chain (Polygon, Avalanche, Base, Ethereum, BNB Chain are planned) is
+// a new entry here, read on-chain the way the 4663 entry was, plus a network and a chain descriptor in
+// hardhat.config.js. scripts/deploy.ts looks the entry up by the connected chain's id and refuses a chain
+// that has none, so a deployment can never fall back to another chain's addresses.
+//
+// One thing is not configurable here: IgnitionXHook allowlists the two Robinhood Chain Universal Routers
+// in its constructor (they are constants in the contract). On any other chain those addresses mean
+// nothing, or something else, so the deploy script disables every constructor default that is not in the
+// chain's `universalRouters`, and enables the ones that are.
+
+import { PAIRS_4663, type PairEntry } from "./pairs.js";
+import { ARACHNID_CREATE2 } from "./lib/stack.js";
+
+export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+export type ChainConfig = {
+  chainId: number;
+  name: string;
+  /// The Uniswap V4 PoolManager every launch's pool lives on.
+  poolManager: string;
+  /// Routers trusted to name the real buyer through `msgSender()` for the snipe-window whitelist. Only
+  /// routers verified to return the account that called them belong here (brief §3.8).
+  universalRouters: string[];
+  /// Not used by the contracts; recorded so the site, bots and the rehearsal use the same periphery.
+  v4Quoter: string;
+  permit2: string;
+  /// The wrapped native token. V2 pairs against the native currency itself (the zero address), so this
+  /// is informational, for frontends that need to show or route through it.
+  weth: string;
+  /// The newest V1 LaunchFactory, whose tickers V2 reserves, or the zero address on a chain without V1.
+  v1Factory: string;
+  /// The CREATE2 deployer the hook address is mined against; it must exist on the chain with Arachnid's
+  /// canonical runtime.
+  create2Deployer: string;
+  /// Receives the creation fees and the platform's share of every fee. The owner can change it later.
+  feeWallet: string;
+  /// The initial pair allowlist; more are added later by the owner with `setPair`.
+  pairs: PairEntry[];
+  /// Must match the chain descriptor in hardhat.config.js, which is what hardhat-verify reads (a test
+  /// checks that they agree).
+  explorer: { name: string; url: string; apiUrl: string };
+};
+
+export const CHAINS: Record<number, ChainConfig> = {
+  // Robinhood Chain mainnet. Every address was read on-chain (brief §2; the fork suite re-checks them).
+  4663: {
+    chainId: 4663,
+    name: "Robinhood Chain",
+    poolManager: "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+    universalRouters: ["0x8876789976dEcBfCbBbe364623C63652db8C0904", "0x204FAca1764B154221e35c0d20aBb3c525710498"],
+    v4Quoter: "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94",
+    permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    weth: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+    v1Factory: "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
+    create2Deployer: ARACHNID_CREATE2,
+    feeWallet: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
+    pairs: PAIRS_4663,
+    explorer: {
+      name: "Robinhood Chain Explorer",
+      url: "https://robinhoodchain.blockscout.com",
+      apiUrl: "https://robinhoodchain.blockscout.com/api",
+    },
+  },
+};
+
+/// The configuration for a chain id; throws for a chain that has none.
+export function chainConfig(chainId: number | bigint): ChainConfig {
+  const cfg = CHAINS[Number(chainId)];
+  if (cfg === undefined) {
+    throw new Error(`no V2 deployment config for chain ${chainId}: add an entry to scripts/chains.ts first`);
+  }
+  return cfg;
+}

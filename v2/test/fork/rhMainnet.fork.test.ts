@@ -1,7 +1,12 @@
 import { expect } from "chai";
 import hre, { network } from "hardhat";
 import { NATIVE, TOTAL_SUPPLY, buildKey, currencyId, getSqrtPrice, poolId } from "../helpers/v4.js";
-import { ARACHNID_CREATE2, deployStack } from "../helpers/stack.js";
+// The production deploy code itself (scripts/), not a test copy of it: the stack, the chain config and
+// pair ranges the deploy registers, and the Universal Router encoding the site and bots copy.
+import { ARACHNID_CREATE2, deployStack, type Stack } from "../../scripts/lib/stack.js";
+import { registerPairs } from "../../scripts/lib/deploy.js";
+import { CHAINS } from "../../scripts/chains.js";
+import { CMD_V4_SWAP, PERMIT2_ABI, QUOTER_ABI, UR_ABI, v4SwapExactInSingle } from "../../scripts/lib/universalRouter.js";
 
 // The V2 stack against the real Robinhood Chain: deployed on a local fork of mainnet (hardhat.config.js,
 // network `rhfork`, pinned block) and exercised through the contracts users will actually trade through,
@@ -15,15 +20,17 @@ import { ARACHNID_CREATE2, deployStack } from "../helpers/stack.js";
 
 const ON_FORK = hre.globalOptions.network === "rhfork";
 
-// Live Robinhood Chain (4663) addresses, all read on-chain in brief §2.
-const POOL_MANAGER = "0x8366a39CC670B4001A1121B8F6A443A643e40951";
-const UNIVERSAL_ROUTER = "0x8876789976dEcBfCbBbe364623C63652db8C0904";
-const UNIVERSAL_ROUTER_2_1_2 = "0x204FAca1764B154221e35c0d20aBb3c525710498";
-const V4_QUOTER = "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94";
-const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
-const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
+// Live Robinhood Chain (4663) addresses, all read on-chain in brief §2, taken from the deploy config so
+// this suite also checks the config against the chain.
+const RH = CHAINS[4663];
+const pairEntry = (symbol: string) => RH.pairs.find((p) => p.symbol === symbol)!;
+const POOL_MANAGER = RH.poolManager;
+const [UNIVERSAL_ROUTER, UNIVERSAL_ROUTER_2_1_2] = RH.universalRouters;
+const V4_QUOTER = RH.v4Quoter;
+const PERMIT2 = RH.permit2;
+const USDG = pairEntry("USDG").address;
 // The newest V1 LaunchFactory; V2 must not reuse its tickers or those of the generations before it.
-const V1_FACTORY = "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a";
+const V1_FACTORY = RH.v1Factory;
 
 const E18 = 10n ** 18n;
 const E6 = 10n ** 6n;
@@ -33,25 +40,11 @@ const Dest = { Stakers: 0, Creator: 1, Burn: 2 };
 const Bucket = { BaseDest: 0, Tax: 1 };
 const LaunchBuy = { Consumed: 2n };
 
-// Brief §5, for the launched token as currency1 (mirrored by the factory when it is currency0).
-const ETH_RANGE = { tickLower: 46000, tickUpper: 206800 };
-const USDG_RANGE = { tickLower: 243400, tickUpper: 404200 };
+// Brief §5, for the launched token as currency1 (mirrored by the factory when it is currency0), as the
+// deploy registers them.
+const ETH_RANGE = { tickLower: pairEntry("ETH").tickLower, tickUpper: pairEntry("ETH").tickUpper };
+const USDG_RANGE = { tickLower: pairEntry("USDG").tickLower, tickUpper: pairEntry("USDG").tickUpper };
 
-// Universal Router command and V4Router actions (v4-periphery Actions.sol, UR Commands.sol).
-const CMD_V4_SWAP = 0x10;
-const SWAP_EXACT_IN_SINGLE = 0x06;
-const SETTLE_ALL = 0x0c;
-const TAKE_ALL = 0x0f;
-
-const POOL_KEY_T = "tuple(address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks)";
-const UR_ABI = [
-  "function execute(bytes commands, bytes[] inputs, uint256 deadline) payable",
-  "function poolManager() view returns (address)",
-];
-const QUOTER_ABI = [
-  `function quoteExactInputSingle(tuple(${POOL_KEY_T} poolKey, bool zeroForOne, uint128 exactAmount, bytes hookData) params) returns (uint256 amountOut, uint256 gasEstimate)`,
-];
-const PERMIT2_ABI = ["function approve(address token, address spender, uint160 amount, uint48 expiration)"];
 const ERC20_ABI = [
   "event Transfer(address indexed from, address indexed to, uint256 value)",
   "function balanceOf(address) view returns (uint256)",
@@ -68,10 +61,6 @@ function split(fee: bigint, taxBps: bigint) {
   return { platform, baseDest, tax: fee - platform - baseDest };
 }
 
-function pairCfg(decimals: number, range: { tickLower: number; tickUpper: number }) {
-  return { enabled: true, decimals, tickSpacing: 200, tickLower: range.tickLower, tickUpper: range.tickUpper };
-}
-
 const conn = ON_FORK ? await network.create({ override: { allowBlocksWithSameTimestamp: true } }) : undefined;
 const ethers: any = conn?.ethers;
 const networkHelpers: any = conn?.networkHelpers;
@@ -82,7 +71,7 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
   // Every cold storage slot is fetched from the public RPC on first touch.
   this.timeout(600_000);
 
-  let s: Awaited<ReturnType<typeof deployStack>>;
+  let s: Stack;
   let pm: any, ur: any, quoter: any, permit2: any, usdg: any;
   let deployer: any, creatorEth: any, creatorUsdg: any, bob: any, carol: any, dave: any, feeWallet: any;
   let forkBlock: number;
@@ -150,31 +139,6 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
   }
   type Launch = Awaited<ReturnType<typeof launch>>;
 
-  /// The Universal Router input for one exact-in single-pool V4 swap (brief §7.3): SWAP_EXACT_IN_SINGLE,
-  /// then SETTLE_ALL of the input (native ETH from the call's value, an ERC-20 pulled from the caller
-  /// through Permit2), then TAKE_ALL of the output to the caller.
-  ///
-  /// The deployed router runs a newer V4Router than the npm v4-periphery 1.0.3 this project compiles:
-  /// its ExactInputSingleParams has a `uint256 minHopPriceX36` (0 = no per-hop price check) between
-  /// amountOutMinimum and hookData. The 1.0.3 layout is misread rather than refused: the router takes
-  /// hookData's length from currency0, which is 0 for a native-ETH pool, so an ETH swap encoded the old
-  /// way happens to go through, while any ERC-20 pair reverts with empty data. This fork test is where
-  /// that showed up; the site and bots must encode the six-field struct.
-  function v4SwapExactInSingle(key: any, zeroForOne: boolean, amountIn: bigint, minOut: bigint) {
-    const coder = ethers.AbiCoder.defaultAbiCoder();
-    const [inC, outC] = zeroForOne ? [key.currency0, key.currency1] : [key.currency1, key.currency0];
-    const actions = ethers.solidityPacked(["uint8", "uint8", "uint8"], [SWAP_EXACT_IN_SINGLE, SETTLE_ALL, TAKE_ALL]);
-    const params = [
-      coder.encode(
-        [`tuple(${POOL_KEY_T} poolKey, bool zeroForOne, uint128 amountIn, uint128 amountOutMinimum, uint256 minHopPriceX36, bytes hookData)`],
-        [{ poolKey: key, zeroForOne, amountIn, amountOutMinimum: minOut, minHopPriceX36: 0n, hookData: "0x" }],
-      ),
-      coder.encode(["address", "uint256"], [inC, amountIn]),
-      coder.encode(["address", "uint256"], [outC, minOut]),
-    ];
-    return coder.encode(["bytes", "bytes[]"], [actions, params]);
-  }
-
   async function quote(l: Launch, zeroForOne: boolean, amountIn: bigint): Promise<bigint> {
     const [out] = await quoter.quoteExactInputSingle.staticCall({ poolKey: l.key, zeroForOne, exactAmount: amountIn, hookData: "0x" });
     return out;
@@ -188,7 +152,7 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
     const deadline = (ts ?? (await latestTs())) + 3600;
     const tx = await router
       .connect(signer)
-      .execute(ethers.toBeHex(CMD_V4_SWAP, 1), [v4SwapExactInSingle(l.key, zeroForOne, amountIn, minOut)], deadline, {
+      .execute(ethers.toBeHex(CMD_V4_SWAP, 1), [v4SwapExactInSingle(ethers, l.key, zeroForOne, amountIn, minOut)], deadline, {
         value: inputIsNative ? amountIn : 0n,
       });
     return tx.wait();
@@ -245,8 +209,8 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
     usdg = new ethers.Contract(USDG, ERC20_ABI, ethers.provider);
 
     s = await deployStack(ethers, deployer, { poolManager: POOL_MANAGER, v1Factory: V1_FACTORY, feeWallet: feeWallet.address });
-    await (await s.factory.setPair(NATIVE, pairCfg(18, ETH_RANGE))).wait();
-    await (await s.factory.setPair(USDG, pairCfg(6, USDG_RANGE))).wait();
+    // Every pair the deploy registers (ETH, USDG, cbBTC), through the deploy's own code.
+    await registerPairs(s.factory, RH.pairs, []);
   });
 
   describe("deployment on the real chain", () => {

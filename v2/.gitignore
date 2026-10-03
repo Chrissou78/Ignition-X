@@ -4,3 +4,7 @@ cache/
 typechain-types/
 types/
 .env
+# Deployment records of local simulations (the fork rehearsal) are throw-away; only the record of a real
+# mainnet deployment is ever committed, by the operator.
+scripts/deployed.*.json
+!scripts/deployed.robinhood.json
