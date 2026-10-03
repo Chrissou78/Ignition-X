@@ -23,7 +23,7 @@ function tradePriceEth(t: TradeRow): number | null {
 const TYPE_STYLE: Record<string, string> = {
   buy: "text-green-lite",
   sell: "text-red-400",
-  burn: "text-orange-400",
+  burn: "text-burn",
 };
 
 function shortAddr(addr: string | null | undefined) {

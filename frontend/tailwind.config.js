@@ -48,7 +48,7 @@ module.exports = {
         ink: "#E6EAED",
         muted: "#8B949C",
         down: "#FF5A6E",
-        burn: "#FF8A3D",
+        burn: "#C9D0D6", // burn is silver everywhere (same as `silver`)
         line: "#2A3138",
       },
       backgroundImage: {
