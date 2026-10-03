@@ -139,3 +139,13 @@ npm `@uniswap/v4-core@1.0.2` and `@uniswap/v4-periphery@1.0.3` (with the remappi
 Indexer support for V4 pools (PoolManager `Swap` events keyed by pool id, pair-token pricing, launch version tagging);
 the V2 create page options, trading through the Universal Router, V2 token/staking/claim UI, the safety panel
 (whitelist, creator buy, snipe proceeds), and the docs.
+
+## Revision 2026-10-03: pair price from an on-chain TWAP
+
+Replaces "owner adds a pair with … the price range (tickLower/Upper) computed off-chain". At creation the factory derives
+the launch's range from the pair's **30-minute TWAP against WETH**, read from an owner-set Uniswap V3 reference pool
+(`observe`), so every launch starts at the same ETH value and graduates at the same 4.2 ETH of value whatever the pair.
+Native ETH keeps the fixed range. Creation is refused if the reference pool lacks 30 minutes of history or is below an
+owner-set liquidity floor. A 30-minute window cannot be moved by one trade inside the creation transaction; moving it for
+30 minutes on the USDG/WETH (~4,400 WETH) or cbBTC/WETH (~330 WETH) pools is costly, and would only shift the start price
+of launches created in that window. The computed range is emitted per launch and previewable via a view.
