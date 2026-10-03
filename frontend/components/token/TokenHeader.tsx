@@ -69,7 +69,7 @@ export function TokenHeader({
   ctoAt?: string | null;
   ctoReason?: string | null;
   /** Dexscreener page for this token. Only linked here, not on the cards —
-   *  TokenCard and KingOfTheHood wrap the whole card in an anchor, and an
+   *  TokenCard and TopIgnitor wrap the whole card in an anchor, and an
    *  anchor inside an anchor is invalid and makes the click ambiguous. */
   dexUrl?: string | null;
   moontok?: { listed: boolean; pair: string | null; url: string | null };

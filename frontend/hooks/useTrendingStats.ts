@@ -8,16 +8,16 @@ export interface TrendingStats {
   // Wallets holding at least a millionth of supply, NOT every wallet with a
   // non-zero balance — see migrations/2026-08-15-koth-real-holders-and-
   // recency.sql for why (one token showed 41,041 "holders" who between them
-  // held 0.02% of the supply, and that alone decided KotH).
+  // held 0.02% of the supply, and that alone decided Top Ignitor).
   holderCount: number;
   totalBurned: number; // human-readable token units (18 decimals already applied)
-  // Last seven whole days, so half the KotH score can reflect what is
+  // Last seven whole days, so half the Top Ignitor score can reflect what is
   // trading now rather than what once did.
   volume7dWeth: number;
   trades7d: number;
 }
 
-// Backs the KotH trending score and the project/builder leaderboards — one
+// Backs the Top Ignitor trending score and the project/builder leaderboards — one
 // aggregate RPC covering every launch on the chain at once instead of a
 // per-launch fetch. See migrations/2026-08-05-launch-trending-stats.sql and
 // 2026-08-06-trending-stats-add-burns.sql.

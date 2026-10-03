@@ -9,7 +9,7 @@ import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { TokenCard, TokenCardSkeleton } from "@/components/TokenCard";
 import { Ticker } from "@/components/Ticker";
-import { KingOfTheHood, KingOfTheHoodSkeleton } from "@/components/KingOfTheHood";
+import { TopIgnitor, TopIgnitorSkeleton } from "@/components/TopIgnitor";
 import { FilterTabs, FilterKey, SortKey } from "@/components/FilterTabs";
 import { FeeSplitBand } from "@/components/FeeSplitBand";
 import { FairLaunchBand } from "@/components/FairLaunchBand";
@@ -82,7 +82,7 @@ export default function ChainListingPage() {
   if (!chainConfig) return notFound();
 
   const subdomain = useSubdomain();
-  const { launches, kingOfTheHood, isLoading, isError } = useLaunchesWithStats(chainConfig);
+  const { launches, topIgnitor, isLoading, isError } = useLaunchesWithStats(chainConfig);
 
   // Same WETH price feed the enriched launch list uses — needed to price
   // swap volume in USD inside the analytics modal.
@@ -347,12 +347,12 @@ export default function ChainListingPage() {
 
             {isLoading && (
               <div className="mb-4">
-                <KingOfTheHoodSkeleton />
+                <TopIgnitorSkeleton />
               </div>
             )}
-            {kingOfTheHood && (
+            {topIgnitor && (
               <Reveal delayMs={120} className="mb-4">
-                <KingOfTheHood chain={chainConfig} launch={kingOfTheHood} wethUsdPrice={wethUsdPrice} />
+                <TopIgnitor chain={chainConfig} launch={topIgnitor} wethUsdPrice={wethUsdPrice} />
               </Reveal>
             )}
 
@@ -477,8 +477,8 @@ export default function ChainListingPage() {
                 <div className="rounded-panel overflow-hidden border border-line shadow-panel">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/hx-art/exchange2-steel.jpg"
-                    alt="A Robin Hood cap and a black cap exchanged over a glowing green loop"
+                    src="/brand/ignitionx-banner-1600.webp"
+                    alt="Ignition X banner: a chrome rocket with a blue flame launching from a metallic X above the words IGNITION X"
                     className="w-full h-full object-cover"
                     loading="lazy"
                   />
@@ -496,7 +496,7 @@ export default function ChainListingPage() {
         <section className="relative isolate overflow-hidden border-t border-line">
           <div
             className="absolute inset-0 -z-20 bg-cover bg-center opacity-30"
-            style={{ backgroundImage: "url('/hx-art/rewards-steel.jpg')" }}
+            style={{ backgroundImage: "url('/brand/ignitionx-banner-1600.webp')" }}
             aria-hidden="true"
           />
           <div
@@ -521,14 +521,20 @@ export default function ChainListingPage() {
         <section className="relative isolate overflow-hidden border-t border-line text-center">
           <div
             className="absolute inset-0 -z-10 bg-cover bg-center opacity-20"
-            style={{ backgroundImage: "url('/hx-art/hero-forest-alt-steel.jpg')" }}
+            style={{ backgroundImage: "url('/brand/ignitionx-banner-1600.webp')" }}
+            aria-hidden="true"
+          />
+          {/* Dark pool behind the centered copy so the chrome rocket never competes with the headline. */}
+          <div
+            className="absolute inset-0 -z-10"
+            style={{ background: "radial-gradient(ellipse 60% 70% at 50% 45%, rgba(10,13,17,.75), rgba(10,13,17,0) 100%)" }}
             aria-hidden="true"
           />
           <div className="relative max-w-6xl mx-auto px-4 py-20 md:py-24">
             <Reveal className="max-w-xl mx-auto">
               <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-steel mb-2">Your turn</div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95] mb-4">
-                <span className="text-chrome">Put your hood up.</span>
+                <span className="text-chrome">Light the fuse.</span>
               </h2>
               <p className="text-muted mb-6">Gas-only launch. Locked liquidity. Fees that come home.</p>
               <div className="flex gap-3 justify-center flex-wrap">

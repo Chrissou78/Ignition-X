@@ -7,7 +7,7 @@ import { FeeModePill, CtoTag } from "@/components/FeeModePill";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TimeAgo } from "@/components/TimeAgo";
 
-export function KingOfTheHoodSkeleton() {
+export function TopIgnitorSkeleton() {
   return (
     <div className="flex gap-4 items-center p-4 rounded-panel border border-line bg-grad-panel">
       <Skeleton className="w-[100px] h-[100px] shrink-0 rounded-xl" />
@@ -28,10 +28,10 @@ function shortenAddress(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
-/// Full-width "king of the hill" bar — the board's top slot, sitting above
+/// Full-width "Top Ignitor" bar — the board's top slot, sitting above
 /// the token grid. Mirrors the mockup's .koth: big thumb, name+badge line,
 /// description, and a footer row of mcap / change / trades / lock status.
-export function KingOfTheHood({
+export function TopIgnitor({
   chain, launch, wethUsdPrice,
 }: {
   chain: ChainUiConfig;
@@ -62,8 +62,8 @@ export function KingOfTheHood({
       {/* Top-right column: the crown first, then Dex Paid, the fee mode and
           the CTO tag stacked under it. */}
       <div className="absolute top-3 right-4 w-[92px] flex flex-col items-stretch gap-1">
-        <span className="inline-flex items-center justify-end gap-1 text-[11px] font-bold uppercase tracking-wide text-award-gold" title="King of the Hood">
-          <Crown size={13} strokeWidth={2.5} /> KotH
+        <span className="inline-flex items-center justify-end gap-1 text-[11px] font-bold uppercase tracking-wide text-award-gold" title="Top Ignitor">
+          <Crown size={13} strokeWidth={2.5} /> Top Ignitor
         </span>
         {dexPaid && (
           <span

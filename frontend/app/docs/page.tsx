@@ -17,7 +17,7 @@ const SECTIONS = [
   { id: "pool", label: "LP Pool" },
   { id: "disperse", label: "Disperse" },
   { id: "stake", label: "Staking & rewards" },
-  { id: "leaderboard", label: "King of the Hood & leaderboard" },
+  { id: "leaderboard", label: "Top Ignitor & leaderboard" },
   { id: "rugged", label: "Rugged projects & CTOs" },
   { id: "fees", label: "Where fees go" },
   { id: "calculator", label: "Profit calculator" },
@@ -198,9 +198,9 @@ export default function DocsPage() {
               </p>
             </Section>
 
-            <Section id="leaderboard" title="King of the Hood & leaderboard">
+            <Section id="leaderboard" title="Top Ignitor & leaderboard">
               <p>
-                <strong className="text-cream">King of the Hood</strong> (shown at the top of the main page&rsquo;s board) is
+                <strong className="text-cream">Top Ignitor</strong> (shown at the top of the main page&rsquo;s board) is
                 whichever launch currently has the single highest trending score on the platform. Half the score is
                 the last seven days and half is the lifetime record, so the crown is something a new launch can win
                 rather than a title the first big project keeps forever. The five parts are 7-day volume (30%),
