@@ -51,10 +51,10 @@ Supersedes the "Old domain" row and the cut-over order above. Operator decisions
 - Ignition X is a **second install on the same VPS**: new checkout `~/ignitionx` (branch `ignitionx`), own build, PM2 `ignitionx` on port 3001, own Caddy sites for ignition-x.com, www and the ten feature subdomains. Its frontend `.env.local` is a copy of hoodxchange's; only `NEXT_PUBLIC_SUPABASE_URL` differs.
 - **Database shared** (same Supabase, same tables) through a new Caddy host `supabase.ignition-x.com` proxying the same `localhost:8000`. Supabase's own `.env` is unchanged (the frontend does not use Supabase Auth, so the alias is enough).
 - **One indexer and one PROBETS worker — the existing ones** from `~/hoodxchange`. None is started from `~/ignitionx` (two would double-write the shared DB).
-- DNS for ignition-x.com: `A @` and a wildcard `A *` to 51.222.138.222, no AAAA (hoodxchange.com has none); OVH's default parking records are deleted first.
+- DNS for ignition-x.com: `A @`, `A *` (wildcard) and `A www` to 51.222.138.222, plus matching `AAAA` to 2607:5300:205:200::6234 (IPv6 verified on the server); OVH's default parking records are deleted first.
 - **Bots switched to Ignition X now** (`sign.ignition-x.com`, `bump.ignition-x.com`), serving users of both sites; the old bot hosts are removed once the new ones are verified.
 - **Mail:** mailcow gets ignition-x.com as a **second domain**; the server name stays `mail.hoodxchange.com` (hostname, certificate, PTR, cert-sync unchanged). MX `mail.hoodxchange.com`, SPF `v=spf1 mx a:mail.hoodxchange.com ~all`, DMARC, DKIM (selector `dkim`).
-- Third-party allow-lists (Reown, MoonPay, LI.FI) gain the ignition-x.com domains. The indexer's Telegram swap Mini App URL stays on swap.hoodxchange.com (the indexer runs `main`'s code).
+- Third-party allow-lists (Reown, MoonPay, LI.FI) gain the ignition-x.com domains. The Telegram swap Mini App URL stays on swap.hoodxchange.com (the Telegram bot process, `indexer/src/telegramBot.ts`, runs `main`'s code; it is a separate PM2 process from the indexer).
 - Updates: hoodxchange via `git pull` on `main`; Ignition X via `git pull` on `ignitionx`, build, `pm2 restart ignitionx`. Hotfixes go to `main` and are merged into `ignitionx`.
 - Rollback is trivial: remove the new Caddy blocks, stop `ignitionx`.
 
