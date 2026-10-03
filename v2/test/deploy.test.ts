@@ -1,11 +1,19 @@
 import { expect } from "chai";
 import hre, { network } from "hardhat";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CHAINS, chainConfig, type ChainConfig } from "../scripts/chains.js";
 import { NATIVE, PAIRS_4663, RANGE_WIDTH, TICK_SPACING, tickUpperFor, type PairEntry } from "../scripts/pairs.js";
-import { preflight, reconcileRouters, runDeploy, verifyCommands, type Preflight } from "../scripts/lib/deploy.js";
+import {
+  liveRecordsForChain,
+  preflight,
+  reconcileRouters,
+  recordPath,
+  runDeploy,
+  verifyCommands,
+  type Preflight,
+} from "../scripts/lib/deploy.js";
 import { checkDeployment } from "../scripts/lib/check.js";
 import { ARACHNID_CREATE2, deployStack, requireCode } from "../scripts/lib/stack.js";
 import { ALL_HOOK_MASK, HOOK_FLAGS } from "../scripts/mineHook.js";
@@ -46,6 +54,7 @@ function pf(over: Partial<Preflight> = {}): Preflight {
     safeHasCode: true,
     buildProfile: "production",
     recordExists: false,
+    liveRecordsForChain: [],
     ...over,
   };
 }
@@ -85,6 +94,29 @@ describe("deployment scripts", () => {
       expect(run({ ...live, recordExists: true })).to.throw(/already exists/);
       // A simulation may use either profile and overwrite its own throw-away record.
       expect(run({ buildProfile: "default", recordExists: true })).to.not.throw();
+    });
+
+    it("refuses a live deployment to a chain that already has a live record under any network name", () => {
+      const live = { live: true, networkName: "robinhood2", env: { V2_OWNER_SAFE: SAFE, CONFIRM_MAINNET: "yes" } };
+      expect(run({ ...live, liveRecordsForChain: ["deployed.robinhood.json"] })).to.throw(/chain 4663 is already recorded in deployed.robinhood.json/);
+      expect(run({ liveRecordsForChain: ["deployed.robinhood.json"] })).to.not.throw();
+
+      // The records are matched on chain id and the `live` flag, and an unreadable one counts as live.
+      const dir = mkdtempSync(path.join(os.tmpdir(), "igx-records-"));
+      try {
+        mkdirSync(path.join(dir, "scripts"));
+        const put = (name: string, body: string) => writeFileSync(path.join(dir, "scripts", name), body);
+        put("deployed.alias.json", JSON.stringify({ chainId: 4663, live: true }));
+        put("deployed.rhfork.json", JSON.stringify({ chainId: 4663, live: false }));
+        put("deployed.other.json", JSON.stringify({ chainId: 1, live: true }));
+        put("deployed.old.json", JSON.stringify({ chainId: 4663 }));
+        put("deployed.broken.json", "not json");
+        put("notes.json", JSON.stringify({ chainId: 4663, live: true }));
+        expect(liveRecordsForChain(dir, 4663n).sort()).to.deep.equal(["deployed.alias.json", "deployed.broken.json", "deployed.old.json"]);
+        expect(liveRecordsForChain(dir, 1)).to.deep.equal(["deployed.broken.json", "deployed.other.json"]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     it("refuses a chain without a config entry", () => {
@@ -197,6 +229,8 @@ describe("deployment scripts", () => {
       const onDisk = JSON.parse(readFileSync(file, "utf8"));
       expect(onDisk).to.deep.equal(record);
       expect(record.status).to.equal("ownership-pending");
+      expect(record.live).to.equal(false);
+      expect(record.pendingTx).to.equal(undefined);
       expect(record.ownerSafe).to.equal(safeAddress);
       const c = record.contracts;
       for (const { address } of Object.values(c)) expect((await ethers.provider.getCode(address)).length).to.be.greaterThan(2);
@@ -256,6 +290,66 @@ describe("deployment scripts", () => {
       const steps: any[] = [];
       await reconcileRouters(hook, [other.address], steps);
       expect(steps).to.have.length(0);
+    });
+
+    it("a deployment that fails mid-stack leaves a partial record with every address it reached", async () => {
+      CHAINS[31337] = testChain;
+      const signers = await ethers.getSigners();
+      const from = signers[5];
+      const safe = await ethers.deployContract("MockERC20", ["stand-in Safe", "SAFE"], signers[6]);
+      // The token deployer is the third transaction (hook, escrow, token deployer). Code planted at the
+      // address it would be created at makes that creation fail, as any on-chain failure would.
+      const nonce = await ethers.provider.getTransactionCount(from.address);
+      await networkHelpers.setCode(ethers.getCreateAddress({ from: from.address, nonce: nonce + 2 }), "0x00");
+
+      const lines: string[] = [];
+      await rejects(
+        runDeploy(
+          { ethers, networkConfig: { type: "edr-simulated" } },
+          { networkName: "partial", buildProfile: "default", root, env: { V2_OWNER_SAFE: await safe.getAddress() }, log: (l) => lines.push(l), deployer: from },
+        ),
+        /./,
+      );
+
+      const record = JSON.parse(readFileSync(recordPath(root, "partial"), "utf8"));
+      expect(record.status).to.equal("partial:deploy FeeEscrowV2");
+      expect(Object.keys(record.contracts)).to.deep.equal(["IgnitionXHook", "FeeEscrowV2"]);
+      expect(record.steps.map((x: any) => x.step)).to.deep.equal(["deploy IgnitionXHook (CREATE2)", "deploy FeeEscrowV2"]);
+      for (const { address } of Object.values<any>(record.contracts)) {
+        expect((await ethers.provider.getCode(address)).length).to.be.greaterThan(2);
+      }
+      // The hook is the stranded, unwired one the runbook says to ignore: only this deployer could wire it.
+      const hook = await ethers.getContractAt("IgnitionXHook", record.contracts.IgnitionXHook.address);
+      expect(await hook.factory()).to.equal(NATIVE);
+      expect(await hook.deployer()).to.equal(from.address);
+      expect(record.contracts.FeeEscrowV2.constructorArgs[1]).to.equal(record.contracts.IgnitionXHook.address);
+      // If the failing transaction had been sent, the record would name it for the explorer.
+      if (record.pendingTx !== undefined) expect(record.pendingTx.step).to.equal("deploy TokenDeployerV2");
+    });
+
+    it("adopts the hook when identical calldata front-runs the hook deployment, and finishes the stack", async () => {
+      const signers = await ethers.getSigners();
+      const from = signers[7];
+      const frontRunner = signers[8];
+      const initCode = (await (await ethers.getContractFactory("IgnitionXHook")).getDeployTransaction(pmAddress, from.address)).data;
+      let frontRan = "";
+      const s = await deployStack(ethers, from, {
+        poolManager: pmAddress,
+        v1Factory: NATIVE,
+        feeWallet: feeWallet.address,
+        // Between mining the salt and sending, someone replays the exact calldata (salt and init code).
+        onProgress: async (p) => {
+          if (p.pending?.salt && !p.pending.tx && !frontRan) {
+            frontRan = p.pending.address!;
+            await (await frontRunner.sendTransaction({ to: ARACHNID_CREATE2, data: ethers.concat([p.pending.salt, initCode]) })).wait();
+          }
+        },
+      });
+      expect(s.hookAddress).to.equal(frontRan);
+      expect(s.steps[0].step).to.match(/^deploy IgnitionXHook \(CREATE2\): already deployed by another transaction/);
+      expect(await s.hook.deployer()).to.equal(from.address);
+      expect(await s.hook.factory()).to.equal(s.factoryAddress);
+      expect(await s.tokenDeployer.factory()).to.equal(s.factoryAddress);
     });
   });
 });

@@ -25,6 +25,14 @@ The creation fee is the constant 0.0005 ETH; there is nothing to set. Every step
 checks its status and checks that code exists at each new address before the next step uses it: a
 failed CREATE2 or deployment never leads to wiring the one-shot `initialize` to an empty address.
 
+The hook's salt and init code are public as soon as the hook transaction is in the mempool, so anyone
+can replay them first. That only deploys our own hook for us: a CREATE2 address commits to the
+deployer contract, the salt and the init code, and the init code names our EOA as the only account
+that can wire it. The Arachnid deployer then reverts our transaction (the address is taken); the
+script sees the identical, unwired hook at the predicted address, adopts it, records the step as
+"already deployed by another transaction" and carries on. The same check covers our own hook
+transaction succeeding while the RPC loses its receipt.
+
 The rehearsal measured about **10.93M gas** for the whole deployment (hook 2.59M, escrow 1.89M, token
 deployer 2.10M, factory 3.91M, the rest under 0.1M each). The fork does not charge Robinhood Chain's
 L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the execution part is around
@@ -41,7 +49,7 @@ L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the exe
 
    ```bash
    npm ci
-   npx hardhat test                                                  # offline, 190 passing
+   npx hardhat test                                                  # offline, 193 passing
    RH_FORK_BLOCK=<latest-50> npx hardhat test test/fork/rhMainnet.fork.test.ts --network rhfork   # 11 passing
    ```
 
@@ -74,7 +82,9 @@ It runs the real deployment code with a stand-in Safe (an address given code on 
 addresses back from `scripts/deployed.rhfork.json` (git-ignored), runs every check from step 3 below,
 launches a token on ETH, USDG and cbBTC, buys and sells one through the live Universal Router (the
 six-field V4 swap params), has the stand-in Safe accept ownership, checks again, and confirms the
-deployer can no longer use owner functions. It exits non-zero on any failure. With `V2_DEPLOYER` set,
+deployer can no longer use owner functions. It exits non-zero on any failure, and refuses to run
+without `--build-profile production`, since the hook address it predicts depends on the production
+bytecode. With `V2_DEPLOYER` set,
 the printed addresses are the ones mainnet will get, as long as the deployer sends no other
 transaction in between (the escrow, token deployer and factory addresses follow its nonce).
 
@@ -106,15 +116,35 @@ Remove-Item Env:CONFIRM_MAINNET
 The script refuses, before sending anything, when: `CONFIRM_MAINNET` is not `yes`; `V2_OWNER_SAFE` is
 missing, malformed, the zero address, the deployer, or has no code; the chain id has no entry in
 `scripts/chains.ts`; the build profile is not `production` (verification compiles with it, and the
-hook address depends on the exact bytecode); `scripts/deployed.robinhood.json` already exists.
+hook address depends on the exact bytecode); `scripts/deployed.robinhood.json` already exists, or any
+other `scripts/deployed.*.json` records a live deployment to the same chain id.
 
-It prints each address as it goes and writes `scripts/deployed.robinhood.json` after the stack, after
-configuration and after the ownership transfer (`status` says how far it got), with every address,
-the hook salt, the constructor arguments and the gas of each transaction. **Commit that file.**
+It prints each address as it goes and rewrites `scripts/deployed.robinhood.json` before and after
+every transaction, with every confirmed address, the hook salt, the constructor arguments, the gas of
+each transaction, a `status` saying how far it got, and `pendingTx`, the transaction it was waiting for
+(if any). When it finishes, `status` is `ownership-pending`. **Commit that file.**
 
-If it stops part-way, read the record and the printed error. Do not re-run blindly: a second run
-deploys a new, separate stack (the mined hook salt skips the occupied address). An incomplete stack is
-harmless as long as nothing links to it (see rollback). Move the record aside before deploying again.
+### If the deployment stopped
+
+Read the printed error and the record. Whatever stopped it, nothing is lost: until pairs are
+registered no launch can be made, and nothing links to a deployment until step 6.
+
+First work out the last completed step. It is the step in `status`, unless the record has a
+`pendingTx` with a `tx` hash that succeeded: an RPC error can stop the script after a transaction was
+actually mined, so look the hash up on the explorer (https://robinhoodchain.blockscout.com/tx/HASH).
+If it succeeded, its step is done too, and for a deployment its contract is at `pendingTx.address`.
+If it failed or is not found, it is not done.
+
+| Last completed step | State on chain | What to do |
+|---|---|---|
+| none, or any of the stack steps up to `tokenDeployer.setFactory` (`status` `partial:...`) | Some of hook, escrow, token deployer and factory exist; the hook is not wired. | Harmless; ignore them. An unwired hook can only be wired by the deployer EOA, so nobody else can use it. Rename the record (e.g. `deployed.robinhood.failed-1.json`) and set its `live` to `false` so the guard lets the next run through, fix the cause, and deploy again. The new run mines a new hook salt (the old address is occupied), and the escrow, token deployer and factory addresses follow the deployer's nonce, so **every address changes**: rehearsed or predicted addresses no longer apply. |
+| `hook.initialize` (`status` `stack-deployed`, or a successful `pendingTx` for `hook.initialize`) | Wired; owned by the deployer; some of `hook.setRouter` / `factory.setPair` / `escrow.setFeeWallet` may be done (`steps` lists them). | Either abandon it as above (harmless: with no pair, no launch can be made), or finish by hand from the deployer: the remaining `factory.setPair` calls with the values in `pairs` (or leave them to the Safe), then set `status` to `configured` in the record and go on with the next row. |
+| all configuration (`status` `configured`) | Routers, pairs, fee wallet done; `steps` lists the `transferOwnership` calls already confirmed. | From the deployer, call `transferOwnership(<V2_OWNER_SAFE>)` on each of hook, escrow and factory whose `pendingOwner()` is not yet the Safe. Then set `status` to `ownership-pending` in the record and run step 3. |
+| everything (`status` `ownership-pending`) | Done. | Step 3. |
+
+Finishing by hand means sending those calls from the deployer EOA with any tool (a block explorer's
+write tab, `cast send`, or a short Hardhat script); the contract addresses and arguments are all in the
+record. `scripts/check.ts` refuses a `partial:` record, and passes on a finished one.
 
 ## 3. Check the deployment
 

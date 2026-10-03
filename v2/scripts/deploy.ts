@@ -19,8 +19,11 @@ try {
     env: { V2_OWNER_SAFE: process.env.V2_OWNER_SAFE, CONFIRM_MAINNET: process.env.CONFIRM_MAINNET },
   });
 } catch (e: any) {
-  // A refusal is an expected outcome, not a crash: print it plainly and exit non-zero. A failure part-way
-  // through a deployment leaves scripts/deployed.<network>.json with the addresses reached so far.
+  // A refusal is an expected outcome, not a crash: print it plainly and exit non-zero. A refusal happens
+  // before any transaction and writes no record. A failure once transactions have started leaves
+  // scripts/deployed.<network>.json as it was last rewritten: its `status` names the last confirmed step,
+  // `contracts` the confirmed addresses, and `pendingTx` the transaction it was waiting for, if any.
+  // README-deploy.md says what to do for each status.
   console.error(`
 DEPLOYMENT STOPPED: ${e?.message ?? e}`);
   process.exitCode = 1;

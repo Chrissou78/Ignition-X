@@ -26,8 +26,9 @@ export async function mineHookSalt(
   for (let i = 0n; i < MAX_TRIES; i++) {
     const salt = ethers.toBeHex(i, 32);
     const address = ethers.getCreate2Address(deployer, salt, initCodeHash);
-    // A matching address that already has code is skipped rather than reused: CREATE2 to an occupied
-    // address fails, and the Arachnid deployer would not report it.
+    // A matching address that already has code is skipped: CREATE2 to an occupied address fails, and the
+    // Arachnid deployer reverts the whole transaction when it does. (If the address is taken after
+    // mining, by someone replaying our calldata, lib/stack.ts adopts the identical hook found there.)
     if ((BigInt(address) & ALL_HOOK_MASK) === flags && (await ethers.provider.getCode(address)) === "0x") {
       return { salt, address };
     }

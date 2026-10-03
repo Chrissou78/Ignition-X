@@ -42,6 +42,10 @@ assert.equal(chainId, 4663n, "the fork is not of Robinhood Chain");
 const cfg = chainConfig(chainId);
 const forkBlock: number = await ethers.provider.getBlockNumber();
 const buildProfile: string = hre.globalOptions.buildProfile ?? "default";
+// The hook address depends on the exact bytecode, and mainnet is deployed with the production profile
+// (deploy.ts refuses anything else on a live network), so a rehearsal on another profile would predict
+// addresses mainnet will never have.
+assert.equal(buildProfile, "production", "run the rehearsal with --build-profile production");
 console.log(`Rehearsal on a fork of ${cfg.name} at block ${forkBlock} (build profile ${buildProfile})\n`);
 
 // A stand-in for the owner Safe: an address with code, so the deployment's "the Safe must be a contract"

@@ -3,11 +3,19 @@
 // the fork rehearsal (scripts/rehearse.ts) calls `runDeploy` in-process so that it trades against a
 // deployment made by exactly this code, and reads the addresses back from the record it writes.
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chainConfig, type ChainConfig } from "../chains.js";
 import { NATIVE, pairConfig, type PairEntry } from "../pairs.js";
-import { confirmTx, deployStack, requireCode, sameAddress, type DeployStep, type Stack } from "./stack.js";
+import {
+  confirmTx,
+  deployStack,
+  requireCode,
+  sameAddress,
+  type DeployStep,
+  type PendingTx,
+  type StackAddresses,
+} from "./stack.js";
 
 /// The contracts that are Ownable2Step and must end up owned by the Safe. The token deployer has no
 /// owner (its one setter is spent during the deploy), and the staking pool and creator vault
@@ -30,8 +38,11 @@ export type Preflight = {
   /// Whether V2_OWNER_SAFE has code, when it is a valid address (undefined otherwise).
   safeHasCode?: boolean;
   buildProfile: string;
-  /// Whether a deployment record for this network already exists.
+  /// Whether a deployment record for this network name already exists.
   recordExists: boolean;
+  /// Existing records (file names) of live deployments on the same chain id, whatever network name they
+  /// were made under (see `liveRecordsForChain`).
+  liveRecordsForChain: string[];
 };
 
 /// Every check that must pass before a single transaction is sent. Kept free of I/O so the refusals are
@@ -62,18 +73,34 @@ export function preflight(p: Preflight, isAddress: (a: string) => boolean): { cf
     throw new Error("a live deployment must be built with --build-profile production");
   }
   // The record of a live deployment is the only place its addresses and salts are written down; a
-  // second run must not overwrite it.
+  // second run must not overwrite it, and a second deployment to the same chain under another network
+  // name (an alias in hardhat.config.js) is almost certainly a mistake too.
   if (p.live && p.recordExists) {
     throw new Error(`scripts/deployed.${p.networkName}.json already exists; move it aside to deploy a new stack`);
+  }
+  if (p.live && p.liveRecordsForChain.length > 0) {
+    throw new Error(
+      `a live deployment to chain ${p.chainId} is already recorded in ${p.liveRecordsForChain.join(", ")}; move it aside to deploy a new stack`,
+    );
   }
   return { cfg, safe, warnings };
 }
 
+/// Called with every transaction as soon as it is sent, before its receipt is awaited.
+export type OnSent = (pending: PendingTx) => void | Promise<void>;
+
+/// Sends one transaction, reports it, and waits for its confirmation.
+async function send(txPromise: Promise<any>, step: string, steps: DeployStep[], confirmations: number, onSent?: OnSent) {
+  const tx = await txPromise;
+  await onSent?.({ step, tx: tx.hash });
+  return confirmTx(tx, step, steps, confirmations);
+}
+
 /// Registers the configured pairs on the factory, each confirmed and read back.
-export async function registerPairs(factory: any, pairs: PairEntry[], steps: DeployStep[], confirmations = 1) {
+export async function registerPairs(factory: any, pairs: PairEntry[], steps: DeployStep[], confirmations = 1, onSent?: OnSent) {
   for (const p of pairs) {
     const cfg = pairConfig(p);
-    await confirmTx(await factory.setPair(p.address, cfg), `factory.setPair ${p.symbol}`, steps, confirmations);
+    await send(factory.setPair(p.address, cfg), `factory.setPair ${p.symbol}`, steps, confirmations, onSent);
     const got = await factory.pairConfig(p.address);
     if (!got.enabled || Number(got.decimals) !== p.decimals || Number(got.tickLower) !== p.tickLower || Number(got.tickUpper) !== p.tickUpper) {
       throw new Error(`pair ${p.symbol} does not read back`);
@@ -84,16 +111,16 @@ export async function registerPairs(factory: any, pairs: PairEntry[], steps: Dep
 /// Makes the hook's router allowlist exactly the chain's configured routers: enables the missing ones and
 /// disables the hook's constructor defaults where they are not configured (they are Robinhood Chain
 /// addresses). On 4663 the defaults are exactly the configured routers, so nothing is sent.
-export async function reconcileRouters(hook: any, routers: string[], steps: DeployStep[], confirmations = 1) {
+export async function reconcileRouters(hook: any, routers: string[], steps: DeployStep[], confirmations = 1, onSent?: OnSent) {
   const defaults: string[] = [await hook.UNIVERSAL_ROUTER(), await hook.UNIVERSAL_ROUTER_2_1_2()];
   for (const r of defaults) {
     if (!routers.some((c) => sameAddress(c, r)) && (await hook.routerAllowed(r))) {
-      await confirmTx(await hook.setRouter(r, false), `hook.setRouter ${r} false`, steps, confirmations);
+      await send(hook.setRouter(r, false), `hook.setRouter ${r} false`, steps, confirmations, onSent);
     }
   }
   for (const r of routers) {
     if (!(await hook.routerAllowed(r))) {
-      await confirmTx(await hook.setRouter(r, true), `hook.setRouter ${r} true`, steps, confirmations);
+      await send(hook.setRouter(r, true), `hook.setRouter ${r} true`, steps, confirmations, onSent);
     }
   }
   for (const r of [...defaults, ...routers]) {
@@ -110,10 +137,46 @@ export function recordPath(root: string, networkName: string): string {
   return path.join(root, "scripts", `deployed.${networkName}.json`);
 }
 
+/// The records under scripts/ of live deployments to `chainId`, by file name. A record that cannot be
+/// read, or predates the `live` field, counts as live: the guard it feeds must fail safe.
+export function liveRecordsForChain(root: string, chainId: number | bigint): string[] {
+  const dir = path.join(root, "scripts");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => /^deployed\..+\.json$/.test(f))
+    .filter((f) => {
+      try {
+        const r = JSON.parse(readFileSync(path.join(dir, f), "utf8"));
+        return BigInt(r.chainId) === BigInt(chainId) && r.live !== false;
+      } catch {
+        return true;
+      }
+    });
+}
+
+/// How far a deployment got:
+/// - `partial:<step>`: the stack (hook, escrow, token deployer, factory, wiring) stopped after `<step>`;
+/// - `stack-deployed`: the stack is deployed and wired; routers, pairs or the fee wallet are not done;
+/// - `configured`: everything but the ownership transfers, of which `steps` lists the ones confirmed;
+/// - `ownership-pending`: done; the Safe must accept ownership.
+export type DeploymentStatus = `partial:${string}` | "stack-deployed" | "configured" | "ownership-pending";
+
+type Contracts = {
+  IgnitionXHook: { address: string; salt: string; create2Deployer: string; constructorArgs: string[] };
+  FeeEscrowV2: { address: string; constructorArgs: string[] };
+  TokenDeployerV2: { address: string; constructorArgs: string[] };
+  LaunchFactoryV2: { address: string; constructorArgs: string[] };
+  StakingPoolV2: { address: string; constructorArgs: string[] };
+  CreatorVaultV2: { address: string; constructorArgs: string[] };
+};
+
 /// What the deployment writes to scripts/deployed.<network>.json, and what the rehearsal reads back.
+/// `contracts` lists only confirmed contracts, so in a `partial:` record some are missing.
 export type DeploymentRecord = {
-  status: "stack-deployed" | "configured" | "ownership-pending";
+  status: DeploymentStatus;
   network: string;
+  /// Whether the network was a real chain (reached over HTTP) rather than a local simulation.
+  live: boolean;
   chainId: number;
   buildProfile: string;
   deployer: string;
@@ -122,25 +185,38 @@ export type DeploymentRecord = {
   poolManager: string;
   v1Factory: string;
   universalRouters: string[];
-  contracts: {
-    IgnitionXHook: { address: string; salt: string; create2Deployer: string; constructorArgs: string[] };
-    FeeEscrowV2: { address: string; constructorArgs: string[] };
-    TokenDeployerV2: { address: string; constructorArgs: string[] };
-    LaunchFactoryV2: { address: string; constructorArgs: string[] };
-    StakingPoolV2: { address: string; constructorArgs: string[] };
-    CreatorVaultV2: { address: string; constructorArgs: string[] };
-  };
+  contracts: Contracts;
+  /// A transaction that was sent but not confirmed when the record was written. In a record left by a
+  /// deployment that stopped, look its hash up on the explorer: it may well have succeeded.
+  pendingTx?: PendingTx;
   pairs: { symbol: string; address: string; decimals: number; tickLower: number; tickUpper: number; assumedUsdPrice: number }[];
   steps: { step: string; tx: string; block: number; gasUsed: string; address?: string }[];
   totalGas: string;
   writtenAt: string;
 };
 
-function buildRecord(status: DeploymentRecord["status"], ctx: { networkName: string; cfg: ChainConfig; buildProfile: string; deployer: string; safe: string }, s: Stack, steps: DeployStep[]): DeploymentRecord {
+type RecordContext = { networkName: string; live: boolean; cfg: ChainConfig; buildProfile: string; deployer: string; safe: string };
+
+function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddresses, steps: DeployStep[], pendingTx?: PendingTx): DeploymentRecord {
   const { cfg } = ctx;
+  const contracts: Partial<Contracts> = {};
+  if (a.hook) {
+    contracts.IgnitionXHook = { address: a.hook, salt: a.hookSalt!, create2Deployer: cfg.create2Deployer, constructorArgs: [cfg.poolManager, ctx.deployer] };
+  }
+  if (a.escrow) contracts.FeeEscrowV2 = { address: a.escrow, constructorArgs: [cfg.poolManager, a.hook!, ctx.deployer, cfg.feeWallet] };
+  if (a.tokenDeployer) contracts.TokenDeployerV2 = { address: a.tokenDeployer, constructorArgs: [] };
+  if (a.factory) {
+    contracts.LaunchFactoryV2 = {
+      address: a.factory,
+      constructorArgs: [cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.v1Factory, ctx.deployer],
+    };
+    contracts.StakingPoolV2 = { address: a.stakingPoolImplementation!, constructorArgs: [a.factory, a.escrow!] };
+    contracts.CreatorVaultV2 = { address: a.creatorVaultImplementation!, constructorArgs: [a.factory, a.escrow!] };
+  }
   return jsonify({
     status,
     network: ctx.networkName,
+    live: ctx.live,
     chainId: cfg.chainId,
     buildProfile: ctx.buildProfile,
     deployer: ctx.deployer,
@@ -149,20 +225,11 @@ function buildRecord(status: DeploymentRecord["status"], ctx: { networkName: str
     poolManager: cfg.poolManager,
     v1Factory: cfg.v1Factory,
     universalRouters: cfg.universalRouters,
-    contracts: {
-      IgnitionXHook: { address: s.hookAddress, salt: s.hookSalt, create2Deployer: cfg.create2Deployer, constructorArgs: [cfg.poolManager, ctx.deployer] },
-      FeeEscrowV2: { address: s.escrowAddress, constructorArgs: [cfg.poolManager, s.hookAddress, ctx.deployer, cfg.feeWallet] },
-      TokenDeployerV2: { address: s.tokenDeployerAddress, constructorArgs: [] },
-      LaunchFactoryV2: {
-        address: s.factoryAddress,
-        constructorArgs: [cfg.poolManager, s.hookAddress, s.escrowAddress, s.tokenDeployerAddress, cfg.v1Factory, ctx.deployer],
-      },
-      StakingPoolV2: { address: s.stakingPoolImplementation, constructorArgs: [s.factoryAddress, s.escrowAddress] },
-      CreatorVaultV2: { address: s.creatorVaultImplementation, constructorArgs: [s.factoryAddress, s.escrowAddress] },
-    },
+    contracts,
+    pendingTx,
     pairs: cfg.pairs.map((p) => ({ symbol: p.symbol, address: p.address, decimals: p.decimals, tickLower: p.tickLower, tickUpper: p.tickUpper, assumedUsdPrice: p.assumedUsdPrice })),
     steps,
-    totalGas: steps.reduce((a, x) => a + x.gasUsed, 0n),
+    totalGas: steps.reduce((x, st) => x + st.gasUsed, 0n),
     writtenAt: new Date().toISOString(),
   }) as DeploymentRecord;
 }
@@ -200,7 +267,17 @@ export async function runDeploy(
   const safeHasCode = ethers.isAddress(safeCandidate) ? (await ethers.provider.getCode(safeCandidate)) !== "0x" : undefined;
 
   const { cfg, safe, warnings } = preflight(
-    { networkName: o.networkName, live, chainId, env: o.env, deployer: deployer.address, safeHasCode, buildProfile: o.buildProfile, recordExists: existsSync(file) },
+    {
+      networkName: o.networkName,
+      live,
+      chainId,
+      env: o.env,
+      deployer: deployer.address,
+      safeHasCode,
+      buildProfile: o.buildProfile,
+      recordExists: existsSync(file),
+      liveRecordsForChain: liveRecordsForChain(o.root, chainId),
+    },
     ethers.isAddress,
   );
   for (const w of warnings) log(`WARNING: ${w}`);
@@ -210,6 +287,23 @@ export async function runDeploy(
   if (balance === 0n) throw new Error("the deployer has no ETH for gas");
   for (const p of cfg.pairs) if (p.address !== NATIVE) await requireCode(ethers, p.address, `pair ${p.symbol}`);
 
+  // The record is rewritten before and after every transaction, so a deployment that stops for any
+  // reason (a revert, an RPC error, a closed terminal) leaves on disk every confirmed address and the
+  // hash of the transaction it was waiting for. README-deploy.md says what to do with each status.
+  const ctx: RecordContext = { networkName: o.networkName, live, cfg, buildProfile: o.buildProfile, deployer: deployer.address, safe };
+  let addresses: StackAddresses = {};
+  let steps: DeployStep[] = [];
+  let status: DeploymentStatus = "partial:started";
+  const write = (pendingTx?: PendingTx) => {
+    const record = buildRecord(status, ctx, addresses, steps, pendingTx);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
+    return record;
+  };
+  const onSent: OnSent = (pending) => {
+    write(pending);
+  };
+
   // 1. The stack, wired.
   const s = await deployStack(ethers, deployer, {
     poolManager: cfg.poolManager,
@@ -218,39 +312,41 @@ export async function runDeploy(
     create2Deployer: cfg.create2Deployer,
     confirmations,
     log,
+    onProgress: (p) => {
+      addresses = p.addresses;
+      steps = p.steps;
+      status = `partial:${p.lastStep}`;
+      write(p.pending);
+    },
   });
-  const steps = s.steps;
-  const ctx = { networkName: o.networkName, cfg, buildProfile: o.buildProfile, deployer: deployer.address, safe };
-  // Written after every phase, so a failure part-way still leaves the addresses on disk.
-  const write = (status: DeploymentRecord["status"]) => {
-    const record = buildRecord(status, ctx, s, steps);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
-    return record;
-  };
-  write("stack-deployed");
+  steps = s.steps;
+  status = "stack-deployed";
+  write();
 
   // 2. Routers, pairs and the fee wallet (set by the escrow's constructor; checked, not sent).
-  await reconcileRouters(s.hook, cfg.universalRouters, steps, confirmations);
+  await reconcileRouters(s.hook, cfg.universalRouters, steps, confirmations, onSent);
   log(`  routers allowlisted: ${cfg.universalRouters.join(", ")}`);
-  await registerPairs(s.factory, cfg.pairs, steps, confirmations);
+  await registerPairs(s.factory, cfg.pairs, steps, confirmations, onSent);
   log(`  pairs registered: ${cfg.pairs.map((p) => `${p.symbol} [${p.tickLower}, ${p.tickUpper}]`).join(", ")}`);
   if (!sameAddress(await s.escrow.feeWallet(), cfg.feeWallet)) {
-    await confirmTx(await s.escrow.setFeeWallet(cfg.feeWallet), "escrow.setFeeWallet", steps, confirmations);
+    await send(s.escrow.setFeeWallet(cfg.feeWallet), "escrow.setFeeWallet", steps, confirmations, onSent);
   }
   if (!sameAddress(await s.escrow.feeWallet(), cfg.feeWallet)) throw new Error("fee wallet does not read back");
   log(`  fee wallet ${cfg.feeWallet}`);
-  write("configured");
+  status = "configured";
+  write();
 
   // 3. Ownership: step one of Ownable2Step. The deployer stays owner until the Safe accepts, so nothing
   // is lost if the Safe address turns out to be wrong; the deployer can then transfer again.
   const owned: Record<(typeof OWNED)[number], any> = { hook: s.hook, escrow: s.escrow, factory: s.factory };
   for (const name of OWNED) {
-    await confirmTx(await owned[name].transferOwnership(safe), `${name}.transferOwnership`, steps, confirmations);
+    await send(owned[name].transferOwnership(safe), `${name}.transferOwnership`, steps, confirmations, onSent);
     if (!sameAddress(await owned[name].pendingOwner(), safe)) throw new Error(`${name}.pendingOwner() is not the Safe`);
+    write();
   }
   log(`  ownership pending to ${safe} on hook, escrow and factory (the Safe must call acceptOwnership on each)`);
-  const record = write("ownership-pending");
+  status = "ownership-pending";
+  const record = write();
 
   log("");
   log("Deployed:");

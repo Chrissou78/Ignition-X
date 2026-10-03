@@ -18,6 +18,11 @@ const file = recordPath(hre.config.paths.root, conn.networkName);
 const record: DeploymentRecord = JSON.parse(readFileSync(file, "utf8"));
 const chainId: bigint = (await conn.ethers.provider.getNetwork()).chainId;
 if (BigInt(record.chainId) !== chainId) throw new Error(`${file} is for chain ${record.chainId}, connected to ${chainId}`);
+// A partial record lists only some contracts; checking it would only report what is missing. The
+// runbook's "if the deployment stopped" table says how to finish or abandon such a deployment.
+if (record.status.startsWith("partial:")) {
+  throw new Error(`${file} is a partial deployment (${record.status}); see "If the deployment stopped" in README-deploy.md`);
+}
 const expectState = process.env.EXPECT_OWNERSHIP as Ownership | undefined;
 if (expectState !== undefined && expectState !== "pending" && expectState !== "accepted") {
   throw new Error("EXPECT_OWNERSHIP must be pending or accepted");
