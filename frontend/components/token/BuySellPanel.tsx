@@ -281,7 +281,7 @@ export function BuySellPanel({
       <div className="flex gap-1 mb-4 bg-bg/70 border border-line rounded-2xl p-1">
         <button
           onClick={() => handleSideChange("buy")}
-          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "buy" ? "bg-grad-green text-[#06110B] shadow-greenGlow" : "text-muted"}`}
+          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "buy" ? "bg-grad-green text-[#04160C] shadow-greenGlow" : "text-muted"}`}
         >
           Buy
         </button>
@@ -302,7 +302,7 @@ export function BuySellPanel({
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
         placeholder="0.0"
-        className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-silver font-mono"
+        className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-green font-mono"
       />
 
       <div className="flex gap-2 mb-3 items-center">
@@ -318,13 +318,13 @@ export function BuySellPanel({
             <button
               key={i}
               onClick={() => handlePercentClick(pct)}
-              className="flex-1 text-xs font-bold py-1.5 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
+              className="flex-1 text-xs font-bold py-1.5 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
             >
               {pct}%
             </button>
           )
         )}
-        <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-chrome px-1">
+        <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-green px-1">
           {editingPct ? <Check size={13} /> : <Pencil size={13} />}
         </button>
       </div>
@@ -345,14 +345,14 @@ export function BuySellPanel({
                 key={bps}
                 onClick={() => setSlippageBps(bps)}
                 className={`px-2 py-1 rounded-full border text-xs font-bold ${
-                  slippageBps === bps ? "border-silver text-chrome" : "border-line text-muted hover:text-chrome"
+                  slippageBps === bps ? "border-green text-green" : "border-line text-muted hover:text-green"
                 }`}
               >
                 {bps / 100}%
               </button>
             ))
           )}
-          <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-chrome px-1">
+          <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-green px-1">
             {editingSlippage ? <Check size={13} /> : <Pencil size={13} />}
           </button>
         </div>

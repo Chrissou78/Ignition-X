@@ -93,7 +93,7 @@ export function ChainSelect({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-silver font-mono text-sm"
+        className="flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-green font-mono text-sm"
       >
         <ChainIcon chain={value} size={20} />
         <span>{value?.name ?? "Select chain"}</span>

@@ -143,7 +143,7 @@ export function MoonPayBuyPanel({ onContinueToSwap }: { onContinueToSwap: (chain
             <div className="space-y-2">
               <label className="text-sm text-muted">Deliver to</label>
               <select
-                className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream outline-none focus:border-silver [&>option]:bg-panel [&>option]:text-cream"
+                className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream outline-none focus:border-green [&>option]:bg-panel [&>option]:text-cream"
                 value={chainId}
                 onChange={(e) => handleChainChange(Number(e.target.value))}
               >
@@ -166,7 +166,7 @@ export function MoonPayBuyPanel({ onContinueToSwap }: { onContinueToSwap: (chain
                       setWidgetOpen(false);
                     }}
                     className={`px-3 py-1 rounded-lg text-sm border transition-colors ${
-                      currencyCode === a.code ? "border-silver text-chrome" : "border-line text-muted hover:border-silver/50"
+                      currencyCode === a.code ? "border-green text-green" : "border-line text-muted hover:border-green/50"
                     }`}
                   >
                     {a.label}
@@ -186,7 +186,7 @@ export function MoonPayBuyPanel({ onContinueToSwap }: { onContinueToSwap: (chain
                   setWidgetOpen(false);
                 }}
                 placeholder="100"
-                className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream font-mono outline-none focus:border-silver"
+                className="w-full rounded-lg bg-bg/60 border border-line p-2 text-cream font-mono outline-none focus:border-green"
               />
             </div>
 

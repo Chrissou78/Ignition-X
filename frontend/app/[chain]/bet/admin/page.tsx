@@ -15,14 +15,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { notFound, useParams } from "next/navigation";
 import { useAccount, useSignMessage } from "wagmi";
-import { getChainConfig, ChainUiConfig } from "@/config/chains";
+import { getChainConfig } from "@/config/chains";
 import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { CustodyPanel } from "@/components/probets/CustodyPanel";
-import { MarketView, MARKET_KINDS, MarketKind, WorkerReport } from "@/lib/probets/types";
-import { PB, panelStyle, fmtEth, fmtKickoff } from "@/lib/probets/theme";
+import { MarketView, MARKET_KINDS, MarketKind } from "@/lib/probets/types";
+import { PB, panelStyle, fmtUsd, fmtKickoff } from "@/lib/probets/theme";
 
 type Auth = { wallet: string; signature: string; timestamp: number };
 
@@ -42,7 +42,7 @@ export default function ProbetsAdminPage() {
   const chainConfig = getChainConfig(params.chain);
   if (!chainConfig) return notFound();
 
-  const { address, status } = useAccount();
+  const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const [auth, setAuth] = useState<Auth | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -51,11 +51,6 @@ export default function ProbetsAdminPage() {
   // Same auto-sign-on-connect pattern as /admin — one signature unlocks the
   // console, and every route it calls re-checks it server-side anyway.
   useEffect(() => {
-    // Only once wagmi says "connected". While it is still "reconnecting" from
-    // the saved session the address is already there but the connector is the
-    // plain object restored from storage, and signing throws
-    // "connector.getChainId is not a function".
-    if (status !== "connected") return;
     if (!address || !isPublicAdminWallet(address)) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
@@ -71,7 +66,7 @@ export default function ProbetsAdminPage() {
         attemptedFor.current = null;
       }
     })();
-  }, [address, status, auth, signMessageAsync]);
+  }, [address, auth, signMessageAsync]);
 
   return (
     <PageChrome>
@@ -95,7 +90,7 @@ export default function ProbetsAdminPage() {
             <SyncPanel auth={auth} />
             <CreateMarketPanel auth={auth} />
             <SettlePanel auth={auth} />
-            <PayoutPanel chain={chainConfig} auth={auth} />
+            <PayoutPanel auth={auth} />
             <CustodyPanel chain={chainConfig} auth={auth} />
           </>
         )}
@@ -108,19 +103,14 @@ export default function ProbetsAdminPage() {
 
 function SyncPanel({ auth }: { auth: Auth }) {
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{
-    lastRunAt: string | null;
-    lastReason: string | null;
-    feedFailingSince: string | null;
-    report: WorkerReport | null;
-  } | null>(null);
+  const [report, setReport] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function refresh() {
+  async function run() {
     setBusy(true);
     setError(null);
     try {
-      setStatus(await post("/api/probets/admin/sync", auth));
+      setReport(await post("/api/probets/admin/sync", auth));
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -128,78 +118,59 @@ function SyncPanel({ auth }: { auth: Auth }) {
     }
   }
 
-  useEffect(() => {
-    void refresh();
-    // auth changes only when the operator re-signs; refreshing then is right.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth]);
-
-  // The worker ticks every minute. Five minutes of silence means it is not
-  // running, which the operator needs to see before anything else here.
-  const stale = status?.lastRunAt ? Date.now() - Date.parse(status.lastRunAt) > 5 * 60_000 : true;
-  const report = status?.report ?? null;
-
   return (
     <section className="rounded-panel border p-4 space-y-2" style={panelStyle}>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-black uppercase tracking-wide text-white">Worker</h2>
+          <h2 className="text-sm font-black uppercase tracking-wide text-white">Sync &amp; settle</h2>
           <p className="text-[11px]" style={{ color: PB.ink }}>
-            Fixtures, automatic markets, close times and settlement run in the PROBETS worker (PM2 process
-            hoodxchange-probets), every minute. This shows its last run.
+            Refreshes fixtures, closes markets past kickoff, and settles everything the scoreboard can answer.
+            Put it on a schedule with PROBETS_CRON_SECRET — until then it only runs when someone presses this.
           </p>
         </div>
         <button
           type="button"
-          onClick={refresh}
+          onClick={run}
           disabled={busy}
           className="px-4 py-2 rounded-full text-sm font-black uppercase shrink-0 disabled:opacity-40"
           style={{ background: PB.orange, color: PB.navyDeep }}
         >
-          {busy ? "Loading…" : "Refresh"}
+          {busy ? "Running…" : "Run now"}
         </button>
       </div>
 
       {error && <p className="text-xs text-red-400">{error}</p>}
-      {status && stale && (
-        <p className="text-xs text-amber-400">
-          {status.lastRunAt
-            ? `The worker last ran ${new Date(status.lastRunAt).toLocaleString()} — it looks stopped. Check pm2 status.`
-            : "The worker has never run. Start it with pm2 (see docs/probets-worker.md)."}
-        </p>
-      )}
-      {status?.feedFailingSince && (
-        <p className="text-xs text-amber-400">
-          The ESPN scoreboard has been failing since {new Date(status.feedFailingSince).toLocaleString()}.
-        </p>
-      )}
       {report && (
         <div className="text-xs space-y-1" style={{ color: PB.ink }}>
+          {/* What the tick decided, before what it did — most runs correctly
+              do nothing, and a report that only listed actions would read as
+              a broken job on every quiet afternoon. */}
           <div style={{ color: PB.gold }}>
-            {new Date(report.ranAt).toLocaleTimeString()} — {report.scoreboardPulled ? "pulled the scoreboard" : "skipped the scoreboard"}:{" "}
-            {report.reason}. Next real work {report.nextDue}.
+            {report.scoreboardPulled ? "Pulled the scoreboard" : "Skipped the scoreboard"} — {report.reason}. Next
+            real work {report.nextDue}.
           </div>
           <div>
-            {report.fixturesUpserted} fixtures refreshed · {report.marketsOpened} opened · {report.closeTimesMoved} close
-            times moved · {report.lateBetsRefunded} late bets refunded · {report.marketsClosed} closed ·{" "}
-            {report.settled.length} settled · {report.voided.length} voided
+            {report.fixturesUpserted} fixtures refreshed · {report.marketsClosed} markets closed ·{" "}
+            {report.settled?.length ?? 0} settled · {report.voided?.length ?? 0} voided
           </div>
-          {report.voided.map((v) => (
+          {report.voided?.map((v: any) => (
             <div key={v.marketId} className="text-amber-400">
-              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a {fmtEth(v.poolEth)} pot.
-              Every stake refunded.
+              Market {v.marketId} voided — one side held {(v.topShare * 100).toFixed(1)}% of a ${v.poolUsd.toFixed(2)}{" "}
+              pot. Every stake refunded.
             </div>
           ))}
-          {report.settled.map((s) => (
+          {report.settled?.map((s: any) => (
             <div key={s.marketId} className="text-white">
               Market {s.marketId} → {s.outcome} <span style={{ color: PB.ink }}>({s.source})</span>
             </div>
           ))}
-          {report.leaguesFailed.length > 0 && (
+          {report.leaguesFailed?.length > 0 && (
             <div className="text-amber-400">Feed unavailable for: {report.leaguesFailed.join(", ")}</div>
           )}
-          {report.problems.map((p, i) => (
-            <div key={i} className="text-red-400">{p}</div>
+          {report.problems?.map((p: string, i: number) => (
+            <div key={i} className="text-red-400">
+              {p}
+            </div>
           ))}
         </div>
       )}
@@ -301,11 +272,11 @@ function CreateMarketPanel({ auth }: { auth: Auth }) {
             className={input}
             style={inputStyle}
           >
-            <option value="" className="bg-[#181D23]">
+            <option value="" className="bg-[#0B1E3D]">
               Pick a fixture…
             </option>
             {(events.data?.events ?? []).map((e) => (
-              <option key={e.id} value={e.id} className="bg-[#181D23]">
+              <option key={e.id} value={e.id} className="bg-[#0B1E3D]">
                 {e.league === "nfl" ? "NFL" : "NCAA"} · {e.away_team} at {e.home_team} · {fmtKickoff(e.starts_at)}
               </option>
             ))}
@@ -451,7 +422,7 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
     <div className="border rounded-xl p-3 space-y-2" style={{ borderColor: `${PB.gold}22` }}>
       <div className="text-sm text-white">{market.question}</div>
       <div className="text-[11px]" style={{ color: PB.ink }}>
-        {fmtEth(market.poolEth)} in the pot · closes {fmtKickoff(market.closesAt)} · {market.status}
+        {fmtUsd(market.poolUsd)} in the pot · closes {fmtKickoff(market.closesAt)} · {market.status}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -461,10 +432,10 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
           className="bg-transparent border rounded-lg px-2 py-1.5 text-xs text-white"
           style={{ borderColor: `${PB.gold}44` }}
         >
-          <option value="" className="bg-[#181D23]">Winning outcome…</option>
+          <option value="" className="bg-[#0B1E3D]">Winning outcome…</option>
           {market.outcomes.map((o) => (
-            <option key={o.id} value={o.id} className="bg-[#181D23]">
-              {o.label} ({fmtEth(o.stakeEth, 3)})
+            <option key={o.id} value={o.id} className="bg-[#0B1E3D]">
+              {o.label} ({fmtUsd(o.stakeUsd, 0)})
             </option>
           ))}
         </select>
@@ -502,12 +473,12 @@ function SettleRow({ market, auth, onDone }: { market: MarketView; auth: Auth; o
 
 // ---------------------------------------------------------------------------
 
-function PayoutPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
+function PayoutPanel({ auth }: { auth: Auth }) {
   const queue = useQuery<{
     withdrawals: any[];
-    owedToUsersEth: number;
-    platformFeesEth: number;
-    custodyRequiredEth: number;
+    owedToUsers: number;
+    platformFees: number;
+    custodyRequiredUsd: number;
   }>({
     queryKey: ["probetsWithdrawals", auth.timestamp],
     queryFn: async () => {
@@ -529,7 +500,7 @@ function PayoutPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
   async function act(id: number, action: "paid" | "reject") {
     setError(null);
     try {
-      await post("/api/probets/admin/withdrawals", { ...auth, chainId: chain.chainId, id, action, txHash: hashes[id] });
+      await post("/api/probets/admin/withdrawals", { ...auth, id, action, txHash: hashes[id] });
       queue.refetch();
     } catch (err: any) {
       setError(err.message);
@@ -542,8 +513,8 @@ function PayoutPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
     <section className="rounded-panel border p-4 space-y-3" style={panelStyle}>
       <h2 className="text-sm font-black uppercase tracking-wide text-white">Payout queue</h2>
       <p className="text-[11px]" style={{ color: PB.ink }}>
-        {fmtEth(queue.data?.owedToUsersEth ?? 0)} owed to players. Send each payout in ETH, the exact amount, from the PROBETS wallet, then record
-        the hash — the transaction is checked on-chain against the amount and address, and the balance was already debited when it was requested. Custody is reconciled below.
+        {fmtUsd(queue.data?.owedToUsers ?? 0)} owed to users. Send each payout from the custodial wallet, then record
+        the hash — the balance was already debited when it was requested. Custody is reconciled below.
       </p>
 
       {error && <p className="text-xs text-red-400">{error}</p>}
@@ -554,7 +525,7 @@ function PayoutPanel({ chain, auth }: { chain: ChainUiConfig; auth: Auth }) {
         pending.map((w) => (
           <div key={w.id} className="border rounded-xl p-3 space-y-2" style={{ borderColor: `${PB.gold}22` }}>
             <div className="text-sm text-white">
-              {fmtEth(Number(w.amount_eth))}
+              {fmtUsd(Number(w.amount_usd))} in {w.payout_asset}
             </div>
             <div className="text-[11px] font-mono break-all" style={{ color: PB.ink }}>
               to {w.payout_address} · from {w.wallet_address}

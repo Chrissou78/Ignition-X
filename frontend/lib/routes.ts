@@ -7,7 +7,7 @@ import { routeSlugFor } from "@/config/chains";
 // untouched while /robinhood/... becomes /4663/....
 const seg = routeSlugFor;
 
-const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "rwa", "nft", "lock", "bet"];
+const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "launch", "rwa", "nft", "lock", "bet"];
 const ALL_SUBDOMAINS = [...CHAIN_FEATURES];
 const ROOT_DOMAIN = "hoodxchange.com";
 // Compared against a routeSlug, because that is what reaches the path
@@ -58,7 +58,23 @@ export function docsHref(currentSubdomain: string): string {
   return isOnRootDomain ? "/docs" : `https://${ROOT_DOMAIN}/docs`;
 }
 
-// Same shape as featureHref, but one level deeper, for a single NFT collection's
+// Same shape as featureHref, but for a specific generated project's page
+// under the "launch" feature (launch.hoodxchange.com/<chainSlug>/<slug>) —
+// featureHref/homeHref only ever go down to "/<chainSlug>", nothing deeper.
+export function launchProjectHref(slug: string, chainSlug: string, currentSubdomain: string): string {
+  const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);
+
+  if (isOnRootDomain) {
+    return `/${seg(chainSlug)}/launch/${slug}`;
+  }
+  if (currentSubdomain === "launch") {
+    return `/${seg(chainSlug)}/${slug}`;
+  }
+  const chainSegment = seg(chainSlug) === DEFAULT_CHAIN ? "" : `/${seg(chainSlug)}`;
+  return `https://launch.${ROOT_DOMAIN}${chainSegment}/${slug}`;
+}
+
+// Same shape again, one level deeper still, for a single NFT collection's
 // detail page under the "nft" feature.
 export function nftCollectionHref(chainSlug: string, collectionAddress: string, currentSubdomain: string): string {
   const isOnRootDomain = !ALL_SUBDOMAINS.includes(currentSubdomain);

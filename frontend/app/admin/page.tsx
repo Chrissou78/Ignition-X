@@ -9,7 +9,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { RewardModePanel } from "@/components/admin/RewardModePanel";
-import { CtoPanel } from "@/components/admin/CtoPanel";
 import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
@@ -59,10 +58,6 @@ interface AdminProject {
   name: string;
   symbol: string;
   timestamp: string;
-  // Where the LP fees go now, and the community takeover if there was one.
-  fee_mode: "stakers" | "creator" | null;
-  cto_at: string | null;
-  cto_reason: string | null;
   chains: { slug: string; name: string } | null;
   fee_locker_positions: { staking_pool_address: string | null } | null;
   rugged_launches: { reason: string | null; flagged_by: string; flagged_at: string } | null;
@@ -231,7 +226,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
               key={p.id}
               onClick={() => handleSelect(p)}
               className={`w-full text-left px-3 py-2 rounded-lg border text-sm transition-colors ${
-                selected?.id === p.id ? "border-silver bg-white/[0.06]" : "border-line hover:border-silver/50"
+                selected?.id === p.id ? "border-green bg-green/10" : "border-line hover:border-green/50"
               }`}
             >
               <div className="flex justify-between">
@@ -240,11 +235,6 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                   {p.rugged_launches && (
                     <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-red-400 border border-red-400/40 bg-red-400/10 rounded-full px-1.5 py-0.5 align-middle">
                       Rugged
-                    </span>
-                  )}
-                  {p.cto_at && (
-                    <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-award-gold border border-award-gold/50 bg-award-gold/[0.10] rounded-full px-1.5 py-0.5 align-middle">
-                      CTO
                     </span>
                   )}
                   {p.hidden_launches && (
@@ -280,24 +270,6 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
                 positionId={selected.position_id}
                 creator={selected.creator as `0x${string}` | undefined}
-                ctoAt={selected.cto_at}
-              />
-            )}
-
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
-              <CtoPanel
-                // Keyed by token so the form never carries one project's draft
-                // reason or links over to the next project selected.
-                key={selected.id}
-                chain={getChainConfig(selected.chains.slug)!}
-                tokenAddress={selected.token_address as `0x${string}`}
-                poolAddress={selected.pool_address as `0x${string}` | undefined}
-                positionId={selected.position_id}
-                ctoAt={selected.cto_at}
-                onDone={(ctoAt) => {
-                  setSelected({ ...selected, cto_at: ctoAt, fee_mode: "stakers" });
-                  setProjects((prev) => prev.map((p) => (p.id === selected.id ? { ...p, cto_at: ctoAt, fee_mode: "stakers" } : p)));
-                }}
               />
             )}
 
@@ -390,7 +362,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                     type="button"
                     onClick={handleUnflagRug}
                     disabled={ruggingBusy}
-                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-2 text-muted hover:border-silver hover:text-chrome transition-colors disabled:opacity-50"
+                    className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-2 text-muted hover:border-green hover:text-green transition-colors disabled:opacity-50"
                   >
                     {ruggingBusy ? "Working…" : "Remove flag"}
                   </button>
@@ -429,7 +401,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                     type="button"
                     onClick={handleUnhide}
                     disabled={hidingBusy}
-                    className="text-xs font-bold uppercase tracking-wide border border-silver/40 rounded-full px-3 py-2 text-chrome hover:border-silver transition-colors disabled:opacity-50"
+                    className="text-xs font-bold uppercase tracking-wide border border-green/40 rounded-full px-3 py-2 text-green hover:border-green transition-colors disabled:opacity-50"
                   >
                     {hidingBusy ? "Working…" : "Unhide"}
                   </button>
@@ -839,7 +811,7 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
         </span>
       </div>
       <div className="flex items-center gap-1 mb-3 min-w-0">
-        <a href={explorerUrl ? `${explorerUrl}/address/${contract.address}` : undefined} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-chrome truncate">
+        <a href={explorerUrl ? `${explorerUrl}/address/${contract.address}` : undefined} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-green truncate">
           {contract.address}
         </a>
         <CopyIconButton value={contract.address} />
@@ -900,7 +872,7 @@ function EvmWalletRow({ w }: { w: EvmWalletBalance }) {
       <span className="text-muted shrink-0">{w.name}</span>
       <span className="text-right">
         {w.explorerUrl ? (
-          <a href={w.explorerUrl} target="_blank" rel="noreferrer" className="font-mono text-cream hover:text-chrome">
+          <a href={w.explorerUrl} target="_blank" rel="noreferrer" className="font-mono text-cream hover:text-green">
             {w.balance !== null ? `${Number(w.balance).toFixed(4)} ${w.symbol}` : "?"}
           </a>
         ) : (
@@ -922,7 +894,7 @@ function HoldingRow({ holding }: { holding: TokenHolding }) {
         href={holding.explorerUrl ?? undefined}
         target="_blank"
         rel="noreferrer"
-        className="text-muted hover:text-chrome truncate"
+        className="text-muted hover:text-green truncate"
         title={`${holding.name} · ${holding.address}`}
       >
         {holding.symbol}
@@ -956,7 +928,7 @@ function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapsho
           {data ? (
             <>
               <div className="flex items-center gap-1 mb-3">
-                <a href={data.robinhoodMultisig.explorerUrl ?? undefined} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-chrome truncate">
+                <a href={data.robinhoodMultisig.explorerUrl ?? undefined} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-green truncate">
                   {data.robinhoodMultisig.address}
                 </a>
                 <CopyIconButton value={data.robinhoodMultisig.address} />
@@ -1025,7 +997,7 @@ function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapsho
                       <div className="flex justify-between items-center text-xs gap-2">
                         <span className="text-muted">Balance</span>
                         <span className="text-right">
-                          <a href={w.explorerUrl} target="_blank" rel="noreferrer" className="font-mono text-cream hover:text-chrome">
+                          <a href={w.explorerUrl} target="_blank" rel="noreferrer" className="font-mono text-cream hover:text-green">
                             {w.balance !== null ? `${w.balance.toFixed(4)} ${w.symbol}` : "?"}
                           </a>
                           {usd && <span className="text-muted ml-1.5">({usd})</span>}
@@ -1201,7 +1173,7 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
               <button
                 key={s}
                 onClick={() => { setStatusFilter(s); setLoaded(false); }}
-                className={`text-xs px-2.5 py-1 rounded-full border ${statusFilter === s ? "border-silver text-chrome" : "border-line text-muted"}`}
+                className={`text-xs px-2.5 py-1 rounded-full border ${statusFilter === s ? "border-green text-green" : "border-line text-muted"}`}
               >
                 {s}
               </button>
@@ -1287,7 +1259,7 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
 type Folder = "projects" | "contracts" | "kyc";
 
 export default function AdminPage() {
-  const { address, status } = useAccount();
+  const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
 
   const [auth, setAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
@@ -1306,11 +1278,6 @@ export default function AdminPage() {
   // spoofed client-side check here can never grant real access, only skip
   // showing a button that would otherwise just fail server-side anyway.
   useEffect(() => {
-    // Only once wagmi says "connected". While it is still "reconnecting" from
-    // the saved session the address is already there but the connector is the
-    // plain object restored from storage, and signing throws
-    // "connector.getChainId is not a function".
-    if (status !== "connected") return;
     if (!address || !isPublicAdminWallet(address)) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
@@ -1328,7 +1295,7 @@ export default function AdminPage() {
         attemptedFor.current = null; // let a retry (e.g. after a rejected signature) try again
       }
     })();
-  }, [address, status, auth, signMessageAsync]);
+  }, [address, auth, signMessageAsync]);
 
   return (
     <PageChrome>
@@ -1358,7 +1325,7 @@ export default function AdminPage() {
                   key={f.key}
                   onClick={() => setFolder(f.key)}
                   className={`px-4 py-2 text-sm font-bold uppercase tracking-wide border-b-2 -mb-px transition-colors ${
-                    folder === f.key ? "border-silver text-chrome" : "border-transparent text-muted hover:text-cream"
+                    folder === f.key ? "border-green text-green" : "border-transparent text-muted hover:text-cream"
                   }`}
                 >
                   {f.label}

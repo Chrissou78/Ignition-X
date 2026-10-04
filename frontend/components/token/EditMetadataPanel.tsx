@@ -4,8 +4,9 @@
 // (launch_metadata: description/logo_url/banner_url/socials) after launch —
 // closes a real gap: /api/save-metadata already existed, signature-verified
 // against the on-chain deployer, but nothing in the UI ever called it. If
-// the initial post-launch save (create/page.tsx's plain client-side insert)
-// ever fails silently — closed tab, network blip, whatever — there was previously no way to fix it short of
+// the initial post-launch save (create/page.tsx's plain client-side insert,
+// or the Launch Wizard's equivalent) ever fails silently — closed tab,
+// network blip, whatever — there was previously no way to fix it short of
 // a direct DB edit. Confirmed live: a real launch ended up with NO
 // launch_metadata row at all, which is exactly why its logo/banner were
 // missing on the main page (TokenCard has no on-chain fallback, unlike this
@@ -170,7 +171,7 @@ export function EditMetadataPanel({
           type="button"
           onClick={() => (canEdit ? setOpen(true) : undefined)}
           disabled={!canEdit}
-          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted border border-line rounded-full px-3 py-1.5 hover:border-silver hover:text-chrome transition-colors disabled:opacity-50 disabled:hover:border-line disabled:hover:text-muted disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted border border-line rounded-full px-3 py-1.5 hover:border-green hover:text-green transition-colors disabled:opacity-50 disabled:hover:border-line disabled:hover:text-muted disabled:cursor-not-allowed"
         >
           <Pencil size={12} /> Edit info
         </button>
@@ -179,7 +180,7 @@ export function EditMetadataPanel({
             type="button"
             onClick={handleAdminUnlock}
             disabled={adminUnlocking}
-            className="text-[11px] text-muted hover:text-chrome underline"
+            className="text-[11px] text-muted hover:text-green underline"
           >
             {adminUnlocking ? "Confirm in wallet…" : "Sign in as admin"}
           </button>
@@ -198,7 +199,7 @@ export function EditMetadataPanel({
         </button>
       </div>
       <p className="text-[11px] text-muted mb-3">
-        {isDeployer ? "Only you (the deployer) can do this" : "Only a HoodXchange admin can do this"} — saving signs a message with your wallet to prove it. Logo/description/
+        Only you (the deployer) can do this — saving signs a message with your wallet to prove it. Logo/description/
         website/X/Telegram/Discord shown on this page itself always come from what was set on-chain at launch and
         can&rsquo;t change here — this fixes what shows on the main page&rsquo;s project cards (and the banner, which has no
         on-chain form at all) if the original save ever failed.

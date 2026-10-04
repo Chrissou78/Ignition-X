@@ -138,7 +138,7 @@ export function LifiTokenSelect({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-silver font-mono text-sm"
+        className="flex items-center gap-2 bg-bg-2 border border-line rounded-full px-3 py-1.5 hover:border-green font-mono text-sm"
         disabled={!chainId}
       >
         <LifiTokenIcon token={value} size={20} />
@@ -209,7 +209,7 @@ export function LifiTokenSelect({
                         if (pinned) unpinToken(t.address);
                         else pinToken(toCanonicalToken(t));
                       }}
-                      className="text-muted hover:text-chrome text-xs px-2"
+                      className="text-muted hover:text-green-lite text-xs px-2"
                       aria-label={pinned ? `Unpin ${t.symbol}` : `Pin ${t.symbol}`}
                       title={pinned ? "Remove from your list" : "Keep in your list"}
                     >

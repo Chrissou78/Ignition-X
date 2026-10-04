@@ -89,7 +89,7 @@ export function MultiWalletButton() {
         ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-silver/40 bg-panel text-xs sm:text-sm font-bold text-chrome hover:border-silver transition-colors"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-green/40 bg-panel text-xs sm:text-sm font-bold text-green-lite hover:border-green transition-colors"
       >
         <Wallet size={14} />
         {connectedCount > 0 ? `${connectedCount} connected` : "Connect"}

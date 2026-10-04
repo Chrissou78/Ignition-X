@@ -4,7 +4,6 @@ import { useState } from "react";
 import Image from "next/image";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-react";
-import { FeeModePill, CtoTag } from "@/components/FeeModePill";
 import { ChainBadge } from "@/components/ChainBadge";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
@@ -43,9 +42,6 @@ export function TokenHeader({
   metadata,
   metadataLoading = false,
   dexPaid = false,
-  feeMode,
-  ctoAt,
-  ctoReason,
   dexUrl,
   moontok,
   decimals = 18,
@@ -63,11 +59,6 @@ export function TokenHeader({
   metadata: Metadata | null;
   metadataLoading?: boolean;
   dexPaid?: boolean;
-  /** Where this token's LP fees go, and its community takeover if it had one.
-   *  Shown beside Dex Paid so the three facts read as one set. */
-  feeMode?: "stakers" | "creator" | null;
-  ctoAt?: string | null;
-  ctoReason?: string | null;
   /** Dexscreener page for this token. Only linked here, not on the cards —
    *  TokenCard and KingOfTheHood wrap the whole card in an anchor, and an
    *  anchor inside an anchor is invalid and makes the click ambiguous. */
@@ -157,7 +148,7 @@ export function TokenHeader({
           />
           <div
             className="absolute inset-0"
-            style={{ background: "linear-gradient(rgba(10,13,17,0.75), rgba(10,13,17,0.9))" }}
+            style={{ background: "linear-gradient(rgba(10,20,12,0.75), rgba(10,20,12,0.9))" }}
           />
         </>
       )}
@@ -165,7 +156,7 @@ export function TokenHeader({
           This replaces a -z-10 on the image, which did not work: the wrapper is
           `relative` with no z-index and therefore creates no stacking context,
           so a negative z-index escaped past it entirely and put the banner
-          behind PageChrome's full-page bg-board/bg-grain layers — loaded,
+          behind PageChrome's full-page bg-forest/bg-glow layers — loaded,
           sized, and invisible. Raising the content is the fix; pushing the
           image down was never going to be. */}
       <div className="relative p-6">
@@ -175,7 +166,7 @@ export function TokenHeader({
 
         {/* Hero row — mirrors the mockup's .thero .row: identity left, price right */}
         <div className="flex items-center gap-4 flex-wrap mb-4">
-          <div className="w-[70px] h-[70px] rounded-2xl border-2 border-silver/60 shadow-goldGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
+          <div className="w-[70px] h-[70px] rounded-2xl border-2 border-green shadow-greenGlow bg-bg/70 flex-shrink-0 overflow-hidden flex items-center justify-center">
             {metadataLoading ? (
               <div className="w-full h-full animate-pulse bg-bg-2" />
             ) : metadata?.logo_url ? (
@@ -201,7 +192,7 @@ export function TokenHeader({
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
               <span className="text-green font-bold">${symbol}</span>
               <span>·</span>
-              <button onClick={handleCopy} className="hover:text-chrome transition-colors inline-flex items-center gap-1" title="Copy contract address">
+              <button onClick={handleCopy} className="hover:text-green transition-colors inline-flex items-center gap-1" title="Copy contract address">
                 {copied ? (
                   <>
                     <Check size={12} /> copied
@@ -217,7 +208,7 @@ export function TokenHeader({
               <span>·</span>
               <button
                 onClick={handleAddToWallet}
-                className="hover:text-chrome transition-colors inline-flex items-center gap-1"
+                className="hover:text-green transition-colors inline-flex items-center gap-1"
                 title="Add token to MetaMask"
               >
                 {addedToWallet ? <Check size={13} /> : <MetaMaskIcon size={13} />}
@@ -227,7 +218,7 @@ export function TokenHeader({
           </div>
 
           <div className="ml-auto text-right">
-            {(dexPaid || feeMode || ctoAt || moontok?.listed) && (
+            {(dexPaid || moontok?.listed) && (
               <div className="mb-1 flex justify-end gap-1.5">
                 {/* Still says the same thing; it now also goes there. The
                     badge is a claim about Dexscreener, so being able to check
@@ -242,7 +233,7 @@ export function TokenHeader({
                       href={dexUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-silver transition-colors"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-green transition-colors"
                       title="Enhanced Token Info has been paid for on Dexscreener — opens dexscreener.com"
                     >
                       <BadgeCheck size={12} /> Dex Paid
@@ -255,8 +246,6 @@ export function TokenHeader({
                       <BadgeCheck size={12} /> Dex Paid
                     </span>
                   ))}
-                <FeeModePill feeMode={feeMode} size="md" />
-                <CtoTag ctoAt={ctoAt} ctoReason={ctoReason} size="md" />
                 {/* A link, not a verification claim. Being indexed on Moontok
                     is not something the project paid for the way Dex Paid is,
                     so this says where it is listed and takes you there — it
@@ -321,7 +310,7 @@ export function TokenHeader({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={s.label}
-                    className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
                   >
                     {s.icon}
                   </a>
@@ -344,7 +333,7 @@ export function TokenHeader({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={s.platform === "custom" ? s.label ?? "Link" : platformLabel(s.platform)}
-                className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-line text-muted hover:text-green hover:border-green transition-colors"
               >
                 {/* Every known platform had the same generic Link2 here, so a
                     TikTok, an Instagram and a Reddit link were three identical

@@ -22,7 +22,7 @@ export function SlippageSettings({ slippage, setSlippage }: { slippage: number; 
         <button
           key={p}
           onClick={() => { setSlippage(p); setCustom(""); }}
-          className={`px-2 py-1 rounded-full border ${slippage === p ? "border-silver text-chrome" : "border-line text-muted"}`}
+          className={`px-2 py-1 rounded-full border ${slippage === p ? "border-green text-green-lite" : "border-line text-muted"}`}
         >
           {p}%
         </button>

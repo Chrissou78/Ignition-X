@@ -2,12 +2,13 @@
 //
 // Three things have to be true before money moves, and all three are checked
 // here rather than in the browser: the wallet signed for THIS market, outcome
-// and ETH amount; the boost was decided on the server from what the wallet
-// really holds; and the debit and the bet row happen together or not at all
-// (place_probets_bet).
+// and amount; the dollar value of the stake was computed on the server; and
+// the debit and the bet row happen together or not at all (place_probets_bet).
 //
-// The stake is ETH from the player's PROBETS balance — the unit the pool, the
-// odds and the payout are kept in.
+// The stake is entered in a token but settled in dollars. The token is priced
+// once, at bet time, and that figure is frozen on the row — a token moving
+// between kickoff and the final whistle must not change what the bet was
+// worth when it was struck.
 import { NextRequest, NextResponse } from "next/server";
 import { isAddress, createPublicClient, http, formatUnits, parseAbi } from "viem";
 import { getChainConfigByChainId, toViemChain } from "@/config/chains";
@@ -15,98 +16,119 @@ import { probetsDb } from "@/lib/probets/db";
 import { verifyProbetsSignature } from "@/lib/probets/auth";
 import { quoteToken, isRefusal } from "@/lib/probets/pricing";
 import { isProbetsAllowedWallet, PROBETS_CLOSED_MESSAGE } from "@/lib/probets/access";
-import { boostTokenAddresses, BOOST_MULTIPLIER } from "@/lib/probets/rules";
-import { roundEth } from "@/lib/probets/odds";
+import { isBoostToken, BOOST_MULTIPLIER } from "@/lib/probets/rules";
 
-const ERC20_ABI = parseAbi([
+const BOOST_ABI = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function decimals() view returns (uint8)",
 ]);
 
 /** Small enough to keep the pool meaningful, large enough not to be a wall of
- *  dust bets that make the odds unreadable. A dollar rule, checked at the
- *  current ETH price. */
+ *  dust bets that make the odds unreadable. */
 const MIN_STAKE_USD = 1;
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const { chainId, wallet, signature, timestamp, marketId, outcomeId, stakeEth } = body ?? {};
+  const { chainId, wallet, signature, timestamp, marketId, outcomeId, tokenAddress, tokenAmount } = body ?? {};
 
   if (!wallet || !isAddress(wallet)) return NextResponse.json({ error: "Invalid wallet" }, { status: 400 });
+  if (!tokenAddress || !isAddress(tokenAddress)) return NextResponse.json({ error: "Invalid token" }, { status: 400 });
 
-  const stake = roundEth(Number(stakeEth));
-  if (!Number.isFinite(stake) || stake <= 0) {
-    return NextResponse.json({ error: "Invalid stake" }, { status: 400 });
+  const amount = Number(tokenAmount);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return NextResponse.json({ error: "Invalid amount" }, { status: 400 });
   }
 
   const chain = getChainConfigByChainId(Number(chainId));
   if (!chain) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
 
-  // Balances carry no chain: testnet ETH credited here would be paid out as
-  // real ETH. PROBETS takes money on mainnet only.
-  if (chain.isTestnet) return NextResponse.json({ error: "PROBETS runs on mainnet only." }, { status: 400 });
-
   const ok = await verifyProbetsSignature(
     wallet,
-    { kind: "bet", marketId: Number(marketId), outcomeId: Number(outcomeId), stakeEth: String(stakeEth) },
+    { kind: "bet", marketId: Number(marketId), outcomeId: Number(outcomeId), tokenAddress, tokenAmount: String(tokenAmount) },
     Number(timestamp),
     signature
   );
   if (!ok) return NextResponse.json({ error: "Signature doesn't match this bet" }, { status: 403 });
 
+  // The signature proves it is really this wallet; this proves the wallet is
+  // allowed here at all while PROBETS is operator-only.
   if (!isProbetsAllowedWallet(wallet)) {
     return NextResponse.json({ error: PROBETS_CLOSED_MESSAGE }, { status: 403 });
   }
 
-  // The ETH price is needed for the two dollar rules — the minimum and the
-  // boost — and never for the stake itself, which is ETH.
-  const eth = await quoteToken(chain, chain.wethAddress);
-  if (isRefusal(eth)) return NextResponse.json({ error: eth.reason }, { status: 400 });
-  const stakeUsd = stake * eth.priceUsd;
-  if (stakeUsd < MIN_STAKE_USD) {
-    return NextResponse.json({ error: `Minimum stake is $${MIN_STAKE_USD} worth of ETH.` }, { status: 400 });
+  // Priced here, never taken from the request. A client-supplied price is a
+  // client-supplied balance.
+  const quote = await quoteToken(chain, tokenAddress);
+  if (isRefusal(quote)) return NextResponse.json({ error: quote.reason }, { status: 400 });
+
+  const stakeUsd = amount * quote.priceUsd;
+  if (!Number.isFinite(stakeUsd) || stakeUsd < MIN_STAKE_USD) {
+    return NextResponse.json({ error: `Minimum stake is $${MIN_STAKE_USD}.` }, { status: 400 });
   }
 
-  // --- boost holdings, read on-chain and sent to the SQL function ----------
-  // The wallet's combined holdings of the boost tokens are valued on the
-  // server. On any RPC or price failure, holdings = 0 and the bet stays at
-  // ordinary weight — never block the bet. The boost weight is computed in
-  // SQL from holdings and open bets' already-used cover.
-  let holdingsUsd = 0;
-  const boostTokens = boostTokenAddresses();
-  if (boostTokens.length) {
+  // Rounded to cents before it touches the ledger: dollars are the unit of
+  // account, and a stake carrying fifteen decimal places would make every
+  // downstream total impossible to reconcile by eye.
+  const stakeRounded = Math.round(stakeUsd * 100) / 100;
+
+  // --- boost eligibility, decided here and only here ----------------------
+  //
+  // The hole this closes: a bet is debited from a USD balance, so "betting
+  // with STAG" is otherwise just a choice in a dropdown. Without checking
+  // that the wallet actually HOLDS the token, anyone could pick it and take
+  // the 1.5x for free — the perk would go to everyone and mean nothing.
+  //
+  // So both must be true: the stake is denominated in the boost token, AND
+  // the wallet holds at least that much of it right now. Read on-chain,
+  // never taken from the request.
+  let weightMultiplier = 1;
+  if (isBoostToken(quote.address)) {
     try {
       const client = createPublicClient({ chain: toViemChain(chain), transport: http(chain.rpcUrl) });
-      for (const token of boostTokens) {
-        const [held, decimals] = await Promise.all([
-          client.readContract({ address: token as `0x${string}`, abi: ERC20_ABI, functionName: "balanceOf", args: [wallet as `0x${string}`] }) as Promise<bigint>,
-          client.readContract({ address: token as `0x${string}`, abi: ERC20_ABI, functionName: "decimals" }) as Promise<number>,
-        ]);
-        if (held === 0n) continue;
-        const quote = await quoteToken(chain, token);
-        if (isRefusal(quote)) continue;
-        holdingsUsd += Number(formatUnits(held, decimals)) * quote.priceUsd;
-      }
+      const [held, decimals] = await Promise.all([
+        client.readContract({
+          address: quote.address as `0x${string}`,
+          abi: BOOST_ABI,
+          functionName: "balanceOf",
+          args: [wallet as `0x${string}`],
+        }) as Promise<bigint>,
+        client.readContract({
+          address: quote.address as `0x${string}`,
+          abi: BOOST_ABI,
+          functionName: "decimals",
+        }) as Promise<number>,
+      ]);
+      if (Number(formatUnits(held, decimals)) >= amount) weightMultiplier = BOOST_MULTIPLIER;
     } catch {
-      holdingsUsd = 0;
+      // An RPC hiccup must not silently hand out the boost, and must not
+      // block the bet either. The stake stands at ordinary weight.
+      weightMultiplier = 1;
     }
   }
-  const boostHoldingsEth = holdingsUsd > 0 ? roundEth(holdingsUsd / eth.priceUsd) : 0;
 
   const { data, error } = await probetsDb.rpc("place_probets_bet", {
     p_wallet: wallet,
     p_market_id: Number(marketId),
     p_outcome_id: Number(outcomeId),
-    p_stake_eth: stake,
-    p_boost_holdings_eth: boostHoldingsEth,
-    p_boost_multiplier: BOOST_MULTIPLIER,
+    p_stake_usd: stakeRounded,
+    p_token_address: quote.address,
+    p_token_symbol: quote.symbol,
+    p_token_amount: amount,
+    p_token_usd_price: quote.priceUsd,
+    p_weight_multiplier: weightMultiplier,
   });
 
   if (error) {
-    // Closed markets, wrong outcomes and overdrafts are the user's business to
-    // see, not a generic 500.
-    return NextResponse.json({ error: error.message.replace(/^.*probets: /, "") }, { status: 400 });
+    // The function raises for closed markets, wrong outcomes and overdrafts,
+    // all of which are the user's business to see, not a generic 500.
+    const message = error.message.replace(/^.*probets: /, "");
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 
-  return NextResponse.json({ betId: data.bet_id, stakeEth: stake, weightMultiplier: Number(data.weight_multiplier) });
+  return NextResponse.json({
+    betId: data,
+    stakeUsd: stakeRounded,
+    priceUsd: quote.priceUsd,
+    weightMultiplier,
+  });
 }

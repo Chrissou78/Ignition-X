@@ -299,7 +299,7 @@ export function TradesTable({
               value={walletFilter}
               onChange={(e) => setWalletFilter(e.target.value)}
               placeholder="Filter by wallet…"
-              className="text-xs bg-transparent border border-line rounded-md pl-2 pr-6 py-1 outline-none focus:border-silver transition-colors w-36"
+              className="text-xs bg-transparent border border-line rounded-md pl-2 pr-6 py-1 outline-none focus:border-green transition-colors w-36"
             />
             {walletFilter && (
               <button
@@ -317,7 +317,7 @@ export function TradesTable({
               type="checkbox"
               checked={hideMicro}
               onChange={(e) => setHideMicro(e.target.checked)}
-              className="accent-silver"
+              className="accent-green"
             />
             Hide micro trades{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
           </label>
@@ -415,7 +415,7 @@ export function TradesTable({
                       onClick={() => setWalletFilter(t.wallet!)}
                       title="Filter trades by this wallet"
                       className={`inline-flex items-center transition-colors ${
-                        walletNeedle === t.wallet.toLowerCase() ? "text-green" : "text-muted hover:text-chrome"
+                        walletNeedle === t.wallet.toLowerCase() ? "text-green" : "text-muted hover:text-green"
                       }`}
                     >
                       <ListFilter size={11} />
@@ -458,7 +458,7 @@ export function TradesTable({
                 href={`${chain.explorerUrl}/tx/${t.txHash}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-silver text-xs hover:text-chrome hover:underline inline-flex"
+                className="text-green text-xs hover:underline inline-flex"
               >
                 <ExternalLink size={13} />
               </a>
@@ -474,7 +474,7 @@ export function TradesTable({
             type="button"
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={currentPage === 0}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-silver hover:text-chrome disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
           >
             <ChevronLeft size={13} /> Prev
           </button>
@@ -485,7 +485,7 @@ export function TradesTable({
             type="button"
             onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
             disabled={currentPage === pageCount - 1}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-silver hover:text-chrome disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
           >
             Next <ChevronRight size={13} />
           </button>

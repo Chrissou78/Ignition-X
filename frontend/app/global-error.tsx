@@ -14,8 +14,8 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         <div
           style={{
             minHeight: "100vh",
-            background: "#0A0D11",
-            color: "#E6EAED",
+            background: "#0a0a0a",
+            color: "#f5f0e6",
             padding: "16px",
             fontFamily: "monospace",
             fontSize: "12px",
@@ -44,8 +44,8 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
             style={{
               padding: "8px 16px",
               borderRadius: "8px",
-              border: "1px solid #C9D0D6",
-              color: "#E3E8EC",
+              border: "1px solid #4ade80",
+              color: "#4ade80",
               background: "transparent",
             }}
           >

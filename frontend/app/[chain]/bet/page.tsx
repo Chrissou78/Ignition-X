@@ -114,11 +114,11 @@ export default function ProbetsPage() {
             The home of crypto football betting
           </div>
           <h1 className="font-display font-black uppercase text-4xl md:text-5xl leading-[0.95] text-white">
-            PRO<span className="text-chrome">BETS</span>
+            PRO<span style={{ color: PB.orange }}>BETS</span>
           </h1>
           <p className="text-sm mt-3 max-w-xl mx-auto" style={{ color: PB.ink }}>
-            NFL and NCAA, settled from the scoreboard. Your balance is ETH: deposit ETH, USDG or any token launched on
-            HoodXchange and it becomes ETH you bet with and are paid in.
+            NFL and NCAA, settled from the scoreboard. Bet with ETH, USDG or any token launched on HoodXchange —
+            everything is priced in dollars the moment you bet.
           </p>
         </div>
 
@@ -187,7 +187,7 @@ export default function ProbetsPage() {
                   key={m.id}
                   chain={chainConfig}
                   market={m}
-                  balanceEth={account.data?.balanceEth ?? 0}
+                  balanceUsd={account.data?.balanceUsd ?? 0}
                   connected={!!address}
                   onPlaced={() => {
                     account.refetch();

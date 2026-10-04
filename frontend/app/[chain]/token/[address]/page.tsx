@@ -27,8 +27,6 @@ import { TopHoldersMini } from "@/components/token/TopHoldersMini";
 import { TokenTvlStats } from "@/components/token/TokenTvlStats";
 import { ClaimFeesPanel } from "@/components/token/ClaimFeesPanel";
 import { CreatorFeePanel, useCreatorFeeVault } from "@/components/stake/CreatorFeePanel";
-import { LegacyVaultNote } from "@/components/stake/LegacyVaultNote";
-import { chooseRewardPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
 import { EditMetadataPanel } from "@/components/token/EditMetadataPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -93,16 +91,6 @@ export default function TokenDetailPage() {
   // entitled to the fees with nowhere in the app that shows or pays them. The
   // token page is where they look, so the panel belongs here too.
   const creatorVault = useCreatorFeeVault(chainConfig, tokenAddress);
-  // A vault existing does not mean it is being paid: a switch or a takeover
-  // leaves both mappings in place. The position's live target decides.
-  const liveTarget = useLiveRewardTarget(chainConfig, tokenAddress, token?.position_id);
-  const rewardPanel = chooseRewardPanel({
-    vault: creatorVault,
-    mode: liveTarget.mode,
-    loading: liveTarget.loading,
-    vaultLoading: liveTarget.vaultLoading,
-    ctoAt: token?.cto_at,
-  });
   const moontok = useMoontok(chainConfig, tokenAddress);
 
   const { data: prices } = useTokenPrices([
@@ -215,26 +203,7 @@ export default function TokenDetailPage() {
   const circulatingSupply = tokenReads?.[0]?.result;
   const onChainInfo = tokenReads?.[1]?.result;
 
-  // After a community takeover the on-chain TokenInfo (immutable, set by the
-  // original deployer) would keep showing the rugger's description and links,
-  // so everything but the logo comes from launch_metadata, which the takeover
-  // replaced with the community's info. The CTO keeps the logo, so it falls
-  // back to the on-chain one only if the row has none. There is no community
-  // Farcaster link, and the on-chain one is the creator's, so it is dropped.
-  const lm = token?.launch_metadata ?? null;
-  const mergedMetadata = token?.cto_at
-    ? {
-        description: lm?.description ?? null,
-        logo_url: lm?.logo_url ?? onChainInfo?.logo ?? null,
-        website_url: lm?.website_url ?? null,
-        twitter_url: lm?.twitter_url ?? null,
-        telegram_url: lm?.telegram_url ?? null,
-        discord_url: lm?.discord_url ?? null,
-        farcaster_url: null,
-        banner_url: lm?.banner_url ?? null,
-        extra_socials: lm?.extra_socials ?? [],
-      }
-    : onChainInfo
+  const mergedMetadata = onChainInfo
     ? {
         description: onChainInfo.description,
         logo_url: onChainInfo.logo,
@@ -256,7 +225,7 @@ export default function TokenDetailPage() {
       <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
         <a
           href={homeHref(chainConfig.slug, subdomain)}
-          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-chrome transition-colors mb-4"
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-green transition-colors mb-4"
         >
           <ArrowLeft size={15} /> Back
         </a>
@@ -279,36 +248,10 @@ export default function TokenDetailPage() {
               metadata={mergedMetadata}
               metadataLoading={infoLoading}
               dexPaid={dexPaid}
-              feeMode={token?.fee_mode ?? null}
-              ctoAt={token?.cto_at ?? null}
-              ctoReason={token?.cto_reason ?? null}
               dexUrl={dexUrl}
               moontok={moontok}
             />
-            {/* After a takeover the original owner must not edit the project's
-                info: it is the community's now. The edit panel stays, though,
-                because its "Sign in as admin" path is the only place in the UI
-                that calls /api/save-metadata (/admin has no metadata editor).
-                With deployer undefined that is the only way in — and
-                /api/save-metadata refuses the deployer after a CTO anyway. */}
-            {token.cto_at ? (
-              <>
-                <p className="mb-3 -mt-4 text-xs text-muted">
-                  Community takeover on {new Date(token.cto_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })} — this
-                  project&rsquo;s info is managed by HoodXchange for its community.
-                </p>
-                <div className="mb-6">
-                  <EditMetadataPanel
-                    chain={chainConfig}
-                    tokenAddress={token.token_address as `0x${string}`}
-                    deployer={undefined}
-                    existing={token?.launch_metadata ?? null}
-                    onSaved={() => refetchToken()}
-                  />
-                </div>
-              </>
-            ) : (
-              onChainInfo && (
+            {onChainInfo && (
               <div className="mb-6 -mt-4">
                 <EditMetadataPanel
                   chain={chainConfig}
@@ -318,7 +261,6 @@ export default function TokenDetailPage() {
                   onSaved={() => refetchToken()}
                 />
               </div>
-              )
             )}
             <MarketCapBar
               marketCapUsd={marketCapUsd}
@@ -373,11 +315,7 @@ export default function TokenDetailPage() {
                     the generic one still framed around a staking pool that does
                     not exist here. The burn history it also carried is still on
                     the Burns tab above. */}
-                {rewardPanel === "pending" ? (
-                  // Neutral placeholder while the live fee target is read, so a
-                  // switched project never flashes the creator panel first.
-                  <Skeleton className="mt-3 h-40 w-full rounded-panel" />
-                ) : rewardPanel === "creator" && creatorVault ? (
+                {creatorVault ? (
                   <CreatorFeePanel
                     chain={chainConfig}
                     vault={creatorVault}
@@ -385,22 +323,16 @@ export default function TokenDetailPage() {
                     nftTokenId={token.nft_token_id ?? undefined}
                     projectTokenIsToken0={projectTokenIsToken0}
                     positionId={token.position_id ?? undefined}
-                    ctoAt={token.cto_at}
                   />
                 ) : (
-                  <>
-                    <ClaimFeesPanel
-                      chain={chainConfig}
-                      launchId={token.id}
-                      positionId={token.position_id ? BigInt(token.position_id) : undefined}
-                      tokenAddress={tokenAddress}
-                      symbol={token.symbol}
-                      projectTokenIsToken0={projectTokenIsToken0}
-                    />
-                    {creatorVault && (
-                      <LegacyVaultNote chain={chainConfig} vault={creatorVault} symbol={token.symbol} ctoAt={token.cto_at} />
-                    )}
-                  </>
+                  <ClaimFeesPanel
+                    chain={chainConfig}
+                    launchId={token.id}
+                    positionId={token.position_id ? BigInt(token.position_id) : undefined}
+                    tokenAddress={tokenAddress}
+                    symbol={token.symbol}
+                    projectTokenIsToken0={projectTokenIsToken0}
+                  />
                 )}
               </div>
             </div>

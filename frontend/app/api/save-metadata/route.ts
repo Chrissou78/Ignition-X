@@ -116,26 +116,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid admin signature" }, { status: 403 });
     }
   } else {
-    // After a community takeover the on-chain deployer must not be able to
-    // edit the project: the deployer is exactly the person the takeover
-    // protects holders from, and would otherwise overwrite the community's
-    // links at will. Only the admin path (above) may still change it. The
-    // check sits before the signature work so a refused request costs nothing.
-    const { data: ctoRow, error: ctoError } = await supabaseAdmin
-      .from("launches")
-      .select("cto_at")
-      .eq("chain_id", dbChainId)
-      .ilike("token_address", tokenAddress)
-      .maybeSingle();
-    // 42703 = the cto_at column does not exist yet (migration not applied), in
-    // which case no takeover can have been recorded. Any other failure to read
-    // is not allowed to quietly skip the guard.
-    if (ctoError && ctoError.code !== "42703") {
-      return NextResponse.json({ error: "Could not verify the project's ownership status" }, { status: 500 });
-    }
-    if (ctoRow?.cto_at) {
-      return NextResponse.json({ error: "This project was taken over by its community" }, { status: 403 });
-    }
     if (!signature || typeof signature !== "string") {
       return NextResponse.json({ error: "Missing signature" }, { status: 400 });
     }

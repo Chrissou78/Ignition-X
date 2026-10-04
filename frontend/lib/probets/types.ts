@@ -34,23 +34,12 @@ export interface MarketOutcome {
   label: string;
   resolver: Record<string, unknown> | null;
   sortOrder: number;
-  stakeEth: number;
+  stakeUsd: number;
   betCount: number;
   impliedProbability: number;
   decimalOdds: number | null;
   americanOdds: number | null;
-  payoutPer100: number | null;
-}
-
-/** The sportsbook line ESPN publishes for a game. A reference beside the pool
- *  odds; PROBETS never pays from it. */
-export interface MarketLine {
-  provider: string | null;
-  homeMoneyline: number | null;
-  awayMoneyline: number | null;
-  spread: number | null;
-  overUnder: number | null;
-  readAt: string | null;
+  payoutPer100Usd: number | null;
 }
 
 export interface MarketView {
@@ -63,7 +52,7 @@ export interface MarketView {
   winningOutcomeId: number | null;
   settledAt: string | null;
   settlementSource: string | null;
-  poolEth: number;
+  poolUsd: number;
   outcomes: MarketOutcome[];
   event: {
     league: "nfl" | "ncaaf";
@@ -80,7 +69,6 @@ export interface MarketView {
     state: string;
     completed: boolean;
     week: number | null;
-    line: MarketLine | null;
   } | null;
 }
 
@@ -89,58 +77,28 @@ export interface BetView {
   marketId: number;
   question: string;
   outcomeLabel: string;
-  /** ETH, from the player's balance. */
-  stakeEth: number;
+  stakeUsd: number;
+  tokenSymbol: string | null;
+  tokenAmount: number;
   status: "open" | "won" | "lost" | "refunded";
-  payoutEth: number | null;
-  feeEth: number | null;
+  payoutUsd: number | null;
+  feeUsd: number | null;
   placedAt: string;
   settledAt: string | null;
 }
 
-/** A deposit as it arrived. Non-ETH deposits show as pending until they have
- *  been converted, and are then credited exactly the ETH the conversion
- *  returned. */
-export interface DepositView {
-  id: number;
-  tokenSymbol: string | null;
-  tokenAmount: number;
-  status: "credited" | "pending_conversion" | "converted";
-  ethCredited: number | null;
-  txHash: string;
-  createdAt: string;
-}
-
 export interface AccountView {
   wallet: string;
-  balanceEth: number;
+  balanceUsd: number;
   bets: BetView[];
-  deposits: DepositView[];
   withdrawals: {
     id: number;
-    amountEth: number;
+    amountUsd: number;
+    payoutAsset: string;
     payoutAddress: string;
     status: "pending" | "paid" | "rejected";
     txHash: string | null;
     note: string | null;
     requestedAt: string;
   }[];
-}
-
-/** One run of the PROBETS worker (indexer/src/probets/worker.ts), as stored in
- *  probets_sync_state.last_report and shown in the ops console. */
-export interface WorkerReport {
-  ranAt: string;
-  scoreboardPulled: boolean;
-  reason: string;
-  nextDue: string;
-  fixturesUpserted: number;
-  leaguesFailed: string[];
-  marketsOpened: number;
-  closeTimesMoved: number;
-  lateBetsRefunded: number;
-  marketsClosed: number;
-  voided: { marketId: number; topShare: number; poolEth: number }[];
-  settled: { marketId: number; outcome: string; source: string }[];
-  problems: string[];
 }

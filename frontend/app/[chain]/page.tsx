@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useEffect } from "react";
 import { notFound, useParams } from "next/navigation";
-import Image from "next/image";
 import { Lock, Radio, Coins, Rocket, Gift, ArrowRight, Users, BarChart3, Send, Droplet, Landmark, TrendingUp, Building2, Calculator, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
@@ -184,69 +183,66 @@ export default function ChainListingPage() {
       <Nav activeChainSlug={chainConfig.slug} />
 
       <main>
-        {/* The hero sits straight on PageChrome's circuit board — the badge on
-            its board is the artwork, so there is no photo or video behind it.
-            `isolate` stays on sections with -z-* children further down:
+        {/* `isolate` is load-bearing on every section with -z-* children:
             without it they join the root stacking context and paint BEHIND
-            PageChrome's opaque fixed .bg-board layer (z-index -2). */}
+            PageChrome's opaque fixed .bg-forest layer (z-index -2). */}
         <section className="relative isolate overflow-hidden pt-14 pb-10 md:pt-16 md:pb-14">
-          <div className="max-w-6xl mx-auto px-4 w-full">
-            <div className="grid lg:grid-cols-[1fr_auto] gap-8 lg:gap-12 items-center">
-              <div className="min-w-0">
-                <Reveal mode="mount" delayMs={0} className="mb-4">
-                  <ChainBadge chainName={chainConfig.name} />
-                </Reveal>
-                <Reveal
-                  mode="mount"
-                  delayMs={80}
-                  className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.28em] text-silver mb-3"
-                >
-                  <span className="w-6 h-px bg-silver" />
-                  Launchpad for the people
-                </Reveal>
-                <Reveal mode="mount" delayMs={160}>
-                  <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
-                    <span className="text-chrome">Launch. Trade.</span> <span className="text-hodl">HODL.</span>
-                  </h1>
-                </Reveal>
-                {/* The one differentiator that isn't ours to build — it comes from
-                    the chain underneath. Full explanation lives in FairLaunchBand
-                    further down; this is the headline version. */}
-                <Reveal mode="mount" delayMs={220} className="mb-4">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-silver/25 bg-white/[0.04] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-silver">
-                    <ShieldCheck size={13} className="text-green" />
-                    No mempool · first come, first served — sniping &amp; sandwiching impossible
-                  </span>
-                </Reveal>
-                <Reveal mode="mount" delayMs={260} className="text-cream max-w-xl mb-6 text-base">
-                  Fair Launch: Experience fair, liquidity-backed token launches with verified analytics,
-                  authentic assets, and automated revenue-sharing to reward holders and fund developers.
-                </Reveal>
-                <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-2 lg:mb-0 flex-wrap">
-                  <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
-                    Launch a token <ArrowRight size={16} />
-                  </Button>
-                  <Button href={featureHref("stake", chainConfig.slug, subdomain)} variant="ghost">
-                    <Gift size={16} /> Holder rewards
-                  </Button>
-                </Reveal>
-              </div>
+          <video
+            className="absolute inset-0 -z-20 w-full h-full object-cover object-center"
+            src="/hx-art/hero-video.mp4"
+            autoPlay
+            loop
+            muted
+            playsInline
+            aria-hidden="true"
+          />
+          <div
+            className="absolute inset-0 -z-10"
+            style={{
+              background:
+                "linear-gradient(90deg, #030C07 4%, rgba(3,12,7,.62) 38%, rgba(3,12,7,.18) 70%, rgba(3,12,7,.05) 100%), linear-gradient(0deg, #030C07 2%, transparent 40%)",
+            }}
+            aria-hidden="true"
+          />
 
-              {/* First in the DOM order on mobile would push the headline
-                  below the fold; order-first keeps it above the text only
-                  where it is small. */}
-              <Reveal mode="mount" delayMs={120} className="order-first lg:order-none justify-self-center">
-                <Image
-                  src="/hx-art/logo/hx-logo.png"
-                  alt="HoodXchange — Launchpad for the people"
-                  width={420}
-                  height={420}
-                  priority
-                  className="w-44 sm:w-56 lg:w-[400px] h-auto drop-shadow-[0_18px_32px_rgba(0,0,0,0.75)]"
-                />
-              </Reveal>
-            </div>
-            <div className="mb-8" />
+          <div className="max-w-6xl mx-auto px-4 w-full">
+            <Reveal mode="mount" delayMs={0} className="mb-4">
+              <ChainBadge chainName={chainConfig.name} />
+            </Reveal>
+            <Reveal
+              mode="mount"
+              delayMs={80}
+              className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.28em] text-green mb-3"
+            >
+              <span className="w-6 h-px bg-green" />
+              Launchpad for the people
+            </Reveal>
+            <Reveal mode="mount" delayMs={160}>
+              <h1 className="font-display font-black uppercase text-5xl md:text-6xl leading-[0.95] mb-4">
+                Launch. Trade. <span className="text-green">Hold.</span>
+              </h1>
+            </Reveal>
+            {/* The one differentiator that isn't ours to build — it comes from
+                the chain underneath. Full explanation lives in FairLaunchBand
+                further down; this is the headline version. */}
+            <Reveal mode="mount" delayMs={220} className="mb-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-green/50 bg-green/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-green-lite">
+                <ShieldCheck size={13} />
+                No mempool · first come, first served — sniping &amp; sandwiching impossible
+              </span>
+            </Reveal>
+            <Reveal mode="mount" delayMs={260} className="text-white max-w-[50vw] mb-6 text-base">
+              Fair Launch: Experience fair, liquidity-backed token launches with verified analytics,
+              authentic assets, and automated revenue-sharing to reward holders and fund developers.
+            </Reveal>
+            <Reveal mode="mount" delayMs={360} className="flex gap-3 mb-8 flex-wrap">
+              <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green">
+                Launch a token <ArrowRight size={16} />
+              </Button>
+              <Button href={featureHref("stake", chainConfig.slug, subdomain)} variant="ghost">
+                <Gift size={16} /> Holder rewards
+              </Button>
+            </Reveal>
 
             <Reveal
               mode="mount"
@@ -262,7 +258,7 @@ export default function ChainListingPage() {
                       key={v.title}
                       className="flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel opacity-70"
                     >
-                      <v.icon className="text-silver mb-1" size={26} strokeWidth={2} />
+                      <v.icon className="text-green mb-1" size={26} strokeWidth={2} />
                       <div className="font-display font-bold uppercase text-xs tracking-wide">{v.title}</div>
                       <div className="text-[11px] text-muted leading-snug">{v.desc}</div>
                     </div>
@@ -278,9 +274,9 @@ export default function ChainListingPage() {
                   <a
                     key={v.title}
                     href={href}
-                    className="group flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel transition-all duration-300 hover:-translate-y-1 hover:border-silver hover:shadow-goldGlow"
+                    className="group flex flex-col items-center text-center gap-1.5 p-4 rounded-panel border border-line bg-grad-panel transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow"
                   >
-                    <v.icon className="text-silver mb-1 transition-colors group-hover:text-chrome" size={26} strokeWidth={2} />
+                    <v.icon className="text-green mb-1" size={26} strokeWidth={2} />
                     <div className="font-display font-bold uppercase text-xs tracking-wide">{v.title}</div>
                     <div className="text-[11px] text-muted leading-snug">{v.desc}</div>
                   </a>
@@ -298,8 +294,8 @@ export default function ChainListingPage() {
                 const sub = i === 2 ? chainConfig.name : s.sub;
                 return (
                   <div key={s.label} className="text-center">
-                    <s.icon className="mx-auto mb-1.5 text-silver" size={22} strokeWidth={2} />
-                    <div className="font-display font-black text-2xl sm:text-3xl text-chrome leading-none">{value}</div>
+                    <s.icon className="mx-auto mb-1.5 text-green" size={22} strokeWidth={2} />
+                    <div className="font-display font-black text-2xl sm:text-3xl text-green leading-none">{value}</div>
                     <div className="text-[11px] uppercase tracking-wide font-bold mt-1.5">{s.label}</div>
                     <div className="text-[11px] text-muted mt-0.5">{sub}</div>
                   </div>
@@ -314,7 +310,7 @@ export default function ChainListingPage() {
           <div className="max-w-3xl mx-auto px-4">
             <p className="font-display font-black uppercase text-2xl md:text-3xl leading-tight">
               Built for builders.<br />
-              <span className="text-chrome">Backed by the people.</span>
+              <span className="text-green">Backed by the people.</span>
             </p>
             <p className="text-muted text-sm mt-2 uppercase tracking-wide">
               Transparent. Secure. Community-First.
@@ -323,17 +319,17 @@ export default function ChainListingPage() {
         </section>
 
         {/* BOARD */}
-        <section id="board" className="border-t border-line bg-bg-2/60">
+        <section id="board" className="border-t border-line bg-bg-2">
           <div className="max-w-6xl mx-auto px-4 py-10 md:py-14">
             <Reveal className="flex items-end justify-between gap-4 flex-wrap mb-6">
               <div>
-                <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-steel mb-1 inline-flex items-center gap-2"><span className="pulse-dot" />Live on the chain</div>
+                <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-1">Live on the chain</div>
                 <h2 className="font-display font-black uppercase text-2xl md:text-3xl leading-[0.95]">The board never sleeps.</h2>
               </div>
               <div className="flex gap-2 flex-wrap">
                 <button
                   onClick={() => setAnalyticsOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-extrabold border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-extrabold border border-line text-muted hover:text-green hover:border-green transition-colors"
                 >
                   <BarChart3 size={16} strokeWidth={2.5} /> Analytics
                 </button>
@@ -397,7 +393,7 @@ export default function ChainListingPage() {
                       type="button"
                       onClick={() => setPage(currentPage - 1)}
                       disabled={currentPage === 0}
-                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-silver disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
+                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-green disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
                     >
                       Previous
                     </button>
@@ -409,7 +405,7 @@ export default function ChainListingPage() {
                       type="button"
                       onClick={() => setPage(currentPage + 1)}
                       disabled={currentPage >= pageCount - 1}
-                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-silver disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
+                      className="text-xs font-bold uppercase tracking-wide px-3 py-1.5 rounded-full border border-line text-muted hover:text-cream hover:border-green disabled:opacity-30 disabled:hover:text-muted disabled:hover:border-line transition-colors"
                     >
                       Next
                     </button>
@@ -420,8 +416,8 @@ export default function ChainListingPage() {
 
             <Reveal delayMs={100} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-10 pt-10 border-t border-line">
               {DIFFERENTIATORS.map((d) => (
-                <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-silver hover:shadow-goldGlow">
-                  <d.icon className="mb-2 text-silver" size={24} strokeWidth={2} />
+                <div key={d.title} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow">
+                  <d.icon className="mb-2 text-green" size={24} strokeWidth={2} />
                   <h3 className="font-display font-bold text-sm mb-1 uppercase tracking-wide">{d.title}</h3>
                   <p className="text-xs text-muted">{d.desc}</p>
                 </div>
@@ -437,8 +433,8 @@ export default function ChainListingPage() {
               <div className="rounded-panel overflow-hidden border border-line shadow-panel">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src="/hx-art/bg/hx-banner-2400.jpg"
-                  alt="HoodXchange — Launchpad for the people"
+                  src="/hx-art/hood.jpg"
+                  alt="HoodXchange platform — the home of $STAGWIFHOOD"
                   className="w-full h-auto object-cover"
                   loading="lazy"
                 />
@@ -451,9 +447,9 @@ export default function ChainListingPage() {
         <section className="border-t border-line py-16 md:py-20">
           <div className="max-w-6xl mx-auto px-4">
             <Reveal>
-              <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-steel mb-2">The exchange</div>
+              <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-2">The exchange</div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
-                <span className="text-chrome">Take from the rigged game.</span><br />Hand it to the <span className="text-green">People</span>.
+                Take from the rigged game.<br />Hand it to the <span className="text-green">People</span>.
               </h2>
             </Reveal>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 mt-10 items-center">
@@ -461,9 +457,9 @@ export default function ChainListingPage() {
                 {HOW_STEPS.map((s) => (
                   <div
                     key={s.n}
-                    className="grid grid-cols-[48px_1fr] gap-4 p-5 border border-line rounded-panel bg-grad-panel transition-all duration-200 hover:border-silver hover:translate-x-1"
+                    className="grid grid-cols-[48px_1fr] gap-4 p-5 border border-line rounded-panel bg-grad-panel transition-all duration-200 hover:border-green hover:translate-x-1"
                   >
-                    <div className="font-display font-black text-2xl text-chrome grid place-items-center border border-line rounded-xl bg-bg/70">
+                    <div className="font-display font-black text-2xl text-green grid place-items-center border border-line rounded-xl bg-bg/70">
                       {s.n}
                     </div>
                     <div>
@@ -477,8 +473,8 @@ export default function ChainListingPage() {
                 <div className="rounded-panel overflow-hidden border border-line shadow-panel">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src="/hx-art/exchange2-steel.jpg"
-                    alt="A Robin Hood cap and a black cap exchanged over a glowing green loop"
+                    src="/hx-art/exchange2.jpg"
+                    alt="A green Robin Hood cap and a black cap exchanged over a neon-green loop"
                     className="w-full h-full object-cover"
                     loading="lazy"
                   />
@@ -496,18 +492,18 @@ export default function ChainListingPage() {
         <section className="relative isolate overflow-hidden border-t border-line">
           <div
             className="absolute inset-0 -z-20 bg-cover bg-center opacity-30"
-            style={{ backgroundImage: "url('/hx-art/rewards-steel.jpg')" }}
+            style={{ backgroundImage: "url('/hx-art/rewards.jpg')" }}
             aria-hidden="true"
           />
           <div
             className="absolute inset-0 -z-10"
-            style={{ background: "linear-gradient(180deg, #0A0D11, rgba(10,13,17,.82) 40%, #0A0D11)" }}
+            style={{ background: "linear-gradient(180deg, #030C07, rgba(3,12,7,.82) 40%, #030C07)" }}
             aria-hidden="true"
           />
           <div className="max-w-6xl mx-auto px-4 py-20 md:py-24">
             <Reveal className="mb-8">
               <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-gold mb-2 inline-flex items-center gap-1.5">
-                <Gift size={13} /> Holder rewards
+                <Gift size={13} /> The Robinhood vibe
               </div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95]">
                 Hold coins.<br /><span className="text-gold">Get paid.</span>
@@ -521,14 +517,14 @@ export default function ChainListingPage() {
         <section className="relative isolate overflow-hidden border-t border-line text-center">
           <div
             className="absolute inset-0 -z-10 bg-cover bg-center opacity-20"
-            style={{ backgroundImage: "url('/hx-art/hero-forest-alt-steel.jpg')" }}
+            style={{ backgroundImage: "url('/hx-art/hero-forest-alt.jpg')" }}
             aria-hidden="true"
           />
           <div className="relative max-w-6xl mx-auto px-4 py-20 md:py-24">
             <Reveal className="max-w-xl mx-auto">
-              <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-steel mb-2">Your turn</div>
+              <div className="text-[12px] font-bold uppercase tracking-[0.26em] text-green mb-2">Your turn</div>
               <h2 className="font-display font-black uppercase text-3xl md:text-5xl leading-[0.95] mb-4">
-                <span className="text-chrome">Put your hood up.</span>
+                Put your hood up.
               </h2>
               <p className="text-muted mb-6">Gas-only launch. Locked liquidity. Fees that come home.</p>
               <div className="flex gap-3 justify-center flex-wrap">

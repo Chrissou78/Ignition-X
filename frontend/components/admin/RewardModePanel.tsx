@@ -19,7 +19,6 @@ import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from 
 import { zeroAddress } from "viem";
 import { launchFactoryAbi, creatorFeeVaultAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
-import { positionMatchesToken } from "@/lib/cto";
 
 const short = (a?: string) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
 
@@ -29,16 +28,12 @@ export function RewardModePanel({
   poolAddress,
   positionId,
   creator,
-  ctoAt,
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
   poolAddress: `0x${string}` | undefined;
   positionId: number | string | undefined;
   creator: `0x${string}` | undefined;
-  /** Set once the community took the project over. A takeover is one-way, so
-   *  the switch back to creator fees is disabled below. */
-  ctoAt?: string | null;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
@@ -63,22 +58,11 @@ export function RewardModePanel({
   const pool = stakingPool && stakingPool !== zeroAddress ? (stakingPool as `0x${string}`) : undefined;
   const vaultAddr = vault && vault !== zeroAddress ? (vault as `0x${string}`) : undefined;
 
-  // The locker THIS factory generation owns, not chain.feeLockerAddress: the
-  // position the transactions touch is the one on the locker the factory
-  // controls, and a stale configured address would read someone else's.
-  const { data: lockerRaw } = useReadContract({
-    address: chain.factoryAddress,
-    abi: launchFactoryAbi,
-    functionName: "feeLocker",
-    chainId: chain.chainId,
-  });
-  const locker = lockerRaw && lockerRaw !== zeroAddress ? (lockerRaw as `0x${string}`) : undefined;
-
   // Who is CURRENTLY being paid, read off FeeLocker's position rather than
   // inferred from which mappings are populated — after a switch both exist,
   // and only the position says which one is live.
   const { data: position, refetch: refetchPosition } = useReadContract({
-    address: locker,
+    address: chain.feeLockerAddress,
     abi: [
       {
         type: "function",
@@ -103,18 +87,10 @@ export function RewardModePanel({
     functionName: "positions",
     args: positionId !== undefined ? [BigInt(positionId)] : undefined,
     chainId: chain.chainId,
-    query: { enabled: positionId !== undefined && Boolean(locker) },
+    query: { enabled: positionId !== undefined },
   });
 
-  // SAFETY: position ids are only unique within one factory generation, so a
-  // launch's stored position_id can name ANOTHER token's position on this
-  // locker. Deploying and switching both act on that position, so they stay
-  // disabled unless it is verifiably this token's — and until it has loaded.
-  const positionTuple = position as readonly unknown[] | undefined;
-  const positionIsOurs = Boolean(positionTuple && positionMatchesToken(String(positionTuple[1]), tokenAddress));
-  const positionMismatch = Boolean(positionTuple) && !positionIsOurs;
-
-  const activeTarget = positionIsOurs ? (positionTuple![3] as `0x${string}`) : undefined;
+  const activeTarget = position ? ((position as readonly unknown[])[3] as `0x${string}`) : undefined;
   const isCreatorMode = Boolean(activeTarget && vaultAddr && activeTarget.toLowerCase() === vaultAddr.toLowerCase());
   const isStakingMode = Boolean(activeTarget && pool && activeTarget.toLowerCase() === pool.toLowerCase());
 
@@ -145,13 +121,7 @@ export function RewardModePanel({
   const busy = isPending || waiting;
 
   // Missing counterpart for the mode we'd switch TO.
-  // After a community takeover the fees belong to stakers for good: switching
-  // to the creator vault would hand them back to the project's old owner. The
-  // staking-pool direction stays open (it is what a takeover itself does).
-  const blockedByCto = Boolean(ctoAt) && !isCreatorMode;
-  // Deploying a vault is the first half of that same move (it sets
-  // creatorFeeVaultOf), so it is closed on a CTO project too.
-  const needsDeploy = (isCreatorMode ? !pool : !vaultAddr) && !blockedByCto;
+  const needsDeploy = isCreatorMode ? !pool : !vaultAddr;
   const switchTarget = isCreatorMode ? pool : vaultAddr;
 
   return (
@@ -188,16 +158,10 @@ export function RewardModePanel({
         </p>
       )}
 
-      {positionMismatch && (
-        <p className="text-[11px] text-red-400">
-          This launch&rsquo;s position belongs to a different token — handle this manually.
-        </p>
-      )}
-
       <div className="flex flex-wrap gap-2 pt-1">
         {needsDeploy && (
           <button
-            disabled={busy || !positionIsOurs || !poolAddress || positionId === undefined || (!isCreatorMode && !creator)}
+            disabled={busy || !poolAddress || positionId === undefined || (!isCreatorMode && !creator)}
             onClick={() =>
               run(() =>
                 writeContractAsync({
@@ -222,7 +186,7 @@ export function RewardModePanel({
         )}
 
         <button
-          disabled={busy || !positionIsOurs || !switchTarget || positionId === undefined || blockedByCto}
+          disabled={busy || !switchTarget || positionId === undefined}
           onClick={() =>
             run(() =>
               writeContractAsync({
@@ -239,8 +203,6 @@ export function RewardModePanel({
         >
           {busy ? "Confirm…" : `${needsDeploy ? "2. " : ""}Switch to ${isCreatorMode ? "staking pool" : "creator fees"}`}
         </button>
-
-        {blockedByCto && <span className="text-[11px] text-gold-lite self-center">CTO — fees stay with stakers.</span>}
 
         <button onClick={refresh} className="text-[11px] text-muted hover:underline">
           Refresh

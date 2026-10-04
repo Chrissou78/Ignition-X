@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { parseEther, decodeEventLog } from "viem";
+import { formatEther, parseEther, decodeEventLog } from "viem";
 import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { formatNumber } from "@/lib/format";
 import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
-import { SOCIAL_PLATFORMS, ExtraSocial, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
+import { SOCIAL_PLATFORMS, ExtraSocial, SocialPlatformId, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
+import { CUSTOM_SOCIAL_ICON_IDS, CustomSocialIcon, type CustomSocialIconId } from "@/components/icons/CustomSocialIcons";
 import { supabase } from "@/lib/supabase";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
@@ -18,12 +19,6 @@ import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ImagePicker } from "@/components/ImagePicker";
-import { ExtraSocialsEditor } from "@/components/ExtraSocialsEditor";
-import { FormSection, STILL_PANEL } from "@/components/create/FormSection";
-import { MainSocialFields } from "@/components/create/MainSocialFields";
-import { FeeModeChoice } from "@/components/create/FeeModeChoice";
-import { TokenPreviewCard } from "@/components/create/TokenPreviewCard";
-import { LaunchSummary } from "@/components/create/LaunchSummary";
 
 function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | undefined) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -261,8 +256,8 @@ export default function CreateTokenPage() {
   return (
     <PageChrome>
       <Nav activeChainSlug={chainConfig.slug} />
-      <main className="max-w-6xl mx-auto px-4 pt-28 pb-16">
-        <div className="text-center mb-8">
+      <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
+        <div className="text-center">
           <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Gas-only · fair launch · LP locked</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Launch a token</h1>
           <p className="text-muted text-sm mt-2">
@@ -270,153 +265,235 @@ export default function CreateTokenPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
-          <div className="space-y-6 min-w-0">
-            <FormSection n={1} title="Identity" hint="What your token is called and what it's about.">
-              {/* Logo beside the name and ticker: the three things a token is
-                  recognised by, read together the way its card shows them. */}
-              <div className="flex flex-col sm:flex-row gap-5">
-                <div className="shrink-0">
-                  <ImagePicker label="Logo (square)" file={logoFile} onChange={setLogoFile} aspect="w-24 h-24 rounded-full" aspectRatio={1} ratioLabel="1:1 (square)" />
-                </div>
-                <div className="flex-1 min-w-0 space-y-4">
-                  <div>
-                    <label className="text-sm text-muted block mb-1">Token name</label>
-                    <input
-                      className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors"
-                      placeholder="e.g. Hood X"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      disabled={Boolean(submittedHash)}
-                    />
-                  </div>
+        <Panel>
+          <div className="space-y-4">
+            <ImagePicker label="Logo (square)" file={logoFile} onChange={setLogoFile} aspect="w-24 h-24 rounded-full" aspectRatio={1} ratioLabel="1:1 (square)" />
+            <ImagePicker label="Banner (wide)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-32 rounded-lg" aspectRatio={3} ratioLabel="3:1 (wide)" />
 
-                  <div>
-                    <label className="text-sm text-muted block mb-1">Ticker (max 12 characters)</label>
-                    <input
-                      className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono uppercase"
-                      placeholder="e.g. $HOODX"
-                      value={symbol}
-                      maxLength={12}
-                      onChange={(e) => setSymbol(e.target.value)}
-                      disabled={Boolean(submittedHash)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-sm text-muted block mb-1">Description</label>
-                <textarea
-                  className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors min-h-[80px]"
-                  placeholder="What's this token about?"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </div>
-            </FormSection>
-
-            <FormSection n={2} title="Look & socials" hint="The banner on your token page and where people find you.">
-              <ImagePicker label="Banner (wide)" file={bannerFile} onChange={setBannerFile} aspect="w-full h-32 rounded-lg" aspectRatio={3} ratioLabel="3:1 (wide)" />
-              <div>
-                <label className="text-sm text-muted block mb-2">Socials (optional)</label>
-                <MainSocialFields
-                  value={{ website, twitter, telegram, discord }}
-                  onChange={(p) => {
-                    if (p.website !== undefined) setWebsite(p.website);
-                    if (p.twitter !== undefined) setTwitter(p.twitter);
-                    if (p.telegram !== undefined) setTelegram(p.telegram);
-                    if (p.discord !== undefined) setDiscord(p.discord);
-                  }}
-                  disabled={Boolean(submittedHash)}
-                />
-              </div>
-              <ExtraSocialsEditor
-                rows={extraSocials}
-                onChange={setExtraSocials}
-                label="More links"
-                hint="TikTok, YouTube, GitHub, a whitepaper… or any custom link with its own icon."
+            <div>
+              <label className="text-sm text-muted block mb-1">Token name</label>
+              <input
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                placeholder="e.g. Hood X"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
                 disabled={Boolean(submittedHash)}
               />
-            </FormSection>
+            </div>
 
-            <FormSection n={3} title="Launch" hint="Optional first buy, and where trading fees go — fixed at launch.">
-              <div>
-                <label className="text-sm text-muted block mb-1">
-                  First buy (optional) — buy your own token the instant it launches
-                </label>
-                <input
-                  className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors font-mono"
-                  placeholder="0.0"
-                  value={firstBuyEth}
-                  onChange={(e) => setFirstBuyEth(e.target.value)}
+            <div>
+              <label className="text-sm text-muted block mb-1">Ticker (max 12 characters)</label>
+              <input
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono uppercase"
+                placeholder="e.g. $HOODX"
+                value={symbol}
+                maxLength={12}
+                onChange={(e) => setSymbol(e.target.value)}
+                disabled={Boolean(submittedHash)}
+              />
+            </div>
+
+            <div>
+              <label className="text-sm text-muted block mb-1">Description</label>
+              <textarea
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors min-h-[80px]"
+                placeholder="What's this token about?"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Website" value={website} onChange={(e) => setWebsite(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Twitter/X" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Telegram" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
+              <input className="bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors" placeholder="Discord" value={discord} onChange={(e) => setDiscord(e.target.value)} />
+            </div>
+
+            <div>
+              <label className="text-sm text-muted block mb-2">More socials (optional)</label>
+              {extraSocials.length > 0 && (
+                <div className="space-y-2 mb-2">
+                  {extraSocials.map((row, i) => {
+                    const isCustom = row.platform === CUSTOM_SOCIAL_PLATFORM;
+                    return (
+                      <div key={i} className="space-y-1.5 border border-line/60 rounded-lg p-2">
+                        <div className="flex gap-2">
+                          <select
+                            className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
+                            value={row.platform}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (value === CUSTOM_SOCIAL_PLATFORM) {
+                                updateExtraSocial(i, { platform: CUSTOM_SOCIAL_PLATFORM, label: "", icon: CUSTOM_SOCIAL_ICON_IDS[0] });
+                              } else {
+                                updateExtraSocial(i, { platform: value as SocialPlatformId, label: undefined, icon: undefined });
+                              }
+                            }}
+                          >
+                            {SOCIAL_PLATFORMS.map((p) => (
+                              <option key={p.id} value={p.id} className="bg-panel text-cream">
+                                {p.label}
+                              </option>
+                            ))}
+                            <option value={CUSTOM_SOCIAL_PLATFORM} className="bg-panel text-cream">
+                              Custom…
+                            </option>
+                          </select>
+                          {isCustom && (
+                            <input
+                              className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors"
+                              placeholder="Label"
+                              maxLength={30}
+                              value={row.label ?? ""}
+                              onChange={(e) => updateExtraSocial(i, { label: e.target.value })}
+                            />
+                          )}
+                          <input
+                            className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
+                            placeholder="https://…"
+                            value={row.url}
+                            onChange={(e) => updateExtraSocial(i, { url: e.target.value })}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeExtraSocial(i)}
+                            className="shrink-0 px-3 rounded-lg border border-line text-muted hover:text-down hover:border-down/50 transition-colors"
+                            aria-label="Remove link"
+                          >
+                            ×
+                          </button>
+                        </div>
+                        {isCustom && (
+                          <div className="flex items-center gap-1.5 flex-wrap pl-0.5">
+                            <span className="text-[10px] text-muted uppercase tracking-wide mr-1">Icon</span>
+                            {CUSTOM_SOCIAL_ICON_IDS.map((iconId) => (
+                              <button
+                                key={iconId}
+                                type="button"
+                                onClick={() => updateExtraSocial(i, { icon: iconId })}
+                                className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
+                                  row.icon === iconId ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream hover:border-cream/40"
+                                }`}
+                                aria-label={`Use ${iconId} icon`}
+                              >
+                                <CustomSocialIcon id={iconId as CustomSocialIconId} size={13} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={addExtraSocial}
+                className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
+              >
+                ＋ Add a link
+              </button>
+            </div>
+
+            <div>
+              <label className="text-sm text-muted block mb-1">
+                First buy (optional) — buy your own token the instant it launches
+              </label>
+              <input
+                className="w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors font-mono"
+                placeholder="0.0"
+                value={firstBuyEth}
+                onChange={(e) => setFirstBuyEth(e.target.value)}
+                disabled={Boolean(submittedHash)}
+              />
+              {predictedTokensOut > 0 && (
+                <p className="text-xs text-green mt-1">
+                  ≈ {formatNumber(predictedTokensOut, 0)} tokens ({formatNumber((predictedTokensOut / PROJECT_SUPPLY) * 100, 2)}% of supply)
+                </p>
+              )}
+            </div>
+
+            <div className="border-t border-line pt-3">
+              <label className="text-sm text-muted block mb-2">Where the LP trading fees go</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
                   disabled={Boolean(submittedHash)}
-                />
-                {predictedTokensOut > 0 && (
-                  <p className="text-xs text-green mt-1">
-                    ≈ {formatNumber(predictedTokensOut, 0)} tokens ({formatNumber((predictedTokensOut / PROJECT_SUPPLY) * 100, 2)}% of supply)
-                  </p>
-                )}
+                  onClick={() => setCreatorFees(false)}
+                  className={`text-left rounded-lg border px-3 py-2 transition-colors ${
+                    !creatorFees ? "border-gold/60 bg-gold/[0.08]" : "border-line hover:border-gold/30"
+                  }`}
+                >
+                  <div className="text-xs font-bold text-cream">Staking pool</div>
+                  <div className="text-[10px] text-muted leading-relaxed mt-0.5">
+                    Holders stake your token and earn the fees. You receive nothing from them.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(submittedHash)}
+                  onClick={() => setCreatorFees(true)}
+                  className={`text-left rounded-lg border px-3 py-2 transition-colors ${
+                    creatorFees ? "border-gold/60 bg-gold/[0.08]" : "border-line hover:border-gold/30"
+                  }`}
+                >
+                  <div className="text-xs font-bold text-cream">Creator fees</div>
+                  <div className="text-[10px] text-muted leading-relaxed mt-0.5">
+                    The fees accrue to you and you claim them yourself. No staking for holders.
+                  </div>
+                </button>
               </div>
-              <FeeModeChoice creatorFees={creatorFees} onChange={setCreatorFees} disabled={Boolean(submittedHash)} />
-            </FormSection>
+              {/* Spelled out because "creator fees" reads as 100% of trading
+                  fees, and it is not: the burn and the platform share come off
+                  first either way, and they are unchanged by this choice. */}
+              <p className="text-[10px] text-muted leading-relaxed mt-2">
+                {creatorFees
+                  ? "Half the token side is still burned and half the WETH side still goes to the platform — the same as a staking launch. You receive what is left, minus a 5% fee when you claim."
+                  : "Half the token side is burned and half the WETH side goes to the platform. The rest funds staking rewards for people holding your token."}
+              </p>
+              <p className="text-[10px] text-muted leading-relaxed mt-1">
+                This is fixed at launch and cannot be changed afterwards.
+              </p>
+            </div>
+
+            <div className="border-t border-line pt-3 space-y-1 text-sm">
+              <div className="flex justify-between"><span className="text-muted">LP fees</span><span className="font-mono text-cream">{creatorFees ? "To creator" : "To staking pool"}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Launch fee</span><span className="font-mono text-cream">{formatEther(launchFee)} {chainConfig.nativeCurrencyLabel}</span></div>
+              <div className="flex justify-between"><span className="text-muted">First buy</span><span className="font-mono text-cream">{formatEther(firstBuyWei)} {chainConfig.nativeCurrencyLabel}</span></div>
+              {predictedTokensOut > 0 && (
+                <div className="flex justify-between"><span className="text-muted">Tokens received</span><span className="font-mono text-green-lite">≈ {formatNumber(predictedTokensOut, 0)}</span></div>
+              )}
+              <div className="flex justify-between"><span className="text-muted">Total required</span><span className="font-mono text-gold-lite">{formatEther(totalRequired)} {chainConfig.nativeCurrencyLabel}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Min wallet balance</span><span className="font-mono text-cream">{formatEther(minWalletBalance)} {chainConfig.nativeCurrencyLabel}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Your balance</span><span className="font-mono text-cream">{ethBalance.data ? formatEther(ethBalance.data.value) : "—"} {chainConfig.nativeCurrencyLabel}</span></div>
+            </div>
+
+            {walletBalanceInsufficient && <p className="text-red-400 text-sm">Balance below minimum required to launch.</p>}
+            {!walletBalanceInsufficient && !feeAffordable && <p className="text-red-400 text-sm">Insufficient balance for launch fee + first buy.</p>}
+            {cooldownActive && <p className="text-gold-lite text-sm">Cooldown active — {cooldownLabel} remaining.</p>}
+            {prepError && <p className="text-red-400 text-sm">{prepError}</p>}
+            {launchError && <p className="text-red-400 text-sm">{launchError}</p>}
+
+            {!submittedHash ? (
+              <Button onClick={handleCreate} disabled={!canSubmit || isSubmitting}>
+                {isPreparing ? "Uploading logo…" : isSubmitting ? "Confirm in wallet…" : "Launch token"}
+              </Button>
+            ) : (
+              <div className="text-sm space-y-1">
+                <p className="text-muted">
+                  {receipt.isLoading && "Waiting for confirmation…"}
+                  {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
+                  {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
+                  {launchedToken && metaStatus !== "saving" && "Launched! Redirecting…"}
+                </p>
+                <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-green text-xs">
+                  View transaction
+                </a>
+              </div>
+            )}
           </div>
-
-          <aside className="space-y-4 lg:sticky lg:top-28">
-            <TokenPreviewCard
-              name={name}
-              symbol={symbol}
-              description={description}
-              logoFile={logoFile}
-              bannerFile={bannerFile}
-              socials={{ website, twitter, telegram, discord }}
-              extraSocials={extraSocials}
-              creatorFees={creatorFees}
-            />
-            <Panel className={STILL_PANEL}>
-              <div className="space-y-3">
-                <LaunchSummary
-                  creatorFees={creatorFees}
-                  launchFee={launchFee}
-                  firstBuyWei={firstBuyWei}
-                  predictedTokensOut={predictedTokensOut}
-                  totalRequired={totalRequired}
-                  minWalletBalance={minWalletBalance}
-                  balance={ethBalance.data?.value}
-                  currency={chainConfig.nativeCurrencyLabel}
-                />
-
-                {walletBalanceInsufficient && <p className="text-red-400 text-sm">Balance below minimum required to launch.</p>}
-                {!walletBalanceInsufficient && !feeAffordable && <p className="text-red-400 text-sm">Insufficient balance for launch fee + first buy.</p>}
-                {cooldownActive && <p className="text-gold-lite text-sm">Cooldown active — {cooldownLabel} remaining.</p>}
-                {prepError && <p className="text-red-400 text-sm">{prepError}</p>}
-                {launchError && <p className="text-red-400 text-sm">{launchError}</p>}
-
-                {!submittedHash ? (
-                  // Button has no width prop; the launch button is the card's
-                  // one action, so it spans the card.
-                  <div className="pt-1 [&>button]:w-full">
-                    <Button onClick={handleCreate} disabled={!canSubmit || isSubmitting}>
-                      {isPreparing ? "Uploading logo…" : isSubmitting ? "Confirm in wallet…" : "Launch token"}
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="text-sm space-y-1">
-                    <p className="text-muted">
-                      {receipt.isLoading && "Waiting for confirmation…"}
-                      {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
-                      {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
-                      {launchedToken && metaStatus !== "saving" && "Launched! Redirecting…"}
-                    </p>
-                    <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-green text-xs">
-                      View transaction
-                    </a>
-                  </div>
-                )}
-              </div>
-            </Panel>
-          </aside>
-        </div>
+        </Panel>
       </main>
     </PageChrome>
   );

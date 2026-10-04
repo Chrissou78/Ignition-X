@@ -8,7 +8,7 @@ export function Panel({
   href?: string;
 }) {
   const base =
-    "bg-grad-panel border border-line rounded-panel p-6 transition-all duration-300 hover:-translate-y-1 hover:border-silver hover:shadow-goldGlow";
+    "bg-grad-panel border border-line rounded-panel p-6 transition-all duration-300 hover:-translate-y-1 hover:border-green hover:shadow-greenGlow";
 
   if (href) {
     return (

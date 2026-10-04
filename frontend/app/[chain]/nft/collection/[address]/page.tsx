@@ -209,7 +209,7 @@ export default function NFTCollectionPage() {
                   </div>
                   <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden mb-4">
                     <div
-                      className="h-full bg-grad-chrome transition-[width] duration-700 ease-out"
+                      className="h-full bg-grad-green transition-[width] duration-700 ease-out"
                       style={{ width: `${maxSupply > 0n ? Math.min(100, Number((minted * 100n) / maxSupply)) : 0}%` }}
                     />
                   </div>
@@ -354,7 +354,7 @@ function TokenThumb({
   return (
     <a
       href={`${nftCollectionHref(chain!.slug, collectionAddress, subdomain)}/${token.token_id}`}
-      className="block rounded-lg border border-line overflow-hidden bg-bg-2 hover:border-silver transition-colors"
+      className="block rounded-lg border border-line overflow-hidden bg-bg-2 hover:border-green transition-colors"
     >
       <div className="aspect-square bg-bg-2 grid place-items-center">
         {imageUrl ? (

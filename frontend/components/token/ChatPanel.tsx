@@ -47,7 +47,7 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
           disabled={!isConnected}
           placeholder={isConnected ? "Type a message…" : "Connect wallet to chat"}
           maxLength={500}
-          className="flex-1 bg-bg/70 border border-line rounded-full px-4 py-2 text-sm outline-none focus:border-silver"
+          className="flex-1 bg-bg/70 border border-line rounded-full px-4 py-2 text-sm outline-none focus:border-green"
         />
         <Button onClick={handleSend} variant="green" disabled={!isConnected || !draft.trim()}>Send</Button>
       </div>

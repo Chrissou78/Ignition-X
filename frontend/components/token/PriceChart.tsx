@@ -57,8 +57,8 @@ export function PriceChart({
     if (!containerRef.current || !wethUsdPrice || !candles) return;
 
     const chart = createChart(containerRef.current, {
-      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#8B949C", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
-      grid: { vertLines: { color: "rgba(201,208,214,0.06)" }, horzLines: { color: "rgba(201,208,214,0.06)" } },
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#8D9D92", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
+      grid: { vertLines: { color: "rgba(102,169,131,0.08)" }, horzLines: { color: "rgba(102,169,131,0.08)" } },
       width: containerRef.current.clientWidth,
       height: 320,
       // lightweight-charts renders timestamps in UTC by default, while the
@@ -86,12 +86,10 @@ export function PriceChart({
     });
     chartRef.current = chart;
 
-    // Steel up, red down — the site's surfaces are steel, and a full-green
-    // chart was the biggest block of green left on the token page.
     const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#C9D0D6", downColor: "#FF5A6E",
-      borderUpColor: "#C9D0D6", borderDownColor: "#FF5A6E",
-      wickUpColor: "#C9D0D6", wickDownColor: "#FF5A6E",
+      upColor: "#66A983", downColor: "#FF5A6E",
+      borderUpColor: "#66A983", borderDownColor: "#FF5A6E",
+      wickUpColor: "#66A983", wickDownColor: "#FF5A6E",
     });
 
     // Real candles only — no synthetic "flat" filler for quiet periods.
@@ -113,7 +111,7 @@ export function PriceChart({
     // technique for a sub-pane without needing a fully separate chart
     // instance.
     const volumeSeries = chart.addSeries(HistogramSeries, {
-      color: "#8B949C55",
+      color: "#66A98366",
       priceFormat: { type: "volume" },
       priceScaleId: "volume",
     });
@@ -121,7 +119,7 @@ export function PriceChart({
     const volumeData: HistogramData[] = candles.map((c) => ({
       time: Math.floor(c.bucketStart / 1000) as Time,
       value: c.volumeWeth * wethUsdPrice,
-      color: c.close >= c.open ? "#8B949C55" : "#FF5A6E55",
+      color: c.close >= c.open ? "#66A98366" : "#FF5A6E66",
     }));
     volumeSeries.setData(volumeData);
 
@@ -170,14 +168,14 @@ export function PriceChart({
         <button
           onClick={handleCopyImage}
           title="Copy chart image to clipboard"
-          className="p-1.5 rounded-full border border-line text-muted hover:text-chrome hover:border-silver/50 transition-colors"
+          className="p-1.5 rounded-full border border-line text-muted hover:text-green hover:border-green/50 transition-colors"
         >
           {copied ? <Check size={13} /> : <Copy size={13} />}
         </button>
         {CANDLE_INTERVALS.map((iv) => (
           <button key={iv} onClick={() => setInterval(iv)}
             className={`px-2.5 py-1 text-xs font-bold rounded-full border transition-colors ${
-              interval === iv ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-chrome hover:border-silver/50"
+              interval === iv ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}>
             {iv}
           </button>

@@ -11,14 +11,9 @@
 // every one of them would otherwise have to know about both modes.
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { StakingPanel } from "./StakingPanel";
 import { CreatorFeePanel, useCreatorFeeVault } from "./CreatorFeePanel";
-import { LegacyVaultNote } from "./LegacyVaultNote";
 import { ChainUiConfig } from "@/config/chains";
-import { supabase } from "@/lib/supabase";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { chooseRewardPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
 
 export function RewardPanel({
   chain,
@@ -26,8 +21,6 @@ export function RewardPanel({
   tokenAddress,
   symbol,
   decimals = 18,
-  ctoAt,
-  positionId,
   onChange,
 }: {
   chain: ChainUiConfig;
@@ -35,48 +28,13 @@ export function RewardPanel({
   tokenAddress: `0x${string}`;
   symbol: string;
   decimals?: number;
-  /** The launch's cto_at when the caller has it (the created-projects list does). */
-  ctoAt?: string | null;
-  /** The launch's FeeLocker position id, when the caller has it. Rows that
-   *  come from an RPC without it (the "invested" list) get it looked up below. */
-  positionId?: number | string | null;
   onChange?: () => void;
 }) {
   const vault = useCreatorFeeVault(chain, tokenAddress);
 
-  const needsLookup = positionId === undefined || positionId === null;
-  const { data: launchRow, isLoading: lookupLoading } = useQuery({
-    queryKey: ["launchPositionCto", launchId],
-    enabled: needsLookup,
-    staleTime: 60_000,
-    queryFn: async () => {
-      const { data } = await supabase.from("launches").select("position_id, cto_at").eq("id", launchId).maybeSingle();
-      return data as { position_id: string | number | null; cto_at: string | null } | null;
-    },
-  });
-  const effectivePosition = needsLookup ? launchRow?.position_id : positionId;
-  const effectiveCtoAt = ctoAt ?? launchRow?.cto_at ?? null;
-
-  // The vault mapping never goes away, so "has a vault" is not "pays the
-  // creator": the position's live target decides (see useLiveRewardTarget).
-  const live = useLiveRewardTarget(chain, tokenAddress, effectivePosition);
-
-  // The lookup's own load is part of the gate: until it returns there is no
-  // position (and no cto_at) to decide with, which would read as "unknown".
-  const choice = chooseRewardPanel({
-    vault,
-    mode: live.mode,
-    loading: live.loading,
-    vaultLoading: live.vaultLoading,
-    ctoAt: effectiveCtoAt,
-    pending: needsLookup && lookupLoading,
-  });
-
-  if (choice === "pending") return <Skeleton className="mt-3 h-24 w-full rounded-panel" />;
-
-  if (choice === "creator" && vault) {
+  if (vault) {
     return (
-      <CreatorFeePanel chain={chain} vault={vault} symbol={symbol} decimals={decimals} ctoAt={effectiveCtoAt} onChange={onChange} />
+      <CreatorFeePanel chain={chain} vault={vault} symbol={symbol} decimals={decimals} onChange={onChange} />
     );
   }
 
@@ -86,16 +44,13 @@ export function RewardPanel({
   // degrades to an accurate message rather than a wrong one if this read
   // fails outright.
   return (
-    <>
-      <StakingPanel
-        chain={chain}
-        launchId={launchId}
-        tokenAddress={tokenAddress}
-        symbol={symbol}
-        decimals={decimals}
-        onChange={onChange}
-      />
-      {vault && <LegacyVaultNote chain={chain} vault={vault} symbol={symbol} decimals={decimals} ctoAt={effectiveCtoAt} />}
-    </>
+    <StakingPanel
+      chain={chain}
+      launchId={launchId}
+      tokenAddress={tokenAddress}
+      symbol={symbol}
+      decimals={decimals}
+      onChange={onChange}
+    />
   );
 }

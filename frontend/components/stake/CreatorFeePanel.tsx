@@ -48,7 +48,6 @@ export function CreatorFeePanel({
   nftTokenId,
   positionId,
   projectTokenIsToken0,
-  ctoAt,
   onChange,
 }: {
   chain: ChainUiConfig;
@@ -69,10 +68,6 @@ export function CreatorFeePanel({
    *  here rather than disappearing. */
   positionId?: bigint | number | string;
   projectTokenIsToken0?: boolean;
-  /** Set when the community took this project over. The vault's banked fees
-   *  are still the creator's on-chain, so the claim UI stays; only the story
-   *  above it changes. */
-  ctoAt?: string | null;
   onChange?: () => void;
 }) {
   const { address } = useAccount();
@@ -142,20 +137,6 @@ export function CreatorFeePanel({
 
   return (
     <Panel className="mt-3 space-y-4">
-      {ctoAt && (
-        <div className="border border-gold/40 bg-gold/[0.06] rounded-lg px-3 py-2">
-          <p className="text-[11px] text-gold-lite leading-relaxed">
-            Community takeover on {new Date(ctoAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}:
-            fees now go to stakers. Fees already collected into the creator&rsquo;s vault before the takeover remain claimable by them.
-          </p>
-        </div>
-      )}
-
-      {/* After a takeover the explainer below would contradict the note above
-          (it says this launch pays the creator and has no staking), so it is
-          left out; the figures and the claim button underneath are still the
-          creator's banked fees. */}
-      {!ctoAt && (
       <div className="border border-gold/40 bg-gold/[0.06] rounded-lg px-3 py-2 space-y-1">
         <div className="text-[10px] uppercase tracking-wide text-gold-lite font-bold">Creator fees</div>
         <p className="text-[10px] text-muted leading-relaxed">
@@ -170,7 +151,6 @@ export function CreatorFeePanel({
           {feePct ? `, and the platform takes ${feePct}% of it when you claim` : ""}.
         </p>
       </div>
-      )}
 
       <div className="grid grid-cols-2 gap-3 text-xs">
         <Stat label="Claimable WETH" value={formatTokenAmount(wethToCreator, 18)} />

@@ -106,7 +106,7 @@ export function HoldersList({
           value={walletFilter}
           onChange={(e) => setWalletFilter(e.target.value)}
           placeholder="Filter by wallet…"
-          className="text-xs bg-transparent border border-line rounded-md px-2 py-1 outline-none focus:border-silver transition-colors w-36"
+          className="text-xs bg-transparent border border-line rounded-md px-2 py-1 outline-none focus:border-green transition-colors w-36"
         />
       </div>
     <div className="border border-line rounded-panel bg-grad-panel overflow-hidden">
@@ -131,7 +131,7 @@ export function HoldersList({
                     href={`${chain.explorerUrl}/address/${h.address}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-chrome inline-flex items-center gap-1"
+                    className="hover:text-green inline-flex items-center gap-1"
                   >
                     {shortenAddress(h.address)}
                     <ExternalLink size={11} />
@@ -155,7 +155,7 @@ export function HoldersList({
             type="button"
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={currentPage === 0}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-silver hover:text-chrome disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
           >
             <ChevronLeft size={13} /> Prev
           </button>
@@ -166,7 +166,7 @@ export function HoldersList({
             type="button"
             onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
             disabled={currentPage === pageCount - 1}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-silver hover:text-chrome disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 disabled:hover:border-line disabled:hover:text-muted transition-colors"
           >
             Next <ChevronRight size={13} />
           </button>

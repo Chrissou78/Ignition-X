@@ -72,7 +72,7 @@ export default function StakePage() {
               {!isLoading && created.length === 0 && <p className="text-muted text-sm">You haven't launched anything yet.</p>}
               <div className="space-y-4">
                 {created.map((l) => (
-                  <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-200 hover:border-silver/50">
+                  <div key={l.id} className="border border-line rounded-panel bg-grad-panel p-4 transition-all duration-200 hover:border-green/50">
                     <div className="flex items-center justify-between">
                       <span className="font-bold">
                         {l.name} <span className="text-green">${l.symbol}</span>
@@ -82,7 +82,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(l.id) && (
-                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} ctoAt={l.cto_at} positionId={l.position_id} onChange={refetch} />
+                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} onChange={refetch} />
                     )}
                   </div>
                 ))}
@@ -100,7 +100,7 @@ export default function StakePage() {
               {!isLoading && invested.length === 0 && <p className="text-muted text-sm">No holdings found yet.</p>}
               <div className="space-y-2">
                 {invested.map((h) => (
-                  <div key={h.launch_id} className="border border-line rounded-panel bg-grad-panel p-3 transition-all duration-200 hover:border-silver/50">
+                  <div key={h.launch_id} className="border border-line rounded-panel bg-grad-panel p-3 transition-all duration-200 hover:border-green/50">
                     <div className="flex justify-between items-center">
                       <div className="flex-1 flex justify-between items-center">
                         <span>

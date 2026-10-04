@@ -2,19 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
-/* The colour goes on html ONLY. A background on body paints over PageChrome's
-   fixed z-index:-2 board — negative-z layers sit above the root background but
-   below in-flow block backgrounds, and body is one — so the circuit board was
-   invisible on every page with body coloured too. */
-html {
-  background-color: #0A0D11;
-}
-
 html,
 body {
   margin: 0;
   padding: 0;
-  color: #E6EAED;
+  background-color: #030C07;
+  color: #F1F7F3;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -24,7 +17,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid #46E08A;
+  outline: 2px solid #66A983;
   outline-offset: 2px;
 }
 
@@ -33,7 +26,7 @@ a {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(#5F6870, #2A3138);
+  background: linear-gradient(#28523c, #0d1f16);
   border-radius: 9px;
 }
 
@@ -45,81 +38,35 @@ a {
   }
 }
 
-/* Sitewide background: the circuit board the logo sits on, rebuilt so it
-   extends to any screen (scripts/gen-logo-background.py makes the files).
-   Fixed, so content scrolls over it the way the badge sits on its board.
-
-   The traces are two vector strips pinned to the left and right edges at the
-   viewport's height — wider screens just open more space between them, as in
-   the logo's own artwork, instead of stretching or tiling the lines. */
-.bg-board {
+/* Sitewide ambient background — a fixed, low-key glow behind every page.
+   Referenced by PageChrome on every route, so it stays subtle rather than
+   the literal hero photography (that only belongs in the landing hero). */
+.bg-forest {
   position: fixed;
   inset: 0;
   z-index: -2;
   background:
-    url("/hx-art/bg/circuit-right.svg") right top / auto 100% no-repeat,
-    url("/hx-art/bg/circuit-left.svg") left top / auto 100% no-repeat,
-    radial-gradient(ellipse 36% 95% at 50% 2%, rgba(40, 48, 55, 0.9), transparent 100%),
-    radial-gradient(ellipse 66% 100% at 50% 40%, #16191F 0%, #0F1216 60%, #07090D 100%),
-    #0A0D11;
+    radial-gradient(1100px 620px at 88% -6%, rgba(102, 169, 131, 0.12), transparent 58%),
+    radial-gradient(900px 600px at 6% 108%, rgba(53, 113, 83, 0.08), transparent 60%),
+    #030C07;
 }
 
-/* On a phone the two strips would overlap edge to edge; one is enough. */
-@media (max-width: 640px) {
-  .bg-board {
-    background:
-      url("/hx-art/bg/circuit-right.svg") right top / auto 100% no-repeat,
-      radial-gradient(ellipse 80% 70% at 50% 0%, rgba(40, 48, 55, 0.85), transparent 100%),
-      linear-gradient(180deg, #14171C, #080A0E),
-      #0A0D11;
-  }
-}
-
-/* The brushed-steel grain, over the board and under everything else. */
-.bg-grain {
+.bg-glow {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: url("/hx-art/bg/brushed.svg") repeat;
-}
-
-/* Headline accent: the logo's chrome lettering. */
-.text-chrome {
-  background: linear-gradient(180deg, #FFFFFF 0%, #C9D0D6 45%, #7E878F 56%, #E3E8EC 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* The one green word in the hero, in the logo's X green: polished green
-   metal — bright banding like the chrome lettering, then a stepped extrusion
-   underneath for depth. drop-shadow rather than text-shadow, because with the
-   gradient clipped to the glyphs a text-shadow paints over the fill instead of
-   behind it; each drop-shadow stacks on the one before, which is what builds
-   the extruded edge. */
-.text-hodl {
-  background: linear-gradient(180deg, #F5FFF9 0%, #B9FFD7 20%, #5AF09A 40%, #0F6E3C 49%, #1FA862 53%, #46E08A 72%, #C8FFE0 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter:
-    drop-shadow(0 1px 0 #24B066)
-    drop-shadow(0 1px 0 #1C9152)
-    drop-shadow(0 1px 0 #157443)
-    drop-shadow(0 1px 0 #105A34)
-    drop-shadow(0 1px 0 #0B4126)
-    drop-shadow(0 1px 0 #072B19)
-    drop-shadow(0 8px 12px rgba(0, 0, 0, 0.7))
-    drop-shadow(0 0 22px rgba(70, 224, 138, 0.3));
+  opacity: 0.5;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 3px 3px;
 }
 
 .pulse-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #46E08A;
-  box-shadow: 0 0 8px #46E08A;
+  background: #66A983;
+  box-shadow: 0 0 8px #66A983;
   animation: pulse-dot-blink 1.8s infinite;
 }
 

@@ -15,17 +15,11 @@ import { CUSTOM_SOCIAL_ICON_IDS, CustomSocialIcon, type CustomSocialIconId } fro
 import { PlatformIcon } from "@/components/icons/PlatformIcons";
 
 export function ExtraSocialsEditor({
-  rows, onChange, label = "More socials (optional)", hint, disabled = false,
+  rows, onChange, label = "More socials (optional)",
 }: {
   rows: ExtraSocial[];
   onChange: (rows: ExtraSocial[]) => void;
   label?: string;
-  // One line under the label; the create page uses it to say what "more
-  // links" can be, the other callers keep the bare label.
-  hint?: string;
-  // Locks every control once a launch transaction is in flight, like the
-  // create page's other fields.
-  disabled?: boolean;
 }) {
   const add = () => onChange([...rows, { platform: SOCIAL_PLATFORMS[0].id, url: "" }]);
   const remove = (i: number) => onChange(rows.filter((_, idx) => idx !== i));
@@ -34,31 +28,25 @@ export function ExtraSocialsEditor({
 
   return (
     <div>
-      <label className={`text-sm text-muted block ${hint ? "mb-0.5" : "mb-2"}`}>{label}</label>
-      {hint && <p className="text-[11px] text-muted/80 mb-2">{hint}</p>}
+      <label className="text-sm text-muted block mb-2">{label}</label>
       {rows.length > 0 && (
         <div className="space-y-2 mb-2">
           {rows.map((row, i) => {
             const isCustom = row.platform === CUSTOM_SOCIAL_PLATFORM;
             return (
               <div key={i} className="space-y-1.5 border border-line/60 rounded-lg p-2">
-                {/* On a phone the URL takes its own line: icon, platform,
-                    label and remove already fill one, and squeezing the URL
-                    in beside them left it a few characters wide. */}
-                <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
+                <div className="flex gap-2 items-center">
                   {/* A native <option> cannot hold an SVG, so the glyph sits
                       beside the select instead — it previews exactly what the
-                      token page will show for this row, including a custom
-                      row's chosen icon. */}
-                  <span className="text-muted shrink-0 w-5 flex justify-center">
-                    {isCustom
-                      ? <CustomSocialIcon id={row.icon ?? ""} size={16} />
-                      : <PlatformIcon platform={row.platform} size={16} />}
-                  </span>
+                      token page will show for this row. */}
+                  {!isCustom && (
+                    <span className="text-muted shrink-0 w-5 flex justify-center">
+                      <PlatformIcon platform={row.platform} size={16} />
+                    </span>
+                  )}
                   <select
-                    className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-silver transition-colors shrink-0 disabled:opacity-60 [&>option]:bg-panel [&>option]:text-cream"
+                    className="bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors shrink-0 [&>option]:bg-panel [&>option]:text-cream"
                     value={row.platform}
-                    disabled={disabled}
                     onChange={(e) => {
                       const value = e.target.value;
                       if (value === CUSTOM_SOCIAL_PLATFORM) {
@@ -79,26 +67,23 @@ export function ExtraSocialsEditor({
                   </select>
                   {isCustom && (
                     <input
-                      className="flex-1 min-w-0 sm:flex-none sm:w-28 sm:shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-silver transition-colors"
+                      className="w-28 shrink-0 bg-transparent border border-line rounded-lg px-2 py-2 text-sm outline-none focus:border-green transition-colors"
                       placeholder="Label"
                       maxLength={30}
                       value={row.label ?? ""}
                       onChange={(e) => update(i, { label: e.target.value })}
-                      disabled={disabled}
                     />
                   )}
                   <input
-                    className="order-last basis-full sm:order-none sm:basis-auto flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors"
+                    className="flex-1 min-w-0 bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-green transition-colors"
                     placeholder="https://…"
                     value={row.url}
                     onChange={(e) => update(i, { url: e.target.value })}
-                    disabled={disabled}
                   />
                   <button
                     type="button"
                     onClick={() => remove(i)}
-                    disabled={disabled}
-                    className="ml-auto sm:ml-0 shrink-0 px-3 rounded-lg border border-line text-muted hover:text-down hover:border-down/50 transition-colors"
+                    className="shrink-0 px-3 rounded-lg border border-line text-muted hover:text-down hover:border-down/50 transition-colors"
                     aria-label="Remove link"
                   >
                     ×
@@ -112,14 +97,8 @@ export function ExtraSocialsEditor({
                         key={iconId}
                         type="button"
                         onClick={() => update(i, { icon: iconId })}
-                        disabled={disabled}
-                        // text-gold-lite, not text-chrome: .text-chrome in
-                        // globals.css is gradient-clipped text with a
-                        // transparent colour, so the selected icon's
-                        // currentColor stroke vanished and the chosen icon
-                        // showed as an empty box.
                         className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors ${
-                          row.icon === iconId ? "border-silver text-gold-lite bg-white/[0.06]" : "border-line text-muted hover:text-cream hover:border-cream/40"
+                          row.icon === iconId ? "border-green text-green bg-green/10" : "border-line text-muted hover:text-cream hover:border-cream/40"
                         }`}
                         aria-label={`Use ${iconId} icon`}
                       >
@@ -136,8 +115,7 @@ export function ExtraSocialsEditor({
       <button
         type="button"
         onClick={add}
-        disabled={disabled}
-        className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-chrome hover:border-silver transition-colors"
+        className="text-xs font-bold uppercase tracking-wide border border-line rounded-full px-3 py-1.5 text-muted hover:text-green hover:border-green transition-colors"
       >
         ＋ Add a link
       </button>

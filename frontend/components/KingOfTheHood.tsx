@@ -3,7 +3,6 @@ import { Crown, MessageCircle, Lock, Trophy, Droplet, BadgeCheck } from "lucide-
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
-import { FeeModePill, CtoTag } from "@/components/FeeModePill";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -54,27 +53,13 @@ export function KingOfTheHood({
       }`}
       style={{
         background: bannerUrl
-          ? `linear-gradient(180deg, rgba(10,13,17,.82), rgba(10,13,17,.92)), url(${withProtocol(bannerUrl)}) center/cover`
-          : "linear-gradient(135deg, rgba(201,208,214,.10), rgba(201,208,214,.02)), linear-gradient(180deg, #181D23, #12161B)",
+          ? `linear-gradient(135deg, rgba(111,184,141,.20), rgba(102,169,131,.08)), linear-gradient(180deg, rgba(13,31,22,.88), rgba(5,19,12,.94)), url(${withProtocol(bannerUrl)}) center/cover`
+          : "linear-gradient(135deg, rgba(111,184,141,.12), rgba(102,169,131,.04)), linear-gradient(180deg, #0D1F16, #05130C)",
       }}
     >
-      {/* Top-right column: the crown first, then Dex Paid, the fee mode and
-          the CTO tag stacked under it. */}
-      <div className="absolute top-3 right-4 w-[92px] flex flex-col items-stretch gap-1">
-        <span className="inline-flex items-center justify-end gap-1 text-[11px] font-bold uppercase tracking-wide text-award-gold" title="King of the Hood">
-          <Crown size={13} strokeWidth={2.5} /> KotH
-        </span>
-        {dexPaid && (
-          <span
-            className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-green border-green/45 bg-green/[0.08]"
-            title="Enhanced Token Info paid for on Dexscreener"
-          >
-            <BadgeCheck size={9} /> Dex Paid
-          </span>
-        )}
-        <FeeModePill feeMode={launch.fee_mode} />
-        <CtoTag ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />
-      </div>
+      <span className="absolute top-3 right-4 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gold" title="King of the Hood">
+        <Crown size={13} strokeWidth={2.5} /> KotH
+      </span>
 
       <div className="w-[100px] h-[100px] shrink-0 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center">
         {logoUrl ? (
@@ -85,18 +70,13 @@ export function KingOfTheHood({
       </div>
 
       <div className="min-w-0 flex-1">
-        {/* Only these lines are padded clear of the tag stack in the corner;
-            the stats rows below start under it and keep their full width,
-            which matters at phone width. */}
-        <div className="pr-24">
-          <div className="text-xs text-muted">
-            created by <b className="text-cream">{shortenAddress(launch.creator)}</b> · <TimeAgo iso={launch.timestamp} /> ago
-          </div>
-          <div className="font-display font-bold text-xl uppercase tracking-wide truncate mt-0.5">
-            {launch.name} <span className="text-green text-base normal-case font-mono">${launch.symbol}</span>
-          </div>
-          {description && <p className="text-[13px] text-cream/80 leading-snug line-clamp-2 mt-1 max-w-[60ch]">{description}</p>}
+        <div className="text-xs text-muted">
+          created by <b className="text-cream">{shortenAddress(launch.creator)}</b> · <TimeAgo iso={launch.timestamp} /> ago
         </div>
+        <div className="font-display font-bold text-xl uppercase tracking-wide truncate mt-0.5">
+          {launch.name} <span className="text-green text-base normal-case font-mono">${launch.symbol}</span>
+        </div>
+        {description && <p className="text-[13px] text-cream/80 leading-snug line-clamp-2 mt-1 max-w-[60ch]">{description}</p>}
         <div className="flex items-center gap-3.5 flex-wrap text-[13px] mt-2">
           <span className="text-green font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "—"} mcap</span>
           {launch.change24h != null && (
@@ -115,7 +95,7 @@ export function KingOfTheHood({
             <span className="text-gold font-bold">{launch.bondingPct.toFixed(1)}% bonded</span>
           )}
         </div>
-        {(athUsd != null || volumeUsd != null) && (
+        {(athUsd != null || volumeUsd != null || dexPaid) && (
           <div className="flex items-center gap-3.5 flex-wrap text-[11.5px] text-muted mt-1.5">
             {athUsd != null && (
               <span className="inline-flex items-center gap-1" title="All-time high market cap">
@@ -125,6 +105,11 @@ export function KingOfTheHood({
             {volumeUsd != null && (
               <span className="inline-flex items-center gap-1" title="All-time trading volume">
                 <Droplet size={12} /> {formatUsd(volumeUsd)} volume
+              </span>
+            )}
+            {dexPaid && (
+              <span className="inline-flex items-center gap-1 text-green font-bold" title="Enhanced Token Info paid for on Dexscreener">
+                <BadgeCheck size={12} /> Dex Paid
               </span>
             )}
           </div>

@@ -61,7 +61,7 @@ export default function DocsPage() {
                 <a
                   key={s.id}
                   href={`#${s.id}`}
-                  className="block px-3 py-1.5 rounded-lg text-muted hover:text-chrome hover:bg-white/5 transition-colors"
+                  className="block px-3 py-1.5 rounded-lg text-muted hover:text-green hover:bg-white/5 transition-colors"
                 >
                   {s.label}
                 </a>

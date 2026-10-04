@@ -185,7 +185,7 @@ export default function KYCPage() {
             <button
               type="button"
               onClick={() => { setLevel(LEVEL_INVESTOR); setStep("form"); }}
-              className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-silver transition-colors text-left"
+              className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-green transition-colors text-left"
             >
               <UserCheck className="text-green" size={22} />
               <div>
@@ -196,7 +196,7 @@ export default function KYCPage() {
             <button
               type="button"
               onClick={() => { setLevel(LEVEL_ARTIST); setStep("form"); }}
-              className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-silver transition-colors text-left"
+              className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-green transition-colors text-left"
             >
               <Mic className="text-green" size={22} />
               <div>

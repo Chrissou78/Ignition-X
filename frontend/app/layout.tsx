@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Space_Grotesk } from "next/font/google";
 import "./globals.css";
@@ -39,9 +39,7 @@ export const metadata: Metadata = {
       "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
     url: "https://hoodxchange.com",
     siteName: "HoodXchange",
-    // Was /logo.png declared as 1200x630 — it is square, so every preview
-    // cropped it. This is a real 1200x630: the badge on its circuit board.
-    images: [{ url: "/hx-art/bg/og-1200x630.jpg", width: 1200, height: 630, alt: "HoodXchange — Launchpad for the people" }],
+    images: [{ url: "/logo.png", width: 1200, height: 630 }],
     type: "website",
   },
   twitter: {
@@ -49,14 +47,8 @@ export const metadata: Metadata = {
     title: "HoodXchange — Launchpad for the People",
     description:
       "Fair launches, LP locked forever, fees fund staking rewards and burns. An independent project, not affiliated with or endorsed by Robinhood Markets, Inc.",
-    images: ["/hx-art/bg/og-1200x630.jpg"],
+    images: ["/logo.png"],
   },
-};
-
-// Browser chrome (mobile address bar, PWA splash) in the board's charcoal
-// rather than the default white.
-export const viewport: Viewport = {
-  themeColor: "#0A0D11",
 };
 
 // Root domain used to detect "no ecosystem-feature subdomain" requests

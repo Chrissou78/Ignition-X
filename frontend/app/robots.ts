@@ -5,7 +5,7 @@ const ROOT_DOMAIN = "hoodxchange.com";
 
 export const dynamic = "force-dynamic";
 
-// The feature subdomains (swap., create., pool., leaderboard.,
+// The feature subdomains (swap., create., launch., pool., leaderboard.,
 // stake., disperse.) serve the exact same pages as hoodxchange.com/<chain>/
 // <feature> under a path — they exist for the "swap.hoodxchange.com" style
 // URLs some users expect, not as separate content. Letting Google crawl

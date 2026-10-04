@@ -39,7 +39,7 @@ function shortenAddress(a: string) {
   return `${a.slice(0, 6)}…${a.slice(-4)}`;
 }
 
-const MEDAL_COLORS = ["text-award-gold", "text-award-silver", "text-award-bronze"];
+const MEDAL_COLORS = ["text-gold", "text-cream/70", "text-burn/80"];
 const PROJECTS_PAGE_SIZE = 40;
 
 interface BuilderRow {
@@ -115,9 +115,9 @@ export default function LeaderboardPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-4xl mx-auto px-4 pt-32 pb-16">
         <div className="text-center mb-8">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-steel mb-2">Ranked by trending score</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Ranked by trending score</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98] inline-flex items-center gap-2.5">
-            <Trophy size={30} className="text-award-gold" /> Leaderboard
+            <Trophy size={30} className="text-gold" /> Leaderboard
           </h1>
           <p className="text-muted text-sm mt-2">
             Projects ranked by volume, trades, ATH market cap &amp; holders — builders ranked by their cumulative track record.
@@ -128,7 +128,7 @@ export default function LeaderboardPage() {
           <button
             onClick={() => setTab("projects")}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wide rounded-full border transition-colors ${
-              tab === "projects" ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-chrome hover:border-silver/50"
+              tab === "projects" ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}
           >
             Projects
@@ -136,7 +136,7 @@ export default function LeaderboardPage() {
           <button
             onClick={() => setTab("builders")}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wide rounded-full border transition-colors ${
-              tab === "builders" ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-chrome hover:border-silver/50"
+              tab === "builders" ? "bg-grad-green text-[#04160C] border-transparent" : "border-line text-muted hover:text-green hover:border-green/50"
             }`}
           >
             Builders
@@ -170,14 +170,14 @@ export default function LeaderboardPage() {
                       const athUsd = l.athMcapEth > 0 && wethUsdPrice ? l.athMcapEth * wethUsdPrice : null;
                       const volumeUsd = l.totalVolumeWeth > 0 && wethUsdPrice ? l.totalVolumeWeth * wethUsdPrice : null;
                       return (
-                        <tr key={l.id} className="border-b border-line/50 last:border-0 transition-colors hover:bg-white/5">
+                        <tr key={l.id} className="border-b border-line/50 last:border-0 transition-colors hover:bg-green/5">
                           <td className="px-4 py-3 text-muted">
                             {rank < 3 ? <Medal size={16} className={MEDAL_COLORS[rank]} /> : rank + 1}
                           </td>
                           <td className="px-4 py-3">
                             <a
                               href={tokenHref(chainConfig.slug, l.token_address, subdomain)}
-                              className="hover:text-chrome transition-colors"
+                              className="hover:text-green transition-colors"
                             >
                               <span className="font-bold text-cream">{l.name}</span>{" "}
                               <span className="font-mono text-xs text-muted">${l.symbol}</span>
@@ -212,7 +212,7 @@ export default function LeaderboardPage() {
                     type="button"
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
                     disabled={currentPage === 0}
-                    className="px-3 py-1.5 rounded-md border border-line hover:border-silver hover:text-chrome disabled:opacity-40 transition-colors"
+                    className="px-3 py-1.5 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 transition-colors"
                   >
                     Prev
                   </button>
@@ -223,7 +223,7 @@ export default function LeaderboardPage() {
                     type="button"
                     onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
                     disabled={currentPage === pageCount - 1}
-                    className="px-3 py-1.5 rounded-md border border-line hover:border-silver hover:text-chrome disabled:opacity-40 transition-colors"
+                    className="px-3 py-1.5 rounded-md border border-line hover:border-green hover:text-green disabled:opacity-40 transition-colors"
                   >
                     Next
                   </button>
@@ -263,7 +263,7 @@ export default function LeaderboardPage() {
                     const athUsd = r.athMcapEth > 0 && wethUsdPrice ? r.athMcapEth * wethUsdPrice : null;
                     const volumeUsd = r.totalVolumeWeth > 0 && wethUsdPrice ? r.totalVolumeWeth * wethUsdPrice : null;
                     return (
-                      <tr key={r.creator} className="border-b border-line/50 last:border-0 transition-colors hover:bg-white/5">
+                      <tr key={r.creator} className="border-b border-line/50 last:border-0 transition-colors hover:bg-green/5">
                         <td className="px-4 py-3 text-muted">
                           {i < 3 ? <Medal size={16} className={MEDAL_COLORS[i]} /> : i + 1}
                         </td>

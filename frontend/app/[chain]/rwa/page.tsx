@@ -159,7 +159,7 @@ function CampaignCard({ campaign, usdgDecimals, href }: { campaign: MusicCampaig
       </div>
 
       <div className="h-1.5 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
-        <div className="h-full bg-grad-chrome transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+        <div className="h-full bg-grad-green transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
       </div>
     </Panel>
   );

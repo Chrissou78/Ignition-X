@@ -485,10 +485,10 @@ export default function PoolPage() {
     "absolute inset-0 w-full h-8 appearance-none bg-transparent pointer-events-none " +
     "[&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none " +
     "[&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full " +
-    "[&::-webkit-slider-thumb]:bg-silver [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-bg " +
+    "[&::-webkit-slider-thumb]:bg-green [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-bg " +
     "[&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:mt-2 " +
     "[&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 " +
-    "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-silver [&::-moz-range-thumb]:border-2 " +
+    "[&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-green [&::-moz-range-thumb]:border-2 " +
     "[&::-moz-range-thumb]:border-bg [&::-moz-range-thumb]:cursor-pointer";
 
   return (
@@ -528,7 +528,7 @@ export default function PoolPage() {
                     key={f.fee}
                     onClick={() => setFeeIndex(i)}
                     className={`flex-1 px-3 py-2 rounded-full border text-xs flex flex-col items-center ${
-                      i === feeIndex ? "border-silver bg-white/[0.06] text-chrome" : "border-line text-muted hover:border-silver"
+                      i === feeIndex ? "border-green bg-green/10 text-green-lite" : "border-green/40 text-muted hover:border-green"
                     }`}
                   >
                     <span>{f.label}</span>
@@ -546,7 +546,7 @@ export default function PoolPage() {
                 Starting price ({validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel})
               </label>
               <input
-                className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-silver outline-none"
+                className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none"
                 value={startPrice}
                 onChange={(e) => setStartPrice(e.target.value)}
               />
@@ -571,7 +571,7 @@ export default function PoolPage() {
                   <button
                     key={m}
                     onClick={() => { setRangeMode(m); setMinAtInfinity(false); setMaxAtInfinity(false); setSingleAtInfinity(false); }}
-                    className={`px-3 py-1.5 rounded-full border text-xs capitalize ${rangeMode === m ? "border-silver text-chrome" : "border-line text-muted"}`}
+                    className={`px-3 py-1.5 rounded-full border text-xs capitalize ${rangeMode === m ? "border-green text-green-lite" : "border-line text-muted"}`}
                   >
                     {m === "single" ? "Single-sided" : m}
                   </button>
@@ -587,7 +587,7 @@ export default function PoolPage() {
                         <button
                           key={z}
                           onClick={() => setZoom(z)}
-                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-silver text-chrome" : "border-line text-muted"}`}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-green text-green-lite" : "border-line text-muted"}`}
                         >
                           ±{z}x
                         </button>
@@ -603,7 +603,7 @@ export default function PoolPage() {
                     <div className="relative h-8">
                       <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-bg-2" />
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-silver/60"
+                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-green/60"
                         style={{ left: `${minPos / 10}%`, right: `${100 - maxPos / 10}%` }}
                       />
                       <div
@@ -636,7 +636,7 @@ export default function PoolPage() {
                     <div>
                       <label className="text-sm text-muted block mb-1">Min price</label>
                       <input
-                        className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-silver outline-none"
+                        className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none"
                         value={minAtInfinity ? "0" : minPrice}
                         onChange={(e) => { setMinAtInfinity(false); setMinPrice(e.target.value); }}
                       />
@@ -645,7 +645,7 @@ export default function PoolPage() {
                     <div>
                       <label className="text-sm text-muted block mb-1">Max price</label>
                       <input
-                        className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-silver outline-none"
+                        className="w-full bg-bg-2 border border-line rounded-xl p-3 text-ink focus:border-green outline-none"
                         value={maxAtInfinity ? "∞" : maxPrice}
                         onChange={(e) => { setMaxAtInfinity(false); setMaxPrice(e.target.value); }}
                       />
@@ -660,13 +660,13 @@ export default function PoolPage() {
                   <div className="flex gap-2">
                     <button
                       onClick={() => { setSingleSide("token"); setAmountEth(""); setSingleAtInfinity(false); }}
-                      className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "token" ? "border-silver text-chrome" : "border-line text-muted"}`}
+                      className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "token" ? "border-green text-green-lite" : "border-line text-muted"}`}
                     >
                       {validProjectToken.symbol} only
                     </button>
                     <button
                       onClick={() => { setSingleSide("eth"); setAmountToken(""); setSingleAtInfinity(false); }}
-                      className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "eth" ? "border-silver text-chrome" : "border-line text-muted"}`}
+                      className={`px-3 py-1.5 rounded-full border text-xs ${singleSide === "eth" ? "border-green text-green-lite" : "border-line text-muted"}`}
                     >
                       {chainConfig.nativeCurrencyLabel} only
                     </button>
@@ -679,7 +679,7 @@ export default function PoolPage() {
                         <button
                           key={z}
                           onClick={() => setZoom(z)}
-                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-silver text-chrome" : "border-line text-muted"}`}
+                          className={`px-2 py-0.5 rounded-full border text-[10px] ${zoom === z ? "border-green text-green-lite" : "border-line text-muted"}`}
                         >
                           ±{z}x
                         </button>
@@ -695,7 +695,7 @@ export default function PoolPage() {
                     <div className="relative h-8">
                       <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-bg-2" />
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-silver/60"
+                        className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-green/60"
                         style={
                           depositingToken0Single
                             ? { left: "0%", right: `${100 - singlePos / 10}%` }
@@ -736,7 +736,7 @@ export default function PoolPage() {
 
               <label className="text-sm text-muted block mb-1">{chainConfig.nativeCurrencyLabel} amount</label>
               <input
-                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-3 text-ink focus:border-silver outline-none disabled:opacity-40"
+                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-3 text-ink focus:border-green outline-none disabled:opacity-40"
                 value={amountEth}
                 onChange={(e) => { setAmountEth(e.target.value); autoComputeOtherSide(false, e.target.value); }}
                 disabled={rangeMode === "single" && singleSide === "token"}
@@ -744,7 +744,7 @@ export default function PoolPage() {
 
               <label className="text-sm text-muted block mb-1">{validProjectToken.symbol} amount</label>
               <input
-                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-4 text-ink focus:border-silver outline-none disabled:opacity-40"
+                className="w-full bg-bg-2 border border-line rounded-xl p-3 mb-4 text-ink focus:border-green outline-none disabled:opacity-40"
                 value={amountToken}
                 onChange={(e) => { setAmountToken(e.target.value); autoComputeOtherSide(true, e.target.value); }}
                 disabled={rangeMode === "single" && singleSide === "eth"}

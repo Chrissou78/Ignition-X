@@ -75,7 +75,7 @@ export default function NFTMarketplacePage() {
                 <a
                   key={l.id}
                   href={`${nftCollectionHref(chainConfig.slug, l.nft_collections!.collection_address, subdomain)}/${l.token_id}`}
-                  className="block rounded-lg border border-line overflow-hidden bg-grad-panel hover:border-silver hover:-translate-y-0.5 transition-all"
+                  className="block rounded-lg border border-line overflow-hidden bg-grad-panel hover:border-green hover:-translate-y-0.5 transition-all"
                 >
                   <div className="aspect-square bg-bg-2 grid place-items-center">
                     {l.nft_collections?.cover_image_url ? (

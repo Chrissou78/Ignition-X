@@ -20,8 +20,7 @@ export async function GET(req: NextRequest) {
     .select(
       `id, kind, question, subject, closes_at, status, winning_outcome_id, settled_at, settlement_source,
        probets_events ( league, event_id, name, short_name, starts_at, home_team, away_team,
-                        home_abbr, away_abbr, home_score, away_score, state, completed, week,
-                        line_provider, home_moneyline, away_moneyline, spread, over_under, line_read_at )`
+                        home_abbr, away_abbr, home_score, away_score, state, completed, week )`
     )
     .order("closes_at", { ascending: true })
     .limit(limit);
@@ -35,7 +34,7 @@ export async function GET(req: NextRequest) {
   const ids = markets.map((m: any) => m.id);
   const { data: pools, error: poolError } = await probetsDb
     .from("probets_market_pools")
-    .select("market_id, outcome_id, label, resolver, sort_order, stake_eth, bet_count")
+    .select("market_id, outcome_id, label, resolver, sort_order, stake_usd, bet_count")
     .in("market_id", ids);
   if (poolError) return NextResponse.json({ error: poolError.message }, { status: 500 });
 
@@ -49,7 +48,7 @@ export async function GET(req: NextRequest) {
   const views: MarketView[] = markets.map((m: any) => {
     const rows = (byMarket.get(m.id) ?? []).sort((a, b) => a.sort_order - b.sort_order);
     const odds = computeOdds(
-      rows.map((r) => ({ outcomeId: r.outcome_id, label: r.label, stakeEth: Number(r.stake_eth) }))
+      rows.map((r) => ({ outcomeId: r.outcome_id, label: r.label, stakeUsd: Number(r.stake_usd) }))
     );
     const ev = Array.isArray(m.probets_events) ? m.probets_events[0] : m.probets_events;
 
@@ -63,18 +62,18 @@ export async function GET(req: NextRequest) {
       winningOutcomeId: m.winning_outcome_id ?? null,
       settledAt: m.settled_at ?? null,
       settlementSource: m.settlement_source ?? null,
-      poolEth: odds.reduce((sum, o) => sum + o.stakeEth, 0),
+      poolUsd: odds.reduce((sum, o) => sum + o.stakeUsd, 0),
       outcomes: odds.map((o, i) => ({
         id: o.outcomeId,
         label: o.label,
         resolver: rows[i]?.resolver ?? null,
         sortOrder: rows[i]?.sort_order ?? i,
-        stakeEth: o.stakeEth,
+        stakeUsd: o.stakeUsd,
         betCount: Number(rows[i]?.bet_count ?? 0),
         impliedProbability: o.impliedProbability,
         decimalOdds: o.decimalOdds,
         americanOdds: o.americanOdds,
-        payoutPer100: o.payoutPer100,
+        payoutPer100Usd: o.payoutPer100Usd,
       })),
       event: ev
         ? {
@@ -92,17 +91,6 @@ export async function GET(req: NextRequest) {
             state: ev.state,
             completed: ev.completed,
             week: ev.week,
-            line:
-              ev.home_moneyline === null && ev.away_moneyline === null
-                ? null
-                : {
-                    provider: ev.line_provider,
-                    homeMoneyline: ev.home_moneyline,
-                    awayMoneyline: ev.away_moneyline,
-                    spread: ev.spread === null ? null : Number(ev.spread),
-                    overUnder: ev.over_under === null ? null : Number(ev.over_under),
-                    readAt: ev.line_read_at,
-                  },
           }
         : null,
     };

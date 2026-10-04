@@ -1051,7 +1051,7 @@ export default function SwapPage() {
           <button
             onClick={() => setTab("swap")}
             className={`px-4 py-1.5 rounded-full text-sm font-bold border transition-colors ${
-              tab === "swap" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:border-silver/50"
+              tab === "swap" ? "border-green text-green-lite bg-green/10" : "border-line text-muted hover:border-green/50"
             }`}
           >
             Swap
@@ -1059,7 +1059,7 @@ export default function SwapPage() {
           <button
             onClick={() => setTab("buy")}
             className={`px-4 py-1.5 rounded-full text-sm font-bold border transition-colors ${
-              tab === "buy" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:border-silver/50"
+              tab === "buy" ? "border-green text-green-lite bg-green/10" : "border-line text-muted hover:border-green/50"
             }`}
           >
             Buy with card
@@ -1075,7 +1075,7 @@ export default function SwapPage() {
             <CrossChainProgress route={pendingResumeRoute} />
             {lifiQuote.error && <p className="text-sm text-red-400">{lifiQuote.error}</p>}
             <div className="flex gap-2">
-              <Button variant="signal" onClick={handleResumeSwap} disabled={lifiQuote.executing}>
+              <Button onClick={handleResumeSwap} disabled={lifiQuote.executing}>
                 {lifiQuote.executing ? ccStatusText || "Resuming..." : "Resume swap"}
               </Button>
               <Button variant="ghost" onClick={handleDismissPendingRoute} disabled={lifiQuote.executing}>
@@ -1157,7 +1157,7 @@ export default function SwapPage() {
                       type="button"
                       onClick={() => setCcPercentAmount(pct)}
                       disabled={!ccTokenIn || ccTokenInBalance === 0n}
-                      className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
+                      className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
                     >
                       {pct}%
                     </button>
@@ -1166,7 +1166,7 @@ export default function SwapPage() {
                     type="button"
                     onClick={() => setCcPercentAmount(100)}
                     disabled={!ccTokenIn || ccTokenInBalance === 0n}
-                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
+                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
                   >
                     MAX
                   </button>
@@ -1240,7 +1240,7 @@ export default function SwapPage() {
                     type="button"
                     onClick={() => setPercentAmount(pct)}
                     disabled={!tokenIn || tokenInBalance === 0n}
-                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
+                    className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
                   >
                     {pct}%
                   </button>
@@ -1249,7 +1249,7 @@ export default function SwapPage() {
                   type="button"
                   onClick={() => setPercentAmount(100)}
                   disabled={!tokenIn || tokenInBalance === 0n}
-                  className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-silver hover:text-chrome disabled:opacity-40"
+                  className="text-xs px-2 py-1 rounded-md border border-line text-muted hover:border-green hover:text-green disabled:opacity-40"
                 >
                   MAX
                 </button>
@@ -1267,7 +1267,7 @@ export default function SwapPage() {
               type="button"
               onClick={flipTokens}
               disabled={!fromSideReady || !toSideReady}
-              className="bg-bg border border-line rounded-full p-2 hover:border-silver hover:rotate-180 transition-transform disabled:opacity-40"
+              className="bg-bg border border-line rounded-full p-2 hover:border-green hover:rotate-180 transition-transform disabled:opacity-40"
               aria-label="Flip tokens"
             >
               <ArrowUpDown size={16} />
@@ -1467,7 +1467,7 @@ export default function SwapPage() {
                 </p>
               </div>
             ) : (
-              <Button variant="signal" onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
+              <Button onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
@@ -1510,7 +1510,7 @@ export default function SwapPage() {
                 )
               )}
               <div className={awaitingSecondHop && !secondHopMessage && !isPending && !isConfirming ? "rounded-full ring-2 ring-amber-400 animate-pulse" : ""}>
-                <Button variant="signal" onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
+                <Button onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
                   {isPending || isConfirming ? "Swapping..." : awaitingSecondHop ? "Confirm swap 2 of 2" : "Swap"}
                 </Button>
               </div>

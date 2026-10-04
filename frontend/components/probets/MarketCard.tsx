@@ -11,20 +11,20 @@ import { useState } from "react";
 import { ChainUiConfig } from "@/config/chains";
 import { MarketView } from "@/lib/probets/types";
 import { checkSkew, MAX_OUTCOME_SHARE } from "@/lib/probets/rules";
-import { PB, panelStyle, fmtEth, fmtAmerican, fmtPct, fmtKickoff } from "@/lib/probets/theme";
+import { PB, panelStyle, fmtUsd, fmtAmerican, fmtPct, fmtKickoff } from "@/lib/probets/theme";
 import { BetSlip } from "./BetSlip";
 import { Countdown } from "./Countdown";
 
 export function MarketCard({
   chain,
   market,
-  balanceEth,
+  balanceUsd,
   connected,
   onPlaced,
 }: {
   chain: ChainUiConfig;
   market: MarketView;
-  balanceEth: number;
+  balanceUsd: number;
   connected: boolean;
   onPlaced: () => void;
 }) {
@@ -35,17 +35,8 @@ export function MarketCard({
   // Warn while there is still time to do something about it, not at close.
   // Someone about to back the heavy side deserves to know their money is on
   // course to be handed straight back rather than to win anything.
-  const skew = checkSkew(market.outcomes.map((o) => ({ label: o.label, stakeEth: o.stakeEth })));
+  const skew = checkSkew(market.outcomes.map((o) => ({ label: o.label, stakeUsd: o.stakeUsd })));
   const nearLimit = skew.topShare !== null && skew.topShare > MAX_OUTCOME_SHARE - 0.1;
-
-  // The sportsbook's moneyline for an outcome, by the side its resolver names.
-  const bookLine = (resolver: Record<string, unknown> | null): number | null => {
-    const line = market.event?.line;
-    if (!line || !resolver) return null;
-    if (resolver.side === "home") return line.homeMoneyline;
-    if (resolver.side === "away") return line.awayMoneyline;
-    return null;
-  };
 
   return (
     <div className="rounded-panel border px-4 py-3" style={panelStyle}>
@@ -92,7 +83,7 @@ export function MarketCard({
             ) : (
               <span>Closed {fmtKickoff(market.closesAt)}</span>
             )}
-            <span>· {fmtEth(market.poolEth, 3)} in the pot</span>
+            <span>· {fmtUsd(market.poolUsd, 0)} in the pot</span>
           </div>
         </div>
 
@@ -129,26 +120,12 @@ export function MarketCard({
                 )}
               </div>
               <div className="text-[11px]" style={{ color: PB.ink }}>
-                {fmtEth(o.stakeEth, 3)} from {o.betCount} {o.betCount === 1 ? "bet" : "bets"}
+                {fmtUsd(o.stakeUsd, 0)} from {o.betCount} {o.betCount === 1 ? "bet" : "bets"}
               </div>
-              {bookLine(o.resolver) !== null && (
-                <div className="text-[11px]" style={{ color: PB.ink }}>
-                  Book {fmtAmerican(bookLine(o.resolver))}
-                </div>
-              )}
             </button>
           );
         })}
       </div>
-
-      {market.event?.line && (
-        // A reference only. PROBETS pays from its own pool, so this says where
-        // the line came from and nothing more — no sportsbook branding or links.
-        <p className="text-[10px]" style={{ color: PB.ink }}>
-          Book line via ESPN{market.event.line.provider ? ` (${market.event.line.provider})` : ""}, for comparison —
-          PROBETS pays from the pool above.
-        </p>
-      )}
 
       {bettable && nearLimit && (
         <p className="text-[11px] mt-2 leading-relaxed" style={{ color: skew.skewed ? "#FBBF24" : PB.ink }}>
@@ -165,7 +142,7 @@ export function MarketCard({
           chain={chain}
           market={market}
           outcome={slipFor}
-          balanceEth={balanceEth}
+          balanceUsd={balanceUsd}
           onPlaced={() => {
             setOpenOutcome(null);
             onPlaced();

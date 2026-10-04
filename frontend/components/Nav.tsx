@@ -91,6 +91,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       key: "launchpad",
       label: "Launchpad",
       items: [
+        { feature: "launch", label: "Launch" },
         { feature: "create", label: "Create" },
         { feature: "nft", label: "NFT" },
         // Still admin-gated on the page itself; the entry stays visible so
@@ -121,22 +122,22 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           are places you go to see where you stand, not utilities you use on
           a token. */}
       {subdomain !== "stake" && (
-        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-chrome">Stake</FeatureLink>
+        <FeatureLink feature="stake" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Stake</FeatureLink>
       )}
       {subdomain !== "leaderboard" && (
-        <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-chrome">Leaderboard</FeatureLink>
+        <FeatureLink feature="leaderboard" chainSlug={activeChainSlug} className="transition-colors hover:text-green">Leaderboard</FeatureLink>
       )}
       {/* Chain-agnostic — always the root domain's /docs, not a FeatureLink
           (there's no chainSlug-scoped or subdomain version of it). */}
-      <a href={docsHref(subdomain)} className="transition-colors hover:text-chrome">Docs</a>
-      {/* PROBETS. It had its own navy-and-orange identity and the one coloured
-          entry in the bar; it is in the platform's steel now, so it reads
-          like the other links. */}
+      <a href={docsHref(subdomain)} className="transition-colors hover:text-green">Docs</a>
+      {/* PROBETS. Its own product with its own identity, so it gets the one
+          coloured entry in the bar rather than blending into the launchpad's
+          green — it is a different thing, and the nav should say so. */}
       {subdomain !== "bet" && (
         <FeatureLink
           feature="bet"
           chainSlug={activeChainSlug}
-          className="transition-colors hover:text-chrome"
+          className="transition-colors text-[#E9B949] hover:text-[#F26722]"
         >
           Predict
         </FeatureLink>
@@ -148,15 +149,13 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-bg/95 to-bg/70 backdrop-blur-md border-b border-line">
       <div className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
         <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 sm:gap-2.5 font-black min-w-0">
-          {/* The badge is cut out on transparency, so it sits on the board
-              the way it does in the artwork: a drop shadow, not a halo. */}
           <Image
-            src="/hx-art/logo/hx-logo-256.webp"
+            src="/logo.png"
             alt="HoodXchange"
-            width={36}
-            height={36}
+            width={30}
+            height={30}
             priority
-            className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.7)] w-[30px] h-[30px] sm:w-9 sm:h-9"
+            className="rounded-full shadow-[0_0_16px_-2px_rgba(102,169,131,0.55)] w-[30px] h-[30px] sm:w-9 sm:h-9"
           />
           <span className="font-display text-base sm:text-xl uppercase tracking-wide whitespace-nowrap">
             HOOD<span className="text-green">X</span>CHANGE
@@ -176,7 +175,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                   type="button"
                   onClick={() => setOpenMenu((v) => (v === menu.key ? null : menu.key))}
                   aria-expanded={openMenu === menu.key}
-                  className={`inline-flex items-center gap-1 transition-colors hover:text-chrome ${
+                  className={`inline-flex items-center gap-1 transition-colors hover:text-green ${
                     openMenu === menu.key ? "text-green" : ""
                   }`}
                 >
@@ -194,7 +193,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                           key={item.feature}
                           feature={item.feature}
                           chainSlug={activeChainSlug}
-                          className="block px-3 py-1.5 transition-colors hover:text-chrome hover:bg-raise/40"
+                          className="block px-3 py-1.5 transition-colors hover:text-green hover:bg-raise/40"
                         >
                           {item.label}
                         </FeatureLink>
@@ -240,7 +239,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                   key={item.feature}
                   feature={item.feature}
                   chainSlug={activeChainSlug}
-                  className="pl-3 transition-colors hover:text-chrome"
+                  className="pl-3 transition-colors hover:text-green"
                 >
                   {item.label}
                 </FeatureLink>
