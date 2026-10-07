@@ -30,7 +30,10 @@ interface IBurnable {
 ///           token, and the snipe tax in the launched token) to the fee wallet;
 ///         - `distribute(key)` pays a launch's base-destination share and creator tax to the
 ///           destination each one has: its staking pool, its creator's vault, or a buy-back of the
-///           launched token that is then burned.
+///           launched token that is then burned;
+///         - `distributeStakers(id)` does the same for the Stakers destination only. Each launch's
+///           staking pool calls it before every stake, unstake and claim, as V1's StakingPool harvests
+///           from its FeeLocker, so fees always reach the stake that was in place while they accrued.
 ///         Every payout is `unlock -> burn claims -> take` (brief §3.5), so tokens leave the
 ///         PoolManager only here, never in a swap.
 /// @dev Owed amounts live in two places. The hook's ledgers (`owed(id, bucket)`) grow with every swap
@@ -50,6 +53,17 @@ interface IBurnable {
 ///      applies when `distribute` is called from inside another PoolManager unlock (a router or hook
 ///      callback): unlocks cannot nest, so every payout is deferred and nothing moves. `sweepPlatform`
 ///      has a single recipient and simply reverts in that case.
+///
+///      A payout that fails having used up nearly all the gas it was given is not deferred: the whole
+///      call reverts instead (`PayoutOutOfGas`). Every recipient here is one of our own contracts, the
+///      owner's fee wallet or an allowlisted pair token, none of which burns all its gas when it refuses
+///      a payment, so a failure that leaves almost no gas is the caller's gas limit, not the recipient.
+///      Without this rule a caller could pick a gas limit that starves the payout and have it recorded
+///      as a recipient failure, cheaply and on purpose. The threshold is an eighth of the gas left
+///      before the payout rather than the 1/64 that EIP-150 keeps back from a single call, because the
+///      payout reaches the recipient several calls deep (PoolManager, this contract's callback, the
+///      token or the receiver, and a proxy behind the token), and each level that runs out of gas hands
+///      back its own 1/64 to the level above.
 contract FeeEscrowV2 is IUnlockCallback, IIgnitionXEscrow, Ownable2Step, ReentrancyGuardTransient {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
@@ -86,6 +100,7 @@ contract FeeEscrowV2 is IUnlockCallback, IIgnitionXEscrow, Ownable2Step, Reentra
     error NotPoolManager();
     error NotRegistered();
     error RenounceDisabled();
+    error PayoutOutOfGas();
 
     event FeeWalletSet(address indexed feeWallet);
     event Distributed(PoolId indexed id, Dest dest, uint256 amount);
@@ -147,19 +162,31 @@ contract FeeEscrowV2 is IUnlockCallback, IIgnitionXEscrow, Ownable2Step, Reentra
     }
 
     /// @notice Book a launch's accrued fees to its destinations and pay out what can be paid now.
-    /// @dev Only pools registered with the hook, and always with the hook's stored key, so a buy-back
-    ///      (which pays no hook fees) can only ever run in an Ignition X launch pool. Booking moves no tokens;
-    ///      each payout then runs in its own unlock (see the contract notes).
+    /// @dev Only pools registered with the hook (see `_load`). Booking moves no tokens; each payout then
+    ///      runs in its own unlock (see the contract notes).
     function distribute(PoolKey calldata key) external nonReentrant {
         PoolId id = key.toId();
-        PoolKey memory k = hook.poolKey(id);
-        if (address(k.hooks) != address(hook)) revert NotRegistered();
-        PoolConfig memory cfg = hook.config(id);
+        (PoolKey memory k, PoolConfig memory cfg) = _load(id);
         _book(id, cfg);
 
         _tryPay(Payout(id, k, cfg, Dest.Stakers, pending[id][Dest.Stakers]));
         _tryPay(Payout(id, k, cfg, Dest.Creator, pending[id][Dest.Creator]));
         _tryPay(Payout(id, k, cfg, Dest.Burn, _buybackAmount(id, cfg)));
+    }
+
+    /// @notice Book a launch's accrued fees to its destinations, as `distribute` does, and pay only its
+    ///         stakers' share now. The creator's share and the buy-back stay booked for `distribute`.
+    /// @dev Called by the launch's staking pool before every stake, unstake and claim (V1's
+    ///      harvest-first rule), so it is kept to the one payout a change of stake depends on: no
+    ///      buy-back swap and no vault transfer ride on a staker's transaction. It is permissionless like
+    ///      `distribute`, since it can only pay what is owed to where it is owed. The stakers' payout calls
+    ///      back into the staking pool (`notifyReward`), which is why the pool calls this before entering
+    ///      its own reentrancy guard. Inside another PoolManager unlock the payout is deferred like any
+    ///      other, and the staking pool reads `pending` afterwards to see whether it was.
+    function distributeStakers(PoolId id) external nonReentrant {
+        (PoolKey memory k, PoolConfig memory cfg) = _load(id);
+        _book(id, cfg);
+        _tryPay(Payout(id, k, cfg, Dest.Stakers, pending[id][Dest.Stakers]));
     }
 
     /// @notice Hook only, from `cto` before it flips the destinations: book everything accrued so far
@@ -210,6 +237,15 @@ contract FeeEscrowV2 is IUnlockCallback, IIgnitionXEscrow, Ownable2Step, Reentra
     // Internals
     // ---------------------------------------------------------------------------------------------
 
+    /// @dev A registered launch's key and config, from the hook. Only pools registered with the hook are
+    ///      ever paid out, and always with the hook's stored key, so a buy-back (which pays no hook fees)
+    ///      can only run in an Ignition X launch pool.
+    function _load(PoolId id) private view returns (PoolKey memory k, PoolConfig memory cfg) {
+        k = hook.poolKey(id);
+        if (address(k.hooks) != address(hook)) revert NotRegistered();
+        cfg = hook.config(id);
+    }
+
     /// @dev Move the hook's two ledgers for `id` into `pending`, under the destinations in `cfg`.
     function _book(PoolId id, PoolConfig memory cfg) private returns (uint256 base, uint256 tax) {
         base = hook.consume(id, Bucket.BaseDest);
@@ -219,11 +255,15 @@ contract FeeEscrowV2 is IUnlockCallback, IIgnitionXEscrow, Ownable2Step, Reentra
     }
 
     /// @dev One destination in its own unlock. If anything in it reverts, the whole unlock (ledger
-    ///      update included) is rolled back, so the amount simply stays in `pending` for a later call.
+    ///      update included) is rolled back, so the amount simply stays in `pending` for a later call,
+    ///      unless the failure used up the gas (see the contract notes), which reverts the whole call.
     function _tryPay(Payout memory p) private {
         if (p.amount == 0) return;
-        try poolManager.unlock(abi.encode(ACTION_PAY, abi.encode(p))) {}
+        bytes memory data = abi.encode(ACTION_PAY, abi.encode(p));
+        uint256 gasBefore = gasleft();
+        try poolManager.unlock(data) {}
         catch {
+            if (gasleft() <= gasBefore / 8) revert PayoutOutOfGas();
             emit PayoutDeferred(p.id, p.dest);
         }
     }

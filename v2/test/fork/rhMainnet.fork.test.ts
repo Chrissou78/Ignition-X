@@ -4,7 +4,7 @@ import { NATIVE, TOTAL_SUPPLY, buildKey, currencyId, getSqrtPrice, poolId } from
 // The production deploy code itself (scripts/), not a test copy of it: the stack, the chain config and
 // pair ranges the deploy registers, and the Universal Router encoding the site and bots copy.
 import { ARACHNID_CREATE2, deployStack, type Stack } from "../../scripts/lib/stack.js";
-import { registerPairs } from "../../scripts/lib/deploy.js";
+import { acceptsPlainEth, registerPairs } from "../../scripts/lib/deploy.js";
 import { CHAINS } from "../../scripts/chains.js";
 import { CMD_V4_SWAP, PERMIT2_ABI, QUOTER_ABI, UR_ABI, v4SwapExactInSingle } from "../../scripts/lib/universalRouter.js";
 import { ETH_TICK_LOWER, ETH_TICK_UPPER, TICK_SPACING, type PairEntry } from "../../scripts/pairs.js";
@@ -34,6 +34,7 @@ const PERMIT2 = RH.permit2;
 const USDG = pairEntry("USDG").address;
 const CBBTC = pairEntry("cbBTC").address;
 const WETH = RH.weth;
+const V3_FACTORY = RH.v3Factory;
 // The newest V1 LaunchFactory; V2 must not reuse its tickers or those of the generations before it.
 const V1_FACTORY = RH.v1Factory;
 
@@ -241,7 +242,7 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
     permit2 = new ethers.Contract(PERMIT2, PERMIT2_ABI, ethers.provider);
     usdg = new ethers.Contract(USDG, ERC20_ABI, ethers.provider);
 
-    s = await deployStack(ethers, deployer, { poolManager: POOL_MANAGER, v1Factory: V1_FACTORY, weth: WETH, feeWallet: feeWallet.address });
+    s = await deployStack(ethers, deployer, { poolManager: POOL_MANAGER, v1Factory: V1_FACTORY, weth: WETH, v3Factory: V3_FACTORY, feeWallet: feeWallet.address });
     // Every pair the deploy registers (ETH, USDG, cbBTC), through the deploy's own code.
     await registerPairs(s.factory, RH.pairs, []);
   });
@@ -265,15 +266,28 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
       expect(await s.hook.routerAllowed(UNIVERSAL_ROUTER_2_1_2)).to.equal(true);
       expect(await ur.poolManager()).to.equal(POOL_MANAGER);
       expect(await usdg.decimals()).to.equal(6n);
+      // The configured fee wallet (a Safe) accepts a plain ETH transfer, which every launch's creation
+      // fee needs; the deploy's preflight asks the same question.
+      expect(await acceptsPlainEth(ethers, deployer.address, RH.feeWallet)).to.equal(true);
     });
 
     it("prices USDG and cbBTC from their live V3 pools against WETH: tokens, depth and history as the config assumes", async () => {
       expect(await s.factory.weth()).to.equal(WETH);
+      expect(await s.factory.v3Factory()).to.equal(V3_FACTORY);
+      const v3 = new ethers.Contract(V3_FACTORY, ["function getPool(address, address, uint24) view returns (address)"], ethers.provider);
       for (const symbol of ["USDG", "cbBTC"]) {
         const entry = pairEntry(symbol);
-        const pool = new ethers.Contract(entry.oraclePool, V3_ORACLE_ABI, ethers.provider);
+        const pool = new ethers.Contract(
+          entry.oraclePool,
+          [...V3_ORACLE_ABI, "function fee() view returns (uint24)", "function factory() view returns (address)"],
+          ethers.provider,
+        );
         // Exactly {pair, WETH}; on this chain WETH sorts first in both pools.
         expect([await pool.token0(), await pool.token1()], symbol).to.deep.equal([WETH, entry.address]);
+        // A genuine pool of the configured V3 factory, which is what setPair now requires.
+        expect(await pool.factory(), symbol).to.equal(V3_FACTORY);
+        expect(await v3.getPool(WETH, entry.address, await pool.fee()), symbol).to.equal(entry.oraclePool);
+        expect(await v3.getPool(entry.address, WETH, await pool.fee()), symbol).to.equal(entry.oraclePool);
         const liquidity: bigint = await pool.liquidity();
         const slot0 = await pool.slot0();
         expect(liquidity, `${symbol} reference pool liquidity`).to.be.greaterThanOrEqual(entry.minOracleLiquidity);
@@ -555,17 +569,31 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
     });
 
     it("distribute pays the stakers and the creator in USDG, and sweepPlatform pays the fee wallet in USDG", async () => {
-      // Bob stakes, so the stakers' share stays in the staking pool for him (with nobody staked it
-      // would go on to the fee wallet).
+      // Bob stakes, so the stakers' share of later fees stays in the staking pool for him. His stake
+      // first harvests what accrued while nobody was staked: that goes on to the fee wallet, in USDG.
       const staking = await ethers.getContractAt("StakingPoolV2", l.stakingPool);
       const vault = await ethers.getContractAt("CreatorVaultV2", l.creatorVault);
       expect(await staking.rewardCurrency()).to.equal(USDG);
+      expect(await staking.poolId()).to.equal(l.id);
       const stake = (await l.token.balanceOf(bob.address)) / 2n;
       await (await l.token.connect(bob).approve(l.stakingPool, stake)).wait();
-      await (await staking.connect(bob).stake(stake)).wait();
+      const backlog = await s.hook.owed(l.id, Bucket.BaseDest);
+      const taxBooked = await s.hook.owed(l.id, Bucket.Tax);
+      expect(backlog).to.be.greaterThan(0n);
+      const walletUsdg0 = await usdg.balanceOf(feeWallet.address);
+      const stakeTx = await staking.connect(bob).stake(stake);
+      await expect(stakeTx).to.emit(staking, "RewardSentToPlatform").withArgs(feeWallet.address, backlog);
+      expect((await usdg.balanceOf(feeWallet.address)) - walletUsdg0).to.equal(backlog);
+      expect(await staking.earned(bob.address)).to.equal(0n);
+      // The creator's share was booked, not paid: distribute pays it below.
+      expect(await s.escrow.pending(l.id, Dest.Creator)).to.equal(taxBooked);
+
+      // Fees that accrue while bob is staked: another buy through the Universal Router.
+      const q = await quote(l, l.buyZeroForOne, 100n * E6);
+      await urSwap(l, bob, l.buyZeroForOne, 100n * E6, q);
 
       const base = await s.hook.owed(l.id, Bucket.BaseDest);
-      const tax = await s.hook.owed(l.id, Bucket.Tax);
+      const tax = taxBooked + (await s.hook.owed(l.id, Bucket.Tax));
       expect(base).to.be.greaterThan(0n);
       expect(tax).to.be.greaterThan(0n);
       const stakingBefore = await usdg.balanceOf(l.stakingPool);
@@ -611,7 +639,10 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
       expect((await s.hook.config(l.id)).tokenIsCurrency0).to.equal(l.tokenIsCurrency0);
       // The whole supply is in the pool (the few units the seed could not place were burned), and no cbBTC.
       expect(await l.token.balanceOf(POOL_MANAGER)).to.equal(await l.token.totalSupply());
-      expect(TOTAL_SUPPLY - (await l.token.totalSupply())).to.be.lessThan(TOTAL_SUPPLY / 10n ** 11n);
+      // Within 1e-15 of the supply when the token is currency1; only with the token as currency0 against
+      // a pair this valuable per raw unit does getLiquidityForAmount0's rounding reach ~1e-12.
+      const dustBound = l.tokenIsCurrency0 ? TOTAL_SUPPLY / 10n ** 11n : TOTAL_SUPPLY / 10n ** 15n;
+      expect(TOTAL_SUPPLY - (await l.token.totalSupply())).to.be.lessThan(dustBound);
       const fees = await slot0Fees(l.id);
       expect(fees.lpFee).to.equal(0n);
       expect(fees.protocolFee).to.equal(0n);

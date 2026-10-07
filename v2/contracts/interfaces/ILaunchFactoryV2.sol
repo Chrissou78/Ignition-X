@@ -30,8 +30,9 @@ struct TokenInfo {
 ///         ETH value as an ETH launch (within one tick spacing) and is fully bought at the same ETH value.
 /// @dev Native ETH (the zero address) has no oracle pool and a minimum of zero: it uses the factory's
 ///      constant ETH range. Every other pair names a Uniswap V3 pool whose two tokens are exactly the
-///      pair and WETH, and the in-range liquidity that pool must have, at least, for its price to be
-///      trusted at a launch (`minOracleLiquidity`, in the pool's own liquidity units).
+///      pair and WETH, deployed by the chain's Uniswap V3 factory (LaunchFactoryV2 checks both), and the
+///      in-range liquidity that pool must have, at least, for its price to be trusted at a launch
+///      (`minOracleLiquidity`, in the pool's own liquidity units).
 struct PairConfig {
     bool enabled;
     uint8 decimals;

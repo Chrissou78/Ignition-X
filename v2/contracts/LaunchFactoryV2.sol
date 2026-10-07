@@ -24,7 +24,7 @@ import {IIgnitionXEscrow, IRewardReceiver} from "./interfaces/IIgnitionXEscrow.s
 import {
     ITokenDeployerV2, LaunchParams, PairConfig, TokenInfo
 } from "./interfaces/ILaunchFactoryV2.sol";
-import {IUniswapV3PoolOracle} from "./interfaces/IUniswapV3PoolOracle.sol";
+import {IUniswapV3PoolOracle, IUniswapV3Factory} from "./interfaces/IUniswapV3PoolOracle.sol";
 import {StakingPoolV2} from "./StakingPoolV2.sol";
 import {CreatorVaultV2} from "./CreatorVaultV2.sol";
 
@@ -109,6 +109,10 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     /// @notice The chain's wrapped native token. Every non-native pair is priced against it, through a
     ///         reference pool whose other token is the pair.
     address public immutable weth;
+    /// @notice The chain's Uniswap V3 factory. A pair's reference pool must be the pool this factory
+    ///         deployed for {pair, WETH} at that pool's fee tier, so only a genuine V3 pool, running V3's
+    ///         own oracle code, can ever price a launch.
+    address public immutable v3Factory;
 
     mapping(Currency pair => PairConfig) private _pairs;
     mapping(address creator => uint256) public lastLaunchAt;
@@ -180,12 +184,13 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         address escrow_,
         ITokenDeployerV2 tokenDeployer_,
         address weth_,
+        address v3Factory_,
         address v1Factory_,
         address owner_
     ) Ownable(owner_) {
         if (
             address(manager) == address(0) || address(hook_) == address(0) || escrow_ == address(0)
-                || address(tokenDeployer_) == address(0) || weth_ == address(0)
+                || address(tokenDeployer_) == address(0) || weth_ == address(0) || v3Factory_ == address(0)
         ) revert ZeroAddress();
         if (
             IFeeEscrowWiring(escrow_).hook() != address(hook_) || IFeeEscrowWiring(escrow_).poolManager() != address(manager)
@@ -196,6 +201,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         escrow = escrow_;
         tokenDeployer = tokenDeployer_;
         weth = weth_;
+        v3Factory = v3Factory_;
         v1Factory = v1Factory_;
         // `new` only here: the implementations' creation code is part of this constructor, not of the
         // factory's runtime code.
@@ -254,7 +260,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         });
         id = key.toId();
 
-        (address stakingPool, address creatorVault) = _deployReceivers(token, p);
+        (address stakingPool, address creatorVault) = _deployReceivers(token, p, id);
         hook.registerPool(
             key,
             PoolConfig({
@@ -379,11 +385,13 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     /// @dev An enabled entry must be one a launch can use: a tick spacing the PoolManager accepts that
     ///      divides V1's width (so the upper tick lands on the spacing along with the floored lower one),
     ///      and the token's real decimals. Native ETH takes the constant ETH range, so it has no oracle
-    ///      and its spacing must also divide ETH_TICK_LOWER. Every other pair needs a reference pool, a
-    ///      contract whose two tokens are exactly the pair and WETH in either order, and a non-zero
-    ///      minimum liquidity, since a minimum of zero would trust a drained pool. Whether the pool can
-    ///      price a launch is checked at each launch rather than here, because its history and liquidity
-    ///      change over time. Never allowlist a fee-on-transfer or rebasing token: V4 settles by balance
+    ///      and its spacing must also divide ETH_TICK_LOWER. Every other pair needs a reference pool whose
+    ///      two tokens are exactly the pair and WETH in either order and which the chain's Uniswap V3
+    ///      factory returns for those tokens and the pool's own fee tier, so that a contract merely
+    ///      answering with the right tokens (and any prices it likes) is refused; and a non-zero minimum
+    ///      liquidity, since a minimum of zero would trust a drained pool. Whether the pool can price a
+    ///      launch is checked at each launch rather than here, because its history and liquidity change
+    ///      over time. Never allowlist a fee-on-transfer or rebasing token: V4 settles by balance
     ///      difference.
     function setPair(Currency pair, PairConfig calldata cfg) external onlyOwner {
         if (cfg.enabled) {
@@ -405,6 +413,9 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
                 IUniswapV3PoolOracle oracle = IUniswapV3PoolOracle(cfg.oraclePool);
                 (address t0, address t1) = (oracle.token0(), oracle.token1());
                 if (!((t0 == token && t1 == weth) || (t0 == weth && t1 == token))) revert InvalidPairConfig();
+                if (IUniswapV3Factory(v3Factory).getPool(t0, t1, oracle.fee()) != cfg.oraclePool) {
+                    revert InvalidPairConfig();
+                }
             }
         }
         _pairs[pair] = cfg;
@@ -547,7 +558,10 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         IUniswapV3PoolOracle oracle = IUniswapV3PoolOracle(pc.oraclePool);
         meanTick = _meanTick(oracle);
         // A thin pool's mean is cheap to hold away from the market for thirty minutes, so a launch is not
-        // priced from one.
+        // priced from one. `liquidity()` is the spot in-range liquidity, so a trade that pushes the
+        // reference pool's price out of its dense range can make it read low for a block and refuse
+        // launches on the pair in that block. That only delays a launch; it cannot move the price one
+        // gets, which is the thirty-minute mean.
         if (oracle.liquidity() < pc.minOracleLiquidity) revert OracleTooThin();
         int256 shift = oracle.token0() == Currency.unwrap(pair) ? int256(meanTick) : -int256(meanTick);
         int256 lower = ETH_TICK_LOWER + shift;
@@ -567,6 +581,13 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     ///      range, so a pair that cannot be priced cannot be launched against until it can be, or until
     ///      the owner points it at another pool. The mean is bounded to the tick range, which a real
     ///      pool's mean always is, so the narrowing to int24 can never wrap.
+    ///
+    ///      Only reverts of `observe` itself are caught. Return data that does not decode as two arrays
+    ///      (and, in `_range`, a `liquidity()` or `token0()` answer that does not decode) reverts the
+    ///      launch with the raw decoding failure instead of OracleUnavailable. That is deliberate rather
+    ///      than handled with a low-level call and length checks: `setPair` only accepts the pool the
+    ///      chain's Uniswap V3 factory deployed for the pair and WETH, whose answers are always well
+    ///      formed, and either way the launch is refused.
     function _meanTick(IUniswapV3PoolOracle oracle) private view returns (int24) {
         uint32[] memory secondsAgos = new uint32[](2);
         secondsAgos[0] = TWAP_WINDOW;
@@ -609,13 +630,14 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
 
     /// @dev Cloned and initialised in this transaction, so no clone is ever left uninitialised. Every
     ///      launch gets a staking pool (a CTO can always redirect to stakers); a vault only when a
-    ///      destination is the creator.
-    function _deployReceivers(address token, LaunchParams calldata p)
+    ///      destination is the creator. The staking pool is told its launch's pool id, which it names to
+    ///      the escrow when it harvests before every change of stake.
+    function _deployReceivers(address token, LaunchParams calldata p, PoolId id)
         private
         returns (address stakingPool, address creatorVault)
     {
         stakingPool = Clones.clone(stakingPoolImplementation);
-        StakingPoolV2(stakingPool).initialize(token, p.pair);
+        StakingPoolV2(stakingPool).initialize(token, p.pair, id);
         _checkReceiver(stakingPool);
         if (p.baseDest == Dest.Creator || p.taxDest == Dest.Creator) {
             creatorVault = Clones.clone(creatorVaultImplementation);

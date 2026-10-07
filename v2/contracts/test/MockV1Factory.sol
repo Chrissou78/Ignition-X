@@ -33,3 +33,12 @@ contract MockV1FactoryReverting {
         revert Broken();
     }
 }
+
+/// @notice A V1 lookup that burns all the gas it is given: an empty revert that is really an out-of-gas,
+///         which V2 must refuse to read as "not taken" (V1LookupOutOfGas).
+contract MockV1FactoryGasBurner {
+    function tickerTaken(bytes32) external pure returns (bool) {
+        while (true) {}
+        return false;
+    }
+}

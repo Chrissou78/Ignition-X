@@ -669,6 +669,92 @@ describe("IgnitionXHook", () => {
     }
   }
 
+  // Uniswap's protocol fee is live on Robinhood Chain for hookless pools, and its controller could also
+  // set one on ours (up to 0.1% per direction, taken by the PoolManager from the swap's input). The hook
+  // must still charge exactly its own rate on what the pool moves, keep full-fill-or-revert, and keep its
+  // ledgers equal to its claims. The hookless twin gets the same protocol fee, so it still says exactly
+  // what the pool itself moves.
+  for (const tokenIsCurrency0 of ORDERINGS) {
+    describe(`with a Uniswap protocol fee on the pool (${side(tokenIsCurrency0)})`, () => {
+      // The largest the PoolManager allows: 1000 pips (0.1%) in each direction.
+      const PROTOCOL_FEE = 1000 | (1000 << 12);
+
+      async function withProtocolFee(ctx: Ctx) {
+        const l = await launch(ctx, { tokenIsCurrency0, creatorTaxBps: 300 });
+        const c = await controlPool(ctx, l);
+        await ctx.pm.setProtocolFeeController(ctx.deployer.address);
+        for (const key of [l.key, c.key]) await ctx.pm.setProtocolFee(key, PROTOCOL_FEE);
+        return { l, c };
+      }
+
+      it("charges exactly the fee rate on what the pool moves, on all four shapes, and the ledgers match the claims", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const { l, c } = await withProtocolFee(ctx);
+        const bps = 400n;
+        const tax = 300n;
+        const a = ctx.alice.address;
+        const bob = ctx.bob;
+        const protocol0 = await ctx.pm.protocolFeesAccrued(l.pairAddress);
+
+        // 1. Buy, exact in: the hook's fee comes off the input, the pool (and its protocol fee) gets the rest.
+        const fee1 = feeOnGross(E18, bps);
+        let d = await measure(ctx, l, a, () => swap(ctx, ctx.alice, l, true, true, E18));
+        let cb = await measure(ctx, c, bob.address, () => swap(ctx, bob, c, true, true, E18 - fee1));
+        expect(d.pair).to.equal(-E18);
+        expect(d.token).to.equal(cb.token);
+        expectSplit(d, fee1, tax);
+        // The protocol fee was really charged, on the pair the pool took in.
+        expect(await ctx.pm.protocolFeesAccrued(l.pairAddress)).to.be.greaterThan(protocol0);
+
+        // 2. Buy, exact out: the hook's fee is its rate of the gross, the pool's input including the
+        //    protocol fee.
+        d = await measure(ctx, l, a, () => swap(ctx, ctx.alice, l, true, false, 1_000_000n * E18));
+        cb = await measure(ctx, c, bob.address, () => swap(ctx, bob, c, true, false, 1_000_000n * E18));
+        const poolIn = -cb.pair;
+        const fee2 = feeOnNet(poolIn, bps);
+        expect(d.token).to.equal(1_000_000n * E18);
+        expect(-d.pair).to.equal(poolIn + fee2);
+        expectSplit(d, fee2, tax);
+
+        // 3. Sell, exact in: the fee comes off the pool's output (the protocol fee was taken from the
+        //    token going in).
+        const token0 = await ctx.pm.protocolFeesAccrued(l.tokenAddress);
+        d = await measure(ctx, l, a, () => swap(ctx, ctx.alice, l, false, true, 1_000_000n * E18));
+        cb = await measure(ctx, c, bob.address, () => swap(ctx, bob, c, false, true, 1_000_000n * E18));
+        const poolOut = cb.pair;
+        const fee3 = feeOnGross(poolOut, bps);
+        expect(d.token).to.equal(-1_000_000n * E18);
+        expect(d.pair).to.equal(poolOut - fee3);
+        expectSplit(d, fee3, tax);
+        expect(await ctx.pm.protocolFeesAccrued(l.tokenAddress)).to.be.greaterThan(token0);
+
+        // 4. Sell, exact out: the pool pays out net + fee, the trader gets the net.
+        const fee4 = feeOnNet(E18 / 10n, bps);
+        d = await measure(ctx, l, a, () => swap(ctx, ctx.alice, l, false, false, E18 / 10n));
+        cb = await measure(ctx, c, bob.address, () => swap(ctx, bob, c, false, false, E18 / 10n + fee4));
+        expect(d.pair).to.equal(E18 / 10n);
+        expect(d.token).to.equal(cb.token);
+        expectSplit(d, fee4, tax);
+
+        expect(await getSqrtPrice(ethers, ctx.pm, l.id)).to.equal(await getSqrtPrice(ethers, ctx.pm, poolId(ethers, c.key)));
+        expect((await state(ctx, l, a)).platformToken).to.equal(0n);
+        await expectLedgersMatchClaims(ctx, l);
+      });
+
+      it("still fills in full or reverts", async () => {
+        const ctx = await loadFixture(deployFixture);
+        const { l } = await withProtocolFee(ctx);
+        await expectHookError(ctx, swap(ctx, ctx.alice, l, true, true, 1_000_000n * E18), "PartialFillUnsupported");
+        const p = await getSqrtPrice(ethers, ctx.pm, l.id);
+        const buyLimit = l.buyZeroForOne ? p - p / 1000n : p + p / 1000n;
+        await expectHookError(ctx, swap(ctx, ctx.alice, l, true, true, E18, { sqrtPriceLimitX96: buyLimit }), "PartialFillUnsupported");
+        await swap(ctx, ctx.alice, l, true, true, E18);
+        await expectHookError(ctx, swap(ctx, ctx.alice, l, false, false, 1000n * E18), "PartialFillUnsupported");
+        await expectLedgersMatchClaims(ctx, l);
+      });
+    });
+  }
+
   describe("ledgers", () => {
     it("emits FeeTaken with the three parts", async () => {
       const ctx = await loadFixture(deployFixture);

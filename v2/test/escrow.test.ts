@@ -56,6 +56,15 @@ async function deployFixture() {
 
   const pair = await ethers.deployContract("MockERC20", ["Pair", "PAIR"]);
   const fpair = await ethers.deployContract("MockFreezableERC20", ["Frozen Pair", "FPAIR"]);
+  // Contract accounts: one that acts from inside a PoolManager unlock of its own (as a router or a hook
+  // callback would), one that runs several calls atomically (as an attacking bot would), and a probe
+  // that makes a call with an exact gas allowance.
+  const unlockCaller = await ethers.deployContract("UnlockCaller", [v4.pmAddress]);
+  const multicall = await ethers.deployContract("TestMulticall");
+  const probe = await ethers.deployContract("GasProbe");
+  for (const c of [unlockCaller, multicall]) {
+    for (const p of [pair, fpair]) await p.mint(await c.getAddress(), 10n ** 25n);
+  }
   const traders = [deployer, alice, bob, carol, dave, outsider];
   for (const s of traders) {
     for (const p of [pair, fpair]) {
@@ -78,6 +87,11 @@ async function deployFixture() {
     pair,
     pairAddress: await pair.getAddress(),
     fpair,
+    unlockCaller,
+    unlockCallerAddress: await unlockCaller.getAddress(),
+    multicall,
+    multicallAddress: await multicall.getAddress(),
+    probe,
     traders,
     deployer,
     alice,
@@ -151,7 +165,7 @@ async function launch(ctx: Ctx, o: LaunchOpts = {}) {
     ctx,
     ctx.stakingImpl,
     "StakingPoolV2",
-    ctx.stakingImpl.interface.encodeFunctionData("initialize", [tokenAddress, pairAddress]),
+    ctx.stakingImpl.interface.encodeFunctionData("initialize", [tokenAddress, pairAddress, id]),
   );
   const vault: any = await cloneOf(
     ctx,
@@ -325,7 +339,16 @@ describe("FeeEscrowV2", () => {
         .map((f: any) => f.name)
         .sort();
       expect(mutators).to.deep.equal(
-        ["distribute", "sweepPlatform", "flushForCto", "setFeeWallet", "unlockCallback", "transferOwnership", "acceptOwnership"].sort(),
+        [
+          "distribute",
+          "distributeStakers",
+          "sweepPlatform",
+          "flushForCto",
+          "setFeeWallet",
+          "unlockCallback",
+          "transferOwnership",
+          "acceptOwnership",
+        ].sort(),
       );
     });
   });
@@ -371,6 +394,7 @@ describe("FeeEscrowV2", () => {
         expect(await c.rewardCurrency()).to.equal(l.pairAddress);
       }
       expect(await l.staking.stakingToken()).to.equal(l.tokenAddress);
+      expect(await l.staking.poolId()).to.equal(l.id);
       expect(await l.vault.creator()).to.equal(ctx.alice.address);
       for (const name of ["StakingPoolV2", "CreatorVaultV2"]) {
         const F = await ethers.getContractFactory(name);
@@ -387,11 +411,11 @@ describe("FeeEscrowV2", () => {
 
       // A clone made but not yet initialised: nobody but the factory may initialise it.
       const fresh: any = await cloneOf(ctx, ctx.stakingImpl, "StakingPoolV2");
-      await expect(fresh.connect(ctx.outsider).initialize(l.tokenAddress, l.pairAddress)).to.be.revertedWithCustomError(
+      await expect(fresh.connect(ctx.outsider).initialize(l.tokenAddress, l.pairAddress, l.id)).to.be.revertedWithCustomError(
         fresh,
         "NotFactory",
       );
-      await expect(ctx.cloner.exec(await fresh.getAddress(), sInit(ethers.ZeroAddress, l.pairAddress))).to.be.revertedWithCustomError(
+      await expect(ctx.cloner.exec(await fresh.getAddress(), sInit(ethers.ZeroAddress, l.pairAddress, l.id))).to.be.revertedWithCustomError(
         fresh,
         "ZeroAddress",
       );
@@ -406,7 +430,7 @@ describe("FeeEscrowV2", () => {
       );
 
       // Initialised clones, even by the factory again.
-      await expect(ctx.cloner.exec(l.stakingAddress, sInit(l.tokenAddress, l.pairAddress))).to.be.revertedWithCustomError(
+      await expect(ctx.cloner.exec(l.stakingAddress, sInit(l.tokenAddress, l.pairAddress, l.id))).to.be.revertedWithCustomError(
         l.staking,
         "AlreadyInitialized",
       );
@@ -416,7 +440,7 @@ describe("FeeEscrowV2", () => {
       );
       // The implementations are locked from construction.
       await expect(
-        ctx.cloner.exec(await ctx.stakingImpl.getAddress(), sInit(l.tokenAddress, l.pairAddress)),
+        ctx.cloner.exec(await ctx.stakingImpl.getAddress(), sInit(l.tokenAddress, l.pairAddress, l.id)),
       ).to.be.revertedWithCustomError(ctx.stakingImpl, "AlreadyInitialized");
       await expect(
         ctx.cloner.exec(await ctx.vaultImpl.getAddress(), vInit(ctx.alice.address, l.pairAddress)),
@@ -609,10 +633,15 @@ describe("FeeEscrowV2", () => {
         const ctx = await loadFixture(deployFixture);
         const l = await launch(ctx, { ...shape, creatorTaxBps: 200, baseDest: Dest.Stakers, taxDest: Dest.Creator });
         await buy(ctx, l, ctx.bob, E18 / 10n);
+        // Bob's stake harvests first: it books both buckets, pays the stakers' share (to the fee wallet,
+        // nothing being staked yet) and leaves the creator's share booked for `distribute`.
+        const taxBefore = await ctx.hook.owed(l.id, Bucket.Tax);
         await l.staking.connect(ctx.bob).stake(10n ** 24n);
+        expect(await ctx.escrow.pending(l.id, Dest.Creator)).to.equal(taxBefore);
+        expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(0n);
         await buy(ctx, l, ctx.dave, E18);
         const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
-        const tax = await ctx.hook.owed(l.id, Bucket.Tax);
+        const tax = taxBefore + (await ctx.hook.owed(l.id, Bucket.Tax));
         await expect(ctx.escrow.distribute(l.key))
           .to.emit(ctx.escrow, "Distributed")
           .withArgs(l.id, Dest.Stakers, base)
@@ -746,7 +775,8 @@ describe("FeeEscrowV2", () => {
       await l.staking.connect(ctx.bob).stake(10n ** 24n);
       await buy(ctx, l, ctx.dave, E18);
       const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
-      const tax = await ctx.hook.owed(l.id, Bucket.Tax);
+      // Bob's stake booked the creator's share of his own buy; dave's is still in the hook's ledger.
+      const tax = (await ctx.escrow.pending(l.id, Dest.Creator)) + (await ctx.hook.owed(l.id, Bucket.Tax));
       await ctx.fpair.setFrozen(l.vaultAddress, true);
       await expect(ctx.escrow.distribute(l.key))
         .to.emit(ctx.escrow, "Distributed")
@@ -890,11 +920,15 @@ describe("FeeEscrowV2", () => {
     it("fees accrued before CTO go to the creator vault, fees after go to stakers", async () => {
       const ctx = await loadFixture(deployFixture);
       const l = await launch(ctx, { creatorTaxBps: 200, baseDest: Dest.Creator, taxDest: Dest.Creator });
-      await buy(ctx, l, ctx.bob, E18);
       await buy(ctx, l, ctx.carol, E18 / 10n);
+      // Carol's stake harvests, which books the creator's share of her buy to the vault's destination.
       await l.staking.connect(ctx.carol).stake(10n ** 24n);
-      const before = await hookOwed(ctx, l);
-      expect(before).to.be.greaterThan(0n);
+      const booked = await ctx.escrow.pending(l.id, Dest.Creator);
+      expect(booked).to.be.greaterThan(0n);
+      await buy(ctx, l, ctx.bob, E18);
+      const fromHook = await hookOwed(ctx, l);
+      expect(fromHook).to.be.greaterThan(0n);
+      const before = booked + fromHook;
 
       await expect(ctx.hook.connect(ctx.outsider).cto(l.id)).to.be.revertedWithCustomError(ctx.hook, "OwnableUnauthorizedAccount");
       const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
@@ -904,6 +938,7 @@ describe("FeeEscrowV2", () => {
         .withArgs(l.id, base, tax)
         .and.to.emit(ctx.hook, "Cto")
         .withArgs(l.id);
+      expect(base + tax).to.equal(fromHook);
       // Booked to the destination in force before the flip.
       expect(await ctx.escrow.pending(l.id, Dest.Creator)).to.equal(before);
       expect(await hookOwed(ctx, l)).to.equal(0n);
@@ -946,16 +981,339 @@ describe("FeeEscrowV2", () => {
       await expectClaimsMatchLedgers(ctx, l);
     });
 
-    it("with Stakers already the destination, CTO books the stakers' share and pays it later", async () => {
+    it("with Stakers already the destination, CTO books the stakers' share; the next payout sends it where it belongs", async () => {
       const ctx = await loadFixture(deployFixture);
       const l = await launch(ctx, { creatorTaxBps: 100 });
       await buy(ctx, l, ctx.bob, E18);
       const before = await hookOwed(ctx, l);
       await ctx.hook.cto(l.id);
       expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(before);
-      await l.staking.connect(ctx.bob).stake(10n ** 24n);
+      // It accrued while nothing was staked, so the first stake's harvest pays it to the fee wallet
+      // rather than letting the first staker take it.
+      await expect(l.staking.connect(ctx.bob).stake(10n ** 24n))
+        .to.emit(l.staking, "RewardSentToPlatform")
+        .withArgs(ctx.feeWallet.address, before);
+      expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(0n);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(0n);
+      await buy(ctx, l, ctx.dave, E18);
+      const after = await hookOwed(ctx, l);
       await ctx.escrow.distribute(l.key);
-      expect(await l.staking.earned(ctx.bob.address)).to.equal(before);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(after);
+    });
+  });
+
+  describe("harvest before every change of stake (V1 parity)", () => {
+    /// The calls of the attack the harvest closes, as one atomic batch from a bot contract: buy a little
+    /// of the token, stake it, have the backlog paid in, claim, unstake.
+    async function attack(ctx: Ctx, l: Launch, amountIn: bigint, stakeAmount: bigint) {
+      const router = await ctx.swapRouter.getAddress();
+      const calls: [string, string, bigint][] = [];
+      if (!l.native) calls.push([l.pairAddress, l.pairToken.interface.encodeFunctionData("approve", [router, ethers.MaxUint256]), 0n]);
+      calls.push([
+        router,
+        ctx.swapRouter.interface.encodeFunctionData("swap", [l.key, swapParams(l.buyZeroForOne, -amountIn), SETTLE_WITH_TOKENS, "0x"]),
+        l.native ? amountIn : 0n,
+      ]);
+      calls.push([l.tokenAddress, l.token.interface.encodeFunctionData("approve", [l.stakingAddress, ethers.MaxUint256]), 0n]);
+      calls.push([l.stakingAddress, l.staking.interface.encodeFunctionData("stake", [stakeAmount]), 0n]);
+      calls.push([ctx.escrowAddress, ctx.escrow.interface.encodeFunctionData("distribute", [l.key]), 0n]);
+      calls.push([l.stakingAddress, l.staking.interface.encodeFunctionData("claim()"), 0n]);
+      calls.push([l.stakingAddress, l.staking.interface.encodeFunctionData("unstake", [stakeAmount]), 0n]);
+      return ctx.multicall.run(
+        calls.map((c) => c[0]),
+        calls.map((c) => c[1]),
+        calls.map((c) => c[2]),
+        { value: l.native ? amountIn : 0n },
+      );
+    }
+
+    /// The part of an exact-in buy's fee that is owed to the launch (base share plus creator tax), i.e.
+    /// everything but the platform's share, as the hook splits it.
+    function launchShareOfBuyFee(amountIn: bigint, taxBps: bigint) {
+      const total = 100n + taxBps;
+      const fee = (amountIn * total) / 10_000n;
+      return fee - (fee * 50n) / total;
+    }
+
+    for (const shape of SHAPES) {
+      it(`zero stake (${shape.name}): the atomic buy-stake-distribute-claim-unstake gets nothing; the backlog goes to the fee wallet`, async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 100 });
+        await buy(ctx, l, ctx.dave, E18);
+        const backlog = await hookOwed(ctx, l);
+        expect(backlog).to.be.greaterThan(0n);
+        const amountIn = E18 / 1000n;
+        const wallet0 = await pairBalance(ctx, l, ctx.feeWallet.address);
+        const bot0 = await pairBalance(ctx, l, ctx.multicallAddress);
+
+        const tx = attack(ctx, l, amountIn, 1n);
+        // Everything accrued before the stake, the bot's own buy included, goes to the platform.
+        const toPlatform = backlog + launchShareOfBuyFee(amountIn, 100n);
+        await expect(tx).to.emit(l.staking, "RewardSentToPlatform").withArgs(ctx.feeWallet.address, toPlatform);
+        await expect(tx).not.to.emit(l.staking, "Claimed");
+        await expect(tx).not.to.emit(l.staking, "RewardNotified");
+        expect((await pairBalance(ctx, l, ctx.feeWallet.address)) - wallet0).to.equal(toPlatform);
+        // The bot paid for its buy and got no reward at all (its ETH arrived with the call and left
+        // with the buy).
+        expect(bot0 - (await pairBalance(ctx, l, ctx.multicallAddress))).to.equal(l.native ? 0n : amountIn);
+        expect(await l.staking.earned(ctx.multicallAddress)).to.equal(0n);
+        expect(await l.staking.totalStaked()).to.equal(0n);
+        expect(await l.staking.rewardPerShare()).to.equal(0n);
+        expect(await pairBalance(ctx, l, l.stakingAddress)).to.equal(0n);
+        expect(await totalOwed(ctx, l)).to.equal(0n);
+        await expectClaimsMatchLedgers(ctx, l);
+      });
+
+      it(`low stake (${shape.name}): the same attack gets nothing; the backlog goes to the existing staker`, async () => {
+        const ctx = await loadFixture(deployFixture);
+        const l = await launch(ctx, { ...shape, creatorTaxBps: 100 });
+        await buy(ctx, l, ctx.carol, E18 / 10n);
+        const S = E18; // a tiny stake: 1e-9 of the supply
+        await l.staking.connect(ctx.carol).stake(S);
+        await buy(ctx, l, ctx.dave, E18);
+        const backlog = await hookOwed(ctx, l);
+        expect(backlog).to.be.greaterThan(0n);
+        const amountIn = E18 / 10n;
+        // A million times carol's stake: without the harvest it would have taken 99.9999% of the backlog.
+        const X = 10n ** 24n;
+        const bot0 = await pairBalance(ctx, l, ctx.multicallAddress);
+
+        const tx = attack(ctx, l, amountIn, X);
+        const toCarol = backlog + launchShareOfBuyFee(amountIn, 100n);
+        await expect(tx).to.emit(l.staking, "RewardNotified").withArgs(toCarol);
+        await expect(tx).not.to.emit(l.staking, "Claimed");
+        expect(await l.staking.earned(ctx.carol.address)).to.equal(toCarol);
+        expect(await l.staking.earned(ctx.multicallAddress)).to.equal(0n);
+        expect(bot0 - (await pairBalance(ctx, l, ctx.multicallAddress))).to.equal(l.native ? 0n : amountIn);
+        expect(await l.staking.totalStaked()).to.equal(S);
+        expect(await totalOwed(ctx, l)).to.equal(0n);
+        await expectClaimsMatchLedgers(ctx, l);
+      });
+    }
+
+    it("an unstaker receives their share of fees that accrued while they were staked, with no distribute in between", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { creatorTaxBps: 100 });
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      await buy(ctx, l, ctx.carol, E18 / 10n);
+      const S = 10n ** 24n;
+      await l.staking.connect(ctx.bob).stake(S);
+      await l.staking.connect(ctx.carol).stake(3n * S);
+      await buy(ctx, l, ctx.dave, E18);
+      const R = await hookOwed(ctx, l);
+      expect(R).to.be.greaterThan(0n);
+      // Nobody calls distribute: carol's unstake pays it in first, so she keeps three quarters of it.
+      await expect(l.staking.connect(ctx.carol).unstake(3n * S))
+        .to.emit(ctx.escrow, "Distributed")
+        .withArgs(l.id, Dest.Stakers, R)
+        .and.to.emit(l.staking, "RewardNotified")
+        .withArgs(R);
+      expect(await l.staking.earned(ctx.carol.address)).to.equal((3n * R) / 4n);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(R / 4n);
+      const c0 = await pairBalance(ctx, l, ctx.carol.address);
+      await l.staking.connect(ctx.carol)["claim()"]();
+      expect((await pairBalance(ctx, l, ctx.carol.address)) - c0).to.equal((3n * R) / 4n);
+      // A claim harvests too: fees accrued since are paid to the stake in place (now bob's alone).
+      await buy(ctx, l, ctx.dave, E18);
+      const R2 = await hookOwed(ctx, l);
+      const b0 = await pairBalance(ctx, l, ctx.bob.address);
+      await l.staking.connect(ctx.bob)["claim()"]();
+      expect((await pairBalance(ctx, l, ctx.bob.address)) - b0).to.equal(R / 4n + R2);
+      expect(await totalOwed(ctx, l)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("a stake from inside another PoolManager unlock reverts while anything is owed to the stakers", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native: true });
+      const uc = ctx.unlockCaller;
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      const S = 10n ** 24n;
+      await l.token.connect(ctx.bob).transfer(ctx.unlockCallerAddress, 3n * S);
+      await uc.exec(l.tokenAddress, l.token.interface.encodeFunctionData("approve", [l.stakingAddress, ethers.MaxUint256]));
+      const stakeData = l.staking.interface.encodeFunctionData("stake", [S]);
+
+      // Bob's buy left a backlog. Inside an unlock the escrow cannot pay it (unlocks do not nest), so
+      // staking there would join ahead of it: refused, and nothing moves.
+      const backlog = await hookOwed(ctx, l);
+      expect(backlog).to.be.greaterThan(0n);
+      await expect(uc.execInUnlock(l.stakingAddress, stakeData)).to.be.revertedWithCustomError(l.staking, "StakersPayoutPending");
+      expect(await hookOwed(ctx, l)).to.equal(backlog);
+      expect(await l.staking.totalStaked()).to.equal(0n);
+
+      // A backlog already deferred into the escrow's own ledger (by a distribute from inside an unlock)
+      // blocks it the same way.
+      await uc.execInUnlock(ctx.escrowAddress, ctx.escrow.interface.encodeFunctionData("distribute", [l.key]));
+      expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(backlog);
+      await expect(uc.execInUnlock(l.stakingAddress, stakeData)).to.be.revertedWithCustomError(l.staking, "StakersPayoutPending");
+
+      // Outside an unlock the same stake pays the backlog out first (to the fee wallet: nothing was
+      // staked) and goes through.
+      await expect(uc.exec(l.stakingAddress, stakeData))
+        .to.emit(l.staking, "RewardSentToPlatform")
+        .withArgs(ctx.feeWallet.address, backlog);
+      expect(await l.staking.balanceOf(ctx.unlockCallerAddress)).to.equal(S);
+      // With nothing owed, a stake from inside an unlock is fine.
+      await uc.execInUnlock(l.stakingAddress, stakeData);
+      expect(await l.staking.balanceOf(ctx.unlockCallerAddress)).to.equal(2n * S);
+      expect(await l.staking.earned(ctx.unlockCallerAddress)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("an unstake (and a claim) from inside another unlock still goes through; the deferred fees stay with the stakers", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native: true });
+      const uc = ctx.unlockCaller;
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      const S = 10n ** 24n;
+      await l.staking.connect(ctx.bob).stake(S);
+      await l.token.connect(ctx.bob).transfer(ctx.unlockCallerAddress, S);
+      await uc.exec(l.tokenAddress, l.token.interface.encodeFunctionData("approve", [l.stakingAddress, ethers.MaxUint256]));
+      await uc.exec(l.stakingAddress, l.staking.interface.encodeFunctionData("stake", [S]));
+      await buy(ctx, l, ctx.dave, E18);
+      const R = await hookOwed(ctx, l);
+      expect(R).to.be.greaterThan(0n);
+
+      // The harvest cannot pay inside the unlock: it is deferred, and the unstake carries on.
+      const t0 = await l.token.balanceOf(ctx.unlockCallerAddress);
+      await expect(uc.execInUnlock(l.stakingAddress, l.staking.interface.encodeFunctionData("unstake", [S])))
+        .to.emit(ctx.escrow, "PayoutDeferred")
+        .withArgs(l.id, Dest.Stakers)
+        .and.to.emit(l.staking, "Unstaked")
+        .withArgs(ctx.unlockCallerAddress, S);
+      expect((await l.token.balanceOf(ctx.unlockCallerAddress)) - t0).to.equal(S);
+      expect(await l.staking.balanceOf(ctx.unlockCallerAddress)).to.equal(0n);
+      expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(R);
+      // A claim from inside an unlock goes through the same way (here there is nothing to collect).
+      await uc.execInUnlock(l.stakingAddress, l.staking.interface.encodeFunctionData("claim()"));
+
+      // Leaving from inside an unlock forgoes the share that was still unpaid. Nothing is lost: the
+      // next payout gives it to the stake that remains.
+      await ctx.escrow.distribute(l.key);
+      expect(await l.staking.earned(ctx.unlockCallerAddress)).to.equal(0n);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(R);
+      expect(await totalOwed(ctx, l)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("distributeStakers pays only the stakers, books the rest, and refuses an unregistered pool", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { creatorTaxBps: 300, baseDest: Dest.Stakers, taxDest: Dest.Creator });
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      await l.staking.connect(ctx.bob).stake(10n ** 24n);
+      const taxBooked = await ctx.escrow.pending(l.id, Dest.Creator);
+      await buy(ctx, l, ctx.dave, E18);
+      const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
+      const tax = await ctx.hook.owed(l.id, Bucket.Tax);
+      await expect(ctx.escrow.connect(ctx.outsider).distributeStakers(l.id))
+        .to.emit(ctx.escrow, "Distributed")
+        .withArgs(l.id, Dest.Stakers, base);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(base);
+      expect(await ctx.escrow.pending(l.id, Dest.Creator)).to.equal(taxBooked + tax);
+      expect(await l.vault.claimable()).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+      await expect(ctx.escrow.distributeStakers(ethers.ZeroHash)).to.be.revertedWithCustomError(ctx.escrow, "NotRegistered");
+    });
+  });
+
+  describe("payouts inside another unlock, and gas", () => {
+    it("distribute from inside another PoolManager unlock defers every payout and loses nothing", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native: true, creatorTaxBps: 200, baseDest: Dest.Stakers, taxDest: Dest.Creator });
+      await buy(ctx, l, ctx.bob, E18 / 10n);
+      await l.staking.connect(ctx.bob).stake(10n ** 24n);
+      await buy(ctx, l, ctx.dave, E18);
+      const base = await ctx.hook.owed(l.id, Bucket.BaseDest);
+      const tax = (await ctx.escrow.pending(l.id, Dest.Creator)) + (await ctx.hook.owed(l.id, Bucket.Tax));
+      const claims0 = await claims(ctx, NATIVE);
+
+      const tx = ctx.unlockCaller.execInUnlock(ctx.escrowAddress, ctx.escrow.interface.encodeFunctionData("distribute", [l.key]));
+      await expect(tx)
+        .to.emit(ctx.escrow, "PayoutDeferred")
+        .withArgs(l.id, Dest.Stakers)
+        .and.to.emit(ctx.escrow, "PayoutDeferred")
+        .withArgs(l.id, Dest.Creator);
+      await expect(tx).not.to.emit(ctx.escrow, "Distributed");
+      // Booked, not paid: the hook's ledgers are empty, the escrow's hold it all, no claim was redeemed.
+      expect(await hookOwed(ctx, l)).to.equal(0n);
+      expect(await ctx.escrow.pending(l.id, Dest.Stakers)).to.equal(base);
+      expect(await ctx.escrow.pending(l.id, Dest.Creator)).to.equal(tax);
+      expect(await claims(ctx, NATIVE)).to.equal(claims0);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+
+      // The next distribute outside an unlock pays both in full.
+      await ctx.escrow.distribute(l.key);
+      expect(await l.staking.earned(ctx.bob.address)).to.equal(base);
+      expect(await l.vault.claimable()).to.equal(tax);
+      expect(await totalOwed(ctx, l)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    it("a buy-back from inside another unlock is deferred the same way, and runs later", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { creatorTaxBps: 300, baseDest: Dest.Burn, taxDest: Dest.Burn });
+      await buy(ctx, l, ctx.bob, E18);
+      const owed = await hookOwed(ctx, l);
+      const supply0 = await l.token.totalSupply();
+      const tx = ctx.unlockCaller.execInUnlock(ctx.escrowAddress, ctx.escrow.interface.encodeFunctionData("distribute", [l.key]));
+      await expect(tx).to.emit(ctx.escrow, "PayoutDeferred").withArgs(l.id, Dest.Burn);
+      await expect(tx).not.to.emit(ctx.escrow, "BoughtBackAndBurned");
+      expect(await ctx.escrow.pending(l.id, Dest.Burn)).to.equal(owed);
+      expect(await l.token.totalSupply()).to.equal(supply0);
+      expect(await ctx.escrow.lastBuybackAt(l.id)).to.equal(0n);
+      await expectClaimsMatchLedgers(ctx, l);
+      await expect(ctx.escrow.distribute(l.key)).to.emit(ctx.escrow, "BoughtBackAndBurned");
+      expect(await l.token.totalSupply()).to.be.lessThan(supply0);
+      await expectClaimsMatchLedgers(ctx, l);
+    });
+
+    for (const [label, native, staked] of [
+      ["native ETH, paid to stakers", true, true],
+      ["native ETH, nothing staked: forwarded to the fee wallet", true, false],
+      ["ERC-20, nothing staked: forwarded to the fee wallet", false, false],
+    ] as const) it(`no gas limit makes a payout look deferred (${label}): starved of gas, the whole call reverts instead`, async () => {
+      const ctx = await loadFixture(deployFixture);
+      const l = await launch(ctx, { native, creatorTaxBps: 100 });
+      if (staked) {
+        await buy(ctx, l, ctx.bob, E18 / 10n);
+        await l.staking.connect(ctx.bob).stake(10n ** 24n);
+      }
+      await buy(ctx, l, ctx.dave, E18);
+      expect(await hookOwed(ctx, l)).to.be.greaterThan(0n);
+
+      // Every gas allowance from far too little to plenty, for both entry points. Each attempt runs in
+      // an eth_call and reverts with its outcome, so nothing changes between attempts. An attempt that
+      // succeeds must have paid the stakers (nothing left pending); one that could not pay must revert.
+      const probe = ctx.probe;
+      async function outcome(data: string, gas: number) {
+        try {
+          await probe.attempt.staticCall(ctx.escrowAddress, data, gas, ctx.escrowAddress, l.id, Dest.Stakers);
+        } catch (e: any) {
+          const parsed = probe.interface.parseError(e.data);
+          if (parsed?.name === "Outcome") return { ok: parsed.args[0] as boolean, pending: parsed.args[1] as bigint };
+          throw e;
+        }
+        throw new Error("the probe always reverts");
+      }
+      for (const data of [
+        ctx.escrow.interface.encodeFunctionData("distribute", [l.key]),
+        ctx.escrow.interface.encodeFunctionData("distributeStakers", [l.id]),
+      ]) {
+        let succeeded = 0;
+        let failed = 0;
+        for (let gas = 20_000; gas <= 400_000; gas += 1_000) {
+          const o = await outcome(data, gas);
+          if (o.ok) {
+            expect(o.pending, `gas ${gas}: succeeded with the stakers' payout deferred`).to.equal(0n);
+            succeeded++;
+          } else {
+            failed++;
+          }
+        }
+        expect(succeeded).to.be.greaterThan(0);
+        expect(failed).to.be.greaterThan(0);
+      }
     });
   });
 

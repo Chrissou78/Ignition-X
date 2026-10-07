@@ -1,11 +1,12 @@
 import { expect } from "chai";
 import hre, { network } from "hardhat";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CHAINS, chainConfig, type ChainConfig } from "../scripts/chains.js";
 import { NATIVE, PAIRS_4663, meanTickFromCumulatives, pairConfig, rangeFromMeanTick, type PairEntry } from "../scripts/pairs.js";
 import {
+  acceptsPlainEth,
   liveRecordsForChain,
   preflight,
   reconcileRouters,
@@ -119,6 +120,15 @@ describe("deployment scripts", () => {
       }
     });
 
+    it("refuses a fee wallet that does not accept ETH on a live network, and only warns on a local simulation", () => {
+      const live = { live: true, networkName: "robinhood", env: { V2_OWNER_SAFE: SAFE, CONFIRM_MAINNET: "yes" } };
+      expect(run({ ...live, feeWalletAcceptsEth: false })).to.throw(/does not accept a plain ETH transfer/);
+      expect(run({ ...live, feeWalletAcceptsEth: true })).to.not.throw();
+      const { warnings } = preflight(pf({ feeWalletAcceptsEth: false }), ethers.isAddress);
+      expect(warnings).to.have.length(1);
+      expect(warnings[0]).to.match(/does not accept a plain ETH transfer.*local simulation/);
+    });
+
     it("refuses a chain without a config entry", () => {
       expect(run({ chainId: 1n })).to.throw(/no V2 deployment config for chain 1/);
       expect(() => chainConfig(31337)).to.throw(/scripts\/chains.ts/);
@@ -168,12 +178,13 @@ describe("deployment scripts", () => {
       }
     });
 
-    it("4663 carries the fee wallet, routers and V1 factory the deploy must use", () => {
+    it("4663 carries the fee wallet, routers, V1 factory and V3 factory the deploy must use", () => {
       const rh = CHAINS[4663];
       expect(rh.feeWallet).to.equal("0x72388d2b7ABaC743107a3251C6652B9d49C215C4");
       expect(rh.universalRouters).to.deep.equal(["0x8876789976dEcBfCbBbe364623C63652db8C0904", "0x204FAca1764B154221e35c0d20aBb3c525710498"]);
       expect(rh.v1Factory).to.equal("0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a");
       expect(rh.weth).to.equal("0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73");
+      expect(rh.v3Factory).to.equal("0x1f7d7550B1b028f7571E69A784071F0205FD2EfA");
       expect(rh.create2Deployer).to.equal(ARACHNID_CREATE2);
       expect(rh.pairs.map((p) => p.symbol)).to.deep.equal(["ETH", "USDG", "cbBTC"]);
     });
@@ -194,6 +205,7 @@ describe("deployment scripts", () => {
     let pmAddress: string;
     let usd: any;
     let usdOracle: any;
+    let v3: any;
     let usdPairIsToken0: boolean;
     let testChain: ChainConfig;
     let root: string;
@@ -208,6 +220,9 @@ describe("deployment scripts", () => {
       // $2,600 as its 30-minute mean.
       const weth = await ethers.deployContract("MockERC20Decimals", ["Wrapped Ether", "WETH", 18]);
       usdOracle = await ethers.deployContract("MockV3OraclePool", [await usd.getAddress(), await weth.getAddress(), 10n ** 19n]);
+      // The stand-in chain's V3 factory, which lists the reference pool as its {TUSD, WETH} pool.
+      v3 = await ethers.deployContract("MockV3Factory");
+      await v3.setPool(await usd.getAddress(), await weth.getAddress(), await usdOracle.fee(), await usdOracle.getAddress());
       usdPairIsToken0 = (await usdOracle.token0()) === (await usd.getAddress());
       await usdOracle.setMeanTick(usdPairIsToken0 ? 197_851 : -197_851);
       const usdPair: PairEntry = {
@@ -225,6 +240,7 @@ describe("deployment scripts", () => {
         poolManager: pmAddress,
         universalRouters: [other.address],
         weth: await weth.getAddress(),
+        v3Factory: await v3.getAddress(),
         v1Factory: NATIVE,
         feeWallet: feeWallet.address,
         pairs: [PAIRS_4663[0], usdPair],
@@ -237,11 +253,12 @@ describe("deployment scripts", () => {
       rmSync(root, { recursive: true, force: true });
     });
 
-    it("refuses to wire anything when the CREATE2 deployer, the PoolManager or WETH has no code", async () => {
-      const p = { poolManager: pmAddress, v1Factory: NATIVE, weth: testChain.weth, feeWallet: feeWallet.address };
+    it("refuses to wire anything when the CREATE2 deployer, the PoolManager, WETH or the V3 factory has no code", async () => {
+      const p = { poolManager: pmAddress, v1Factory: NATIVE, weth: testChain.weth, v3Factory: testChain.v3Factory, feeWallet: feeWallet.address };
       await rejects(deployStack(ethers, deployer, { ...p, create2Deployer: other.address }), /CREATE2 deployer: no code/);
       await rejects(deployStack(ethers, deployer, { ...p, poolManager: other.address }), /PoolManager: no code/);
       await rejects(deployStack(ethers, deployer, { ...p, weth: other.address }), /WETH: no code/);
+      await rejects(deployStack(ethers, deployer, { ...p, v3Factory: other.address }), /Uniswap V3 factory: no code/);
       await rejects(requireCode(ethers, other.address, "x"), /x: no code/);
     });
 
@@ -257,6 +274,8 @@ describe("deployment scripts", () => {
 
       const onDisk = JSON.parse(readFileSync(file, "utf8"));
       expect(onDisk).to.deep.equal(record);
+      // Every write went to a temporary file renamed over the record; none is left behind.
+      expect(existsSync(`${file}.tmp`)).to.equal(false);
       expect(record.status).to.equal("ownership-pending");
       expect(record.live).to.equal(false);
       expect(record.pendingTx).to.equal(undefined);
@@ -284,6 +303,9 @@ describe("deployment scripts", () => {
       // The factory prices against the chain's WETH; ETH takes the constant range, TUSD its oracle's.
       expect(await factory.weth()).to.equal(testChain.weth);
       expect(record.contracts.LaunchFactoryV2.constructorArgs[4]).to.equal(testChain.weth);
+      expect(await factory.v3Factory()).to.equal(testChain.v3Factory);
+      expect(record.contracts.LaunchFactoryV2.constructorArgs[5]).to.equal(testChain.v3Factory);
+      expect(record.v3Factory).to.equal(testChain.v3Factory);
       expect(record.pairs.map((p) => [p.symbol, p.oraclePool, p.minOracleLiquidity])).to.deep.equal([
         ["ETH", NATIVE, "0"],
         ["TUSD", await usdOracle.getAddress(), "380000000000000000"],
@@ -323,7 +345,7 @@ describe("deployment scripts", () => {
       );
       expect(cmds[3]).to.equal(
         `npx hardhat verify blockscout --network offline --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 ${c.LaunchFactoryV2.address} ` +
-          `${pmAddress} ${c.IgnitionXHook.address} ${c.FeeEscrowV2.address} ${c.TokenDeployerV2.address} ${testChain.weth} ${NATIVE} ${deployer.address}`,
+          `${pmAddress} ${c.IgnitionXHook.address} ${c.FeeEscrowV2.address} ${c.TokenDeployerV2.address} ${testChain.weth} ${testChain.v3Factory} ${NATIVE} ${deployer.address}`,
       );
 
       // The operator's read-only check (scripts/check.ts) passes in full, and tells pending from accepted.
@@ -341,6 +363,43 @@ describe("deployment scripts", () => {
       const steps: any[] = [];
       await reconcileRouters(hook, [other.address], steps);
       expect(steps).to.have.length(0);
+    });
+
+    it("asks the chain whether the fee wallet accepts ETH, and a live deployment to one that does not sends nothing", async () => {
+      const rejecting = await ethers.deployContract("ReentrantReceiver");
+      await rejecting.setRejectEth(true);
+      const rejectingAddress = await rejecting.getAddress();
+      // A plain account and a Safe-like receiver accept 1 wei; a contract that reverts on ETH, or that has
+      // no way to receive it at all (an ERC-20), does not.
+      const accepting = await ethers.deployContract("ReentrantReceiver");
+      expect(await acceptsPlainEth(ethers, deployer.address, feeWallet.address)).to.equal(true);
+      expect(await acceptsPlainEth(ethers, deployer.address, await accepting.getAddress())).to.equal(true);
+      expect(await acceptsPlainEth(ethers, deployer.address, rejectingAddress)).to.equal(false);
+      expect(await acceptsPlainEth(ethers, deployer.address, await usd.getAddress())).to.equal(false);
+
+      // The whole entry point, as on a live network (only the flag: this is still the local network).
+      CHAINS[31337] = { ...testChain, feeWallet: rejectingAddress };
+      try {
+        const safe = await ethers.deployContract("MockERC20", ["stand-in Safe", "SAFE"]);
+        const nonce = await ethers.provider.getTransactionCount(deployer.address);
+        await rejects(
+          runDeploy(
+            { ethers, networkConfig: { type: "http" } },
+            {
+              networkName: "feewallet",
+              buildProfile: "production",
+              root,
+              env: { V2_OWNER_SAFE: await safe.getAddress(), CONFIRM_MAINNET: "yes" },
+              log: () => {},
+            },
+          ),
+          /does not accept a plain ETH transfer/,
+        );
+        expect(await ethers.provider.getTransactionCount(deployer.address)).to.equal(nonce);
+        expect(existsSync(recordPath(root, "feewallet"))).to.equal(false);
+      } finally {
+        CHAINS[31337] = testChain;
+      }
     });
 
     it("a deployment that fails mid-stack leaves a partial record with every address it reached", async () => {
@@ -388,6 +447,7 @@ describe("deployment scripts", () => {
         poolManager: pmAddress,
         v1Factory: NATIVE,
         weth: testChain.weth,
+        v3Factory: testChain.v3Factory,
         feeWallet: feeWallet.address,
         // Between mining the salt and sending, someone replays the exact calldata (salt and init code).
         onProgress: async (p) => {

@@ -24,6 +24,8 @@ contract MockV3OraclePool {
 
     address public token0;
     address public token1;
+    /// @notice The fee tier the pool reports, which with its tokens is its key in a MockV3Factory.
+    uint24 public fee = 3000;
     uint128 public liquidity;
     int56 public olderCumulative;
     int56 public newerCumulative;
@@ -43,6 +45,10 @@ contract MockV3OraclePool {
     function setCumulatives(int56 older, int56 newer) external {
         olderCumulative = older;
         newerCumulative = newer;
+    }
+
+    function setFee(uint24 fee_) external {
+        fee = fee_;
     }
 
     function setLiquidity(uint128 liquidity_) external {

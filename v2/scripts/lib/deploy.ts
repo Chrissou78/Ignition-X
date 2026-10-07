@@ -3,9 +3,9 @@
 // the fork rehearsal (scripts/rehearse.ts) calls `runDeploy` in-process so that it trades against a
 // deployment made by exactly this code, and reads the addresses back from the record it writes.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { chainConfig, type ChainConfig } from "../chains.js";
+import { CHAINS, chainConfig, type ChainConfig } from "../chains.js";
 import { NATIVE, pairConfig, type PairEntry } from "../pairs.js";
 import {
   confirmTx,
@@ -43,6 +43,9 @@ export type Preflight = {
   /// Existing records (file names) of live deployments on the same chain id, whatever network name they
   /// were made under (see `liveRecordsForChain`).
   liveRecordsForChain: string[];
+  /// Whether the configured fee wallet accepts a plain 1-wei ETH transfer from the deployer, simulated
+  /// with eth_call (see `acceptsPlainEth`); undefined when it could not be asked (no deployer balance).
+  feeWalletAcceptsEth?: boolean;
 };
 
 /// Every check that must pass before a single transaction is sent. Kept free of I/O so the refusals are
@@ -83,7 +86,28 @@ export function preflight(p: Preflight, isAddress: (a: string) => boolean): { cf
       `a live deployment to chain ${p.chainId} is already recorded in ${p.liveRecordsForChain.join(", ")}; move it aside to deploy a new stack`,
     );
   }
+  // Every launch pays its creation fee to the fee wallet in ETH, in the launch transaction, and a launch
+  // whose fee cannot be paid reverts; with nothing staked, a native-pair launch's stakers' share is also
+  // forwarded to it in ETH. A fee wallet that refuses ETH would therefore stop every launch, so a live
+  // deployment refuses it outright. It should be a Safe, which accepts ETH.
+  if (p.feeWalletAcceptsEth === false) {
+    const msg = `the fee wallet ${cfg.feeWallet} does not accept a plain ETH transfer (an eth_call of 1 wei from the deployer reverted); it must be a Safe or another account that accepts ETH`;
+    if (p.live) throw new Error(msg);
+    warnings.push(`${msg}; accepted only because ${p.networkName} is a local simulation`);
+  }
   return { cfg, safe, warnings };
+}
+
+/// Whether `to` accepts a plain ETH transfer of 1 wei from `from`, simulated with eth_call (nothing is
+/// sent). 1 wei rather than 0, because a contract with a non-payable fallback accepts an empty call but
+/// refuses any value. `from` must hold at least 1 wei for the simulation to mean anything.
+export async function acceptsPlainEth(ethers: any, from: string, to: string): Promise<boolean> {
+  try {
+    await ethers.provider.call({ from, to, value: 1n, data: "0x" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /// Called with every transaction as soon as it is sent, before its receipt is awaited.
@@ -192,6 +216,7 @@ export type DeploymentRecord = {
   feeWallet: string;
   poolManager: string;
   weth: string;
+  v3Factory: string;
   v1Factory: string;
   universalRouters: string[];
   contracts: Contracts;
@@ -218,7 +243,7 @@ function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddre
   if (a.factory) {
     contracts.LaunchFactoryV2 = {
       address: a.factory,
-      constructorArgs: [cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.weth, cfg.v1Factory, ctx.deployer],
+      constructorArgs: [cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.weth, cfg.v3Factory, cfg.v1Factory, ctx.deployer],
     };
     contracts.StakingPoolV2 = { address: a.stakingPoolImplementation!, constructorArgs: [a.factory, a.escrow!] };
     contracts.CreatorVaultV2 = { address: a.creatorVaultImplementation!, constructorArgs: [a.factory, a.escrow!] };
@@ -234,6 +259,7 @@ function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddre
     feeWallet: cfg.feeWallet,
     poolManager: cfg.poolManager,
     weth: cfg.weth,
+    v3Factory: cfg.v3Factory,
     v1Factory: cfg.v1Factory,
     universalRouters: cfg.universalRouters,
     contracts,
@@ -276,6 +302,13 @@ export async function runDeploy(
   const file = recordPath(o.root, o.networkName);
   const safeCandidate = (o.env.V2_OWNER_SAFE ?? "").trim();
   const safeHasCode = ethers.isAddress(safeCandidate) ? (await ethers.provider.getCode(safeCandidate)) !== "0x" : undefined;
+  // Asked only of a chain with a config (preflight refuses the others) and a funded deployer (the
+  // simulation needs its 1 wei; an unfunded deployer is refused just after preflight anyway).
+  const configured = CHAINS[Number(chainId)];
+  const balance: bigint = await ethers.provider.getBalance(deployer.address);
+  const feeWalletAcceptsEth = configured !== undefined && balance > 0n
+    ? await acceptsPlainEth(ethers, deployer.address, configured.feeWallet)
+    : undefined;
 
   const { cfg, safe, warnings } = preflight(
     {
@@ -288,15 +321,16 @@ export async function runDeploy(
       buildProfile: o.buildProfile,
       recordExists: existsSync(file),
       liveRecordsForChain: liveRecordsForChain(o.root, chainId),
+      feeWalletAcceptsEth,
     },
     ethers.isAddress,
   );
   for (const w of warnings) log(`WARNING: ${w}`);
-  const balance: bigint = await ethers.provider.getBalance(deployer.address);
   log(`Ignition X V2 deployment on ${cfg.name} (${cfg.chainId}), network "${o.networkName}"${live ? " (LIVE)" : " (local simulation)"}`);
   log(`  build profile ${o.buildProfile}; deployer ${deployer.address}, balance ${ethers.formatEther(balance)} ETH; owner Safe ${safe}`);
   if (balance === 0n) throw new Error("the deployer has no ETH for gas");
   await requireCode(ethers, cfg.weth, "WETH");
+  await requireCode(ethers, cfg.v3Factory, "Uniswap V3 factory");
   for (const p of cfg.pairs) {
     if (p.address === NATIVE) continue;
     await requireCode(ethers, p.address, `pair ${p.symbol}`);
@@ -310,10 +344,15 @@ export async function runDeploy(
   let addresses: StackAddresses = {};
   let steps: DeployStep[] = [];
   let status: DeploymentStatus = "partial:started";
+  // Written to a temporary file and renamed over the record, so the record on disk is always one whole
+  // version: a process killed mid-write leaves the previous version (and a stray .tmp), never a
+  // truncated file.
   const write = (pendingTx?: PendingTx) => {
     const record = buildRecord(status, ctx, addresses, steps, pendingTx);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+    renameSync(tmp, file);
     return record;
   };
   const onSent: OnSent = (pending) => {
@@ -325,6 +364,7 @@ export async function runDeploy(
     poolManager: cfg.poolManager,
     v1Factory: cfg.v1Factory,
     weth: cfg.weth,
+    v3Factory: cfg.v3Factory,
     feeWallet: cfg.feeWallet,
     create2Deployer: cfg.create2Deployer,
     confirmations,

@@ -29,12 +29,17 @@ export type ChainConfig = {
   /// but every other pair is priced against WETH: it is a LaunchFactoryV2 constructor argument, and each
   /// pair's reference pool must be a {pair, WETH} pool.
   weth: string;
+  /// The chain's Uniswap V3 factory, a LaunchFactoryV2 constructor argument: a pair's reference pool is
+  /// only accepted if it is the pool this factory deployed for {pair, WETH} at that pool's fee tier.
+  v3Factory: string;
   /// The newest V1 LaunchFactory, whose tickers V2 reserves, or the zero address on a chain without V1.
   v1Factory: string;
   /// The CREATE2 deployer the hook address is mined against; it must exist on the chain with Arachnid's
   /// canonical runtime.
   create2Deployer: string;
-  /// Receives the creation fees and the platform's share of every fee. The owner can change it later.
+  /// Receives the creation fees and the platform's share of every fee (in ETH among others), so it must
+  /// accept plain ETH transfers: a Safe. The deploy refuses one that does not. The owner can change it
+  /// later.
   feeWallet: string;
   /// The initial pair allowlist; more are added later by the owner with `setPair`.
   pairs: PairEntry[];
@@ -53,6 +58,9 @@ export const CHAINS: Record<number, ChainConfig> = {
     v4Quoter: "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94",
     permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     weth: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+    // Read on-chain: the `factory()` of both reference pools, and its getPool(WETH, pair, fee) returns
+    // each of them (USDG at 100, cbBTC at 3000). The fork suite re-checks it.
+    v3Factory: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
     v1Factory: "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
     create2Deployer: ARACHNID_CREATE2,
     feeWallet: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",

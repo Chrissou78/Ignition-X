@@ -62,6 +62,7 @@ export async function checkDeployment(ethers: any, record: DeploymentRecord, cfg
   await is("factory.escrow()", factory.escrow(), c.FeeEscrowV2.address);
   await is("factory.tokenDeployer()", factory.tokenDeployer(), c.TokenDeployerV2.address);
   await is("factory.v1Factory()", factory.v1Factory(), cfg.v1Factory);
+  await is("factory.v3Factory()", factory.v3Factory(), cfg.v3Factory);
   await is("factory.stakingPoolImplementation()", factory.stakingPoolImplementation(), c.StakingPoolV2.address);
   await is("factory.creatorVaultImplementation()", factory.creatorVaultImplementation(), c.CreatorVaultV2.address);
   await is("escrow.feeWallet()", escrow.feeWallet(), cfg.feeWallet);

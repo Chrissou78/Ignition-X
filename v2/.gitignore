@@ -7,4 +7,6 @@ types/
 # Deployment records of local simulations (the fork rehearsal) are throw-away; only the record of a real
 # mainnet deployment is ever committed, by the operator.
 scripts/deployed.*.json
+# The temporary file a record is written to before it is renamed over the record.
+scripts/deployed.*.json.tmp
 !scripts/deployed.robinhood.json

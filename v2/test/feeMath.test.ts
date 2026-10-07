@@ -67,6 +67,14 @@ describe("IgnitionXFeeMath", () => {
         (10n ** 36n * 400n + 9599n) / 9600n,
       );
     });
+    it("reverts at 100% or more, where a fee on the net has no meaning (the hook never passes more than 400)", async () => {
+      // Exactly 1e4 divides by zero; above it the subtraction underflows. Both are panics, never a value.
+      await expect(h.feeOnNet(1n, 10_000)).to.be.revertedWithPanic(0x12);
+      await expect(h.feeOnNet(0n, 10_000)).to.be.revertedWithPanic(0x12);
+      await expect(h.feeOnNet(1n, 10_001)).to.be.revertedWithPanic(0x11);
+      // Just below, it is defined (and enormous, as it should be).
+      expect(await h.feeOnNet(1n, 9_999)).to.equal(9_999n);
+    });
     it("makes the fee exactly bps of the gross, rounded up by at most one wei (seeded, 600 cases)", async () => {
       const next = rng(0xf00d);
       const bpsChoices = [100n, 101n, 250n, 399n, 400n];
@@ -100,6 +108,18 @@ describe("IgnitionXFeeMath", () => {
       expect([p, b, t]).to.deep.equal([0n, 0n, 7n]);
       expect(p + b + t).to.equal(7n);
     });
+    it("stays total and exact at the largest tax a uint16 can carry (65535 bps, far past the 300 cap)", async () => {
+      // The hook and the factory cap the tax at 300, but split itself must never revert or lose a wei
+      // whatever it is given, since a revert in a swap would freeze a pool.
+      expect(await h.totalBps(65_535)).to.equal(65_635n);
+      for (const fee of [0n, 1n, 2n, 65_634n, 65_635n, 10n ** 18n + 7n, 2n ** 200n]) {
+        const [p, b, t] = await h.split(fee, 65_535);
+        expect(p + b + t, `sum fee=${fee}`).to.equal(fee);
+        expect(p).to.equal(b);
+        expect(p).to.equal((fee * 50n) / 65_635n);
+      }
+    });
+
     it("always sums to the fee and keeps platform == baseDest", async () => {
       const fees = [0n, 1n, 2n, 3n, 99n, 100n, 101n, 12345n, 10n ** 18n + 7n];
       const taxes = [0, 1, 150, 299, 300];

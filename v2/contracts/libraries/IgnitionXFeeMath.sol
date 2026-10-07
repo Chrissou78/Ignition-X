@@ -37,6 +37,10 @@ library IgnitionXFeeMath {
     /// @dev Rounds up because the trader asked for a fixed net amount and the fee is whatever must
     ///      be added on top; rounding down would leave the fee a hair under `bps` of the gross and
     ///      the protocol would systematically be underpaid on every exact-out swap.
+    ///      Precondition: `bps < 1e4`. A fee of 100% or more has no net-to-gross form (at exactly 1e4
+    ///      this divides by zero, above it the subtraction underflows), so it reverts. The hook only
+    ///      ever passes `totalBps(creatorTaxBps)` with the tax capped at 300 by `registerPool` (and by
+    ///      the factory before it), so at most 400 reaches this.
     function feeOnNet(uint256 net, uint256 bps) internal pure returns (uint256) {
         return Math.mulDiv(net, bps, BPS - bps, Math.Rounding.Ceil);
     }

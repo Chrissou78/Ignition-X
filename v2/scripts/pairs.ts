@@ -33,8 +33,8 @@ export type PairEntry = {
   address: string;
   /// Must equal the token's on-chain `decimals()`: setPair checks it.
   decimals: number;
-  /// A Uniswap V3 pool whose two tokens are exactly this pair and the chain's WETH; the zero address for
-  /// native ETH, which needs no price.
+  /// A Uniswap V3 pool, deployed by the chain's V3 factory, whose two tokens are exactly this pair and
+  /// the chain's WETH; the zero address for native ETH, which needs no price.
   oraclePool: string;
   /// The least in-range liquidity (`pool.liquidity()`, in the pool's own units) the reference pool must
   /// have for a launch to be priced from it; 0 for native ETH.

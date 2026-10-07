@@ -141,6 +141,14 @@ function nativeCfg(enabled = true) {
   return { enabled, decimals: 18, tickSpacing: SPACING, oraclePool: ethers.ZeroAddress, minOracleLiquidity: 0n };
 }
 
+/// A mock V3 pool of {a, b}, registered with the mock V3 factory under its fee tier, as every genuine
+/// reference pool is.
+async function newOracle(v3: any, a: string, b: string, liquidity: bigint = ORACLE_LIQUIDITY) {
+  const oracle = await ethers.deployContract("MockV3OraclePool", [a, b, liquidity]);
+  await v3.setPool(a, b, await oracle.fee(), await oracle.getAddress());
+  return oracle;
+}
+
 async function deployFixture() {
   const signers = await ethers.getSigners();
   const [deployer, alice, bob, carol, dave, feeWallet, outsider, ...rest] = signers;
@@ -158,15 +166,19 @@ async function deployFixture() {
   // The newest V1 factory, whose tickers (and its predecessors') V2 must not reuse.
   const v1 = await ethers.deployContract("MockV1Factory");
   const v1Address = await v1.getAddress();
-  // The chain's wrapped native token, which every non-native pair is priced against.
+  // The chain's wrapped native token, which every non-native pair is priced against, and the V3 factory
+  // whose pools alone may price a pair.
   const weth = await ethers.deployContract("MockERC20Decimals", ["Wrapped Ether", "WETH", 18]);
   const wethAddress = await weth.getAddress();
+  const v3 = await ethers.deployContract("MockV3Factory");
+  const v3Address = await v3.getAddress();
   const factory = await ethers.deployContract("LaunchFactoryV2", [
     v4.pmAddress,
     hookAddress,
     escrowAddress,
     tokenDeployerAddress,
     wethAddress,
+    v3Address,
     v1Address,
     deployer.address,
   ]);
@@ -191,7 +203,7 @@ async function deployFixture() {
     const addr = ethers.getAddress(PAIR_ADDRESSES[name]);
     await networkHelpers.setCode(addr, await ethers.provider.getCode(await template.getAddress()));
     pairs[name] = await ethers.getContractAt("MockERC20Decimals", addr);
-    const oracle = await ethers.deployContract("MockV3OraclePool", [addr, wethAddress, ORACLE_LIQUIDITY]);
+    const oracle = await newOracle(v3, addr, wethAddress);
     expect(await oracle.token0()).to.equal(isLow(name) ? addr : wethAddress);
     await oracle.setMeanTick(MEAN_TICK[name]);
     oracles[name] = oracle;
@@ -219,6 +231,8 @@ async function deployFixture() {
     v1Address,
     weth,
     wethAddress,
+    v3,
+    v3Address,
     factory,
     factoryAddress,
     math,
@@ -385,6 +399,7 @@ describe("LaunchFactoryV2", () => {
       expect(await ctx.factory.owner()).to.equal(ctx.deployer.address);
       expect(await ctx.factory.v1Factory()).to.equal(ctx.v1Address);
       expect(await ctx.factory.weth()).to.equal(ctx.wethAddress);
+      expect(await ctx.factory.v3Factory()).to.equal(ctx.v3Address);
       // The range arithmetic is constants only.
       expect(await ctx.factory.ETH_TICK_LOWER()).to.equal(BigInt(ETH_TICK_LOWER));
       expect(await ctx.factory.ETH_TICK_UPPER()).to.equal(BigInt(ETH_TICK_UPPER));
@@ -402,7 +417,7 @@ describe("LaunchFactoryV2", () => {
         expect(await impl.escrow()).to.equal(ctx.escrowAddress);
       }
       // The implementations are locked: not even the factory can initialise them.
-      await expect(staking.initialize(ctx.alice.address, NATIVE)).to.be.revertedWithCustomError(staking, "NotFactory");
+      await expect(staking.initialize(ctx.alice.address, NATIVE, ethers.ZeroHash)).to.be.revertedWithCustomError(staking, "NotFactory");
     });
 
     it("refuses an escrow wired to another hook or PoolManager", async () => {
@@ -410,21 +425,25 @@ describe("LaunchFactoryV2", () => {
       const otherHook = await deployHook(ethers, ctx.pmAddress, ctx.deployer.address);
       const F = await ethers.getContractFactory("LaunchFactoryV2");
       await expect(
-        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       const otherPm = await ethers.deployContract("PoolManager", [ctx.deployer.address]);
       await expect(
-        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.wethAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
-      // Every non-native pair is priced against WETH, so it cannot be left out.
+      // Every non-native pair is priced against WETH, through a pool of the V3 factory, so neither can be
+      // left out.
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address),
+      ).to.be.revertedWithCustomError(F, "ZeroAddress");
+      await expect(
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
       // A chain without V1 passes no V1 factory.
-      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ethers.ZeroAddress, ctx.deployer.address);
+      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address);
       expect(await noV1.v1Factory()).to.equal(ethers.ZeroAddress);
     });
 
@@ -450,6 +469,7 @@ describe("LaunchFactoryV2", () => {
         await escrowA.getAddress(),
         await deployer2.getAddress(),
         ctx.wethAddress,
+        ctx.v3Address,
         ethers.ZeroAddress,
         ctx.deployer.address,
       ]);
@@ -512,11 +532,14 @@ describe("LaunchFactoryV2", () => {
         expect(await positionLiquidity(ctx, l.id, ctx.factoryAddress, l.range.tickLower, l.range.tickUpper)).to.equal(L);
         const supply = await l.token.totalSupply();
         const dust = TOTAL_SUPPLY - supply;
-        // A few thousand wei at ETH's ticks. At a 6-decimal pair's mirrored ticks (very small sqrt
-        // prices) the getLiquidityForAmount0 rounding leaves ~3e10 wei, and at an 8-decimal $110k pair's
-        // mirrored ticks ~1e15 wei (its intermediate sqrtA * sqrtB / 2^96 is only ~6e11): ~1e-12 of the
-        // supply, burned.
-        expect(dust).to.be.lessThan(TOTAL_SUPPLY / 10n ** 11n);
+        // A few thousand wei at ETH's ticks, and under 2e9 wei whenever the token is currency1
+        // (getLiquidityForAmount1 rounds finely at any price): within 1e-15 of the supply. Only with the
+        // token as currency0 against a non-ETH pair does getLiquidityForAmount0's rounding grow: ~3e10
+        // wei at a 6-decimal pair's mirrored ticks (very small sqrt prices) and ~1e15 wei at an 8-decimal
+        // $110k pair's (its intermediate sqrtA * sqrtB / 2^96 is only ~6e11), ~1e-12 of the supply,
+        // burned. Only those shapes get the looser bound.
+        const dustBound = l.tokenIsCurrency0 && !l.native ? TOTAL_SUPPLY / 10n ** 11n : TOTAL_SUPPLY / 10n ** 15n;
+        expect(dust).to.be.lessThan(dustBound);
         dustRows.push(`${shape.name}: ${dust} wei`);
         const creatorTokens = await l.token.balanceOf(creator.address);
         expect(creatorTokens).to.be.greaterThanOrEqual(1n);
@@ -665,7 +688,9 @@ describe("LaunchFactoryV2", () => {
         expect(await staking.rewardCurrency()).to.equal(l.pairAddress);
         expect(await staking.factory()).to.equal(ctx.factoryAddress);
         expect(await staking.escrow()).to.equal(ctx.escrowAddress);
-        await expect(staking.initialize(l.tokenAddress, l.pairAddress)).to.be.revertedWithCustomError(staking, "NotFactory");
+        // The pool knows its launch's pool id, which it names to the escrow when it harvests.
+        expect(await staking.poolId()).to.equal(l.id);
+        await expect(staking.initialize(l.tokenAddress, l.pairAddress, l.id)).to.be.revertedWithCustomError(staking, "NotFactory");
         expect((await ctx.hook.config(l.id)).stakingPool).to.equal(l.stakingPool);
         if (wantVault) {
           const vault = await ethers.getContractAt("CreatorVaultV2", l.creatorVault);
@@ -683,11 +708,20 @@ describe("LaunchFactoryV2", () => {
       const ctx = await loadFixture(deployFixture);
       const l = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[0] });
       await time.increase(10);
-      // Someone stakes, then the first buy's base-destination share is paid to the pool.
+      // The creator stakes. Staking first harvests: the first buy's base-destination share accrued
+      // while nothing was staked, so it goes on to the fee wallet, not to the new stake.
       const staking = await ethers.getContractAt("StakingPoolV2", l.stakingPool);
       await l.token.connect(l.creator).approve(l.stakingPool, ethers.MaxUint256);
-      await staking.connect(l.creator).stake(10n ** 18n);
+      const firstBuyBase = await ctx.hook.owed(l.id, Bucket.BaseDest);
+      expect(firstBuyBase).to.be.greaterThan(0n);
+      await expect(staking.connect(l.creator).stake(10n ** 18n))
+        .to.emit(staking, "RewardSentToPlatform")
+        .withArgs(ctx.feeWallet.address, firstBuyBase + (await ctx.hook.owed(l.id, Bucket.Tax)));
+      expect(await ctx.hook.owed(l.id, Bucket.BaseDest)).to.equal(0n);
+      // Fees accrued while staked are paid to the pool.
+      await buy(ctx, l, ctx.bob, E18 / 100n);
       const owedBase = await ctx.hook.owed(l.id, Bucket.BaseDest);
+      expect(owedBase).to.be.greaterThan(0n);
       await ctx.escrow.distribute(l.key);
       expect(await ethers.provider.getBalance(l.stakingPool)).to.be.greaterThanOrEqual(owedBase);
       const platform = await ctx.hook.platformOwed(NATIVE);
@@ -906,6 +940,28 @@ describe("LaunchFactoryV2", () => {
       await expect(go(ctx.creators[3], "FRESH4")).to.be.revertedWithCustomError(broken, "Broken");
     });
 
+    it("a V1 lookup that runs out of gas is not read as \"not taken\": V1LookupOutOfGas", async () => {
+      const ctx = await loadFixture(deployFixture);
+      // Its empty revert looks like a missing function, but it used up the gas it was given, so it may
+      // just as well have been a lookup that would have said "taken".
+      const burner = await ethers.deployContract("MockV1FactoryGasBurner");
+      await ctx.v1.setPreviousFactory(await burner.getAddress());
+      await expect(
+        ctx.factory.connect(ctx.creators[0]).createToken(launchParams(NATIVE, { firstBuy: 0n, symbol: "BURN" }), {
+          value: CREATION_FEE,
+          gasLimit: 5_000_000n,
+        }),
+      ).to.be.revertedWithCustomError(ctx.factory, "V1LookupOutOfGas");
+      await expect(ctx.factory.isTickerTaken("BURN", { gasLimit: 5_000_000n })).to.be.revertedWithCustomError(
+        ctx.factory,
+        "V1LookupOutOfGas",
+      );
+      // Nothing was launched or reserved, and with the generation gone from the walk the ticker is free.
+      await ctx.v1.setPreviousFactory(ethers.ZeroAddress);
+      expect(await ctx.factory.tickerOwner(ethers.keccak256(ethers.toUtf8Bytes("burn")))).to.equal(ethers.ZeroAddress);
+      expect(await ctx.factory.isTickerTaken("BURN")).to.equal(false);
+    });
+
     it("stealth mode: 0 to 60 minutes is accepted and emitted for the indexer, 61 reverts", async () => {
       const ctx = await loadFixture(deployFixture);
       expect(await ctx.factory.MAX_STEALTH_MINUTES()).to.equal(60n);
@@ -951,7 +1007,8 @@ describe("LaunchFactoryV2", () => {
       // another token, another pair's pool, the pair against itself, and WETH against itself.
       const other = await ethers.deployContract("MockERC20Decimals", ["Other", "OTH", 18]);
       const otherAddress = await other.getAddress();
-      const notPair = async (a: string, b: string) => (await ethers.deployContract("MockV3OraclePool", [a, b, ORACLE_LIQUIDITY])).getAddress();
+      // Each is a genuine pool of the V3 factory, so only its tokens are wrong.
+      const notPair = async (a: string, b: string) => (await newOracle(ctx.v3, a, b)).getAddress();
       const wrongPools = [
         await notPair(low6, otherAddress),
         await notPair(ctx.wethAddress, otherAddress),
@@ -984,13 +1041,49 @@ describe("LaunchFactoryV2", () => {
         await expect(ctx.factory.setPair(NATIVE, cfg)).to.be.revertedWithCustomError(ctx.factory, "InvalidPairConfig");
       }
       // A pool whose tokens are listed in the reverse order is the same {pair, WETH} pool.
-      const reversed = await ethers.deployContract("MockV3OraclePool", [low6, ctx.wethAddress, ORACLE_LIQUIDITY]);
+      const reversed = await newOracle(ctx.v3, low6, ctx.wethAddress);
       await reversed.setTokens(ctx.wethAddress, low6);
       await ctx.factory.setPair(low6, pairCfg(6, await reversed.getAddress()));
       // A disabled entry is stored as given; nothing in it is used.
       await ctx.factory.setPair(low6, { ...pairCfg(6, ethers.ZeroAddress, false, 0n), tickSpacing: 0 });
       expect((await ctx.factory.pairConfig(low6)).enabled).to.equal(false);
       await expect(ctx.factory.previewRange(low6)).to.be.revertedWithCustomError(ctx.factory, "PairNotEnabled");
+    });
+
+    it("setPair refuses a look-alike reference pool: only the V3 factory's own pool for {pair, WETH} and its fee tier", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const low6 = pairAddressOf(ctx, "low6");
+      // A contract that answers token0/token1 with exactly the pair and WETH, and whatever prices its
+      // author likes, but that the V3 factory never deployed.
+      const fake = await ethers.deployContract("MockV3OraclePool", [low6, ctx.wethAddress, ORACLE_LIQUIDITY]);
+      await fake.setMeanTick(0);
+      expect([await fake.token0(), await fake.token1()].sort()).to.deep.equal([low6, ctx.wethAddress].sort());
+      await expect(ctx.factory.setPair(low6, pairCfg(6, await fake.getAddress()))).to.be.revertedWithCustomError(
+        ctx.factory,
+        "InvalidPairConfig",
+      );
+      // Registered by the factory, but under another fee tier than the one it reports: the factory's pool
+      // for its reported tier is not this contract.
+      const wrongTier = await newOracle(ctx.v3, low6, ctx.wethAddress);
+      await wrongTier.setFee(500);
+      await expect(ctx.factory.setPair(low6, pairCfg(6, await wrongTier.getAddress()))).to.be.revertedWithCustomError(
+        ctx.factory,
+        "InvalidPairConfig",
+      );
+      // A pool the factory once listed for the pair and WETH, now superseded at that tier by another.
+      const superseded = await newOracle(ctx.v3, low6, ctx.wethAddress);
+      await newOracle(ctx.v3, low6, ctx.wethAddress);
+      await expect(ctx.factory.setPair(low6, pairCfg(6, await superseded.getAddress()))).to.be.revertedWithCustomError(
+        ctx.factory,
+        "InvalidPairConfig",
+      );
+      // The factory's own pool at another tier is accepted, and the pair's config is unchanged by the refusals.
+      expect((await ctx.factory.pairConfig(low6)).oraclePool).to.equal(await ctx.oracles.low6.getAddress());
+      const tier500 = await ethers.deployContract("MockV3OraclePool", [low6, ctx.wethAddress, ORACLE_LIQUIDITY]);
+      await tier500.setFee(500);
+      await ctx.v3.setPool(low6, ctx.wethAddress, 500, await tier500.getAddress());
+      await ctx.factory.setPair(low6, pairCfg(6, await tier500.getAddress()));
+      expect((await ctx.factory.pairConfig(low6)).oraclePool).to.equal(await tier500.getAddress());
     });
 
     it("pointing a pair at another reference pool, or its price moving, only affects launches made afterwards", async () => {
@@ -1008,7 +1101,7 @@ describe("LaunchFactoryV2", () => {
       expect(await positionLiquidity(ctx, second.id, ctx.factoryAddress, second.range.tickLower, second.range.tickUpper)).to.be.greaterThan(0n);
 
       // The owner re-points the pair to another pool, here one listing WETH first, at a third price.
-      const replacement = await ethers.deployContract("MockV3OraclePool", [low6, ctx.wethAddress, ORACLE_LIQUIDITY]);
+      const replacement = await newOracle(ctx.v3, low6, ctx.wethAddress);
       await replacement.setTokens(ctx.wethAddress, low6);
       const third = oracleTickFor(1e18 / 3500 / 1e6, false);
       await replacement.setMeanTick(third);
@@ -1071,7 +1164,7 @@ describe("LaunchFactoryV2", () => {
       const ctx = await loadFixture(deployFixture);
       const unwired = await ethers.deployContract("TokenDeployerV2");
       const F = await ethers.getContractFactory("LaunchFactoryV2");
-      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ctx.wethAddress, ethers.ZeroAddress, ctx.deployer.address);
+      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address);
       await f2.setPair(NATIVE, nativeCfg());
       await expect(
         f2.connect(ctx.creators[0]).createToken(launchParams(NATIVE, { firstBuy: 0n }), { value: CREATION_FEE }),
@@ -1298,6 +1391,120 @@ describe("LaunchFactoryV2", () => {
         expect(l.ev.args.meanTick).to.equal(mean);
         // And the fixture's independently computed range is what both say.
         expect([Number(lower), Number(upper)]).to.deep.equal([shape.range.tickLower, shape.range.tickUpper]);
+      }
+    });
+  });
+
+  describe("Uniswap protocol fee", () => {
+    // The PoolManager's protocol fee (up to 0.1% per direction, taken from a swap's input) is set per
+    // pool by its controller, and only on a pool that already exists. A launch creates its pool and makes
+    // the creator's first buy in one transaction, so that buy always runs at protocol fee 0; every later
+    // swap may not. These run a launch with a first buy while protocol fees are on elsewhere, then turn
+    // the maximum fee on for the launch's own pool and run the four swap shapes on it.
+    const PROTOCOL_FEE = 1000 | (1000 << 12);
+
+    async function slot0ProtocolFee(ctx: Ctx, id: string) {
+      const slot = ethers.keccak256(ethers.concat([id, ethers.toBeHex(6, 32)]));
+      const word = BigInt(await ctx.pm.getFunction("extsload(bytes32)")(slot));
+      return (word >> 184n) & 0xffffffn;
+    }
+
+    async function snap(ctx: Ctx, l: Launch, who: string) {
+      return {
+        pair: await pairBalance(ctx, l.pairAddress, who),
+        token: await l.token.balanceOf(who),
+        claims: await ctx.pm.balanceOf(ctx.escrowAddress, currencyId(l.pairAddress)),
+        platform: await ctx.hook.platformOwed(l.pairAddress),
+        base: await ctx.hook.owed(l.id, Bucket.BaseDest),
+        tax: await ctx.hook.owed(l.id, Bucket.Tax),
+      };
+    }
+
+    async function delta(ctx: Ctx, l: Launch, who: string, fn: () => Promise<any>) {
+      const a = await snap(ctx, l, who);
+      await (await fn()).wait();
+      const b = await snap(ctx, l, who);
+      return Object.fromEntries(Object.keys(a).map((k) => [k, (b as any)[k] - (a as any)[k]])) as typeof a;
+    }
+
+    /// The hook took `fee` and split it exactly, and the escrow's claims grew by exactly that.
+    function expectFee(d: Awaited<ReturnType<typeof snap>>, fee: bigint, taxBps: bigint) {
+      const s = split(fee, taxBps);
+      expect(fee).to.be.greaterThan(0n);
+      expect(d.claims).to.equal(fee);
+      expect([d.platform, d.base, d.tax]).to.deep.equal([s.platform, s.baseDest, s.tax]);
+    }
+
+    it("a launch's first buy, then all four swap shapes at the maximum protocol fee: exact fees, full fill, exact ledgers", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const TAX = 100n;
+      const bps = 100n + TAX;
+      // A protocol fee is on for an earlier launch's pool before the launches under test.
+      const earlier = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[0], firstBuy: 0n });
+      await ctx.pm.setProtocolFeeController(ctx.deployer.address);
+      await ctx.pm.setProtocolFee(earlier.key, PROTOCOL_FEE);
+      expect(await slot0ProtocolFee(ctx, earlier.id)).to.equal(BigInt(PROTOCOL_FEE));
+      // A pool that does not exist yet cannot be given one, which is why a first buy never pays it.
+      const unborn = { ...earlier.key, tickSpacing: 60 };
+      await expect(ctx.pm.setProtocolFee(unborn, PROTOCOL_FEE)).to.be.revertedWithCustomError(ctx.pm, "PoolNotInitialized");
+
+      for (const [i, shape] of [SHAPES[1], SHAPES[2]].entries()) {
+        const l = await launch(ctx, shape, { creator: ctx.creators[1 + i], creatorTaxBps: Number(TAX) });
+        await time.increase(10);
+        // The first buy: exact fee on the whole amount, ledgers equal to the claims.
+        const s0 = split((l.firstBuy * bps) / BPS, TAX);
+        expect(await ctx.hook.platformOwed(l.pairAddress)).to.equal(s0.platform);
+        expect(await ctx.hook.owed(l.id, Bucket.BaseDest)).to.equal(s0.baseDest);
+        expect(await ctx.hook.owed(l.id, Bucket.Tax)).to.equal(s0.tax);
+        expect(await ctx.pm.balanceOf(ctx.escrowAddress, currencyId(l.pairAddress))).to.equal(s0.platform + s0.baseDest + s0.tax);
+        expect(await slot0ProtocolFee(ctx, l.id)).to.equal(0n);
+
+        await ctx.pm.setProtocolFee(l.key, PROTOCOL_FEE);
+        expect(await slot0ProtocolFee(ctx, l.id)).to.equal(BigInt(PROTOCOL_FEE));
+        const protocolPair0 = await ctx.pm.protocolFeesAccrued(l.pairAddress);
+        const protocolToken0 = await ctx.pm.protocolFeesAccrued(l.tokenAddress);
+        const bob = ctx.bob;
+        const swapAs = (zeroForOne: boolean, amount: bigint) =>
+          ctx.swapRouter.connect(bob).swap(l.key, swapParams(zeroForOne, amount), SETTLE_WITH_TOKENS, "0x");
+
+        // 1. Buy, exact in: the fee is the rate of the whole input.
+        const A = (shape.buy * 10n);
+        let d = await delta(ctx, l, bob.address, () => swapAs(l.buyZeroForOne, -A));
+        expect(d.pair).to.equal(-A);
+        expectFee(d, (A * bps) / BPS, TAX);
+        // 2. Buy, exact out: the fee is the rate of the gross the trader paid.
+        const N = 1_000_000n * E18;
+        d = await delta(ctx, l, bob.address, () => swapAs(l.buyZeroForOne, N));
+        expect(d.token).to.equal(N);
+        const paid = -d.pair;
+        expect(d.claims).to.equal(((paid - d.claims) * bps + (BPS - bps) - 1n) / (BPS - bps));
+        expectFee(d, d.claims, TAX);
+        // 3. Sell, exact in: the fee is the rate of what the pool paid out.
+        d = await delta(ctx, l, bob.address, () => swapAs(!l.buyZeroForOne, -N));
+        expect(d.token).to.equal(-N);
+        expect(d.claims).to.equal(((d.pair + d.claims) * bps) / BPS);
+        expectFee(d, d.claims, TAX);
+        // 4. Sell, exact out: the trader gets exactly what was asked, the fee is on top.
+        const M = shape.buy;
+        d = await delta(ctx, l, bob.address, () => swapAs(!l.buyZeroForOne, M));
+        expect(d.pair).to.equal(M);
+        expectFee(d, (M * bps + (BPS - bps) - 1n) / (BPS - bps), TAX);
+
+        // The PoolManager did charge its fee, in both currencies.
+        expect(await ctx.pm.protocolFeesAccrued(l.pairAddress)).to.be.greaterThan(protocolPair0);
+        expect(await ctx.pm.protocolFeesAccrued(l.tokenAddress)).to.be.greaterThan(protocolToken0);
+        // Full fill or revert still holds.
+        const p = await getSqrtPrice(ethers, ctx.pm, l.id);
+        const limit = l.buyZeroForOne ? p - p / 1000n : p + p / 1000n;
+        await expectHookError(
+          ctx,
+          ctx.swapRouter.connect(bob).swap(l.key, { ...swapParams(l.buyZeroForOne, -100n * A), sqrtPriceLimitX96: limit }, SETTLE_WITH_TOKENS, "0x"),
+          "PartialFillUnsupported",
+        );
+        // Ledgers equal claims for this pair (each pair has this one launch only).
+        const owedTotal = (await ctx.hook.platformOwed(l.pairAddress)) + (await ctx.hook.owed(l.id, Bucket.BaseDest)) + (await ctx.hook.owed(l.id, Bucket.Tax));
+        expect(await ctx.pm.balanceOf(ctx.escrowAddress, currencyId(l.pairAddress))).to.equal(owedTotal);
+        expect(await ctx.hook.platformOwed(l.tokenAddress)).to.equal(0n);
       }
     });
   });
