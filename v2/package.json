@@ -5,13 +5,13 @@
   "description": "Ignition X V2 contracts (Uniswap V4 hook). A separate Hardhat project so V1's build output stays untouched.",
   "type": "module",
   "devDependencies": {
-    "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^3.0.7",
-    "@nomicfoundation/hardhat-verify": "^3.0.21",
-    "@openzeppelin/contracts": "^5.6.1",
-    "@solidstate/hardhat-contract-sizer": "^3.0.3",
+    "@nomicfoundation/hardhat-toolbox-mocha-ethers": "3.0.7",
+    "@nomicfoundation/hardhat-verify": "3.1.2",
+    "@openzeppelin/contracts": "5.6.1",
+    "@solidstate/hardhat-contract-sizer": "3.0.3",
     "@uniswap/v4-core": "1.0.2",
     "@uniswap/v4-periphery": "1.0.3",
-    "dotenv": "^17.4.2",
-    "hardhat": "^3.10.0"
+    "dotenv": "17.4.2",
+    "hardhat": "3.18.1"
   }
 }
