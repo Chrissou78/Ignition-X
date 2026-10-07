@@ -209,6 +209,15 @@ EXPECT_OWNERSHIP=accepted npx hardhat run --build-profile production scripts/che
 From here on the owner (the Safe) can only add or disable pairs (`factory.setPair`), set the fee
 wallet (`escrow.setFeeWallet`), manage the router allowlist (`hook.setRouter`) and run `hook.cto`.
 
+**Before any `escrow.setFeeWallet` from the Safe,** check the new wallet the way the deploy
+preflight did: it must accept a plain 1-wei ETH call (a Safe does) and every enabled pair token.
+A wallet that refuses by burning all its gas makes the whole `distribute` revert (creator payout
+and buy-back included), and with nothing staked it also blocks new stakes on native-ETH pairs:
+
+```bash
+cast call --value 1 --from <ANY_FUNDED_ADDRESS> <NEW_FEE_WALLET> 0x --rpc-url $RH_MAINNET_RPC_URL && echo ACCEPTS_ETH
+```
+
 ## 5. Verify the sources (Blockscout)
 
 `deploy.ts` prints these with the real addresses; the pattern is:

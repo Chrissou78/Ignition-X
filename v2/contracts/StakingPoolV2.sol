@@ -142,10 +142,10 @@ contract StakingPoolV2 is IStakingPoolV2, RewardReceiverBase {
 
     /// @dev The harvest for `unstake` and `claim`. Whatever goes wrong in it (another unlock in progress,
     ///      the escrow already busy, too little gas) is swallowed, so leaving and collecting never depend
-    ///      on it. A wallet's gas estimate cannot quietly skip it either: a call's callee gets at most
-    ///      63/64 of the gas left, so for the harvest to run out of gas while the rest of the call (a
-    ///      token transfer and a few storage writes) still completes, the call would need 64 times that
-    ///      rest, which is far more than the harvest itself costs.
+    ///      on it. A wallet's gas estimate cannot quietly skip it either: a harvest that runs out of gas
+    ///      reverts with `PayoutOutOfGas` and hands back at most about an eighth of the gas it was given
+    ///      (the escrow's out-of-gas check), which is less than the rest of the call (a token transfer
+    ///      and a few storage writes) needs, so the whole call fails rather than completing without it.
     function _tryHarvest() private {
         try IIgnitionXEscrow(escrow).distributeStakers(poolId) {} catch {}
     }
