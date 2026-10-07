@@ -22,8 +22,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import hre, { network } from "hardhat";
 import { chainConfig } from "./chains.js";
-import { NATIVE } from "./pairs.js";
+import { ETH_TICK_UPPER, NATIVE } from "./pairs.js";
 import { OWNED, recordPath, runDeploy, type DeploymentRecord } from "./lib/deploy.js";
+import { oracleRange, supplyValueEth } from "./lib/oracle.js";
 import { MAX_CODE_SIZE, checkDeployment, printResults, type Ownership } from "./lib/check.js";
 import { sameAddress } from "./lib/stack.js";
 import { PERMIT2_ABI, QUOTER_ABI, UR_ABI, v4SwapCommand } from "./lib/universalRouter.js";
@@ -158,12 +159,24 @@ async function launch(creator: any, pair: string, symbol: string, firstBuy: bigi
     tickSpacing: 200,
     hooks: c.IgnitionXHook.address,
   };
-  // The pool starts at the token's edge of the pair's range, in whichever orientation the token sorted.
+  // The pool starts at the token's edge of the range the pair's reference pool gives in the launch
+  // block (read here from the V3 pool itself, not from the factory), in whichever orientation the token
+  // sorted, and the launch event carries that range and the mean tick.
   const p = cfg.pairs.find((x) => sameAddress(x.address, pair))!;
-  assert.equal(Number(init.args.tick), tokenIsCurrency0 ? -p.tickUpper : p.tickUpper, `${symbol} start tick`);
+  const want = await oracleRange(ethers, p, receipt.blockNumber);
+  const placed = tokenIsCurrency0 ? [-want.tickUpper, -want.tickLower] : [want.tickLower, want.tickUpper];
+  assert.equal(Number(init.args.tick), tokenIsCurrency0 ? placed[0] : placed[1], `${symbol} start tick`);
+  assert.deepEqual([Number(ev.args.tickLower), Number(ev.args.tickUpper), Number(ev.args.meanTick)], [...placed, want.meanTick], `${symbol} event range`);
   assert.equal(init.args.id, ev.args.id);
+  // Every pair starts at the ETH launch's value, within one tick spacing (2%).
+  const startEth = supplyValueEth(want.tickUpper, want);
+  const ethStart = supplyValueEth(ETH_TICK_UPPER, { tickLower: 0, tickUpper: 0, meanTick: 0, pairIsToken0: false });
+  assert.ok(startEth >= ethStart * (1 - 1e-9) && startEth < ethStart * 1.0001 ** 200, `${symbol} starts at ${startEth} ETH, not ${ethStart}`);
   await size(`LaunchToken (${symbol})`, token);
-  console.log(`Launched ${symbol} against ${p.symbol}: token ${token}, currency${tokenIsCurrency0 ? 0 : 1}, start tick ${init.args.tick}`);
+  console.log(
+    `Launched ${symbol} against ${p.symbol}: token ${token}, currency${tokenIsCurrency0 ? 0 : 1}, start tick ${init.args.tick}` +
+      ` (range [${want.tickLower}, ${want.tickUpper}] as currency1, mean tick ${want.meanTick}, start ${startEth.toFixed(4)} ETH fully diluted)`,
+  );
   return { token: await ethers.getContractAt("LaunchToken", token), tokenAddress: token, key, buyZeroForOne: !tokenIsCurrency0, ts };
 }
 
@@ -207,8 +220,9 @@ gas.push(["Universal Router sell (exact in, via Permit2)", sellRc.gasUsed]);
 console.log(`Sold half back for ${ethers.formatEther(received)} ETH`);
 assert.ok((await hook.platformOwed(NATIVE)) > 0n, "the platform's ETH fees accrued");
 
-// The other pairs: a launch without a first buy needs only the ETH creation fee, and proves the
-// PoolManager accepts each pair's range at its start tick.
+// The other pairs: a launch without a first buy needs only the ETH creation fee, and proves that each
+// pair's live reference pool prices a launch (30 minutes of history, enough liquidity) and that the
+// PoolManager accepts the range derived from it.
 for (const [creator, p, symbol] of [
   [creatorUsdg, cfg.pairs.find((x) => x.symbol === "USDG")!, "IGXRHUSDG"],
   [creatorBtc, cfg.pairs.find((x) => x.symbol === "cbBTC")!, "IGXRHBTC"],
@@ -230,7 +244,7 @@ await networkHelpers.stopImpersonatingAccount(SAFE);
 await check("accepted");
 let deployerStillOwns = true;
 try {
-  await factory.connect(deployer).setPair.staticCall(NATIVE, { enabled: false, decimals: 18, tickSpacing: 200, tickLower: 0, tickUpper: 0 });
+  await factory.connect(deployer).setPair.staticCall(NATIVE, { enabled: false, decimals: 18, tickSpacing: 200, oraclePool: NATIVE, minOracleLiquidity: 0n });
 } catch {
   deployerStillOwns = false;
 }

@@ -96,16 +96,24 @@ async function send(txPromise: Promise<any>, step: string, steps: DeployStep[], 
   return confirmTx(tx, step, steps, confirmations);
 }
 
+/// Whether the factory's stored PairConfig is exactly the one `pairConfig(p)` registers.
+export function pairMatches(got: any, p: PairEntry): boolean {
+  const want = pairConfig(p);
+  return got.enabled === true && Number(got.decimals) === want.decimals && Number(got.tickSpacing) === want.tickSpacing
+    && sameAddress(got.oraclePool, want.oraclePool) && BigInt(got.minOracleLiquidity) === want.minOracleLiquidity;
+}
+
 /// Registers the configured pairs on the factory, each confirmed and read back.
 export async function registerPairs(factory: any, pairs: PairEntry[], steps: DeployStep[], confirmations = 1, onSent?: OnSent) {
   for (const p of pairs) {
-    const cfg = pairConfig(p);
-    await send(factory.setPair(p.address, cfg), `factory.setPair ${p.symbol}`, steps, confirmations, onSent);
-    const got = await factory.pairConfig(p.address);
-    if (!got.enabled || Number(got.decimals) !== p.decimals || Number(got.tickLower) !== p.tickLower || Number(got.tickUpper) !== p.tickUpper) {
-      throw new Error(`pair ${p.symbol} does not read back`);
-    }
+    await send(factory.setPair(p.address, pairConfig(p)), `factory.setPair ${p.symbol}`, steps, confirmations, onSent);
+    if (!pairMatches(await factory.pairConfig(p.address), p)) throw new Error(`pair ${p.symbol} does not read back`);
   }
+}
+
+/// A one-line description of a pair's pricing, for logs.
+export function describePair(p: PairEntry): string {
+  return p.address === NATIVE ? `${p.symbol} (ETH range)` : `${p.symbol} (oracle ${p.oraclePool}, min liquidity ${p.minOracleLiquidity})`;
 }
 
 /// Makes the hook's router allowlist exactly the chain's configured routers: enables the missing ones and
@@ -183,13 +191,15 @@ export type DeploymentRecord = {
   ownerSafe: string;
   feeWallet: string;
   poolManager: string;
+  weth: string;
   v1Factory: string;
   universalRouters: string[];
   contracts: Contracts;
   /// A transaction that was sent but not confirmed when the record was written. In a record left by a
   /// deployment that stopped, look its hash up on the explorer: it may well have succeeded.
   pendingTx?: PendingTx;
-  pairs: { symbol: string; address: string; decimals: number; tickLower: number; tickUpper: number; assumedUsdPrice: number }[];
+  /// `minOracleLiquidity` is a decimal string (a uint128 does not fit a JSON number).
+  pairs: { symbol: string; address: string; decimals: number; oraclePool: string; minOracleLiquidity: string }[];
   steps: { step: string; tx: string; block: number; gasUsed: string; address?: string }[];
   totalGas: string;
   writtenAt: string;
@@ -208,7 +218,7 @@ function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddre
   if (a.factory) {
     contracts.LaunchFactoryV2 = {
       address: a.factory,
-      constructorArgs: [cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.v1Factory, ctx.deployer],
+      constructorArgs: [cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.weth, cfg.v1Factory, ctx.deployer],
     };
     contracts.StakingPoolV2 = { address: a.stakingPoolImplementation!, constructorArgs: [a.factory, a.escrow!] };
     contracts.CreatorVaultV2 = { address: a.creatorVaultImplementation!, constructorArgs: [a.factory, a.escrow!] };
@@ -223,11 +233,12 @@ function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddre
     ownerSafe: ctx.safe,
     feeWallet: cfg.feeWallet,
     poolManager: cfg.poolManager,
+    weth: cfg.weth,
     v1Factory: cfg.v1Factory,
     universalRouters: cfg.universalRouters,
     contracts,
     pendingTx,
-    pairs: cfg.pairs.map((p) => ({ symbol: p.symbol, address: p.address, decimals: p.decimals, tickLower: p.tickLower, tickUpper: p.tickUpper, assumedUsdPrice: p.assumedUsdPrice })),
+    pairs: cfg.pairs.map((p) => ({ symbol: p.symbol, address: p.address, decimals: p.decimals, oraclePool: p.oraclePool, minOracleLiquidity: p.minOracleLiquidity })),
     steps,
     totalGas: steps.reduce((x, st) => x + st.gasUsed, 0n),
     writtenAt: new Date().toISOString(),
@@ -285,7 +296,12 @@ export async function runDeploy(
   log(`Ignition X V2 deployment on ${cfg.name} (${cfg.chainId}), network "${o.networkName}"${live ? " (LIVE)" : " (local simulation)"}`);
   log(`  build profile ${o.buildProfile}; deployer ${deployer.address}, balance ${ethers.formatEther(balance)} ETH; owner Safe ${safe}`);
   if (balance === 0n) throw new Error("the deployer has no ETH for gas");
-  for (const p of cfg.pairs) if (p.address !== NATIVE) await requireCode(ethers, p.address, `pair ${p.symbol}`);
+  await requireCode(ethers, cfg.weth, "WETH");
+  for (const p of cfg.pairs) {
+    if (p.address === NATIVE) continue;
+    await requireCode(ethers, p.address, `pair ${p.symbol}`);
+    await requireCode(ethers, p.oraclePool, `reference pool of ${p.symbol}`);
+  }
 
   // The record is rewritten before and after every transaction, so a deployment that stops for any
   // reason (a revert, an RPC error, a closed terminal) leaves on disk every confirmed address and the
@@ -308,6 +324,7 @@ export async function runDeploy(
   const s = await deployStack(ethers, deployer, {
     poolManager: cfg.poolManager,
     v1Factory: cfg.v1Factory,
+    weth: cfg.weth,
     feeWallet: cfg.feeWallet,
     create2Deployer: cfg.create2Deployer,
     confirmations,
@@ -327,7 +344,7 @@ export async function runDeploy(
   await reconcileRouters(s.hook, cfg.universalRouters, steps, confirmations, onSent);
   log(`  routers allowlisted: ${cfg.universalRouters.join(", ")}`);
   await registerPairs(s.factory, cfg.pairs, steps, confirmations, onSent);
-  log(`  pairs registered: ${cfg.pairs.map((p) => `${p.symbol} [${p.tickLower}, ${p.tickUpper}]`).join(", ")}`);
+  log(`  pairs registered: ${cfg.pairs.map(describePair).join(", ")}`);
   if (!sameAddress(await s.escrow.feeWallet(), cfg.feeWallet)) {
     await send(s.escrow.setFeeWallet(cfg.feeWallet), "escrow.setFeeWallet", steps, confirmations, onSent);
   }

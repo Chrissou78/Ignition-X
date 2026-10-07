@@ -28,21 +28,68 @@ const Dest = { Stakers: 0, Creator: 1, Burn: 2 };
 const Bucket = { BaseDest: 0, Tax: 1 };
 const LaunchBuy = { None: 0n, Armed: 1n, Consumed: 2n };
 
-// Brief §5: the ranges for the launched token as currency1, mirrored when it is currency0. ETH's are
-// V1's; USDG's give the same start FDV for a 6-decimal $1 pair.
-const ETH_RANGE = { tickLower: 46000, tickUpper: 206800 };
-const USDG_RANGE = { tickLower: 243400, tickUpper: 404200 };
+// The range arithmetic, restated independently of LaunchFactoryV2 (Task 8): every range is V1's ETH
+// range for the launched token as currency1, shifted by the pair's price in ETH as a reference V3 pool
+// reports it, its lower tick floored to the spacing; mirrored when the token is currency0.
+const ETH_TICK_LOWER = 46000;
+const ETH_TICK_UPPER = 206800;
+const RANGE_WIDTH = 160800;
+const SPACING = 200;
+const TWAP_WINDOW = 1800n;
+const LOG_TICK = Math.log(1.0001);
+
+/// log_1.0001 of a price: the (unfloored) V3 tick at which a pool quotes it.
+const ticksOf = (price: number) => Math.log(price) / LOG_TICK;
+/// Floor toward negative infinity onto a multiple of `spacing`.
+const floorTo = (tick: number, spacing: number) => Math.floor(tick / spacing) * spacing;
+/// The tick a {pair, WETH} V3 pool reports when one raw pair unit is worth `weiPerPairRaw` wei: the pool
+/// prices token1 in raw token0 units, and its ticks are floored.
+const oracleTickFor = (weiPerPairRaw: number, pairIsToken0: boolean) =>
+  Math.floor(ticksOf(pairIsToken0 ? weiPerPairRaw : 1 / weiPerPairRaw));
+/// The range for the launched token as currency1, from the reference pool's mean tick.
+function expectedRange(meanTick: number, pairIsToken0: boolean, spacing = SPACING) {
+  const weiPerPairRawTicks = pairIsToken0 ? meanTick : -meanTick;
+  const tickLower = floorTo(ETH_TICK_LOWER + weiPerPairRawTicks, spacing);
+  return { tickLower, tickUpper: tickLower + RANGE_WIDTH };
+}
+
+// The fixture's reference prices, at ETH = $2,652. A 6-decimal $1 pair (USDG-like) is worth
+// 1e18 / 2652 / 1e6 wei per raw unit, 197,489.4 ticks above one wei; an 8-decimal pair at $110,000
+// (cbBTC-like) is worth 110000 / 2652 * 1e10 wei per raw unit. The 18-decimal pairs are worth exactly
+// one ETH, so their range is the ETH range itself.
+const ETH_USD = 2652;
+const WEI_PER_RAW = {
+  pair18: 1,
+  pair6: 1e18 / ETH_USD / 1e6,
+  pair8: (110_000 / ETH_USD) * 1e10,
+};
+const ETH_RANGE = { tickLower: ETH_TICK_LOWER, tickUpper: ETH_TICK_UPPER };
 
 // Pair tokens are placed at fixed addresses (by copying a deployed mock's runtime code there), so the
 // launched token's CREATE2 address always sorts after a LOW pair and before a HIGH one: both pool
-// orientations are tested deterministically.
+// orientations are tested deterministically. The mock WETH is deployed normally, so its address falls
+// between the two: a LOW pair is token0 of its reference pool and a HIGH pair is token1, and both
+// reference-pool orientations are exercised too (the other two combinations are in "TWAP ranges").
 const PAIR_ADDRESSES = {
   low18: "0x00000000000000000000000000000000000a0018",
   high18: "0xfffffffffffffffffffffffffffffffffff00018",
   low6: "0x00000000000000000000000000000000000a0006",
   high6: "0xfffffffffffffffffffffffffffffffffff00006",
+  low8: "0x00000000000000000000000000000000000a0008",
+  high8: "0xfffffffffffffffffffffffffffffffffff00008",
 } as const;
 type PairName = "native" | keyof typeof PAIR_ADDRESSES;
+const PAIR_DECIMALS: Record<keyof typeof PAIR_ADDRESSES, number> = { low18: 18, high18: 18, low6: 6, high6: 6, low8: 8, high8: 8 };
+const isLow = (name: string) => name.startsWith("low");
+const weiPerRawOf = (name: keyof typeof PAIR_ADDRESSES) => WEI_PER_RAW[`pair${PAIR_DECIMALS[name]}` as keyof typeof WEI_PER_RAW];
+/// The mean tick each fixture reference pool reports.
+const MEAN_TICK = Object.fromEntries(
+  Object.keys(PAIR_ADDRESSES).map((n) => [n, oracleTickFor(weiPerRawOf(n as any), isLow(n))]),
+) as Record<keyof typeof PAIR_ADDRESSES, number>;
+const RANGE_OF = (n: keyof typeof PAIR_ADDRESSES) => expectedRange(MEAN_TICK[n], isLow(n));
+// The minimum in-range liquidity the fixture requires of every reference pool, and what each has.
+const MIN_ORACLE_LIQUIDITY = 10n ** 18n;
+const ORACLE_LIQUIDITY = 10n ** 20n;
 
 type Shape = {
   name: string;
@@ -59,8 +106,11 @@ const SHAPES: Shape[] = [
   { name: "native ETH", pair: "native", decimals: 18, tokenIsCurrency0: false, range: ETH_RANGE, firstBuy: E18 / 10n, buy: E18 / 100n },
   { name: "18-decimal pair, token is currency1", pair: "low18", decimals: 18, tokenIsCurrency0: false, range: ETH_RANGE, firstBuy: E18 / 10n, buy: E18 / 100n },
   { name: "18-decimal pair, token is currency0", pair: "high18", decimals: 18, tokenIsCurrency0: true, range: ETH_RANGE, firstBuy: E18 / 10n, buy: E18 / 100n },
-  { name: "6-decimal pair, token is currency1", pair: "low6", decimals: 6, tokenIsCurrency0: false, range: USDG_RANGE, firstBuy: 270n * E6, buy: 27n * E6 },
-  { name: "6-decimal pair, token is currency0", pair: "high6", decimals: 6, tokenIsCurrency0: true, range: USDG_RANGE, firstBuy: 270n * E6, buy: 27n * E6 },
+  { name: "6-decimal pair, token is currency1", pair: "low6", decimals: 6, tokenIsCurrency0: false, range: RANGE_OF("low6"), firstBuy: 270n * E6, buy: 27n * E6 },
+  { name: "6-decimal pair, token is currency0", pair: "high6", decimals: 6, tokenIsCurrency0: true, range: RANGE_OF("high6"), firstBuy: 270n * E6, buy: 27n * E6 },
+  // 0.1 ETH is about 0.0024 of a $110k BTC, i.e. 240,000 of its 8-decimal units.
+  { name: "8-decimal pair, token is currency1", pair: "low8", decimals: 8, tokenIsCurrency0: false, range: RANGE_OF("low8"), firstBuy: 240_000n, buy: 24_000n },
+  { name: "8-decimal pair, token is currency0", pair: "high8", decimals: 8, tokenIsCurrency0: true, range: RANGE_OF("high8"), firstBuy: 240_000n, buy: 24_000n },
 ];
 const NATIVE_SHAPE = SHAPES[0];
 const ERC20_SHAPE = SHAPES[2];
@@ -81,8 +131,14 @@ function oriented(range: { tickLower: number; tickUpper: number }, tokenIsCurren
     : { tickLower: range.tickLower, tickUpper: range.tickUpper, initTick: range.tickUpper };
 }
 
-function pairCfg(decimals: number, range: { tickLower: number; tickUpper: number }, enabled = true) {
-  return { enabled, decimals, tickSpacing: 200, tickLower: range.tickLower, tickUpper: range.tickUpper };
+/// The PairConfig of a non-native pair priced by `oraclePool`.
+function pairCfg(decimals: number, oraclePool: string, enabled = true, minOracleLiquidity = MIN_ORACLE_LIQUIDITY) {
+  return { enabled, decimals, tickSpacing: SPACING, oraclePool, minOracleLiquidity };
+}
+
+/// Native ETH's PairConfig: no oracle, the constant ETH range.
+function nativeCfg(enabled = true) {
+  return { enabled, decimals: 18, tickSpacing: SPACING, oraclePool: ethers.ZeroAddress, minOracleLiquidity: 0n };
 }
 
 async function deployFixture() {
@@ -102,11 +158,15 @@ async function deployFixture() {
   // The newest V1 factory, whose tickers (and its predecessors') V2 must not reuse.
   const v1 = await ethers.deployContract("MockV1Factory");
   const v1Address = await v1.getAddress();
+  // The chain's wrapped native token, which every non-native pair is priced against.
+  const weth = await ethers.deployContract("MockERC20Decimals", ["Wrapped Ether", "WETH", 18]);
+  const wethAddress = await weth.getAddress();
   const factory = await ethers.deployContract("LaunchFactoryV2", [
     v4.pmAddress,
     hookAddress,
     escrowAddress,
     tokenDeployerAddress,
+    wethAddress,
     v1Address,
     deployer.address,
   ]);
@@ -121,24 +181,22 @@ async function deployFixture() {
   const routerOkAddress = await routerOk.getAddress();
   await hook.setRouter(routerOkAddress, true);
 
+  // Each non-native pair at its fixed address, with its own reference pool against WETH reporting the
+  // pair's fixture price as its 30-minute mean tick.
   const pairs: Record<string, any> = {};
-  for (const [name, decimals] of [
-    ["low18", 18],
-    ["high18", 18],
-    ["low6", 6],
-    ["high6", 6],
-  ] as const) {
-    const template = await ethers.deployContract("MockERC20Decimals", ["Pair", "PAIR", decimals]);
+  const oracles: Record<string, any> = {};
+  await factory.setPair(NATIVE, nativeCfg());
+  for (const name of Object.keys(PAIR_ADDRESSES) as (keyof typeof PAIR_ADDRESSES)[]) {
+    const template = await ethers.deployContract("MockERC20Decimals", ["Pair", "PAIR", PAIR_DECIMALS[name]]);
     const addr = ethers.getAddress(PAIR_ADDRESSES[name]);
     await networkHelpers.setCode(addr, await ethers.provider.getCode(await template.getAddress()));
     pairs[name] = await ethers.getContractAt("MockERC20Decimals", addr);
+    const oracle = await ethers.deployContract("MockV3OraclePool", [addr, wethAddress, ORACLE_LIQUIDITY]);
+    expect(await oracle.token0()).to.equal(isLow(name) ? addr : wethAddress);
+    await oracle.setMeanTick(MEAN_TICK[name]);
+    oracles[name] = oracle;
+    await factory.setPair(addr, pairCfg(PAIR_DECIMALS[name], await oracle.getAddress()));
   }
-
-  await factory.setPair(NATIVE, pairCfg(18, ETH_RANGE));
-  await factory.setPair(pairs.low18.target, pairCfg(18, ETH_RANGE));
-  await factory.setPair(pairs.high18.target, pairCfg(18, ETH_RANGE));
-  await factory.setPair(pairs.low6.target, pairCfg(6, USDG_RANGE));
-  await factory.setPair(pairs.high6.target, pairCfg(6, USDG_RANGE));
 
   const funded = [alice, bob, carol, dave, outsider, ...creators];
   const spenders = [factoryAddress, await v4.swapRouter.getAddress(), routerOkAddress];
@@ -159,12 +217,15 @@ async function deployFixture() {
     tokenDeployerAddress,
     v1,
     v1Address,
+    weth,
+    wethAddress,
     factory,
     factoryAddress,
     math,
     routerOk,
     routerOkAddress,
     pairs,
+    oracles,
     deployer,
     alice,
     bob,
@@ -323,6 +384,12 @@ describe("LaunchFactoryV2", () => {
       expect(await ctx.factory.tokenDeployer()).to.equal(ctx.tokenDeployerAddress);
       expect(await ctx.factory.owner()).to.equal(ctx.deployer.address);
       expect(await ctx.factory.v1Factory()).to.equal(ctx.v1Address);
+      expect(await ctx.factory.weth()).to.equal(ctx.wethAddress);
+      // The range arithmetic is constants only.
+      expect(await ctx.factory.ETH_TICK_LOWER()).to.equal(BigInt(ETH_TICK_LOWER));
+      expect(await ctx.factory.ETH_TICK_UPPER()).to.equal(BigInt(ETH_TICK_UPPER));
+      expect(await ctx.factory.RANGE_WIDTH()).to.equal(BigInt(RANGE_WIDTH));
+      expect(await ctx.factory.TWAP_WINDOW()).to.equal(TWAP_WINDOW);
       expect(await ctx.tokenDeployer.factory()).to.equal(ctx.factoryAddress);
       // The creation fee is a constant; creationFee() is the same value, for the site.
       expect(await ctx.factory.CREATION_FEE()).to.equal(CREATION_FEE);
@@ -343,17 +410,21 @@ describe("LaunchFactoryV2", () => {
       const otherHook = await deployHook(ethers, ctx.pmAddress, ctx.deployer.address);
       const F = await ethers.getContractFactory("LaunchFactoryV2");
       await expect(
-        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       const otherPm = await ethers.deployContract("PoolManager", [ctx.deployer.address]);
       await expect(
-        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.wethAddress, ctx.v1Address, ctx.deployer.address),
+      ).to.be.revertedWithCustomError(F, "ZeroAddress");
+      // Every non-native pair is priced against WETH, so it cannot be left out.
+      await expect(
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
       // A chain without V1 passes no V1 factory.
-      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.deployer.address);
+      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ethers.ZeroAddress, ctx.deployer.address);
       expect(await noV1.v1Factory()).to.equal(ethers.ZeroAddress);
     });
 
@@ -378,6 +449,7 @@ describe("LaunchFactoryV2", () => {
         freshAddress,
         await escrowA.getAddress(),
         await deployer2.getAddress(),
+        ctx.wethAddress,
         ethers.ZeroAddress,
         ctx.deployer.address,
       ]);
@@ -440,9 +512,11 @@ describe("LaunchFactoryV2", () => {
         expect(await positionLiquidity(ctx, l.id, ctx.factoryAddress, l.range.tickLower, l.range.tickUpper)).to.equal(L);
         const supply = await l.token.totalSupply();
         const dust = TOTAL_SUPPLY - supply;
-        // A few thousand wei at ETH's ticks; at USDG's mirrored ticks (very small sqrt prices) the
-        // getLiquidityForAmount0 rounding leaves ~3e10 wei, still under 1e-15 of the supply.
-        expect(dust).to.be.lessThan(TOTAL_SUPPLY / 10n ** 15n);
+        // A few thousand wei at ETH's ticks. At a 6-decimal pair's mirrored ticks (very small sqrt
+        // prices) the getLiquidityForAmount0 rounding leaves ~3e10 wei, and at an 8-decimal $110k pair's
+        // mirrored ticks ~1e15 wei (its intermediate sqrtA * sqrtB / 2^96 is only ~6e11): ~1e-12 of the
+        // supply, burned.
+        expect(dust).to.be.lessThan(TOTAL_SUPPLY / 10n ** 11n);
         dustRows.push(`${shape.name}: ${dust} wei`);
         const creatorTokens = await l.token.balanceOf(creator.address);
         expect(creatorTokens).to.be.greaterThanOrEqual(1n);
@@ -466,6 +540,10 @@ describe("LaunchFactoryV2", () => {
         expect(l.ev.args.firstBuyAmount).to.equal(shape.firstBuy);
         expect(l.ev.args.firstBuyTokensOut).to.equal(creatorTokens);
         await expect(l.receipt).to.emit(ctx.hook, "WhitelistSet").withArgs(l.id, [ctx.carol.address]);
+        // It also carries the position's range as the PoolManager stores it (mirrored for a currency0
+        // token) and the reference pool's mean tick (0 for native ETH).
+        expect([Number(l.ev.args.tickLower), Number(l.ev.args.tickUpper)]).to.deep.equal([l.range.tickLower, l.range.tickUpper]);
+        expect(Number(l.ev.args.meanTick)).to.equal(shape.pair === "native" ? 0 : MEAN_TICK[shape.pair]);
 
         // The whitelist was recorded.
         expect(await ctx.hook.isWhitelisted(l.id, ctx.carol.address)).to.equal(true);
@@ -495,7 +573,7 @@ describe("LaunchFactoryV2", () => {
       });
     }
 
-    for (const shape of [NATIVE_SHAPE, SHAPES[2], SHAPES[3]]) {
+    for (const shape of [NATIVE_SHAPE, SHAPES[2], SHAPES[3], SHAPES[6]]) {
       it(`${shape.name}: without a first buy the pool sits at the token's edge of the range, unbought`, async () => {
         const ctx = await loadFixture(deployFixture);
         const l = await launch(ctx, shape, { firstBuy: 0n });
@@ -549,6 +627,10 @@ describe("LaunchFactoryV2", () => {
           [],
           ERC20_SHAPE.firstBuy,
           await l.token.balanceOf(creator.address),
+          // An 18-decimal pair worth exactly one ETH: the ETH range, mirrored for a currency0 token.
+          -ETH_TICK_UPPER,
+          -ETH_TICK_LOWER,
+          0,
         );
       expect(await l.token.name()).to.equal("Hood Token");
       expect(await l.token.symbol()).to.equal("HOOD");
@@ -701,7 +783,7 @@ describe("LaunchFactoryV2", () => {
       ).to.be.revertedWithCustomError(ctx.factory, "PairNotEnabled");
 
       const l = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[1] });
-      await expect(ctx.factory.setPair(NATIVE, pairCfg(18, ETH_RANGE, false)))
+      await expect(ctx.factory.setPair(NATIVE, nativeCfg(false)))
         .to.emit(ctx.factory, "PairSet")
         .withArgs(NATIVE, anyValue);
       expect((await ctx.factory.pairConfig(NATIVE)).enabled).to.equal(false);
@@ -857,46 +939,89 @@ describe("LaunchFactoryV2", () => {
       expect((await ethers.provider.getBalance(ctx.feeWallet.address)) - before).to.equal(2n * CREATION_FEE);
     });
 
-    it("setPair is owner-only and only accepts a sane range for the pair's decimals", async () => {
+    it("setPair is owner-only and only accepts a usable spacing, the real decimals and a {pair, WETH} reference pool", async () => {
       const ctx = await loadFixture(deployFixture);
       const low6 = pairAddressOf(ctx, "low6");
-      await expect(ctx.factory.connect(ctx.alice).setPair(low6, pairCfg(6, USDG_RANGE))).to.be.revertedWithCustomError(
+      const oracle6 = await ctx.oracles.low6.getAddress();
+      await expect(ctx.factory.connect(ctx.alice).setPair(low6, pairCfg(6, oracle6))).to.be.revertedWithCustomError(
         ctx.factory,
         "OwnableUnauthorizedAccount",
       );
+      // Reference pools that are not exactly {pair, WETH}: the pair against another token, WETH against
+      // another token, another pair's pool, the pair against itself, and WETH against itself.
+      const other = await ethers.deployContract("MockERC20Decimals", ["Other", "OTH", 18]);
+      const otherAddress = await other.getAddress();
+      const notPair = async (a: string, b: string) => (await ethers.deployContract("MockV3OraclePool", [a, b, ORACLE_LIQUIDITY])).getAddress();
+      const wrongPools = [
+        await notPair(low6, otherAddress),
+        await notPair(ctx.wethAddress, otherAddress),
+        await ctx.oracles.high6.getAddress(),
+        await notPair(low6, low6),
+        await notPair(ctx.wethAddress, ctx.wethAddress),
+      ];
       const bad = [
-        { ...pairCfg(6, USDG_RANGE), tickSpacing: 0 },
-        { ...pairCfg(6, USDG_RANGE), tickSpacing: 32768 },
-        { ...pairCfg(6, USDG_RANGE), tickLower: 243401, tickUpper: 404201 }, // not multiples of the spacing
-        { ...pairCfg(6, USDG_RANGE), tickLower: 404200, tickUpper: 243400 }, // inverted
-        { ...pairCfg(6, USDG_RANGE), tickUpper: 404400 }, // not V1's 160,800-tick width
-        { ...pairCfg(6, { tickLower: 727000, tickUpper: 887800 }) }, // past MAX_TICK
-        { ...pairCfg(6, { tickLower: -887800, tickUpper: -727000 }) }, // past MIN_TICK
-        pairCfg(18, USDG_RANGE), // wrong decimals for this token
+        { ...pairCfg(6, oracle6), tickSpacing: 0 },
+        { ...pairCfg(6, oracle6), tickSpacing: 32768 },
+        { ...pairCfg(6, oracle6), tickSpacing: 7 }, // does not divide V1's 160,800-tick width
+        pairCfg(18, oracle6), // wrong decimals for this token
+        pairCfg(6, ethers.ZeroAddress), // a non-native pair without a reference pool
+        pairCfg(6, ctx.alice.address), // a reference "pool" with no code
+        pairCfg(6, oracle6, true, 0n), // no minimum liquidity: a drained pool would still be trusted
+        ...wrongPools.map((p) => pairCfg(6, p)),
       ];
       for (const cfg of bad) {
         await expect(ctx.factory.setPair(low6, cfg)).to.be.revertedWithCustomError(ctx.factory, "InvalidPairConfig");
       }
-      await expect(ctx.factory.setPair(NATIVE, pairCfg(6, ETH_RANGE))).to.be.revertedWithCustomError(ctx.factory, "InvalidPairConfig");
-      // A disabled entry is stored as given; its range is never used.
-      await ctx.factory.setPair(low6, { ...pairCfg(6, USDG_RANGE, false), tickSpacing: 0 });
+      // Native ETH: no oracle and no minimum (it uses the constant ETH range), 18 decimals, and a spacing
+      // that also divides ETH_TICK_LOWER. 3 divides the width but not 46,000.
+      for (const cfg of [
+        { ...nativeCfg(), oraclePool: oracle6 },
+        { ...nativeCfg(), minOracleLiquidity: 1n },
+        { ...nativeCfg(), decimals: 6 },
+        { ...nativeCfg(), tickSpacing: 3 },
+        { ...nativeCfg(), tickSpacing: 7 },
+      ]) {
+        await expect(ctx.factory.setPair(NATIVE, cfg)).to.be.revertedWithCustomError(ctx.factory, "InvalidPairConfig");
+      }
+      // A pool whose tokens are listed in the reverse order is the same {pair, WETH} pool.
+      const reversed = await ethers.deployContract("MockV3OraclePool", [low6, ctx.wethAddress, ORACLE_LIQUIDITY]);
+      await reversed.setTokens(ctx.wethAddress, low6);
+      await ctx.factory.setPair(low6, pairCfg(6, await reversed.getAddress()));
+      // A disabled entry is stored as given; nothing in it is used.
+      await ctx.factory.setPair(low6, { ...pairCfg(6, ethers.ZeroAddress, false, 0n), tickSpacing: 0 });
       expect((await ctx.factory.pairConfig(low6)).enabled).to.equal(false);
+      await expect(ctx.factory.previewRange(low6)).to.be.revertedWithCustomError(ctx.factory, "PairNotEnabled");
     });
 
-    it("re-pegging a pair's range only affects launches made afterwards", async () => {
+    it("pointing a pair at another reference pool, or its price moving, only affects launches made afterwards", async () => {
       const ctx = await loadFixture(deployFixture);
-      const first = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[0], firstBuy: 0n });
-      // Brief §5's tokenized-stock range, for the same $2.8k start FDV against a $250 18-decimal token.
-      const STOCK = { tickLower: 22400, tickUpper: 183200 };
-      await ctx.factory.setPair(NATIVE, pairCfg(18, STOCK));
-      const cfg = await ctx.factory.pairConfig(NATIVE);
-      expect([cfg.enabled, cfg.decimals, cfg.tickSpacing, cfg.tickLower, cfg.tickUpper]).to.deep.equal([true, 18n, 200n, 22400n, 183200n]);
-      const second = await launch(ctx, { ...NATIVE_SHAPE, range: STOCK }, { creator: ctx.creators[1], firstBuy: 0n });
-      expect(await getSqrtPrice(ethers, ctx.pm, second.id)).to.equal(await ctx.math.sqrtPriceAtTick(183200));
-      expect(await positionLiquidity(ctx, second.id, ctx.factoryAddress, 22400, 183200)).to.be.greaterThan(0n);
-      // The first launch is untouched.
-      expect(await getSqrtPrice(ethers, ctx.pm, first.id)).to.equal(await ctx.math.sqrtPriceAtTick(206800));
-      expect(await positionLiquidity(ctx, first.id, ctx.factoryAddress, 46000, 206800)).to.be.greaterThan(0n);
+      const low6 = pairAddressOf(ctx, "low6");
+      const first = await launch(ctx, SHAPES[3], { creator: ctx.creators[0], firstBuy: 0n });
+      expect(first.range).to.deep.equal(oriented(RANGE_OF("low6"), false));
+
+      // ETH falls from $2,652 to $2,000: USDG is worth more ETH, so the next launch's range sits higher.
+      const moved = oracleTickFor(1e18 / 2000 / 1e6, true);
+      await ctx.oracles.low6.setMeanTick(moved);
+      const second = await launch(ctx, { ...SHAPES[3], range: expectedRange(moved, true) }, { creator: ctx.creators[1], firstBuy: 0n });
+      expect(second.range.tickUpper).to.be.greaterThan(first.range.tickUpper);
+      expect(await getSqrtPrice(ethers, ctx.pm, second.id)).to.equal(await ctx.math.sqrtPriceAtTick(second.range.initTick));
+      expect(await positionLiquidity(ctx, second.id, ctx.factoryAddress, second.range.tickLower, second.range.tickUpper)).to.be.greaterThan(0n);
+
+      // The owner re-points the pair to another pool, here one listing WETH first, at a third price.
+      const replacement = await ethers.deployContract("MockV3OraclePool", [low6, ctx.wethAddress, ORACLE_LIQUIDITY]);
+      await replacement.setTokens(ctx.wethAddress, low6);
+      const third = oracleTickFor(1e18 / 3500 / 1e6, false);
+      await replacement.setMeanTick(third);
+      await ctx.factory.setPair(low6, pairCfg(6, await replacement.getAddress()));
+      expect((await ctx.factory.pairConfig(low6)).oraclePool).to.equal(await replacement.getAddress());
+      const l3 = await launch(ctx, { ...SHAPES[3], range: expectedRange(third, false) }, { creator: ctx.creators[2], firstBuy: 0n });
+      expect(Number(l3.ev.args.meanTick)).to.equal(third);
+      expect(await positionLiquidity(ctx, l3.id, ctx.factoryAddress, l3.range.tickLower, l3.range.tickUpper)).to.be.greaterThan(0n);
+
+      // The earlier pools are untouched.
+      expect(await getSqrtPrice(ethers, ctx.pm, first.id)).to.equal(await ctx.math.sqrtPriceAtTick(first.range.initTick));
+      expect(await positionLiquidity(ctx, first.id, ctx.factoryAddress, first.range.tickLower, first.range.tickUpper)).to.be.greaterThan(0n);
+      expect(await getSqrtPrice(ethers, ctx.pm, second.id)).to.equal(await ctx.math.sqrtPriceAtTick(second.range.initTick));
     });
 
     it("ownership cannot be renounced and transfers in two steps", async () => {
@@ -946,11 +1071,234 @@ describe("LaunchFactoryV2", () => {
       const ctx = await loadFixture(deployFixture);
       const unwired = await ethers.deployContract("TokenDeployerV2");
       const F = await ethers.getContractFactory("LaunchFactoryV2");
-      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ethers.ZeroAddress, ctx.deployer.address);
-      await f2.setPair(NATIVE, pairCfg(18, ETH_RANGE));
+      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ctx.wethAddress, ethers.ZeroAddress, ctx.deployer.address);
+      await f2.setPair(NATIVE, nativeCfg());
       await expect(
         f2.connect(ctx.creators[0]).createToken(launchParams(NATIVE, { firstBuy: 0n }), { value: CREATION_FEE }),
       ).to.be.revertedWithCustomError(unwired, "NotFactory");
+    });
+  });
+
+  describe("TWAP ranges", () => {
+    /// Every storage word an ETH launch writes to its pool in the PoolManager: slot0, both fee growths
+    /// and the liquidity; both ticks' three words; the two tick-bitmap words; and the factory's position
+    /// (StateLibrary layout: pools at slot 6; in a pool, ticks at offset 4, the bitmap at 5, positions
+    /// at 6).
+    async function ethPoolWords(ctx: Ctx, id: string): Promise<string[]> {
+      const coder = ethers.AbiCoder.defaultAbiCoder();
+      const stateSlot = BigInt(ethers.keccak256(ethers.concat([id, ethers.toBeHex(6, 32)])));
+      const read = async (slot: bigint | string) => ctx.pm.getFunction("extsload(bytes32)")(ethers.toBeHex(BigInt(slot), 32));
+      const words: string[] = [];
+      for (let k = 0n; k < 4n; k++) words.push(await read(stateSlot + k));
+      for (const t of [ETH_TICK_LOWER, ETH_TICK_UPPER]) {
+        const base = BigInt(ethers.keccak256(coder.encode(["int24", "uint256"], [t, stateSlot + 4n])));
+        for (let k = 0n; k < 3n; k++) words.push(await read(base + k));
+      }
+      for (const t of [ETH_TICK_LOWER, ETH_TICK_UPPER]) {
+        words.push(await read(ethers.keccak256(coder.encode(["int16", "uint256"], [(t / SPACING) >> 8, stateSlot + 5n]))));
+      }
+      const positionKey = ethers.solidityPackedKeccak256(
+        ["address", "int24", "int24", "bytes32"],
+        [ctx.factoryAddress, ETH_TICK_LOWER, ETH_TICK_UPPER, ethers.ZeroHash],
+      );
+      const base = BigInt(ethers.keccak256(coder.encode(["bytes32", "uint256"], [positionKey, stateSlot + 6n])));
+      for (let k = 0n; k < 3n; k++) words.push(await read(base + k));
+      return words;
+    }
+
+    // Captured from the factory as it was before Task 8 (stored ETH range [46000, 206800], spacing 200),
+    // launching on native ETH without and with a 0.1 ETH first buy (no creator tax).
+    const Z = "0x" + "0".repeat(64);
+    const GOLDEN_TICKS = [
+      "0x00000000000006d93bed1f923af4a8d200000000000006d93bed1f923af4a8d2", Z, Z, // tick 46000
+      "0xfffffffffffff926c412e06dc50b572e00000000000006d93bed1f923af4a8d2", Z, Z, // tick 206800
+      "0x0000004000000000000000000000000000000000000000000000000000000000", // bitmap word of 46000
+      "0x0000000000000000000000000000000000000000000000000000000000000400", // bitmap word of 206800
+      "0x0000000000000000000000000000000000000000000006d93bed1f923af4a8d2", Z, Z, // the position
+    ];
+    const GOLDEN = {
+      noBuy: ["0x0000000000000000000327d000000000000078d20941296ba4b9ce11b9ddcee8", Z, Z, Z, ...GOLDEN_TICKS],
+      firstBuy: [
+        "0x0000000000000000000320be0000000000006e5ee0d035b7acf47d7d07e999da", Z, Z,
+        "0x0000000000000000000000000000000000000000000006d93bed1f923af4a8d2",
+        ...GOLDEN_TICKS,
+      ],
+      firstBuyOut: 86518515941019725007009016n,
+      supply: 999999999999999999999994558n,
+    };
+
+    it("an ETH launch is unchanged: the same pool state, word for word, as before ranges came from an oracle", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const none = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[0], firstBuy: 0n });
+      expect(await ethPoolWords(ctx, none.id)).to.deep.equal(GOLDEN.noBuy);
+      expect(await none.token.totalSupply()).to.equal(GOLDEN.supply);
+      const bought = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[1], firstBuy: E18 / 10n });
+      expect(await ethPoolWords(ctx, bought.id)).to.deep.equal(GOLDEN.firstBuy);
+      expect(bought.ev.args.firstBuyTokensOut).to.equal(GOLDEN.firstBuyOut);
+      expect(await bought.token.totalSupply()).to.equal(GOLDEN.supply);
+      expect([bought.ev.args.tickLower, bought.ev.args.tickUpper, bought.ev.args.meanTick]).to.deep.equal([46000n, 206800n, 0n]);
+      expect(await ctx.factory.previewRange(NATIVE)).to.deep.equal([46000n, 206800n, 0n]);
+    });
+
+    /// The price at which a launch starts, in wei per raw unit of the launched token, from the pool's own
+    /// slot0 and the reference pool's price of the pair (wei per raw pair unit, as the oracle tick says).
+    async function startWeiPerToken(ctx: Ctx, l: Launch, weiPerPairRaw: number) {
+      const sqrt = Number(await getSqrtPrice(ethers, ctx.pm, l.id)) / 2 ** 96;
+      const price = sqrt * sqrt; // currency1 per currency0, raw
+      // Token as currency1: price is tokens per pair unit. Token as currency0: pair units per token.
+      return l.tokenIsCurrency0 ? price * weiPerPairRaw : weiPerPairRaw / price;
+    }
+
+    // Brief Step 5: a USDG-like (6-decimal) and a cbBTC-like (8-decimal) pair, the launched token on each
+    // side of the pool, and the pair on each side of its reference pool.
+    for (const [label, pairName] of [
+      ["6-decimal (USDG-like), token is currency1", "low6"],
+      ["6-decimal (USDG-like), token is currency0", "high6"],
+      ["8-decimal (cbBTC-like), token is currency1", "low8"],
+      ["8-decimal (cbBTC-like), token is currency0", "high8"],
+    ] as const) {
+      for (const pairIsToken0 of [true, false]) {
+        it(`${label}, pair is token${pairIsToken0 ? 0 : 1} of its reference pool: the expected ticks, and the ETH launch's start price`, async () => {
+          const ctx = await loadFixture(deployFixture);
+          const pairAddress = pairAddressOf(ctx, pairName);
+          const weiPerPairRaw = weiPerRawOf(pairName);
+          // The fixture's pools list the pair the way a real V3 pool would (by address); the other order
+          // is set explicitly, since the factory must follow token0() rather than assume an order.
+          const oracle = ctx.oracles[pairName];
+          if ((await oracle.token0() === pairAddress) !== pairIsToken0) await oracle.setTokens(await oracle.token1(), await oracle.token0());
+          const meanTick = oracleTickFor(weiPerPairRaw, pairIsToken0);
+          await oracle.setMeanTick(meanTick);
+
+          const want = expectedRange(meanTick, pairIsToken0);
+          expect(await ctx.factory.previewRange(pairAddress)).to.deep.equal([BigInt(want.tickLower), BigInt(want.tickUpper), BigInt(meanTick)]);
+          const shape = SHAPES.find((s) => s.pair === pairName)!;
+          const l = await launch(ctx, { ...shape, range: want }, { creator: ctx.creators[0], firstBuy: 0n });
+          const placed = oriented(want, l.tokenIsCurrency0);
+          expect([Number(l.ev.args.tickLower), Number(l.ev.args.tickUpper), Number(l.ev.args.meanTick)]).to.deep.equal([
+            placed.tickLower,
+            placed.tickUpper,
+            meanTick,
+          ]);
+          expect(await positionLiquidity(ctx, l.id, ctx.factoryAddress, placed.tickLower, placed.tickUpper)).to.be.greaterThan(0n);
+          expect(await getSqrtPrice(ethers, ctx.pm, l.id)).to.equal(await ctx.math.sqrtPriceAtTick(placed.initTick));
+
+          // In ETH, the launch starts where an ETH launch starts, within one tick spacing: the lower tick is
+          // floored, so never cheaper, and at most 1.0001^200 (2%) dearer.
+          const eth = await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[1], firstBuy: 0n });
+          const ethStart = await startWeiPerToken(ctx, eth, 1);
+          const ratio = (await startWeiPerToken(ctx, l, 1.0001 ** (pairIsToken0 ? meanTick : -meanTick))) / ethStart;
+          expect(ratio).to.be.greaterThanOrEqual(1 - 1e-9);
+          expect(ratio).to.be.lessThan(1.0001 ** SPACING);
+          // And against the pair's real price (before the oracle floored it to a tick), within a spacing
+          // and a tick.
+          const real = (await startWeiPerToken(ctx, l, weiPerPairRaw)) / ethStart;
+          expect(Math.abs(ticksOf(real))).to.be.lessThan(SPACING + 1);
+        });
+      }
+    }
+
+    it("the mean tick rounds toward negative infinity, as Uniswap's OracleLibrary does", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const pair = pairAddressOf(ctx, "low18");
+      const oracle = ctx.oracles.low18; // the pair is token0: the shift is the mean tick itself
+      const W = TWAP_WINDOW;
+      const cases: [bigint, bigint, number][] = [
+        // older, newer, expected mean tick
+        [0n, 197_851n * W, 197_851], // exact, positive
+        [0n, 197_851n * W + W - 1n, 197_851], // positive remainder: truncated down
+        [0n, -197_851n * W, -197_851], // exact, negative
+        [0n, -197_851n * W - 1n, -197_852], // negative remainder: one lower, not toward zero
+        [0n, -1n, -1], // the smallest negative remainder
+        [123_456_789n, 123_456_789n - 50_303n * W - 7n, -50_304], // non-zero history, negative delta
+        [-987_654_321n, -987_654_321n + 3n * W + 1n, 3],
+      ];
+      for (const [older, newer, mean] of cases) {
+        await oracle.setCumulatives(older, newer);
+        const want = expectedRange(mean, true);
+        expect(await ctx.factory.previewRange(pair), `${older} -> ${newer}`).to.deep.equal([BigInt(want.tickLower), BigInt(want.tickUpper), BigInt(mean)]);
+      }
+      // A negative, non-divisible lower tick floors away from zero too: an 18-decimal pair worth about
+      // $17 at ETH $2,652 (mean -50,304) puts the lower tick at 46,000 - 50,304 = -4,304, floored to -4,400.
+      await oracle.setMeanTick(-50_304);
+      expect(await ctx.factory.previewRange(pair)).to.deep.equal([-4400n, -4400n + BigInt(RANGE_WIDTH), -50304n]);
+      const l = await launch(ctx, { ...SHAPES[1], range: { tickLower: -4400, tickUpper: -4400 + RANGE_WIDTH } }, { creator: ctx.creators[0] });
+      expect([Number(l.ev.args.tickLower), Number(l.ev.args.tickUpper)]).to.deep.equal([-4400, 156400]);
+    });
+
+    it("a reference pool that cannot answer for the whole window refuses the launch with OracleUnavailable, whatever the revert", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const Failure = { None: 0, RevertOld: 1, RevertEmpty: 2, RevertPanic: 3, ShortArrays: 4 };
+      for (const pairName of ["low6", "high8"] as const) {
+        const pair = pairAddressOf(ctx, pairName);
+        const shape = SHAPES.find((s) => s.pair === pairName)!;
+        for (const f of [Failure.RevertOld, Failure.RevertEmpty, Failure.RevertPanic, Failure.ShortArrays]) {
+          await ctx.oracles[pairName].setFailure(f);
+          await expect(ctx.factory.previewRange(pair)).to.be.revertedWithCustomError(ctx.factory, "OracleUnavailable");
+          // Nothing is pulled or deployed: a first buy's approval is not even touched.
+          await expect(
+            ctx.factory.connect(ctx.creators[0]).createToken(launchParams(pair, { firstBuy: shape.firstBuy }), { value: CREATION_FEE }),
+          ).to.be.revertedWithCustomError(ctx.factory, "OracleUnavailable");
+        }
+        await ctx.oracles[pairName].setFailure(Failure.None);
+      }
+      // A mean outside the tick range (no real pool can report one) is refused rather than wrapped.
+      await ctx.oracles.low18.setCumulatives(0n, 887_273n * TWAP_WINDOW);
+      await expect(ctx.factory.previewRange(pairAddressOf(ctx, "low18"))).to.be.revertedWithCustomError(ctx.factory, "OracleUnavailable");
+      // Native ETH never asks an oracle; other pairs are unaffected.
+      await launch(ctx, NATIVE_SHAPE, { creator: ctx.creators[1] });
+      await launch(ctx, SHAPES[3], { creator: ctx.creators[2] });
+    });
+
+    it("a reference pool thinner than the pair's minimum refuses the launch with OracleTooThin", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const pair = pairAddressOf(ctx, "high6");
+      await ctx.oracles.high6.setLiquidity(MIN_ORACLE_LIQUIDITY - 1n);
+      await expect(ctx.factory.previewRange(pair)).to.be.revertedWithCustomError(ctx.factory, "OracleTooThin");
+      await expect(
+        ctx.factory.connect(ctx.creators[0]).createToken(launchParams(pair, { firstBuy: 0n }), { value: CREATION_FEE }),
+      ).to.be.revertedWithCustomError(ctx.factory, "OracleTooThin");
+      // Exactly the minimum is enough.
+      await ctx.oracles.high6.setLiquidity(MIN_ORACLE_LIQUIDITY);
+      await launch(ctx, SHAPES[4], { creator: ctx.creators[0], firstBuy: 0n });
+    });
+
+    it("a price that would put the range outside the PoolManager's ticks refuses the launch with PriceOutOfRange", async () => {
+      const ctx = await loadFixture(deployFixture);
+      const pair = pairAddressOf(ctx, "low18");
+      // upper = floor(46,000 + 680,400) + 160,800 = 887,200: the last start inside MAX_TICK (887,272).
+      await ctx.oracles.low18.setMeanTick(680_400);
+      expect(await ctx.factory.previewRange(pair)).to.deep.equal([726_400n, 887_200n, 680_400n]);
+      // One spacing more and the start would be past MAX_TICK.
+      await ctx.oracles.low18.setMeanTick(680_600);
+      await expect(ctx.factory.previewRange(pair)).to.be.revertedWithCustomError(ctx.factory, "PriceOutOfRange");
+      await expect(
+        ctx.factory.connect(ctx.creators[0]).createToken(launchParams(pair, { firstBuy: 0n }), { value: CREATION_FEE }),
+      ).to.be.revertedWithCustomError(ctx.factory, "PriceOutOfRange");
+      // At the last valid edge, a token that sorts after the pair launches, starting at tick 887,200.
+      await ctx.oracles.low18.setMeanTick(680_400);
+      const l = await launch(ctx, { ...SHAPES[1], range: { tickLower: 726_400, tickUpper: 887_200 } }, { creator: ctx.creators[1], firstBuy: 0n });
+      expect(await getSqrtPrice(ethers, ctx.pm, l.id)).to.equal(await ctx.math.sqrtPriceAtTick(887_200));
+      // A token that sorts first gets the mirrored range [-887,200, -726,400], where
+      // getLiquidityForAmount0's intermediate sqrtA * sqrtB / 2^96 rounds to zero: no liquidity can hold
+      // the supply, and the launch says so instead of failing inside the hook as a "removal".
+      await ctx.oracles.high18.setMeanTick(-680_400); // the pair is token1: the same price
+      expect(await ctx.factory.previewRange(pairAddressOf(ctx, "high18"))).to.deep.equal([726_400n, 887_200n, -680_400n]);
+      await expect(
+        ctx.factory.connect(ctx.creators[2]).createToken(launchParams(pairAddressOf(ctx, "high18"), { firstBuy: 0n }), { value: CREATION_FEE }),
+      ).to.be.revertedWithCustomError(ctx.factory, "PriceOutOfRange");
+    });
+
+    it("previewRange is what a launch made in the same block gets", async () => {
+      const ctx = await loadFixture(deployFixture);
+      for (const shape of SHAPES) {
+        const pair = pairAddressOf(ctx, shape.pair);
+        const [lower, upper, mean] = await ctx.factory.previewRange(pair);
+        const l = await launch(ctx, shape, { creator: ctx.creators[SHAPES.indexOf(shape)], firstBuy: 0n });
+        expect([l.ev.args.tickLower, l.ev.args.tickUpper]).to.deep.equal(l.tokenIsCurrency0 ? [-upper, -lower] : [lower, upper]);
+        expect(l.ev.args.meanTick).to.equal(mean);
+        // And the fixture's independently computed range is what both say.
+        expect([Number(lower), Number(upper)]).to.deep.equal([shape.range.tickLower, shape.range.tickUpper]);
+      }
     });
   });
 

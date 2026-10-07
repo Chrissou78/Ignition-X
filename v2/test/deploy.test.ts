@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 import { CHAINS, chainConfig, type ChainConfig } from "../scripts/chains.js";
-import { NATIVE, PAIRS_4663, RANGE_WIDTH, TICK_SPACING, tickUpperFor, type PairEntry } from "../scripts/pairs.js";
+import { NATIVE, PAIRS_4663, meanTickFromCumulatives, pairConfig, rangeFromMeanTick, type PairEntry } from "../scripts/pairs.js";
 import {
   liveRecordsForChain,
   preflight,
@@ -19,7 +19,7 @@ import { ARACHNID_CREATE2, deployStack, requireCode } from "../scripts/lib/stack
 import { ALL_HOOK_MASK, HOOK_FLAGS } from "../scripts/mineHook.js";
 
 // The deployment scripts, offline: their refusals (none of which may ever be tested against a real
-// chain), the pair ranges and chain config they would deploy, and a whole deployment on the local
+// chain), the pair and chain config they would deploy, and a whole deployment on the local
 // network against a real PoolManager and the real Arachnid CREATE2 runtime. The same code runs against a
 // fork of mainnet in the rehearsal (scripts/rehearse.ts).
 
@@ -125,32 +125,45 @@ describe("deployment scripts", () => {
     });
   });
 
-  describe("pair ranges (brief §5)", () => {
+  describe("pair config (ranges from a 30-minute TWAP against WETH)", () => {
     const bySymbol = (s: string) => PAIRS_4663.find((p) => p.symbol === s)!;
 
-    it("reproduces V1's ETH range and the brief's USDG and cbBTC rows", () => {
-      expect([bySymbol("ETH").tickLower, bySymbol("ETH").tickUpper]).to.deep.equal([46000, 206800]);
-      expect([bySymbol("USDG").tickLower, bySymbol("USDG").tickUpper]).to.deep.equal([243400, 404200]);
-      expect([bySymbol("cbBTC").tickLower, bySymbol("cbBTC").tickUpper]).to.deep.equal([312600, 473400]);
-      // The brief's tokenized-stock row, as a check of the formula on an 18-decimal ERC-20.
-      expect(tickUpperFor(18, 250)).to.equal(183200);
+    it("ETH has no oracle; USDG and cbBTC are priced by their live V3 pools against WETH, with a non-zero minimum", () => {
+      expect(pairConfig(bySymbol("ETH"))).to.deep.equal({ enabled: true, decimals: 18, tickSpacing: 200, oraclePool: NATIVE, minOracleLiquidity: 0n });
+      expect(bySymbol("USDG").oraclePool).to.equal("0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca");
+      expect(bySymbol("cbBTC").oraclePool).to.equal("0xD30e44aaE604B42a63f6F9A8109FD0408F35b9fb");
+      for (const p of PAIRS_4663.filter((x) => x.address !== NATIVE)) {
+        expect(p.minOracleLiquidity, p.symbol).to.be.greaterThan(0n);
+        // A uint128.
+        expect(p.minOracleLiquidity, p.symbol).to.be.lessThan(1n << 128n);
+        // No stored range survives in the config the deploy registers.
+        expect(Object.keys(pairConfig(p)).sort(), p.symbol).to.deep.equal(["decimals", "enabled", "minOracleLiquidity", "oraclePool", "tickSpacing"]);
+      }
     });
 
-    it("every range is on the spacing, V1's width, and inside the tick bounds in both orientations", () => {
-      for (const p of PAIRS_4663) {
-        expect(p.tickUpper - p.tickLower, p.symbol).to.equal(RANGE_WIDTH);
-        expect(p.tickLower % TICK_SPACING, p.symbol).to.equal(0);
-        expect(p.tickUpper % TICK_SPACING, p.symbol).to.equal(0);
-        expect(p.tickUpper, p.symbol).to.be.lessThan(887272);
-        expect(-p.tickUpper, p.symbol).to.be.greaterThan(-887272);
-      }
+    it("the scripts' range arithmetic: mean tick rounded down, shifted by the pair's side of the pool, floored to the spacing", () => {
+      // OracleLibrary's rounding: toward negative infinity.
+      expect(meanTickFromCumulatives(0n, 1800n * 197_851n + 1799n)).to.equal(197_851);
+      expect(meanTickFromCumulatives(0n, -1800n * 197_851n - 1n)).to.equal(-197_852);
+      expect(meanTickFromCumulatives(5n, 5n - 1800n * 7n)).to.equal(-7);
+      // USDG at ETH ≈ $2,600, as the live pool reports it (WETH is token0, so the tick is USDG-raw per wei):
+      // a mean of -197,851 is a shift of +197,851 over the ETH range.
+      expect(rangeFromMeanTick(-197_851, false)).to.deep.equal({ tickLower: 243_800, tickUpper: 404_600 });
+      expect(rangeFromMeanTick(197_851, true)).to.deep.equal({ tickLower: 243_800, tickUpper: 404_600 });
+      // Negative lower ticks floor away from zero.
+      expect(rangeFromMeanTick(-50_304, true)).to.deep.equal({ tickLower: -4_400, tickUpper: 156_400 });
+      // Native ETH's range is the shift of zero.
+      expect(rangeFromMeanTick(0, true)).to.deep.equal({ tickLower: 46_000, tickUpper: 206_800 });
     });
   });
 
   describe("chain config", () => {
     it("every address is a valid, correctly checksummed address", () => {
       for (const cfg of Object.values(CHAINS)) {
-        const all = [cfg.poolManager, cfg.v4Quoter, cfg.permit2, cfg.weth, cfg.v1Factory, cfg.create2Deployer, cfg.feeWallet, ...cfg.universalRouters, ...cfg.pairs.map((p) => p.address)];
+        const all = [
+          cfg.poolManager, cfg.v4Quoter, cfg.permit2, cfg.weth, cfg.v1Factory, cfg.create2Deployer, cfg.feeWallet, ...cfg.universalRouters,
+          ...cfg.pairs.map((p) => p.address), ...cfg.pairs.map((p) => p.oraclePool),
+        ];
         for (const a of all) expect(ethers.getAddress(a), a).to.equal(a);
       }
     });
@@ -160,6 +173,7 @@ describe("deployment scripts", () => {
       expect(rh.feeWallet).to.equal("0x72388d2b7ABaC743107a3251C6652B9d49C215C4");
       expect(rh.universalRouters).to.deep.equal(["0x8876789976dEcBfCbBbe364623C63652db8C0904", "0x204FAca1764B154221e35c0d20aBb3c525710498"]);
       expect(rh.v1Factory).to.equal("0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a");
+      expect(rh.weth).to.equal("0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73");
       expect(rh.create2Deployer).to.equal(ARACHNID_CREATE2);
       expect(rh.pairs.map((p) => p.symbol)).to.deep.equal(["ETH", "USDG", "cbBTC"]);
     });
@@ -179,6 +193,8 @@ describe("deployment scripts", () => {
     let deployer: any, feeWallet: any, other: any;
     let pmAddress: string;
     let usd: any;
+    let usdOracle: any;
+    let usdPairIsToken0: boolean;
     let testChain: ChainConfig;
     let root: string;
 
@@ -188,7 +204,18 @@ describe("deployment scripts", () => {
       const pm = await ethers.deployContract("PoolManager", [deployer.address]);
       pmAddress = await pm.getAddress();
       usd = await ethers.deployContract("MockERC20Decimals", ["Test USD", "TUSD", 6]);
-      const usdPair: PairEntry = { ...PAIRS_4663.find((p) => p.symbol === "USDG")!, symbol: "TUSD", address: await usd.getAddress() };
+      // The stand-in chain's WETH, and a reference pool of {TUSD, WETH} reporting USDG's price at ETH
+      // $2,600 as its 30-minute mean.
+      const weth = await ethers.deployContract("MockERC20Decimals", ["Wrapped Ether", "WETH", 18]);
+      usdOracle = await ethers.deployContract("MockV3OraclePool", [await usd.getAddress(), await weth.getAddress(), 10n ** 19n]);
+      usdPairIsToken0 = (await usdOracle.token0()) === (await usd.getAddress());
+      await usdOracle.setMeanTick(usdPairIsToken0 ? 197_851 : -197_851);
+      const usdPair: PairEntry = {
+        ...PAIRS_4663.find((p) => p.symbol === "USDG")!,
+        symbol: "TUSD",
+        address: await usd.getAddress(),
+        oraclePool: await usdOracle.getAddress(),
+      };
       // A stand-in chain: no V1, and one router that is not one of the hook's Robinhood Chain defaults,
       // which is what every future chain will look like.
       testChain = {
@@ -197,6 +224,7 @@ describe("deployment scripts", () => {
         name: "local",
         poolManager: pmAddress,
         universalRouters: [other.address],
+        weth: await weth.getAddress(),
         v1Factory: NATIVE,
         feeWallet: feeWallet.address,
         pairs: [PAIRS_4663[0], usdPair],
@@ -209,10 +237,11 @@ describe("deployment scripts", () => {
       rmSync(root, { recursive: true, force: true });
     });
 
-    it("refuses to wire anything when the CREATE2 deployer or the PoolManager has no code", async () => {
-      const p = { poolManager: pmAddress, v1Factory: NATIVE, feeWallet: feeWallet.address };
+    it("refuses to wire anything when the CREATE2 deployer, the PoolManager or WETH has no code", async () => {
+      const p = { poolManager: pmAddress, v1Factory: NATIVE, weth: testChain.weth, feeWallet: feeWallet.address };
       await rejects(deployStack(ethers, deployer, { ...p, create2Deployer: other.address }), /CREATE2 deployer: no code/);
       await rejects(deployStack(ethers, deployer, { ...p, poolManager: other.address }), /PoolManager: no code/);
+      await rejects(deployStack(ethers, deployer, { ...p, weth: other.address }), /WETH: no code/);
       await rejects(requireCode(ethers, other.address, "x"), /x: no code/);
     });
 
@@ -252,8 +281,21 @@ describe("deployment scripts", () => {
       expect(await hook.routerAllowed(await hook.UNIVERSAL_ROUTER_2_1_2())).to.equal(false);
       expect(await hook.routerAllowed(other.address)).to.equal(true);
 
-      expect((await factory.pairConfig(NATIVE)).tickUpper).to.equal(206800n);
-      expect((await factory.pairConfig(await usd.getAddress())).tickUpper).to.equal(404200n);
+      // The factory prices against the chain's WETH; ETH takes the constant range, TUSD its oracle's.
+      expect(await factory.weth()).to.equal(testChain.weth);
+      expect(record.contracts.LaunchFactoryV2.constructorArgs[4]).to.equal(testChain.weth);
+      expect(record.pairs.map((p) => [p.symbol, p.oraclePool, p.minOracleLiquidity])).to.deep.equal([
+        ["ETH", NATIVE, "0"],
+        ["TUSD", await usdOracle.getAddress(), "380000000000000000"],
+      ]);
+      const ethCfg = await factory.pairConfig(NATIVE);
+      expect([ethCfg.enabled, ethCfg.oraclePool, ethCfg.minOracleLiquidity]).to.deep.equal([true, NATIVE, 0n]);
+      const usdCfg = await factory.pairConfig(await usd.getAddress());
+      expect([usdCfg.enabled, usdCfg.decimals, usdCfg.tickSpacing, usdCfg.oraclePool, usdCfg.minOracleLiquidity]).to.deep.equal([
+        true, 6n, 200n, await usdOracle.getAddress(), 380_000_000_000_000_000n,
+      ]);
+      expect(await factory.previewRange(NATIVE)).to.deep.equal([46000n, 206800n, 0n]);
+      expect(await factory.previewRange(await usd.getAddress())).to.deep.equal([243_800n, 404_600n, usdPairIsToken0 ? 197_851n : -197_851n]);
 
       for (const x of [hook, escrow, factory]) {
         expect(await x.owner()).to.equal(deployer.address);
@@ -279,12 +321,21 @@ describe("deployment scripts", () => {
       expect(cmds[0]).to.equal(
         `npx hardhat verify blockscout --network offline --contract contracts/IgnitionXHook.sol:IgnitionXHook ${c.IgnitionXHook.address} ${pmAddress} ${deployer.address}`,
       );
+      expect(cmds[3]).to.equal(
+        `npx hardhat verify blockscout --network offline --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 ${c.LaunchFactoryV2.address} ` +
+          `${pmAddress} ${c.IgnitionXHook.address} ${c.FeeEscrowV2.address} ${c.TokenDeployerV2.address} ${testChain.weth} ${NATIVE} ${deployer.address}`,
+      );
 
       // The operator's read-only check (scripts/check.ts) passes in full, and tells pending from accepted.
       const check = await checkDeployment(ethers, record, testChain, "pending");
       expect(check.results.filter((r) => !r.ok), "failed checks").to.deep.equal([]);
       expect(check.ownership).to.equal("pending");
       expect((await checkDeployment(ethers, record, testChain, "accepted")).ok).to.equal(false);
+      // A reference pool that has drained below the pair's minimum is reported, by name, and nothing else.
+      await usdOracle.setLiquidity(1n);
+      const thin = await checkDeployment(ethers, record, testChain, "pending");
+      expect(thin.results.filter((r) => !r.ok).map((r) => [r.check, r.detail])).to.deep.equal([["pair TUSD priced now", "OracleTooThin"]]);
+      await usdOracle.setLiquidity(10n ** 19n);
 
       // Reconciling again is a no-op: nothing to send when the allowlist already matches.
       const steps: any[] = [];
@@ -336,6 +387,7 @@ describe("deployment scripts", () => {
       const s = await deployStack(ethers, from, {
         poolManager: pmAddress,
         v1Factory: NATIVE,
+        weth: testChain.weth,
         feeWallet: feeWallet.address,
         // Between mining the salt and sending, someone replays the exact calldata (salt and init code).
         onProgress: async (p) => {

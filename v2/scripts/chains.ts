@@ -25,8 +25,9 @@ export type ChainConfig = {
   /// Not used by the contracts; recorded so the site, bots and the rehearsal use the same periphery.
   v4Quoter: string;
   permit2: string;
-  /// The wrapped native token. V2 pairs against the native currency itself (the zero address), so this
-  /// is informational, for frontends that need to show or route through it.
+  /// The wrapped native token. Launches against ETH use the native currency itself (the zero address),
+  /// but every other pair is priced against WETH: it is a LaunchFactoryV2 constructor argument, and each
+  /// pair's reference pool must be a {pair, WETH} pool.
   weth: string;
   /// The newest V1 LaunchFactory, whose tickers V2 reserves, or the zero address on a chain without V1.
   v1Factory: string;

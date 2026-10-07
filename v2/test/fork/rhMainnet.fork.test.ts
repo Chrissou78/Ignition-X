@@ -7,10 +7,13 @@ import { ARACHNID_CREATE2, deployStack, type Stack } from "../../scripts/lib/sta
 import { registerPairs } from "../../scripts/lib/deploy.js";
 import { CHAINS } from "../../scripts/chains.js";
 import { CMD_V4_SWAP, PERMIT2_ABI, QUOTER_ABI, UR_ABI, v4SwapExactInSingle } from "../../scripts/lib/universalRouter.js";
+import { ETH_TICK_LOWER, ETH_TICK_UPPER, TICK_SPACING, type PairEntry } from "../../scripts/pairs.js";
+import { V3_ORACLE_ABI, oracleRange, supplyValueEth, type OracleRange } from "../../scripts/lib/oracle.js";
 
 // The V2 stack against the real Robinhood Chain: deployed on a local fork of mainnet (hardhat.config.js,
 // network `rhfork`, pinned block) and exercised through the contracts users will actually trade through,
-// the live PoolManager, Universal Router and V4Quoter, with real USDG. The offline suites prove the
+// the live PoolManager, Universal Router and V4Quoter, with real USDG, and every non-ETH launch priced
+// from the live Uniswap V3 reference pools' 30-minute TWAP against WETH. The offline suites prove the
 // logic against a PoolManager we compiled ourselves; this one proves that the deployed periphery, and
 // the chain's own configuration (protocol fee, router behaviour, the V1 factories), agree with it.
 //
@@ -29,6 +32,8 @@ const [UNIVERSAL_ROUTER, UNIVERSAL_ROUTER_2_1_2] = RH.universalRouters;
 const V4_QUOTER = RH.v4Quoter;
 const PERMIT2 = RH.permit2;
 const USDG = pairEntry("USDG").address;
+const CBBTC = pairEntry("cbBTC").address;
+const WETH = RH.weth;
 // The newest V1 LaunchFactory; V2 must not reuse its tickers or those of the generations before it.
 const V1_FACTORY = RH.v1Factory;
 
@@ -40,10 +45,9 @@ const Dest = { Stakers: 0, Creator: 1, Burn: 2 };
 const Bucket = { BaseDest: 0, Tax: 1 };
 const LaunchBuy = { Consumed: 2n };
 
-// Brief §5, for the launched token as currency1 (mirrored by the factory when it is currency0), as the
-// deploy registers them.
-const ETH_RANGE = { tickLower: pairEntry("ETH").tickLower, tickUpper: pairEntry("ETH").tickUpper };
-const USDG_RANGE = { tickLower: pairEntry("USDG").tickLower, tickUpper: pairEntry("USDG").tickUpper };
+// V1's ETH range, for the launched token as currency1: what every ETH launch gets, and what every other
+// pair's range is shifted from.
+const ETH_RANGE = { tickLower: ETH_TICK_LOWER, tickUpper: ETH_TICK_UPPER };
 
 const ERC20_ABI = [
   "event Transfer(address indexed from, address indexed to, uint256 value)",
@@ -75,6 +79,8 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
   let pm: any, ur: any, quoter: any, permit2: any, usdg: any;
   let deployer: any, creatorEth: any, creatorUsdg: any, bob: any, carol: any, dave: any, feeWallet: any;
   let forkBlock: number;
+  // The ETH launch's start, in ETH for the whole supply: every other pair's launch must start there too.
+  let ethStartValue: number;
 
   async function latestTs(): Promise<number> {
     return (await ethers.provider.getBlock("latest")).timestamp;
@@ -93,7 +99,8 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
       stealthMinutes: 0,
       whitelist: o.whitelist ?? [],
       firstBuyAmount: o.firstBuy,
-      minTokensOut: 1n,
+      // A minimum without a first buy is refused (MinOutWithoutFirstBuy).
+      minTokensOut: o.firstBuy > 0n ? 1n : 0n,
       info: {
         deployer: ethers.ZeroAddress,
         logo: "ipfs://logo",
@@ -138,6 +145,25 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
     };
   }
   type Launch = Awaited<ReturnType<typeof launch>>;
+
+  /// Checks a non-ETH launch against its reference pool, read straight from the V3 pool in the launch
+  /// block rather than from the factory: the range and mean tick in the event, the PoolManager's start
+  /// tick, and that the start, converted to ETH through the pool's mean price, is the ETH launch's start
+  /// within one tick spacing (never cheaper, at most 2% dearer, since the lower tick is floored).
+  async function expectOracleRange(l: Launch, entry: PairEntry): Promise<OracleRange> {
+    const want = await oracleRange(ethers, entry, l.receipt.blockNumber);
+    const placed = l.tokenIsCurrency0 ? [-want.tickUpper, -want.tickLower] : [want.tickLower, want.tickUpper];
+    expect([Number(l.ev.args.tickLower), Number(l.ev.args.tickUpper), Number(l.ev.args.meanTick)]).to.deep.equal([...placed, want.meanTick]);
+    expect(l.initTick).to.equal(l.tokenIsCurrency0 ? -want.tickUpper : want.tickUpper);
+    const start = supplyValueEth(want.tickUpper, want);
+    expect(start / ethStartValue).to.be.greaterThanOrEqual(1 - 1e-9);
+    expect(start / ethStartValue).to.be.lessThan(1.0001 ** TICK_SPACING);
+    console.log(
+      `      ${entry.symbol} launch: mean tick ${want.meanTick} (pair is token${want.pairIsToken0 ? 0 : 1} of its pool), range [${want.tickLower}, ${want.tickUpper}] as currency1; ` +
+        `token is currency${l.tokenIsCurrency0 ? 0 : 1}, initialised at tick ${l.initTick}; start ${start.toFixed(5)} ETH vs ETH launch ${ethStartValue.toFixed(5)} ETH`,
+    );
+    return want;
+  }
 
   async function quote(l: Launch, zeroForOne: boolean, amountIn: bigint): Promise<bigint> {
     const [out] = await quoter.quoteExactInputSingle.staticCall({ poolKey: l.key, zeroForOne, exactAmount: amountIn, hookData: "0x" });
@@ -199,6 +225,13 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
 
   before(async () => {
     forkBlock = await ethers.provider.getBlockNumber();
+    // Pin the first local block to one second after the fork block, so the whole run sits within a few
+    // minutes of real history. Unpinned, local blocks take wall-clock time, and a run replayed from the
+    // EDR cache long after its pin would read the reference pools' TWAP far past their last real
+    // observation (extrapolated, and from storage slots the cache may not hold). Pinned, every launch's
+    // 30-minute window ends within minutes of the fork block and is covered by the pools' own recorded
+    // observations (cardinality 10,809 and 1,350, written over the hours before the fork).
+    await networkHelpers.time.setNextBlockTimestamp((await ethers.provider.getBlock(forkBlock)).timestamp + 1);
     [deployer, creatorEth, creatorUsdg, bob, carol, dave, feeWallet] = await ethers.getSigners();
     expect((await ethers.provider.getNetwork()).chainId).to.equal(4663n);
 
@@ -208,7 +241,7 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
     permit2 = new ethers.Contract(PERMIT2, PERMIT2_ABI, ethers.provider);
     usdg = new ethers.Contract(USDG, ERC20_ABI, ethers.provider);
 
-    s = await deployStack(ethers, deployer, { poolManager: POOL_MANAGER, v1Factory: V1_FACTORY, feeWallet: feeWallet.address });
+    s = await deployStack(ethers, deployer, { poolManager: POOL_MANAGER, v1Factory: V1_FACTORY, weth: WETH, feeWallet: feeWallet.address });
     // Every pair the deploy registers (ETH, USDG, cbBTC), through the deploy's own code.
     await registerPairs(s.factory, RH.pairs, []);
   });
@@ -234,6 +267,27 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
       expect(await usdg.decimals()).to.equal(6n);
     });
 
+    it("prices USDG and cbBTC from their live V3 pools against WETH: tokens, depth and history as the config assumes", async () => {
+      expect(await s.factory.weth()).to.equal(WETH);
+      for (const symbol of ["USDG", "cbBTC"]) {
+        const entry = pairEntry(symbol);
+        const pool = new ethers.Contract(entry.oraclePool, V3_ORACLE_ABI, ethers.provider);
+        // Exactly {pair, WETH}; on this chain WETH sorts first in both pools.
+        expect([await pool.token0(), await pool.token1()], symbol).to.deep.equal([WETH, entry.address]);
+        const liquidity: bigint = await pool.liquidity();
+        const slot0 = await pool.slot0();
+        expect(liquidity, `${symbol} reference pool liquidity`).to.be.greaterThanOrEqual(entry.minOracleLiquidity);
+        // The factory's view agrees with the pool read independently, in the same block.
+        const latest = await ethers.provider.getBlockNumber();
+        const want = await oracleRange(ethers, entry, latest);
+        expect((await s.factory.previewRange(entry.address, { blockTag: latest })).map(Number)).to.deep.equal([want.tickLower, want.tickUpper, want.meanTick]);
+        console.log(
+          `      ${symbol} reference pool ${entry.oraclePool}: token0 WETH, liquidity ${liquidity} (${(Number(liquidity) / Number(entry.minOracleLiquidity)).toFixed(1)}x the minimum), ` +
+            `cardinality ${slot0.observationCardinality}, spot tick ${slot0.tick}, 30-minute mean tick ${want.meanTick}`,
+        );
+      }
+    });
+
     it("reserves the live V1 tickers, across V1 factory generations, and nothing else", async () => {
       // MSIMP is on the newest V1 factory; DOGE and ToePix only on its predecessors, so these also
       // prove the walk through previousFactory against the real contracts. Case does not matter.
@@ -254,6 +308,11 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
 
       expect(l.tokenIsCurrency0).to.equal(false);
       expect(l.initTick).to.equal(ETH_RANGE.tickUpper);
+      // Unchanged by the oracle: native ETH takes the constant range and reports no mean tick.
+      expect([l.ev.args.tickLower, l.ev.args.tickUpper, l.ev.args.meanTick]).to.deep.equal([46000n, 206800n, 0n]);
+      ethStartValue = supplyValueEth(l.initTick, { tickLower: 0, tickUpper: 0, meanTick: 0, pairIsToken0: false });
+      // About 1.045 ETH fully diluted, as V1.
+      expect(Math.abs(ethStartValue - 1.045) < 0.001, `${ethStartValue} ETH`).to.equal(true);
       expect((await ethers.provider.getBalance(feeWallet.address)) - feeWalletBefore).to.equal(CREATION_FEE);
       expect(l.id).to.equal(poolId(ethers, l.key));
       expect(await getSqrtPrice(ethers, pm, l.id)).to.not.equal(0n);
@@ -429,12 +488,12 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
       expect(creatorBefore - (await usdg.balanceOf(creatorUsdg.address))).to.equal(firstBuy);
       expect(await usdg.balanceOf(s.factoryAddress)).to.equal(0n);
 
-      // The live PoolManager initialised the pool at the token's edge of the USDG range, whichever side
-      // of USDG the token sorted to.
-      expect(l.initTick).to.equal(l.tokenIsCurrency0 ? -USDG_RANGE.tickUpper : USDG_RANGE.tickUpper);
+      // The live PoolManager initialised the pool at the token's edge of the range the live USDG/WETH
+      // pool's 30-minute TWAP gives, whichever side of USDG the token sorted to, and the launch starts at
+      // the ETH launch's value.
+      await expectOracleRange(l, pairEntry("USDG"));
       expect((await s.hook.poolKey(l.id)).hooks).to.equal(s.hookAddress);
       expect((await s.hook.config(l.id)).tokenIsCurrency0).to.equal(l.tokenIsCurrency0);
-      console.log(`      USDG launch: token is currency${l.tokenIsCurrency0 ? 0 : 1}, initialised at tick ${l.initTick}`);
 
       const fee = (firstBuy * (100n + TAX_BPS)) / BPS;
       const want = split(fee, TAX_BPS);
@@ -541,6 +600,21 @@ if (ON_FORK) describe("fork: Robinhood Chain mainnet (real PoolManager, Universa
       expect(await s.hook.platformOwed(USDG)).to.equal(0n);
       // Every USDG fee the hook ever took has now been paid out: the escrow holds no USDG claims.
       expect(await pm.balanceOf(s.escrowAddress, currencyId(USDG))).to.equal(0n);
+    });
+  });
+
+  describe("cbBTC launch (8 decimals), priced from the live cbBTC/WETH pool", () => {
+    it("launches at the range the pool's 30-minute TWAP gives, starting at the ETH launch's value", async () => {
+      const creator = (await ethers.getSigners())[7];
+      const l = await launch(creator, CBBTC, { symbol: "IGXFORKBTC", firstBuy: 0n }, (await latestTs()) + 1);
+      await expectOracleRange(l, pairEntry("cbBTC"));
+      expect((await s.hook.config(l.id)).tokenIsCurrency0).to.equal(l.tokenIsCurrency0);
+      // The whole supply is in the pool (the few units the seed could not place were burned), and no cbBTC.
+      expect(await l.token.balanceOf(POOL_MANAGER)).to.equal(await l.token.totalSupply());
+      expect(TOTAL_SUPPLY - (await l.token.totalSupply())).to.be.lessThan(TOTAL_SUPPLY / 10n ** 11n);
+      const fees = await slot0Fees(l.id);
+      expect(fees.lpFee).to.equal(0n);
+      expect(fees.protocolFee).to.equal(0n);
     });
   });
 });

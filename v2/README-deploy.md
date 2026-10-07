@@ -14,11 +14,11 @@ check the result, hand ownership to the Safe and verify the sources. Every comma
 | 1 | `IgnitionXHook` through the Arachnid CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C` | Mined salt so the address's low 14 bits are the hook flags `0x2ACC`. The deployer EOA is a constructor argument, so the hook address depends on which EOA deploys. |
 | 2 | `FeeEscrowV2(poolManager, hook, deployer, feeWallet)` | Fee wallet `0x72388d2b7ABaC743107a3251C6652B9d49C215C4` is set here. |
 | 3 | `TokenDeployerV2()` | Ownerless. |
-| 4 | `LaunchFactoryV2(poolManager, hook, escrow, tokenDeployer, v1Factory, deployer)` | Deploys the `StakingPoolV2` and `CreatorVaultV2` implementations in its constructor. `v1Factory` = `0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a` (V1 tickers stay reserved). |
+| 4 | `LaunchFactoryV2(poolManager, hook, escrow, tokenDeployer, weth, v1Factory, deployer)` | Deploys the `StakingPoolV2` and `CreatorVaultV2` implementations in its constructor. `weth` = `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` (every non-ETH pair is priced against it). `v1Factory` = `0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a` (V1 tickers stay reserved). |
 | 5 | `tokenDeployer.setFactory(factory)` | One-shot. |
 | 6 | `hook.initialize(factory, escrow)` | One-shot. |
 | 7 | `hook.setRouter` | Only if the hook's built-in router allowlist differs from `scripts/chains.ts`. On 4663 both Universal Routers (`0x8876…0904`, `0x204F…0498`) are already allowlisted by the constructor, so nothing is sent. |
-| 8 | `factory.setPair` × 3 | ETH (native) `[46000, 206800]`, USDG `[243400, 404200]`, cbBTC `[312600, 473400]` (`scripts/pairs.ts` documents the assumed prices). |
+| 8 | `factory.setPair` × 3 | ETH (native, no reference pool: always `[46000, 206800]`); USDG priced by the V3 USDG/WETH 0.01% pool `0x52e6…71Ca`, minimum liquidity `3.8e17`; cbBTC priced by the V3 cbBTC/WETH 0.3% pool `0xD30e…b9fb`, minimum liquidity `3.3e14`. No range is stored: see "Reference pools" below. |
 | 9 | `transferOwnership(V2_OWNER_SAFE)` on hook, escrow, factory | Step one of Ownable2Step. The Safe then accepts (below). |
 
 The creation fee is the constant 0.0005 ETH; there is nothing to set. Every step waits for its receipt,
@@ -33,8 +33,8 @@ script sees the identical, unwired hook at the predicted address, adopts it, rec
 "already deployed by another transaction" and carries on. The same check covers our own hook
 transaction succeeding while the RPC loses its receipt.
 
-The rehearsal measured about **10.93M gas** for the whole deployment (hook 2.59M, escrow 1.89M, token
-deployer 2.10M, factory 3.91M, the rest under 0.1M each). The fork does not charge Robinhood Chain's
+The rehearsal measured about **11.42M gas** for the whole deployment (hook 2.59M, escrow 1.89M, token
+deployer 2.10M, factory 4.35M, the rest under 0.1M each). The fork does not charge Robinhood Chain's
 L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the execution part is around
 0.0003 ETH. Fund the deployer with **0.05 ETH** and check the balance printed at the start.
 
@@ -49,8 +49,8 @@ L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the exe
 
    ```bash
    npm ci
-   npx hardhat test                                                  # offline, 193 passing
-   RH_FORK_BLOCK=<latest-50> npx hardhat test test/fork/rhMainnet.fork.test.ts --network rhfork   # 11 passing
+   npx hardhat test                                                  # offline, 210 passing
+   RH_FORK_BLOCK=<latest-50> npx hardhat test test/fork/rhMainnet.fork.test.ts --network rhfork   # 13 passing
    ```
 
 ## Environment
@@ -161,7 +161,10 @@ Read-only. It checks, against the record and `scripts/chains.ts`:
   `factory.hook/escrow/tokenDeployer/v1Factory`, the two implementations, `escrow.feeWallet`,
   `factory.creationFee() = 0.0005 ETH`.
 - **Routers:** exactly the configured Universal Routers are allowlisted.
-- **Pairs:** each configured pair is enabled with its decimals and range.
+- **Pairs:** `factory.weth()` is the configured WETH; each configured pair is enabled with its
+  decimals, spacing 200, reference pool and minimum liquidity; and each one can be priced right now
+  (`factory.previewRange`, printed with the range it would give). A "priced now" failure names the
+  reason (`OracleUnavailable`, `OracleTooThin`, `PriceOutOfRange`); see "Reference pools".
 - **Ownership:** `owner()` is still the deployer and `pendingOwner()` is the Safe, on hook, escrow
   and factory.
 
@@ -198,7 +201,7 @@ wallet (`escrow.setFeeWallet`), manage the router allowlist (`hook.setRouter`) a
 npx hardhat verify blockscout --network robinhood --contract contracts/IgnitionXHook.sol:IgnitionXHook <hook> <poolManager> <deployer>
 npx hardhat verify blockscout --network robinhood --contract contracts/FeeEscrowV2.sol:FeeEscrowV2 <escrow> <poolManager> <hook> <deployer> <feeWallet>
 npx hardhat verify blockscout --network robinhood --contract contracts/TokenDeployerV2.sol:TokenDeployerV2 <tokenDeployer>
-npx hardhat verify blockscout --network robinhood --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 <factory> <poolManager> <hook> <escrow> <tokenDeployer> <v1Factory> <deployer>
+npx hardhat verify blockscout --network robinhood --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 <factory> <poolManager> <hook> <escrow> <tokenDeployer> <weth> <v1Factory> <deployer>
 npx hardhat verify blockscout --network robinhood --contract contracts/StakingPoolV2.sol:StakingPoolV2 <stakingPoolImplementation> <factory> <escrow>
 npx hardhat verify blockscout --network robinhood --contract contracts/CreatorVaultV2.sol:CreatorVaultV2 <creatorVaultImplementation> <factory> <escrow>
 ```
@@ -222,14 +225,52 @@ layout reverts on every ERC-20 pair.
 There is nothing to roll back. V1 is untouched by any of this and keeps working. A faulty V2
 deployment is simply not linked in the frontend: with no site pointing at it, nobody launches on it.
 If a problem is found after linking, unlink it in the frontend and, from the Safe, disable every pair
-(`setPair(pair, { enabled: false, ... })`) so no new launch can be made; existing pools cannot be
-changed by anyone, by design.
+(`setPair(pair, (false, <decimals>, 200, 0x0000000000000000000000000000000000000000, 0))`) so no new
+launch can be made; existing pools cannot be changed by anyone, by design.
+
+## Reference pools (how non-ETH pairs are priced)
+
+No tick range is stored per pair: a stored range goes stale as the pair's price against ETH moves. At
+each launch the factory reads the pair's **30-minute mean price against WETH** from the pair's
+reference pool (a Uniswap V3 pool of exactly {pair, WETH}, `observe([1800, 0])`), shifts V1's ETH range
+`[46000, 206800]` by it and floors the lower tick to the spacing. Every launch therefore starts at the
+ETH launch's value (about 1.045 ETH fully diluted, never cheaper and at most one tick spacing, 2%,
+dearer) and is fully bought at the same ETH value, whatever its pair. The launch event
+`TokenLaunchedV2` carries the position's `tickLower`/`tickUpper` (as the PoolManager stores them) and
+the pool's `meanTick`, and `factory.previewRange(pair)` gives the site the range a launch would get now.
+
+A launch on a pair is refused (with nothing pulled or deployed) when:
+
+| Error | Cause |
+|---|---|
+| `OracleUnavailable` | The reference pool cannot answer for the whole 30 minutes (V3's `OLD`: too few recorded observations, e.g. a new pool with cardinality 1), or answers nonsense. |
+| `OracleTooThin` | The pool's in-range `liquidity()` is below the pair's `minOracleLiquidity` (a thin pool's mean is cheap to hold away from the market for 30 minutes). |
+| `PriceOutOfRange` | The pair's price would put the range outside the PoolManager's ticks (no realistic pair is near this). |
+
+There is no fallback range. Native ETH and the other pairs are unaffected. The configured minimums
+are about 10% of each pool's `liquidity()` on 2026-10-07 (USDG pool `3.79e18`, cbBTC pool `3.28e15`).
+
+**If a reference pool dries up** (`check.ts` reports "priced now" failing, or launches on the pair are
+refused), the Safe re-points the pair, for new launches only:
+
+1. Find a deeper Uniswap V3 pool of {pair, WETH} on the chain (any fee tier). Check, read-only, that its
+   `token0()`/`token1()` are the pair and WETH, that `observe([1800, 0])` succeeds (if it reverts with
+   `OLD`, anyone can call `increaseObservationCardinalityNext(n)` on it and wait for trades to fill the
+   history), and read its `liquidity()`.
+2. From the Safe, call `factory.setPair(pair, (true, <decimals>, 200, <new pool>, <minimum>))`, with a
+   minimum of about 10% of that pool's liquidity. `setPair` refuses a pool that is not exactly
+   {pair, WETH}, a pool address without code, and a minimum of zero.
+3. Run `scripts/check.ts`: the pair's "priced now" line should show the new range.
+
+To keep a pair priced by the same pool through a temporary dip in its depth, the Safe can instead lower
+the minimum with the same call. To stop launches on the pair, disable it (`enabled = false`).
 
 ## Adding a chain later
 
 The contracts are chain-agnostic. A new chain is an entry in `scripts/chains.ts` (PoolManager,
 Universal Routers verified to implement `msgSender()`, V4Quoter, Permit2, wrapped native, V1 factory or
-the zero address, CREATE2 deployer, fee wallet, pairs computed with `scripts/pairs.ts`, explorer), a
+the zero address, CREATE2 deployer, fee wallet, pairs each with a {pair, WETH} V3 reference pool and a
+minimum liquidity as in `scripts/pairs.ts`, explorer), a
 network and a chain descriptor in `hardhat.config.js` (the offline tests check the explorer URLs
 agree), then this runbook from step 1. The hook's constructor allowlists the two Robinhood Chain
 routers; on another chain the deploy disables them automatically if they are not in that chain's

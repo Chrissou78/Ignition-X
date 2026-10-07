@@ -24,6 +24,7 @@ import {IIgnitionXEscrow, IRewardReceiver} from "./interfaces/IIgnitionXEscrow.s
 import {
     ITokenDeployerV2, LaunchParams, PairConfig, TokenInfo
 } from "./interfaces/ILaunchFactoryV2.sol";
+import {IUniswapV3PoolOracle} from "./interfaces/IUniswapV3PoolOracle.sol";
 import {StakingPoolV2} from "./StakingPoolV2.sol";
 import {CreatorVaultV2} from "./CreatorVaultV2.sol";
 
@@ -59,8 +60,9 @@ interface IBurnable {
 ///         destination is the creator), registers the pool with the hook, initialises it, seeds the whole
 ///         supply as one single-sided position the hook will never let anyone remove, and makes the
 ///         creator's optional first buy, the one buy the snipe tax exempts.
-/// @dev The owner can only allowlist or disable pair tokens, for new launches only. Nothing the owner
-///      does reaches an existing pool. The creation fee is a constant.
+/// @dev The owner can only allowlist or disable pair tokens (and name each one's reference price pool),
+///      for new launches only. Nothing the owner does reaches an existing pool. The creation fee and the
+///      range arithmetic are constants.
 /// @dev `hook()` (the public getter below) is IIgnitionXFactory's `hook()`: IgnitionXHook checks it when it is
 ///      wired. The interface is not inherited only because the getter returns the typed IIgnitionXHook.
 contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransient {
@@ -80,6 +82,16 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     /// @notice Every pair's range is V1's width (brief §5): only its position moves with the pair's price
     ///         and decimals, so the curve has the same shape on every pair.
     int24 public constant RANGE_WIDTH = 160_800;
+    /// @notice V1's ETH range, for the launched token as currency1 (native ETH is always currency0). Every
+    ///         other pair's range is this one shifted by the pair's price in ETH, so every launch starts
+    ///         at the same ETH value (about 1.045 ETH fully diluted) and is fully bought at the same ETH
+    ///         value, whatever it is paired with.
+    int24 public constant ETH_TICK_LOWER = 46_000;
+    int24 public constant ETH_TICK_UPPER = 206_800;
+    /// @notice The window, in seconds, of the mean price read from a pair's reference pool. A mean rather
+    ///         than the spot price, so that one trade (or one block) in the reference pool cannot move
+    ///         where a launch starts.
+    uint32 public constant TWAP_WINDOW = 1800;
     /// @notice How many V1 factory generations the ticker reservation follows through `previousFactory`.
     uint256 public constant MAX_V1_HOPS = 8;
 
@@ -94,6 +106,9 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     /// @notice The newest V1 LaunchFactory (zero on a chain without V1). Its tickers, and those of every
     ///         generation before it, are reserved: a V2 launch cannot reuse them.
     address public immutable v1Factory;
+    /// @notice The chain's wrapped native token. Every non-native pair is priced against it, through a
+    ///         reference pool whose other token is the pair.
+    address public immutable weth;
 
     mapping(Currency pair => PairConfig) private _pairs;
     mapping(address creator => uint256) public lastLaunchAt;
@@ -132,6 +147,9 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     error FirstBuyNotFilled();
     error InsufficientOutput(uint256 out, uint256 minOut);
     error RenounceDisabled();
+    error OracleUnavailable();
+    error OracleTooThin();
+    error PriceOutOfRange();
 
     event TokenLaunchedV2(
         PoolId indexed id,
@@ -146,7 +164,10 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         address creatorVault,
         address[] whitelist,
         uint256 firstBuyAmount,
-        uint256 firstBuyTokensOut
+        uint256 firstBuyTokensOut,
+        int24 tickLower,
+        int24 tickUpper,
+        int24 meanTick
     );
     event PairSet(Currency indexed pair, PairConfig cfg);
 
@@ -158,12 +179,13 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         IIgnitionXHook hook_,
         address escrow_,
         ITokenDeployerV2 tokenDeployer_,
+        address weth_,
         address v1Factory_,
         address owner_
     ) Ownable(owner_) {
         if (
             address(manager) == address(0) || address(hook_) == address(0) || escrow_ == address(0)
-                || address(tokenDeployer_) == address(0)
+                || address(tokenDeployer_) == address(0) || weth_ == address(0)
         ) revert ZeroAddress();
         if (
             IFeeEscrowWiring(escrow_).hook() != address(hook_) || IFeeEscrowWiring(escrow_).poolManager() != address(manager)
@@ -173,6 +195,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         hook = hook_;
         escrow = escrow_;
         tokenDeployer = tokenDeployer_;
+        weth = weth_;
         v1Factory = v1Factory_;
         // `new` only here: the implementations' creation code is part of this constructor, not of the
         // factory's runtime code.
@@ -189,12 +212,21 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     ///         caller, who must have approved this contract.
     /// @dev The contracts cannot be changed later, so `TokenLaunchedV2` carries everything the site shows
     ///      about a launch's exemptions: the whitelist (also emitted by the hook as `WhitelistSet`, the
-    ///      canonical record) and the creator's snipe-exempt first buy, in and out. The pool's tick spacing
-    ///      and start price are in the PoolManager's `Initialize` event in the same transaction, and in
-    ///      `hook.poolKey(id)` and the pool's slot0.
+    ///      canonical record) and the creator's snipe-exempt first buy, in and out. It also carries the
+    ///      range the launch was given: `tickLower` and `tickUpper` are the seeded position's ticks as the
+    ///      PoolManager stores them (so mirrored when the token is currency0: the pool starts at
+    ///      `tickUpper` when the token is currency1 and at `tickLower` when it is currency0), and
+    ///      `meanTick` is the reference pool's 30-minute mean tick in that pool's own token order (0 for
+    ///      native ETH), from which the site converts the start and the fully-bought price into ETH. The
+    ///      three were appended after the earlier fields, which keep their positions. The pool's tick
+    ///      spacing and start price are also in the PoolManager's `Initialize` event in the same
+    ///      transaction, and in `hook.poolKey(id)` and the pool's slot0.
     function createToken(LaunchParams calldata p) external payable nonReentrant returns (address token, PoolId id) {
         PairConfig memory pc = _pairs[p.pair];
         if (!pc.enabled) revert PairNotEnabled();
+        // Priced first, so a launch the reference pool cannot price fails before anything is pulled or
+        // deployed. The oracle reads are view calls (STATICCALL), so they cannot re-enter.
+        (int24 lower, int24 upper, int24 meanTick) = _range(p.pair, pc);
         if (p.creatorTaxBps > MAX_CREATOR_TAX_BPS) revert CreatorTaxTooHigh();
         if (p.stealthMinutes > MAX_STEALTH_MINUTES) revert StealthTooLong();
         // A minimum output with nothing to buy is a mistake in the caller, not a launch to make silently.
@@ -239,9 +271,10 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
             p.whitelist
         );
 
-        // The pool starts at the token's edge of the range, so the position holds the token only.
-        (int24 tickLower, int24 tickUpper) =
-            tokenIsCurrency0 ? (-pc.tickUpper, -pc.tickLower) : (pc.tickLower, pc.tickUpper);
+        // The pool starts at the token's edge of the range, so the position holds the token only. The
+        // range is computed for the token as currency1; when the token sorts first every price is
+        // inverted, so the range is mirrored.
+        (int24 tickLower, int24 tickUpper) = tokenIsCurrency0 ? (-upper, -lower) : (lower, upper);
         poolManager.initialize(key, TickMath.getSqrtPriceAtTick(tokenIsCurrency0 ? tickLower : tickUpper));
         if (p.firstBuyAmount > 0) hook.armLaunchBuy(id);
         uint256 firstBuyTokensOut = abi.decode(
@@ -270,7 +303,10 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
             creatorVault,
             p.whitelist,
             p.firstBuyAmount,
-            firstBuyTokensOut
+            firstBuyTokensOut,
+            tickLower,
+            tickUpper,
+            meanTick
         );
     }
 
@@ -289,6 +325,10 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         uint128 liquidity = l.tokenIsCurrency0
             ? LiquidityAmounts.getLiquidityForAmount0(sqrtLower, sqrtUpper, TOTAL_SUPPLY)
             : LiquidityAmounts.getLiquidityForAmount1(sqrtLower, sqrtUpper, TOTAL_SUPPLY);
+        // At extreme prices (a pair worth a vast number of wei per raw unit, with the token as
+        // currency0) getLiquidityForAmount0's intermediate product rounds to zero. A zero delta would
+        // reach the hook as a removal and fail as LiquidityLocked; name the real cause instead.
+        if (liquidity == 0) revert PriceOutOfRange();
         (BalanceDelta seed,) = poolManager.modifyLiquidity(
             l.key,
             ModifyLiquidityParams({
@@ -333,23 +373,39 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     // Owner
     // ---------------------------------------------------------------------------------------------
 
-    /// @notice Allowlist a pair token, re-peg its range, or disable it (`enabled = false`). This only
-    ///         affects launches made afterwards: a pool's range and tick spacing are fixed at its launch.
-    /// @dev An enabled entry must describe a range the launch can actually use, in both orientations:
-    ///      ticks on the spacing, V1's width, strictly inside the PoolManager's tick range (the pool is
-    ///      initialised at an edge, and MAX_TICK's price is not a valid start), and the token's real
-    ///      decimals, since the range is calibrated for them. Never allowlist a fee-on-transfer or
-    ///      rebasing token: V4 settles by balance difference.
+    /// @notice Allowlist a pair token, point it at another reference pool, or disable it
+    ///         (`enabled = false`). This only affects launches made afterwards: a pool's range and tick
+    ///         spacing are fixed at its launch.
+    /// @dev An enabled entry must be one a launch can use: a tick spacing the PoolManager accepts that
+    ///      divides V1's width (so the upper tick lands on the spacing along with the floored lower one),
+    ///      and the token's real decimals. Native ETH takes the constant ETH range, so it has no oracle
+    ///      and its spacing must also divide ETH_TICK_LOWER. Every other pair needs a reference pool, a
+    ///      contract whose two tokens are exactly the pair and WETH in either order, and a non-zero
+    ///      minimum liquidity, since a minimum of zero would trust a drained pool. Whether the pool can
+    ///      price a launch is checked at each launch rather than here, because its history and liquidity
+    ///      change over time. Never allowlist a fee-on-transfer or rebasing token: V4 settles by balance
+    ///      difference.
     function setPair(Currency pair, PairConfig calldata cfg) external onlyOwner {
         if (cfg.enabled) {
             if (
                 cfg.tickSpacing < TickMath.MIN_TICK_SPACING || cfg.tickSpacing > TickMath.MAX_TICK_SPACING
-                    || cfg.tickLower % cfg.tickSpacing != 0 || cfg.tickUpper % cfg.tickSpacing != 0
-                    || int256(cfg.tickUpper) - cfg.tickLower != RANGE_WIDTH || cfg.tickLower <= TickMath.MIN_TICK
-                    || cfg.tickUpper >= TickMath.MAX_TICK
+                    || RANGE_WIDTH % cfg.tickSpacing != 0
             ) revert InvalidPairConfig();
-            uint8 decimals = pair.isAddressZero() ? 18 : IERC20Metadata(Currency.unwrap(pair)).decimals();
-            if (decimals != cfg.decimals) revert InvalidPairConfig();
+            if (pair.isAddressZero()) {
+                if (
+                    cfg.decimals != 18 || cfg.oraclePool != address(0) || cfg.minOracleLiquidity != 0
+                        || ETH_TICK_LOWER % cfg.tickSpacing != 0
+                ) revert InvalidPairConfig();
+            } else {
+                address token = Currency.unwrap(pair);
+                // Checked before any call to it, so a pool address without code is refused by name
+                // rather than by a failed return-data decode.
+                if (cfg.oraclePool.code.length == 0 || cfg.minOracleLiquidity == 0) revert InvalidPairConfig();
+                if (IERC20Metadata(token).decimals() != cfg.decimals) revert InvalidPairConfig();
+                IUniswapV3PoolOracle oracle = IUniswapV3PoolOracle(cfg.oraclePool);
+                (address t0, address t1) = (oracle.token0(), oracle.token1());
+                if (!((t0 == token && t1 == weth) || (t0 == weth && t1 == token))) revert InvalidPairConfig();
+            }
         }
         _pairs[pair] = cfg;
         emit PairSet(pair, cfg);
@@ -371,6 +427,17 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
 
     function pairConfig(Currency pair) external view returns (PairConfig memory) {
         return _pairs[pair];
+    }
+
+    /// @notice The range a launch against `pair` would get if it were made in this block, for the
+    ///         launched token as currency1 (a launch whose token sorts first gets `[-tickUpper,
+    ///         -tickLower]`), and the reference pool's 30-minute mean tick in that pool's own token order
+    ///         (0 for native ETH). Reverts exactly as a launch would: PairNotEnabled, OracleUnavailable,
+    ///         OracleTooThin or PriceOutOfRange.
+    function previewRange(Currency pair) external view returns (int24 tickLower, int24 tickUpper, int24 meanTick) {
+        PairConfig memory pc = _pairs[pair];
+        if (!pc.enabled) revert PairNotEnabled();
+        return _range(pair, pc);
     }
 
     /// @notice Whether a ticker is taken on V2 or on any V1 generation, ignoring case (the site checks
@@ -460,6 +527,60 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         }
         if (gasleft() <= gasBefore / 64) revert V1LookupOutOfGas();
         return (false, 0);
+    }
+
+    /// @dev The range for the launched token as currency1. Native ETH gets the constant ETH range. Any
+    ///      other pair gets the ETH range shifted by the pair's mean price in ETH: in raw units, the token
+    ///      per pair-unit price that matches a given token per wei price is that price times the wei per
+    ///      pair-unit price, which is log_1.0001 of the latter more ticks. A V3 pool's tick measures token1
+    ///      per token0 in raw units, so the reference pool's mean tick is the wei per pair-unit tick when
+    ///      the pair is its token0, and its negation when the pair is its token1. The lower tick is
+    ///      floored to the spacing (toward negative infinity, so negative ticks floor the same way) and the
+    ///      upper tick is a whole range width above it, so the start is within one spacing of an ETH
+    ///      launch's start in ETH terms.
+    function _range(Currency pair, PairConfig memory pc)
+        private
+        view
+        returns (int24 tickLower, int24 tickUpper, int24 meanTick)
+    {
+        if (pair.isAddressZero()) return (ETH_TICK_LOWER, ETH_TICK_UPPER, 0);
+        IUniswapV3PoolOracle oracle = IUniswapV3PoolOracle(pc.oraclePool);
+        meanTick = _meanTick(oracle);
+        // A thin pool's mean is cheap to hold away from the market for thirty minutes, so a launch is not
+        // priced from one.
+        if (oracle.liquidity() < pc.minOracleLiquidity) revert OracleTooThin();
+        int256 shift = oracle.token0() == Currency.unwrap(pair) ? int256(meanTick) : -int256(meanTick);
+        int256 lower = ETH_TICK_LOWER + shift;
+        int256 rem = lower % pc.tickSpacing;
+        if (rem < 0) rem += pc.tickSpacing;
+        lower -= rem;
+        int256 upper = lower + RANGE_WIDTH;
+        // Strictly inside the PoolManager's range in both orientations: the pool is initialised at an
+        // edge of the range, and MAX_TICK's price is not a valid start.
+        if (lower <= TickMath.MIN_TICK || upper >= TickMath.MAX_TICK) revert PriceOutOfRange();
+        return (int24(lower), int24(upper), meanTick);
+    }
+
+    /// @dev The arithmetic mean tick over the last TWAP_WINDOW seconds, rounded toward negative infinity
+    ///      as Uniswap's OracleLibrary.consult does. Any failure of `observe` (a real pool reverts "OLD"
+    ///      when its observations do not cover the window) becomes OracleUnavailable: there is no fallback
+    ///      range, so a pair that cannot be priced cannot be launched against until it can be, or until
+    ///      the owner points it at another pool. The mean is bounded to the tick range, which a real
+    ///      pool's mean always is, so the narrowing to int24 can never wrap.
+    function _meanTick(IUniswapV3PoolOracle oracle) private view returns (int24) {
+        uint32[] memory secondsAgos = new uint32[](2);
+        secondsAgos[0] = TWAP_WINDOW;
+        try oracle.observe(secondsAgos) returns (int56[] memory cumulatives, uint160[] memory) {
+            if (cumulatives.length != 2) revert OracleUnavailable();
+            int256 window = int256(uint256(TWAP_WINDOW));
+            int256 delta = int256(cumulatives[1]) - int256(cumulatives[0]);
+            int256 mean = delta / window;
+            if (delta < 0 && delta % window != 0) mean--;
+            if (mean < TickMath.MIN_TICK || mean > TickMath.MAX_TICK) revert OracleUnavailable();
+            return int24(mean);
+        } catch {
+            revert OracleUnavailable();
+        }
     }
 
     /// @dev Validates the ticker and hashes its lower-case form.

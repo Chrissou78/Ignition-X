@@ -23,16 +23,21 @@ struct TokenInfo {
     Socials socials;
 }
 
-/// @notice One allowlisted pair token. `[tickLower, tickUpper]` is the range for the launched token as
-///         currency1 (the pool starts at tickUpper); when the token sorts first, the range is mirrored to
-///         `[-tickUpper, -tickLower]` and the pool starts at -tickUpper. Either way the pool starts at the
-///         token's edge of the range, so the seed is the launched token only.
+/// @notice One allowlisted pair token. No range is stored: a stored range goes stale as the pair's price
+///         against ETH moves, and launches on that pair would then start at a different ETH value from
+///         ETH launches. Instead, every launch derives its range from the pair's 30-minute mean price
+///         against WETH, read from `oraclePool`, so every launch, whatever its pair, starts at the same
+///         ETH value as an ETH launch (within one tick spacing) and is fully bought at the same ETH value.
+/// @dev Native ETH (the zero address) has no oracle pool and a minimum of zero: it uses the factory's
+///      constant ETH range. Every other pair names a Uniswap V3 pool whose two tokens are exactly the
+///      pair and WETH, and the in-range liquidity that pool must have, at least, for its price to be
+///      trusted at a launch (`minOracleLiquidity`, in the pool's own liquidity units).
 struct PairConfig {
     bool enabled;
     uint8 decimals;
     int24 tickSpacing;
-    int24 tickLower;
-    int24 tickUpper;
+    address oraclePool;
+    uint128 minOracleLiquidity;
 }
 
 /// @notice Everything a creator chooses for a launch.

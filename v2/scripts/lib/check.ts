@@ -5,7 +5,7 @@
 import type { ChainConfig } from "../chains.js";
 import { ALL_HOOK_MASK, HOOK_FLAGS } from "../mineHook.js";
 import type { DeploymentRecord } from "./deploy.js";
-import { OWNED } from "./deploy.js";
+import { OWNED, describePair, pairMatches } from "./deploy.js";
 import { sameAddress } from "./stack.js";
 
 /// EIP-170: the largest runtime code a contract may have.
@@ -76,12 +76,23 @@ export async function checkDeployment(ethers: any, record: DeploymentRecord, cfg
     add(`hook.routerAllowed(${r}) = ${want}`, got === want, `${got}`);
   }
 
-  // Pairs.
+  // Pairs: each stored exactly as configured, and each priceable now. A pair whose reference pool
+  // cannot price a launch at this moment (too little history or liquidity) is reported as a failure:
+  // launches on it would be refused until the owner points it at another pool (README-deploy.md).
+  await is("factory.weth()", factory.weth(), cfg.weth);
   for (const p of cfg.pairs) {
     const got = await factory.pairConfig(p.address);
-    const ok = got.enabled && Number(got.decimals) === p.decimals && Number(got.tickSpacing) === 200
-      && Number(got.tickLower) === p.tickLower && Number(got.tickUpper) === p.tickUpper;
-    add(`pair ${p.symbol} [${p.tickLower}, ${p.tickUpper}]`, ok, `enabled ${got.enabled}, ${got.decimals} dec, [${got.tickLower}, ${got.tickUpper}]`);
+    add(
+      `pair ${describePair(p)}`,
+      pairMatches(got, p),
+      `enabled ${got.enabled}, ${got.decimals} dec, spacing ${got.tickSpacing}, oracle ${got.oraclePool}, min ${got.minOracleLiquidity}`,
+    );
+    try {
+      const [lower, upper, mean] = await factory.previewRange(p.address);
+      add(`pair ${p.symbol} priced now`, true, `range [${lower}, ${upper}] for the token as currency1, mean tick ${mean}`);
+    } catch (e: any) {
+      add(`pair ${p.symbol} priced now`, false, revertName(factory, e));
+    }
   }
 
   // Ownership: all three pending to the Safe (deployer still owner), or all three accepted by it.
@@ -102,6 +113,21 @@ export async function checkDeployment(ethers: any, record: DeploymentRecord, cfg
   add("ownership state is the same on all three", consistent, states.join(", "));
 
   return { results, ok: results.every((r) => r.ok), ownership: consistent ? states[0] : undefined };
+}
+
+/// The factory's custom error behind a failed call, by name (OracleUnavailable, OracleTooThin, ...),
+/// whichever provider raised it; the provider's message when it is not one of the factory's errors.
+function revertName(factory: any, e: any): string {
+  for (const data of [e?.data, e?.error?.data, e?.info?.error?.data]) {
+    if (typeof data !== "string" || data.length < 10) continue;
+    try {
+      const parsed = factory.interface.parseError(data);
+      if (parsed) return parsed.name;
+    } catch {
+      // Not one of the factory's errors; try the next place a provider may have put the data.
+    }
+  }
+  return e?.revert?.name ?? e?.shortMessage ?? String(e?.message ?? e);
 }
 
 export function printResults(results: CheckResult[], log: (l: string) => void = console.log) {

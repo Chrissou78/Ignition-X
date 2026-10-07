@@ -20,6 +20,8 @@ export type StackParams = {
   poolManager: string;
   /// The newest V1 LaunchFactory, whose tickers V2 reserves (zero on a chain without V1).
   v1Factory: string;
+  /// The chain's wrapped native token, which the factory prices every non-native pair against.
+  weth: string;
   /// Where the escrow sends creation fees and the platform's share.
   feeWallet: string;
   /// The CREATE2 deployer the hook address is mined against.
@@ -146,6 +148,7 @@ export async function deployStack(ethers: any, deployer: any, p: StackParams) {
   await requireCode(ethers, create2Deployer, "CREATE2 deployer");
   await requireCode(ethers, p.poolManager, "PoolManager");
   if (BigInt(p.v1Factory) !== 0n) await requireCode(ethers, p.v1Factory, "V1 factory");
+  await requireCode(ethers, p.weth, "WETH");
   if (BigInt(p.feeWallet) === 0n) throw new Error("fee wallet is the zero address");
 
   // 1. The hook, at an address whose low 14 bits are its permission flags.
@@ -211,7 +214,7 @@ export async function deployStack(ethers: any, deployer: any, p: StackParams) {
   await confirmed("deploy TokenDeployerV2");
   const { contract: factory, address: factoryAddress } = await deploy(
     ethers, deployer, "LaunchFactoryV2",
-    [p.poolManager, hookAddress, escrowAddress, tokenDeployerAddress, p.v1Factory, deployer.address],
+    [p.poolManager, hookAddress, escrowAddress, tokenDeployerAddress, p.weth, p.v1Factory, deployer.address],
     steps, confirmations, sent,
   );
   const stakingPoolImplementation: string = await factory.stakingPoolImplementation();
