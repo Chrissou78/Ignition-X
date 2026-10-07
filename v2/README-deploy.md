@@ -12,9 +12,9 @@ check the result, hand ownership to the Safe and verify the sources. Every comma
 | Step | Transaction | Notes |
 |---|---|---|
 | 1 | `IgnitionXHook` through the Arachnid CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C` | Mined salt so the address's low 14 bits are the hook flags `0x2ACC`. The deployer EOA is a constructor argument, so the hook address depends on which EOA deploys. |
-| 2 | `FeeEscrowV2(poolManager, hook, deployer, feeWallet)` | Fee wallet `0x72388d2b7ABaC743107a3251C6652B9d49C215C4` is set here. |
+| 2 | `FeeEscrowV2(poolManager, hook, deployer, feeWallet)` | Fee wallet `0x72388d2b7ABaC743107a3251C6652B9d49C215C4` (a Safe) is set here. |
 | 3 | `TokenDeployerV2()` | Ownerless. |
-| 4 | `LaunchFactoryV2(poolManager, hook, escrow, tokenDeployer, weth, v1Factory, deployer)` | Deploys the `StakingPoolV2` and `CreatorVaultV2` implementations in its constructor. `weth` = `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` (every non-ETH pair is priced against it). `v1Factory` = `0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a` (V1 tickers stay reserved). |
+| 4 | `LaunchFactoryV2(poolManager, hook, escrow, tokenDeployer, weth, v3Factory, v1Factory, deployer)` | Deploys the `StakingPoolV2` and `CreatorVaultV2` implementations in its constructor. `weth` = `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` (every non-ETH pair is priced against it). `v3Factory` = `0x1f7d7550B1b028f7571E69A784071F0205FD2EfA`, the Uniswap V3 factory (a pair's reference pool must be its pool for {pair, WETH}). `v1Factory` = `0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a` (V1 tickers stay reserved). |
 | 5 | `tokenDeployer.setFactory(factory)` | One-shot. |
 | 6 | `hook.initialize(factory, escrow)` | One-shot. |
 | 7 | `hook.setRouter` | Only if the hook's built-in router allowlist differs from `scripts/chains.ts`. On 4663 both Universal Routers (`0x8876…0904`, `0x204F…0498`) are already allowlisted by the constructor, so nothing is sent. |
@@ -33,8 +33,8 @@ script sees the identical, unwired hook at the predicted address, adopts it, rec
 "already deployed by another transaction" and carries on. The same check covers our own hook
 transaction succeeding while the RPC loses its receipt.
 
-The rehearsal measured about **11.42M gas** for the whole deployment (hook 2.59M, escrow 1.89M, token
-deployer 2.10M, factory 4.35M, the rest under 0.1M each). The fork does not charge Robinhood Chain's
+The rehearsal measured about **11.66M gas** for the whole deployment (hook 2.59M, escrow 1.95M, token
+deployer 2.10M, factory 4.52M, the rest under 0.1M each). The fork does not charge Robinhood Chain's
 L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the execution part is around
 0.0003 ETH. Fund the deployer with **0.05 ETH** and check the balance printed at the start.
 
@@ -42,6 +42,11 @@ L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the exe
 
 1. **The owner Safe** is deployed on Robinhood Chain with its final signers and threshold. Its address
    is `V2_OWNER_SAFE`. The deploy refuses an address without code on a live network.
+   **The fee wallet** (`feeWallet` in `scripts/chains.ts`) should also be a Safe. Every launch pays its
+   creation fee to it in ETH, in the launch transaction, and a native-pair launch with nothing staked
+   forwards the stakers' share to it in ETH, so a fee wallet that cannot receive ETH would make every
+   launch revert. The deploy simulates a 1-wei transfer to it from the deployer (`eth_call`, nothing is
+   sent) and refuses to deploy on a live network if it reverts.
 2. **A fresh deployer EOA**, funded (see above). It owns everything until the Safe accepts, and it is
    baked into the hook address, so use the same address for the rehearsal and the real deploy.
 3. **Audit status** decided (see the note at the top).
@@ -49,7 +54,7 @@ L1 data fee, so the real total is higher; with L2 gas at about 0.03 gwei the exe
 
    ```bash
    npm ci
-   npx hardhat test                                                  # offline, 210 passing
+   npx hardhat test                                                  # offline, 236 passing
    RH_FORK_BLOCK=<latest-50> npx hardhat test test/fork/rhMainnet.fork.test.ts --network rhfork   # 13 passing
    ```
 
@@ -117,12 +122,15 @@ The script refuses, before sending anything, when: `CONFIRM_MAINNET` is not `yes
 missing, malformed, the zero address, the deployer, or has no code; the chain id has no entry in
 `scripts/chains.ts`; the build profile is not `production` (verification compiles with it, and the
 hook address depends on the exact bytecode); `scripts/deployed.robinhood.json` already exists, or any
-other `scripts/deployed.*.json` records a live deployment to the same chain id.
+other `scripts/deployed.*.json` records a live deployment to the same chain id; the fee wallet does not
+accept a plain ETH transfer.
 
 It prints each address as it goes and rewrites `scripts/deployed.robinhood.json` before and after
 every transaction, with every confirmed address, the hook salt, the constructor arguments, the gas of
 each transaction, a `status` saying how far it got, and `pendingTx`, the transaction it was waiting for
-(if any). When it finishes, `status` is `ownership-pending`. **Commit that file.**
+(if any). Each rewrite goes to `deployed.robinhood.json.tmp` first and is then renamed over the record,
+so the record is never half-written; a stray `.tmp` left by a killed process can be deleted. When it
+finishes, `status` is `ownership-pending`. **Commit that file.**
 
 ### If the deployment stopped
 
@@ -134,6 +142,14 @@ First work out the last completed step. It is the step in `status`, unless the r
 actually mined, so look the hash up on the explorer (https://robinhoodchain.blockscout.com/tx/HASH).
 If it succeeded, its step is done too, and for a deployment its contract is at `pendingTx.address`.
 If it failed or is not found, it is not done.
+
+The hook is the one step whose outcome can be unclear without a hash: the record names its
+`pendingTx` (with the mined `address` and `salt`) just before the transaction is sent, so a script that
+stopped while sending it leaves a `pendingTx` for `deploy IgnitionXHook (CREATE2)` with no `tx`. The
+transaction may still have reached the chain. Look up `pendingTx.address` on the explorer, whatever
+`tx` says: if it has code, the hook was deployed (by our transaction, or by someone replaying it; the
+code can only be our hook, wireable only by our deployer), and it is unwired. Either way the row below
+for a partial deployment applies, and a new run mines a new salt.
 
 | Last completed step | State on chain | What to do |
 |---|---|---|
@@ -158,7 +174,7 @@ Read-only. It checks, against the record and `scripts/chains.ts`:
 - **Hook flags:** the hook address's low 14 bits are `0x2ACC`, and the address is the CREATE2 address
   of this repository's production build with the recorded salt (so the deployed hook is this code).
 - **Wiring:** `hook.poolManager/factory/escrow`, `escrow.hook`, `tokenDeployer.factory`,
-  `factory.hook/escrow/tokenDeployer/v1Factory`, the two implementations, `escrow.feeWallet`,
+  `factory.hook/escrow/tokenDeployer/v1Factory/v3Factory`, the two implementations, `escrow.feeWallet`,
   `factory.creationFee() = 0.0005 ETH`.
 - **Routers:** exactly the configured Universal Routers are allowlisted.
 - **Pairs:** `factory.weth()` is the configured WETH; each configured pair is enabled with its
@@ -201,7 +217,7 @@ wallet (`escrow.setFeeWallet`), manage the router allowlist (`hook.setRouter`) a
 npx hardhat verify blockscout --network robinhood --contract contracts/IgnitionXHook.sol:IgnitionXHook <hook> <poolManager> <deployer>
 npx hardhat verify blockscout --network robinhood --contract contracts/FeeEscrowV2.sol:FeeEscrowV2 <escrow> <poolManager> <hook> <deployer> <feeWallet>
 npx hardhat verify blockscout --network robinhood --contract contracts/TokenDeployerV2.sol:TokenDeployerV2 <tokenDeployer>
-npx hardhat verify blockscout --network robinhood --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 <factory> <poolManager> <hook> <escrow> <tokenDeployer> <weth> <v1Factory> <deployer>
+npx hardhat verify blockscout --network robinhood --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 <factory> <poolManager> <hook> <escrow> <tokenDeployer> <weth> <v3Factory> <v1Factory> <deployer>
 npx hardhat verify blockscout --network robinhood --contract contracts/StakingPoolV2.sol:StakingPoolV2 <stakingPoolImplementation> <factory> <escrow>
 npx hardhat verify blockscout --network robinhood --contract contracts/CreatorVaultV2.sol:CreatorVaultV2 <creatorVaultImplementation> <factory> <escrow>
 ```
@@ -250,27 +266,58 @@ A launch on a pair is refused (with nothing pulled or deployed) when:
 There is no fallback range. Native ETH and the other pairs are unaffected. The configured minimums
 are about 10% of each pool's `liquidity()` on 2026-10-07 (USDG pool `3.79e18`, cbBTC pool `3.28e15`).
 
+`liquidity()` is the reference pool's spot in-range liquidity, not an average. Anyone can push that
+pool's price out of its densest range for a block, so that it reads below the minimum and launches on
+the pair are refused with `OracleTooThin` in that block. This only delays a launch (the creator retries
+a block later); it cannot change the price a launch gets, which is the 30-minute mean, and it costs the
+griefer a real trade in a deep pool each time.
+
+Only a genuine Uniswap V3 pool can price a pair: `setPair` requires the reference pool to be the pool
+the chain's V3 factory (`factory.v3Factory()`) returns for the pair, WETH and the pool's own fee tier, so
+a contract that merely answers `token0`/`token1` with the right tokens (and any `observe` numbers it
+likes) is refused.
+
 **If a reference pool dries up** (`check.ts` reports "priced now" failing, or launches on the pair are
 refused), the Safe re-points the pair, for new launches only:
 
 1. Find a deeper Uniswap V3 pool of {pair, WETH} on the chain (any fee tier). Check, read-only, that its
-   `token0()`/`token1()` are the pair and WETH, that `observe([1800, 0])` succeeds (if it reverts with
-   `OLD`, anyone can call `increaseObservationCardinalityNext(n)` on it and wait for trades to fill the
-   history), and read its `liquidity()`.
+   `token0()`/`token1()` are the pair and WETH, that the V3 factory's `getPool(pair, WETH, fee())`
+   returns it, that `observe([1800, 0])` succeeds (if it reverts with `OLD`, anyone can call
+   `increaseObservationCardinalityNext(n)` on it and wait for trades to fill the history), and read its
+   `liquidity()`.
 2. From the Safe, call `factory.setPair(pair, (true, <decimals>, 200, <new pool>, <minimum>))`, with a
    minimum of about 10% of that pool's liquidity. `setPair` refuses a pool that is not exactly
-   {pair, WETH}, a pool address without code, and a minimum of zero.
+   {pair, WETH}, one the V3 factory did not deploy, a pool address without code, and a minimum of zero.
 3. Run `scripts/check.ts`: the pair's "priced now" line should show the new range.
 
 To keep a pair priced by the same pool through a temporary dip in its depth, the Safe can instead lower
 the minimum with the same call. To stop launches on the pair, disable it (`enabled = false`).
 
+### Before listing any new pair
+
+Every pair is a permanent part of every pool launched against it, so before the Safe sends `setPair`
+for a new pair token (or re-points an existing one), the operator must:
+
+1. **Read `previewRange` for it on a fork** with the intended config registered (as the fork suite does
+   in `test/fork/rhMainnet.fork.test.ts`): it must return a range and not `OracleUnavailable`,
+   `OracleTooThin` or `PriceOutOfRange`, and the start it implies (`supplyValueEth` in
+   `scripts/lib/oracle.ts`) must match the ETH launch's start within one tick spacing.
+2. **Launch against it on a fork in both orientations**: one launch whose token sorts before the pair
+   (token is currency0, mirrored range) and one whose token sorts after it. The token address is
+   CREATE2 from the ticker, so try tickers until each orientation appears. In each, check that the pool
+   starts at the token's edge of the range, that the seed dust burned is negligible (`totalSupply()`
+   against 1e27), and that a buy and a sell through the Universal Router fill at the V4Quoter's quote.
+   The two orientations round differently (getLiquidityForAmount0 against getLiquidityForAmount1), and
+   a pair whose raw units are worth a great many wei (an 8-decimal token worth over a thousand ETH, say)
+   is where the currency0 side runs short of precision.
+
 ## Adding a chain later
 
 The contracts are chain-agnostic. A new chain is an entry in `scripts/chains.ts` (PoolManager,
-Universal Routers verified to implement `msgSender()`, V4Quoter, Permit2, wrapped native, V1 factory or
-the zero address, CREATE2 deployer, fee wallet, pairs each with a {pair, WETH} V3 reference pool and a
-minimum liquidity as in `scripts/pairs.ts`, explorer), a
+Universal Routers verified to implement `msgSender()`, V4Quoter, Permit2, wrapped native, Uniswap V3
+factory, V1 factory or the zero address, CREATE2 deployer, fee wallet (a Safe), pairs each with a
+{pair, WETH} V3 reference pool of that V3 factory and a minimum liquidity as in `scripts/pairs.ts`,
+explorer), a
 network and a chain descriptor in `hardhat.config.js` (the offline tests check the explorer URLs
 agree), then this runbook from step 1. The hook's constructor allowlists the two Robinhood Chain
 routers; on another chain the deploy disables them automatically if they are not in that chain's
