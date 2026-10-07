@@ -100,7 +100,13 @@ npm `@uniswap/v4-core@1.0.2` and `@uniswap/v4-periphery@1.0.3` (with the remappi
 
 ### `StakingPoolV2` (clone per launch) and `CreatorVaultV2` (clone per launch)
 - Staking pool: stake the launched token, earn the pair token; reward-per-share accounting as V1's `StakingPool`
-  (simplified: single reward currency).
+  (simplified: single reward currency). **Harvest first, as V1** (final review 2026-10-07): `stake`, `unstake` and
+  `claim` first pay out the pool's accrued Stakers fees through the escrow (`distributeStakers`), so a new staker
+  never shares fees accrued before they joined, an unstaker keeps their share up to that moment, and with zero stake
+  the backlog goes to the platform fee wallet (human ruling). `stake` reverts if that payout cannot complete (e.g.
+  called inside another PoolManager unlock); `unstake` and `claim` never block on it.
+- Reference price pools (Task 8 + final review): `setPair` accepts only a genuine Uniswap V3 pool of {pair, WETH}
+  (checked against the V3 factory's `getPool`); the factory takes the V3 factory as an immutable.
 - Creator vault: accrues the pair token for the creator to claim; creator can hand the entitlement to another wallet
   (as V1). No extra claim fee (the platform already takes 0.5% of volume).
 
