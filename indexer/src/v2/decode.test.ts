@@ -1,9 +1,9 @@
 // decodeV2Logs against the recorded fork scenario (fixtures/fork-scenario.json, produced by
 // v2/scripts/fixtures.ts) plus a few synthetic logs for the cases the scenario cannot contain.
-import { encodeAbiParameters, encodeEventTopics, type Abi, type AbiEvent, type Address, type Hex, type Log } from "viem";
+import type { Abi, Address, Hex, Log } from "viem";
 import { decodeV2Logs, type V2Event, type V2Known } from "./decode.js";
 import { v2Abis } from "./config.js";
-import { loadFixture } from "./fixture.js";
+import { loadFixture, makeLog } from "./fixture.js";
 
 let failures = 0;
 const check = (n: string, c: boolean) => { console.log(`${c ? "ok  " : "FAIL"} ${n}`); if (!c) failures++; };
@@ -49,13 +49,7 @@ const known = decodeV2Logs(withoutFactory, { pools: new Set(f.launches.map((l) =
 check("a known staking pool's and vault's events decode", count("staked", known) === 1 && count("claimed", known) === 2 && count("vaultClaimed", known) === 1);
 
 // Synthetic logs.
-// viem has no encoder for a whole log, so it is built from the event's topics and its non-indexed data.
-const log = (address: Address, abi: Abi, eventName: string, args: Record<string, unknown>, logIndex: number): Log => {
-  const ev = (abi as readonly AbiEvent[]).find((x) => x.type === "event" && x.name === eventName)!;
-  const topics = encodeEventTopics({ abi, eventName, args } as any) as [Hex, ...Hex[]];
-  const data = encodeAbiParameters(ev.inputs.filter((i) => !i.indexed), ev.inputs.filter((i) => !i.indexed).map((i) => args[i.name!]));
-  return { address, topics, data, blockNumber: 1n, transactionHash: ("0x" + "11".repeat(32)) as Hex, logIndex, transactionIndex: 0, blockHash: ("0x" + "22".repeat(32)) as Hex, removed: false } as Log;
-};
+const log = (address: Address, abi: Abi, eventName: string, args: Record<string, unknown>, logIndex: number): Log => makeLog(address, abi, eventName, args, logIndex);
 const stranger = ("0x" + "ab".repeat(32)) as Hex;
 const swapArgs = (id: Hex) => ({ id, sender: f.contracts.universalRouter, amount0: -1n, amount1: 2n, sqrtPriceX96: 3n, liquidity: 4n, tick: 5, fee: 0 });
 const synthetic = decodeV2Logs([

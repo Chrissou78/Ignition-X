@@ -45,8 +45,9 @@ assert.ok(process.env.RH_FORK_BLOCK, "set RH_FORK_BLOCK to a block from the last
 const chainId: bigint = (await ethers.provider.getNetwork()).chainId;
 assert.equal(chainId, 4663n, "the fork is not of Robinhood Chain");
 const buildProfile: string = hre.globalOptions.buildProfile ?? "default";
-// The hook address depends on the exact bytecode, and the recorded logs name the contracts at their
-// production-profile addresses.
+// The hook's mined address depends on its exact bytecode, and mainnet is deployed with the production
+// profile, so the recording must run the same compiled contracts. The addresses in the recording are still
+// the fork's own (a different deployer and nonce than mainnet's), not mainnet's.
 assert.equal(buildProfile, "production", "run with --build-profile production");
 
 const cfg = chainConfig(chainId);

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Address, Hex, Log } from "viem";
+import { encodeAbiParameters, encodeEventTopics, type Abi, type AbiEvent, type Address, type Hex, type Log } from "viem";
 import type { V2ChainConfig } from "./config.js";
 
 export type FixtureLaunch = {
@@ -55,4 +55,15 @@ export function loadFixture(): Fixture {
 /** The block time of a block in the fixture, as the indexer would read it from the chain. */
 export function blockTime(f: Fixture, blockNumber: bigint): Date {
   return new Date(f.blocks[blockNumber.toString()] * 1000);
+}
+
+/**
+ * A hand-built log of one event of `abi`, for tests that need a transaction the recorded scenario does not
+ * contain. viem has no encoder for a whole log, so it is built from the event's topics and its non-indexed data.
+ */
+export function makeLog(address: Address, abi: Abi, eventName: string, args: Record<string, unknown>, logIndex: number, txHash: Hex = ("0x" + "11".repeat(32)) as Hex): Log {
+  const ev = (abi as readonly AbiEvent[]).find((x) => x.type === "event" && x.name === eventName)!;
+  const topics = encodeEventTopics({ abi, eventName, args } as any) as [Hex, ...Hex[]];
+  const data = encodeAbiParameters(ev.inputs.filter((i) => !i.indexed), ev.inputs.filter((i) => !i.indexed).map((i) => args[i.name!]));
+  return { address, topics, data, blockNumber: 1n, transactionHash: txHash, logIndex, transactionIndex: 0, blockHash: ("0x" + "22".repeat(32)) as Hex, removed: false } as Log;
 }

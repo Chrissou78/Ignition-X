@@ -1,9 +1,13 @@
 // Row building against the recorded fork scenario (see decode.test.ts): the V2 columns of the launches,
 // the swap fee/snipe/wallet/volume fields, and the staking-reward, burn and whitelist rows.
-import type { Address } from "viem";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Abi, Address, Hex, Log } from "viem";
 import { decodeV2Logs, type V2Event } from "./decode.js";
-import { blockTime, loadFixture } from "./fixture.js";
-import { burnRow, launchRow, stakingRewardRow, swapRow, whitelistRows } from "./rows.js";
+import { v2Abis } from "./config.js";
+import { blockTime, loadFixture, makeLog } from "./fixture.js";
+import { burnRow, DEST, launchRow, stakingRewardRow, swapRow, whitelistRows } from "./rows.js";
 
 let failures = 0;
 const check = (n: string, c: boolean) => { console.log(`${c ? "ok  " : "FAIL"} ${n}`); if (!c) failures++; };
@@ -128,5 +132,104 @@ const burn = burnRow(bbEvent, { chainDbId: CHAIN_DB_ID, launchId: 3, blockTime: 
 check("burn row: the escrow burned the tokens bought back, as an auto_claim", burn.burner === f.contracts.escrow && burn.amount === String(bbEvent.args.tokensBurned) && burn.source === "auto_claim" && burn.fee_locker_position_id === null && burn.claim_tx_hash === bbEvent.txHash);
 check("burn row: keyed by the buy-back event's tx and log index", burn.tx_hash === bbEvent.txHash && burn.log_index === bbEvent.logIndex);
 check("the burned amount is the buy-back swap's token side", BigInt(burn.amount) === (BigInt(L("C").token) < BigInt(L("C").pair) ? BigInt(bb.amount0) : BigInt(bb.amount1)));
+
+// ---- Fee and snipe attribution when one transaction swaps a pool more than once ----
+// Logs are shaped as the hook emits them: a beforeSwap fee before its Swap; an afterSwap fee after it, with
+// the ERC-6909 mint's Transfer (not decoded, so only a gap in the log indexes) in between; a snipe after.
+const P1 = L("A").poolId;
+const P2 = L("B").poolId;
+const router = f.contracts.universalRouter;
+const hook = f.chain.hook;
+const escrow = f.chain.escrow;
+const mk = (n: number) => ("0x" + n.toString(16).padStart(64, "0")) as Hex;
+const swapLog = (pool: Hex, a0: bigint, idx: number, tx: Hex, sender: Address = router) =>
+  makeLog(f.chain.poolManager, v2Abis.poolManagerSwapEvent as Abi, "Swap", { id: pool, sender, amount0: a0, amount1: -a0 * 1000n, sqrtPriceX96: 7n, liquidity: 8n, tick: 9, fee: 0 }, idx, tx);
+const feeLog = (pool: Hex, total: bigint, idx: number, tx: Hex) =>
+  makeLog(hook, v2Abis.hook as Abi, "FeeTaken", { id: pool, platform: total / 4n, baseDest: total / 4n, tax: total - 2n * (total / 4n) }, idx, tx);
+const snipeLog = (pool: Hex, tokens: bigint, idx: number, tx: Hex) =>
+  makeLog(hook, v2Abis.hook as Abi, "SnipeTaxTaken", { id: pool, buyer: f.steps[0].wallet, tokens }, idx, tx);
+const buybackLog = (pool: Hex, idx: number, tx: Hex) =>
+  makeLog(escrow, v2Abis.escrow as Abi, "BoughtBackAndBurned", { id: pool, pairIn: 5000n, tokensBurned: 5_000_000n }, idx, tx);
+
+const swapCtx = { chainDbId: 1, launchId: 1, tokenIsCurrency0: false, txFrom: f.steps[0].wallet, blockTime: new Date(0), pairToEth: 1, pairDecimals: 6 };
+const knownPools = () => ({ pools: new Set([P1, P2]), stakingPools: new Map<Address, bigint>(), vaults: new Map<Address, bigint>() });
+
+/** Decodes one transaction's logs and builds every swap row, the way the indexer would (the pair has 6 decimals, 1 ETH each). */
+function txRows(logs: Log[]) {
+  const evs = decodeV2Logs(logs, knownPools(), [f.chain]);
+  const rows = evs.filter((e) => e.kind === "swap").map((e) => swapRow(e, evs, swapCtx));
+  const fees = evs.filter((e) => e.kind === "fee");
+  const attributed = rows.reduce((sum, r) => sum + (r.fee_platform === null ? 0n : BigInt(r.fee_platform) + BigInt(r.fee_base!) + BigInt(r.fee_tax!)), 0n);
+  const taken = fees.reduce((sum, e) => sum + (e.args.platform as bigint) + (e.args.baseDest as bigint) + (e.args.tax as bigint), 0n);
+  return { rows, attributed, taken };
+}
+const total = (r: { fee_platform: string | null; fee_base: string | null; fee_tax: string | null }) => (r.fee_platform === null ? null : BigInt(r.fee_platform) + BigInt(r.fee_base!) + BigInt(r.fee_tax!));
+const near = (x: number, y: number) => Math.abs(x - y) < 1e-9;
+
+{
+  // Two exact-in sells on one pool: Swap1(0) T(1) Fee1(2) Swap2(3) T(4) Fee2(5). Nearest-by-index gave Fee1 to
+  // Swap2, Swap1 nothing and dropped Fee2.
+  const tx = mk(101);
+  const t = txRows([swapLog(P1, 1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 2_000_000n, 3, tx), feeLog(P1, 40_000n, 5, tx)]);
+  check("two exact-in sells on one pool: each swap gets its own afterSwap fee", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 40_000n);
+  check("two exact-in sells: no fee dropped or double-assigned, volumes are the gross event amounts", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 2));
+}
+{
+  // An exact-in buy (fee before its Swap, snipe after) then an exact-in sell (fee after its Swap) on one pool.
+  const tx = mk(102);
+  const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), snipeLog(P1, 777n, 2, tx), swapLog(P1, 500_000n, 3, tx), feeLog(P1, 10_000n, 5, tx)]);
+  check("a buy then a sell on one pool: the buy has its beforeSwap fee and the snipe, the sell its afterSwap fee", total(t.rows[0]) === 20_000n && t.rows[0].snipe_tax_tokens === "777" && total(t.rows[1]) === 10_000n && t.rows[1].snipe_tax_tokens === null);
+  check("a buy then a sell: fees all attributed once; the buy's volume adds its fee back (net event), the sell's does not", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 0.5));
+}
+{
+  // Two exact-out buys (fee after the Swap, so the event amount is gross): the volume must not add the fee back.
+  const tx = mk(103);
+  const t = txRows([swapLog(P1, -1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, -2_000_000n, 3, tx), feeLog(P1, 40_000n, 5, tx)]);
+  check("two exact-out buys on one pool: each swap gets its own afterSwap fee", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 40_000n);
+  check("two exact-out buys: no fee dropped, and volume_eth is the gross event amount (fee not added again)", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 2));
+}
+{
+  // Swaps on two pools in one transaction, their hook logs interleaved.
+  const tx = mk(104);
+  const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), snipeLog(P1, 555n, 2, tx), swapLog(P2, 700_000n, 3, tx), feeLog(P2, 14_000n, 5, tx)]);
+  check("swaps on two pools: each gets its own pool's fee and snipe", total(t.rows[0]) === 20_000n && t.rows[0].snipe_tax_tokens === "555" && total(t.rows[1]) === 14_000n && t.rows[1].snipe_tax_tokens === null);
+  check("swaps on two pools: no fee dropped or double-assigned", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 0.7));
+}
+{
+  // An exact-in sell and a same-pool buy-back in one transaction: the buy-back pays no fee and is not the trader's.
+  const tx = mk(105);
+  const t = txRows([swapLog(P1, 1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, -5_000n, 3, tx, escrow), buybackLog(P1, 5, tx)]);
+  check("a sell then a buy-back on one pool: the sell keeps its fee, the buy-back has none and no wallet", total(t.rows[0]) === 20_000n && total(t.rows[1]) === null && t.rows[1].is_fee_liquidation && t.rows[1].wallet === null && t.rows[0].wallet !== null);
+  check("a sell then a buy-back: nothing dropped", t.attributed === t.taken);
+}
+{
+  // A buy-back before a trade: the trade's beforeSwap fee must not go to the buy-back.
+  const tx = mk(106);
+  const t = txRows([swapLog(P1, -5_000n, 0, tx, escrow), buybackLog(P1, 2, tx), feeLog(P1, 20_000n, 3, tx), swapLog(P1, -980_000n, 4, tx)]);
+  check("a buy-back then a buy on one pool: the buy gets the fee", total(t.rows[0]) === null && total(t.rows[1]) === 20_000n && t.attributed === t.taken);
+}
+{
+  // An exact-in buy (fee before) then an exact-out sell (fee before) on one pool.
+  const tx = mk(107);
+  const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 980_000n, 3, tx)]);
+  check("two beforeSwap-fee swaps in a row: each gets its own", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 20_000n && t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 1));
+}
+{
+  // A fee event for another pool, with no same-pool swap beside it, must not throw; the swap just has no fee.
+  const tx = mk(108);
+  const evs = decodeV2Logs([swapLog(P1, 1_000_000n, 0, tx), feeLog(P2, 20_000n, 1, tx)], knownPools(), [f.chain]);
+  let threw = false;
+  let r: ReturnType<typeof swapRow> | undefined;
+  try { r = swapRow(evs.find((e) => e.kind === "swap")!, evs.filter((e) => e.kind === "fee"), swapCtx); } catch { threw = true; }
+  check("a fee event with no same-pool swap beside it is skipped safely", !threw && r!.fee_platform === null);
+}
+
+// ---- The Dest enum the rows' base_dest / tax_dest / fee_mode / dest values rely on ----
+const here = dirname(fileURLToPath(import.meta.url));
+const solidity = readFileSync(join(here, "..", "..", "..", "v2", "contracts", "interfaces", "IIgnitionXHook.sol"), "utf8");
+const members = (solidity.match(/enum\s+Dest\s*\{([^}]*)\}/)?.[1] ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+check("DEST matches the enum's declaration order in IIgnitionXHook.sol", members.length === 3 && members.every((m, i) => (DEST as Record<string, number>)[m] === i));
+check("the generated ABI types the launch's destinations as the enum (uint8)", (v2Abis.factory as unknown as any[]).find((x) => x.name === "TokenLaunchedV2").inputs.filter((i: any) => i.name === "baseDest" || i.name === "taxDest").every((i: any) => i.internalType === "enum Dest" && i.type === "uint8"));
+check("decoded from the fixture: A's base dest is Stakers and its tax dest Creator, C's base dest is Burn", a.base_dest === DEST.Stakers && a.tax_dest === DEST.Creator && c.base_dest === DEST.Burn && b.base_dest === DEST.Creator);
 
 if (failures) process.exit(1);

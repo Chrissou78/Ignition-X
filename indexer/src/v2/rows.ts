@@ -23,10 +23,14 @@
 //   which is exactly floor(2% of the event amount). The fee is taken from the pool's output in afterSwap,
 //   after the event amount was fixed, so the seller receives the event amount less the fee.
 //
-// So the gross pair amount a trader moved is |pair amount| + total fee for a buy, and |pair amount| for a
-// sell. volume_eth uses that gross amount. The launched-token side is the pool's own amount in both
-// directions; the snipe tax comes out of the buyer's tokens after the event (SnipeTaxTaken.tokens is 66%
-// of the event's token amount in the second after launch).
+// What decides it is where the hook took its fee, which depends on the swap's shape (IgnitionXHook.sol,
+// "Swaps"): in beforeSwap, from the specified pair side, for an exact-in buy and an exact-out sell (the
+// event is net); in afterSwap, from the unspecified side, for an exact-out buy and an exact-in sell (the
+// event is gross). The FeeTaken log sits before the Swap log in the first case and after it in the second,
+// so swapRow reads the shape from that position: gross = |pair amount| + fee total when FeeTaken precedes
+// the Swap, |pair amount| otherwise. volume_eth uses that gross amount. The launched-token side is the
+// pool's own amount in every case; the snipe tax comes out of the buyer's tokens after the event
+// (SnipeTaxTaken.tokens is 66% of the event's token amount in the second after launch).
 //
 // A protocol buy-back (the escrow swapping pair for the launched token, then burning it) pays no hook fee,
 // so there is no FeeTaken for it and its amount is exact in both directions.
@@ -198,21 +202,51 @@ export type SwapV2Row = {
 const poolOf = (e: V2Event) => String(e.args.id).toLowerCase();
 
 /**
- * The hook events of `kind` that belong to `swap` among the same transaction's events: each candidate
- * (same pool id) belongs to the nearest swap of that pool by log index, because the hook emits inside the
- * swap's own execution. That keeps a transaction with several swaps (a multicall, a buy-back beside a
- * trade) from giving one swap another's fee.
+ * The fee and snipe events of the hook that belong to `swap` among the same transaction's events, found by
+ * position, because a transaction can swap the same pool more than once (a router multicall, or a trade
+ * followed by the escrow's buy-back) and the hook's logs sit a variable distance from their Swap (an
+ * afterSwap fee is preceded by the ERC-6909 mint's Transfer), so log-index distance misassigns them.
+ *
+ * V4 runs beforeSwap, then the pool's swap (which emits Swap), then afterSwap, and IgnitionXHook takes
+ * its fee in one or the other by the swap's shape (see "Swaps" in IgnitionXHook.sol): before the Swap for
+ * an exact-in buy and an exact-out sell, after it for an exact-out buy and an exact-in sell. A snipe tax is
+ * always afterSwap. So:
+ *  - a snipe belongs to the nearest preceding Swap of its pool;
+ *  - a fee between two Swaps of its pool is either the preceding one's afterSwap fee or the following
+ *    one's beforeSwap fee. Fees are taken in log order, and every Swap pays at most one, so the fee goes
+ *    to the preceding Swap if that one has no fee yet, otherwise to the following one. A fee before the
+ *    first Swap can only be a beforeSwap fee; after the last, only an afterSwap fee.
+ * The one case this cannot tell apart is a Swap that paid no fee at all (a trade so small its fee floors
+ * to zero) sitting just before another Swap's beforeSwap fee; that fee is then given to the first.
+ *
+ * The escrow's buy-backs never pay a hook fee (the hook skips the escrow), so they are left out of the
+ * pairing, which is what lets a trade and a buy-back share a transaction.
  */
-function eventsOf(swap: V2Event, sameTx: V2Event[], kind: V2Event["kind"]): V2Event[] {
+function ownEvents(swap: V2Event, sameTx: V2Event[]): { fee: V2Event | undefined; snipes: V2Event[]; feeBeforeSwap: boolean } {
   const id = poolOf(swap);
-  const swaps = sameTx.filter((e) => e.kind === "swap" && poolOf(e) === id);
-  return sameTx
-    .filter((e) => e.kind === kind && poolOf(e) === id)
-    .filter((c) => {
-      let best = swaps[0];
-      for (const s of swaps) if (Math.abs(s.logIndex - c.logIndex) < Math.abs(best.logIndex - c.logIndex)) best = s;
-      return best === swap || (best.txHash === swap.txHash && best.logIndex === swap.logIndex);
-    });
+  const escrows = new Set(sameTx.filter((e) => e.kind === "buyback").map((e) => e.address));
+  const isSwap = (e: V2Event) => e.kind === "swap" && !escrows.has(getAddress(e.args.sender as string));
+  const ordered = sameTx
+    .filter((e) => (isSwap(e) || e.kind === "fee" || e.kind === "snipe") && poolOf(e) === id)
+    .sort((x, y) => x.logIndex - y.logIndex);
+  const same = (x: V2Event | undefined) => x !== undefined && x.txHash === swap.txHash && x.logIndex === swap.logIndex;
+
+  let fee: V2Event | undefined;
+  const snipes: V2Event[] = [];
+  const feeOf = new Map<V2Event, V2Event>(); // swap -> its fee
+  let previous: V2Event | undefined;
+  ordered.forEach((e, i) => {
+    if (isSwap(e)) { previous = e; return; }
+    if (e.kind === "snipe") {
+      if (same(previous)) snipes.push(e);
+      return;
+    }
+    const next = ordered.slice(i + 1).find(isSwap);
+    const owner = previous && !feeOf.has(previous) ? previous : (next ?? previous);
+    if (owner && !feeOf.has(owner)) feeOf.set(owner, e);
+  });
+  for (const [s, e] of feeOf) if (same(s)) fee = e;
+  return { fee, snipes, feeBeforeSwap: fee !== undefined && fee.logIndex < swap.logIndex };
 }
 
 export function swapRow(
@@ -234,18 +268,16 @@ export function swapRow(
   const amount1 = a.amount1 as bigint;
   const pairAmount = ctx.tokenIsCurrency0 ? amount1 : amount0;
 
-  const fees = eventsOf(swap, sameTx, "fee");
-  const snipes = eventsOf(swap, sameTx, "snipe");
-  const fee = fees.length > 0 ? fees[0] : undefined;
+  const { fee, snipes, feeBeforeSwap } = ownEvents(swap, sameTx);
   const feeTotal = fee ? (fee.args.platform as bigint) + (fee.args.baseDest as bigint) + (fee.args.tax as bigint) : 0n;
   const snipeTokens = snipes.reduce((sum, s) => sum + (s.args.tokens as bigint), 0n);
 
   // The escrow swaps the pair for the launched token to burn it; that is the protocol, not a trader.
   const isBuyback = sameTx.some((e) => e.kind === "buyback" && e.address === getAddress(a.sender as string) && poolOf(e) === poolOf(swap));
 
-  // The pair is paid in (a buy) when the pool's pair-side delta to the caller is negative, and then the
-  // event shows it net of the fee; paid out (a sell), the event is already gross.
-  const gross = pairAmount < 0n ? abs(pairAmount) + feeTotal : abs(pairAmount);
+  // The event's pair amount is net of the fee when the hook took the fee in beforeSwap (the fee came out
+  // of the specified side before the pool swapped), and gross when it took it in afterSwap or took none.
+  const gross = feeBeforeSwap ? abs(pairAmount) + feeTotal : abs(pairAmount);
 
   return {
     chain_id: ctx.chainDbId,
