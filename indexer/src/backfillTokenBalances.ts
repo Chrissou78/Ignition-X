@@ -50,7 +50,10 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   const { data: launches } = await supabase
     .from("launches")
     .select("id, token_address, position_id, block_number")
-    .eq("chain_id", chainRow.id);
+    .eq("chain_id", chainRow.id)
+    // V1 launches only: the FeeLocker read below needs a position, which a V2
+    // launch does not have. V2 balances come from v2/ingest.ts and its backfill.
+    .not("pool_address", "is", null);
   if (!launches || launches.length === 0) {
     console.log(`[${cfg.slug}] no launches, nothing to backfill`);
     return;

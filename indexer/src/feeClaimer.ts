@@ -47,7 +47,11 @@ async function getLaunches(chainRowId: number) {
   const { data, error } = await supabase
     .from("launches")
     .select("token_address, position_id")
-    .eq("chain_id", chainRowId);
+    .eq("chain_id", chainRowId)
+    // V1 launches only: a V2 (Uniswap V4) launch has no pool contract and no
+    // FeeLocker position (BigInt(null) would throw below), and its fees are
+    // distributed by its own escrow, not claimed here.
+    .not("pool_address", "is", null);
   if (error) throw error;
   return data ?? [];
 }

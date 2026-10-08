@@ -31,6 +31,7 @@ import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
+import { runV2Pass } from "./v2/ingest.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -275,6 +276,10 @@ async function indexChain(cfg: (typeof chains)[number]) {
         .select("id, creator")
         .eq("chain_id", chainRow.id)
         .eq("position_id", (positionId as bigint).toString())
+        // V1 launches only. A V2 row has no position (null never equals an
+        // id), so this is belt and braces: no V2 launch may ever answer for a
+        // V1 FeeLocker position.
+        .not("pool_address", "is", null)
         .maybeSingle();
       if (!launch) continue;
 
@@ -305,6 +310,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         .select("id, fee_locker_positions(id)")
         .eq("chain_id", chainRow.id)
         .eq("position_id", (positionId as bigint).toString())
+        .not("pool_address", "is", null)
         .maybeSingle();
 
       const feeLockerPosition = (launch as any)?.fee_locker_positions;
@@ -338,10 +344,17 @@ async function indexChain(cfg: (typeof chains)[number]) {
   }
 
   // --- 3. Swap events across every pool discovered so far ---
+  // V1 launches only: sections 3-5 watch V1 pool contracts, price against WETH
+  // by address order and scan these tokens' Transfers. A V2 launch (Uniswap
+  // V4) has no pool contract (pool_address is null) and is indexed, Transfers
+  // included, by v2/ingest.ts in section 10. Filtering on pool_address rather
+  // than launches.version keeps this query valid whether or not the V2
+  // migration has been applied yet.
   const { data: knownLaunches } = await supabase
     .from("launches")
     .select("id, pool_address, token_address")
-    .eq("chain_id", chainRow.id);
+    .eq("chain_id", chainRow.id)
+    .not("pool_address", "is", null);
 
   if (knownLaunches && knownLaunches.length > 0) {
     const poolAddresses = knownLaunches.map((l) => getAddress(l.pool_address) as `0x${string}`);
@@ -1359,7 +1372,15 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
   }
 
-  // --- 10. Advance the checkpoint ---
+  // --- 10. Ignition X V2 (Uniswap V4 launches) ---
+  // Same block range as every V1 section above, under the same cursor. Off
+  // unless V2_ENABLED is exactly "true" for a chain with a V2 deployment, and
+  // then runV2Pass returns before making a single RPC or database call. A
+  // failure here throws like any V1 RPC failure, so the cursor stays put and
+  // the whole pass (every write of which is idempotent) is retried.
+  await runV2Pass(cfg.chainId, { client, supabase, chainDbId: chainRow.id }, fromBlock, toBlock);
+
+  // --- 11. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);

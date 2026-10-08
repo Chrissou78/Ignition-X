@@ -10,8 +10,9 @@
     "probets": "tsx src/probets/worker.ts",
     "test:launch": "tsx src/launchCto.sql.test.ts && tsx src/feeMode.test.ts",
     "backfill:fee-mode": "tsx scripts/backfill-fee-mode.ts",
+    "backfill:v2": "tsx scripts/backfill-v2.ts",
     "test:probets": "cd ../frontend && tsx lib/probets/odds.test.mts && tsx lib/probets/rules.test.mts && tsx lib/probets/schedule.test.mts && tsx lib/probets/espn.test.mts && tsx lib/probets/lifecycle.test.mts && tsx lib/probets/resolve.test.mts && tsx lib/probets/proof.test.mts && cd ../indexer && tsx src/probets/shared.smoke.ts && tsx src/probets/sql.test.ts",
-    "test:v2": "tsx src/v2/config.test.ts && tsx src/v2/migration.sql.test.ts && tsx src/v2/decode.test.ts && tsx src/v2/rows.test.ts"
+    "test:v2": "tsx src/v2/config.test.ts && tsx src/v2/migration.sql.test.ts && tsx src/v2/decode.test.ts && tsx src/v2/rows.test.ts && tsx src/v2/pricing.test.ts && tsx src/v2/ingest.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.3",

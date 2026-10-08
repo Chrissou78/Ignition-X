@@ -128,7 +128,10 @@ async function main() {
     const { data: launches } = await supabase
       .from("launches")
       .select("id, token_address")
-      .eq("chain_id", chainRow.id);
+      .eq("chain_id", chainRow.id)
+      // V1 launches only: this prices against WETH by address order, which is
+      // meaningless for a V2 pool; V2 candles are built by v2/ingest.ts.
+      .not("pool_address", "is", null);
     if (!launches || launches.length === 0) {
       console.log(`[${cfg.slug}] no launches yet, nothing to backfill`);
       continue;
