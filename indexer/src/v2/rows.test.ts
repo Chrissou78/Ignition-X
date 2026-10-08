@@ -1,0 +1,132 @@
+// Row building against the recorded fork scenario (see decode.test.ts): the V2 columns of the launches,
+// the swap fee/snipe/wallet/volume fields, and the staking-reward, burn and whitelist rows.
+import type { Address } from "viem";
+import { decodeV2Logs, type V2Event } from "./decode.js";
+import { blockTime, loadFixture } from "./fixture.js";
+import { burnRow, launchRow, stakingRewardRow, swapRow, whitelistRows } from "./rows.js";
+
+let failures = 0;
+const check = (n: string, c: boolean) => { console.log(`${c ? "ok  " : "FAIL"} ${n}`); if (!c) failures++; };
+
+const f = loadFixture();
+const events = decodeV2Logs(f.logs, { pools: new Set(), stakingPools: new Map(), vaults: new Map() }, [f.chain]);
+const L = (label: string) => f.launches.find((l) => l.label === label)!;
+const launchEvent = (label: string) => events.find((e) => e.kind === "launched" && e.txHash === L(label).txHash)!;
+const ZERO = "0x0000000000000000000000000000000000000000";
+const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
+const CHAIN_DB_ID = 7;
+
+const pairOf = (label: string) => f.pairs[L(label).pair];
+const row = (label: string) => launchRow(launchEvent(label), { chainDbId: CHAIN_DB_ID, blockTime: blockTime(f, launchEvent(label).blockNumber), pair: pairOf(label), name: "Ignition X fixture " + label, symbol: "IGXFX" + label });
+
+// ---- Launches ----
+const a = row("A");
+check("A: version 2, native ETH pair", a.version === 2 && a.pair_currency === ZERO && a.pair_symbol === "ETH" && a.pair_decimals === 18);
+check("A: creator tax 100 bps, base dest Stakers (0), tax dest Creator (1)", a.creator_tax_bps === 100 && a.base_dest === 0 && a.tax_dest === 1);
+check("A: fee_mode stakers", a.fee_mode === "stakers");
+check("A: stealth_until is block time + 600 s", Date.parse(a.stealth_until) - Date.parse(a.timestamp) === 600_000 && Date.parse(a.timestamp) === L("A").launchTimestamp * 1000);
+check("A: staking pool and vault from the event", a.staking_pool_address === L("A").stakingPool && a.creator_vault_address === L("A").creatorVault);
+const evA = launchEvent("A").args;
+check("A: range ticks and mean tick from the event", a.range_tick_lower === Number(evA.tickLower) && a.range_tick_upper === Number(evA.tickUpper) && a.oracle_mean_tick === Number(evA.meanTick));
+check("A: native ETH range is V1's [46000, 206800], token is currency1", a.range_tick_lower === 46000 && a.range_tick_upper === 206800 && a.token_is_currency0 === false && a.project_token_is_token0 === false);
+check("A: V4 has no pool contract or position NFT", a.pool_address === null && a.position_id === null && a.nft_token_id === null);
+check("A: pool id, token, creator, tx", a.pool_id === L("A").poolId && a.token_address === L("A").token && a.creator === L("A").creator && a.tx_hash === L("A").txHash);
+check("A: first buy amount and tokens out as decimal strings", a.first_buy_amount === "10000000000000000" && /^[0-9]+$/.test(a.first_buy_tokens_out) && a.first_buy_tokens_out !== "0");
+check("A: tick spacing 200, chain id from the context", a.tick_spacing === 200 && a.chain_id === CHAIN_DB_ID);
+
+const b = row("B");
+check("B: pair USDG (6 decimals)", b.pair_currency === USDG && b.pair_symbol === "USDG" && b.pair_decimals === 6);
+check("B: token_is_currency0 is token < USDG by address", b.token_is_currency0 === (BigInt(L("B").token) < BigInt(USDG)) && b.project_token_is_token0 === b.token_is_currency0);
+check("B: base dest Creator gives fee_mode creator; no tax; no stealth", b.fee_mode === "creator" && b.creator_tax_bps === 0 && b.stealth_until === b.timestamp);
+const c = row("C");
+check("C: base dest Burn has no fee_mode (the table only allows stakers/creator)", c.base_dest === 2 && c.fee_mode === null);
+check("C: cbBTC (8 decimals), token_is_currency0 by address", c.pair_decimals === 8 && c.token_is_currency0 === (BigInt(L("C").token) < BigInt(c.pair_currency)));
+
+// ---- Whitelist ----
+const wl = events.find((e) => e.kind === "whitelist")!;
+const wlRows = whitelistRows(wl, { launchId: 1 });
+const stepWallet = (label: string) => f.steps.find((s) => s.label === label)!.wallet;
+check("whitelist rows: the two wallets, checksummed, for the launch", wlRows.length === 2 && wlRows.every((r) => r.launch_id === 1) && wlRows.some((r) => r.wallet === stepWallet("A.snipe.whitelisted")));
+check("the launch event's own whitelist gives the same rows", JSON.stringify(whitelistRows(launchEvent("A"), { launchId: 1 })) === JSON.stringify(wlRows));
+check("a launch without a whitelist has none", whitelistRows(launchEvent("B"), { launchId: 2 }).length === 0);
+
+// ---- Swaps ----
+const ids = new Map(f.launches.map((l, i) => [l.poolId, i + 1]));
+const swapsOf = (e: V2Event) => events.filter((x) => x.txHash === e.txHash);
+function rowFor(swap: V2Event) {
+  const l = f.launches.find((x) => x.poolId === String(swap.args.id))!;
+  const pair = f.pairs[l.pair];
+  return swapRow(swap, swapsOf(swap), {
+    chainDbId: CHAIN_DB_ID,
+    launchId: ids.get(l.poolId)!,
+    tokenIsCurrency0: BigInt(l.token) < BigInt(l.pair),
+    txFrom: f.txs[swap.txHash].from,
+    blockTime: blockTime(f, swap.blockNumber),
+    pairToEth: l.pair === ZERO ? 1 : 0.25,
+    pairDecimals: pair.decimals,
+  });
+}
+const swapRows = events.filter((e) => e.kind === "swap").map(rowFor);
+const stepSwap = (label: string) => rowFor(events.find((e) => e.kind === "swap" && e.txHash === f.steps.find((s) => s.label === label)!.txHash)!);
+
+const taxed = stepSwap("A.snipe.taxed");
+const exempt = stepSwap("A.snipe.whitelisted");
+check("snipe window: the non-whitelisted buy carries a snipe tax", taxed.snipe_tax_tokens !== null && BigInt(taxed.snipe_tax_tokens) > 0n);
+check("snipe window: the whitelisted buy has none", exempt.snipe_tax_tokens === null);
+check("one second after launch the tax is 66% of the event's token amount", BigInt(taxed.snipe_tax_tokens!) === (BigInt(taxed.amount1) * 6600n) / 10_000n);
+check("no other swap is snipe-taxed", swapRows.filter((r) => r.snipe_tax_tokens !== null).length === 1);
+
+const trades = swapRows.filter((r) => !r.is_fee_liquidation);
+// The creator's first buy is swapped by the factory inside the launch transaction (so its sender is the
+// factory, not a router), and its trader is likewise the transaction's sender.
+check("every trade's wallet is the transaction's sender, never the swapper contract", trades.length === 9 && trades.every((r) => r.wallet === f.txs[r.tx_hash].from && r.wallet !== r.sender));
+check("the eight routed trades were swapped by the Universal Router, the first buy by the factory", trades.filter((r) => r.sender === f.contracts.universalRouter).length === 8 && trades.filter((r) => r.sender === f.contracts.factory).length === 1);
+check("V2 swap rows have no pool address or recipient", swapRows.every((r) => r.pool_address === null && r.recipient === null));
+check("the hook's fee parts are recorded for every trade, and sum to the FeeTaken total", trades.every((r) => {
+  const fee = events.find((e) => e.kind === "fee" && e.txHash === r.tx_hash && String(e.args.id) === r.pool_id)!;
+  return BigInt(r.fee_platform!) + BigInt(r.fee_base!) + BigInt(r.fee_tax!) === (fee.args.platform as bigint) + (fee.args.baseDest as bigint) + (fee.args.tax as bigint)
+    && r.fee_platform === String(fee.args.platform) && r.fee_base === String(fee.args.baseDest) && r.fee_tax === String(fee.args.tax);
+}));
+check("A buy: platform 0.5%, base 0.5%, tax 1% of the 0.01 ETH input", taxed.fee_platform === "50000000000000" && taxed.fee_base === "50000000000000" && taxed.fee_tax === "100000000000000");
+
+// Net vs gross, from the router inputs the fixture recorded.
+const stepIn = (label: string) => BigInt(f.steps.find((s) => s.label === label)!.amountIn);
+const feeTotal = (r: { fee_platform: string | null; fee_base: string | null; fee_tax: string | null }) => BigInt(r.fee_platform!) + BigInt(r.fee_base!) + BigInt(r.fee_tax!);
+for (const label of ["A.snipe.whitelisted", "A.snipe.taxed", "A.buy", "A.buy.afterStake1", "A.buy.afterStake2"]) {
+  const r = stepSwap(label);
+  check(`${label}: the buy's Swap amount is NET of the fee (net + fee = router input)`, -BigInt(r.amount0) + feeTotal(r) === stepIn(label));
+  check(`${label}: volume_eth is the gross amount, i.e. the router input in ETH`, Math.abs(r.volume_eth - Number(stepIn(label)) / 1e18) < 1e-12);
+}
+const usdgBuy = stepSwap("B.buy");
+const bTokenIs0 = BigInt(L("B").token) < BigInt(USDG);
+check("B.buy: the USDG-side Swap amount is net too (net + fee = 100 USDG input)", -BigInt(bTokenIs0 ? usdgBuy.amount1 : usdgBuy.amount0) + feeTotal(usdgBuy) === stepIn("B.buy"));
+check("B.buy: volume_eth is 100 USDG at the context's price (0.25 ETH each)", Math.abs(usdgBuy.volume_eth - 25) < 1e-9);
+const btcBuy = stepSwap("C.buy");
+check("C.buy: the cbBTC-side Swap amount is net too (net + fee = 1,000,000 units)", -BigInt(BigInt(L("C").token) < BigInt(L("C").pair) ? btcBuy.amount1 : btcBuy.amount0) + feeTotal(btcBuy) === stepIn("C.buy"));
+const sell = stepSwap("A.sell");
+check("A.sell: the Swap amount is GROSS (the fee is exactly 2% of it, so it was taken after)", feeTotal(sell) === (BigInt(sell.amount0) * 200n) / 10_000n && BigInt(sell.amount0) > 0n);
+check("A.sell: volume_eth is that gross amount", Math.abs(sell.volume_eth - Number(sell.amount0) / 1e18) < 1e-12);
+
+// The buy-back.
+const bb = swapRows.find((r) => r.is_fee_liquidation)!;
+check("the buy-back swap is a fee liquidation with no wallet and no fee", swapRows.filter((r) => r.is_fee_liquidation).length === 1 && bb.wallet === null && bb.fee_platform === null && bb.fee_base === null && bb.fee_tax === null && bb.sender === f.contracts.escrow);
+
+// ---- Staking rewards ----
+const stakingPools = new Set<string>(f.launches.map((l) => l.stakingPool));
+const notified = events.filter((e) => e.kind === "rewardNotified");
+const poolRewards = notified.filter((e) => stakingPools.has(e.address));
+const rewardRow = (e: V2Event, dest: 0 | 1) => stakingRewardRow(e, { chainDbId: CHAIN_DB_ID, launchId: 1, blockTime: blockTime(f, e.blockNumber), pair: { address: ZERO as Address, decimals: 18 }, dest });
+const rr = rewardRow(poolRewards[0], 0);
+check("staking rewards: only the staking pool's RewardNotified are dest 0 (2 of the 5)", poolRewards.length === 2);
+check("reward row: amount in weth_amount, zero token splits, currency and decimals", rr.weth_amount === String(poolRewards[0].args.amount) && rr.token_to_rewards === "0" && rr.token_to_bonus_reserve === "0" && rr.reward_currency === ZERO && rr.reward_decimals === 18 && rr.dest === 0);
+check("reward row: pool address, tx, log index, block, timestamp", rr.staking_pool_address === poolRewards[0].address && rr.tx_hash === poolRewards[0].txHash && rr.log_index === poolRewards[0].logIndex && rr.block_number === poolRewards[0].blockNumber.toString() && rr.timestamp === blockTime(f, poolRewards[0].blockNumber).toISOString());
+check("a vault notification is recorded with dest 1", rewardRow(notified.find((e) => !stakingPools.has(e.address))!, 1).dest === 1);
+
+// ---- Burns ----
+const bbEvent = events.find((e) => e.kind === "buyback")!;
+const burn = burnRow(bbEvent, { chainDbId: CHAIN_DB_ID, launchId: 3, blockTime: blockTime(f, bbEvent.blockNumber) });
+check("burn row: the escrow burned the tokens bought back, as an auto_claim", burn.burner === f.contracts.escrow && burn.amount === String(bbEvent.args.tokensBurned) && burn.source === "auto_claim" && burn.fee_locker_position_id === null && burn.claim_tx_hash === bbEvent.txHash);
+check("burn row: keyed by the buy-back event's tx and log index", burn.tx_hash === bbEvent.txHash && burn.log_index === bbEvent.logIndex);
+check("the burned amount is the buy-back swap's token side", BigInt(burn.amount) === (BigInt(L("C").token) < BigInt(L("C").pair) ? BigInt(bb.amount0) : BigInt(bb.amount1)));
+
+if (failures) process.exit(1);

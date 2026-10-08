@@ -1,0 +1,370 @@
+// Building the database rows for V2 events: pure functions from a decoded event (decode.ts) and a little
+// context the indexer has already fetched (block time, the transaction's sender, the launch's database id,
+// the pair's symbol and decimals) to the exact column sets migrations/2026-10-09-v2-launches.sql and the
+// production tables define. No RPC and no database here, so the recorded fork scenario tests all of it.
+//
+// Addresses are written checksummed, as the V1 indexer writes them (token_address, creator, wallet,
+// sender, staking_pool_address); the pool id is the lower-case bytes32 hex the chain emits.
+//
+// ---------------------------------------------------------------------------------------------------------
+// Are the PoolManager's Swap amounts net or gross of the hook's fee? Established on the fork scenario
+// (fixtures/fork-scenario.json), against the router input and the hook's FeeTaken parts of the same
+// transaction. It depends on the direction:
+//
+//   A buy (the pair is paid in) is NET. Launch A, 0.01 ETH exact-in through the Universal Router, fee 2%
+//   (1% base split 0.5% platform / 0.5% base destination, plus the 1% creator tax): the Swap event says
+//   amount0 = -9,800,000,000,000,000 wei, FeeTaken says platform 50e12 + baseDest 50e12 + tax 100e12 =
+//   200e12 wei, and 9,800e12 + 200e12 = 10,000e12 = the router input. The fee is taken from the specified
+//   (input) side in beforeSwap, so the pool only ever saw the rest. The same holds for USDG (100 USDG in:
+//   Swap -99.000000, fee 0.5 + 0.5) and cbBTC (1,000,000 units in: Swap -990,000, fee 5,000 + 5,000).
+//
+//   A sell (the pair is paid out) is GROSS. Launch A, 21,207,263,684,397,188,922,466,737 tokens sold: the
+//   Swap event says amount0 = +25,045,913,679,411,318 wei, the fee parts sum to 500,918,273,588,226 wei,
+//   which is exactly floor(2% of the event amount). The fee is taken from the pool's output in afterSwap,
+//   after the event amount was fixed, so the seller receives the event amount less the fee.
+//
+// So the gross pair amount a trader moved is |pair amount| + total fee for a buy, and |pair amount| for a
+// sell. volume_eth uses that gross amount. The launched-token side is the pool's own amount in both
+// directions; the snipe tax comes out of the buyer's tokens after the event (SnipeTaxTaken.tokens is 66%
+// of the event's token amount in the second after launch).
+//
+// A protocol buy-back (the escrow swapping pair for the launched token, then burning it) pays no hook fee,
+// so there is no FeeTaken for it and its amount is exact in both directions.
+// ---------------------------------------------------------------------------------------------------------
+
+import { formatUnits, getAddress, type Address } from "viem";
+import type { V2Event } from "./decode.js";
+
+type Hex = `0x${string}`;
+
+/** The hook's `Dest` enum (v2/contracts/interfaces/IIgnitionXHook.sol), as the generated ABI types it. */
+export const DEST = { Stakers: 0, Creator: 1, Burn: 2 } as const;
+
+/**
+ * Every V2 pool is created with tick spacing 200 (LaunchFactoryV2 reads it from the pair's config and the
+ * pair allowlist only ever registers 200); TokenLaunchedV2 does not carry it, so it is a named default the
+ * caller can override from `hook.poolKey(id)` if a future pair uses another spacing.
+ */
+export const DEFAULT_TICK_SPACING = 200;
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const iso = (d: Date) => d.toISOString();
+const str = (v: unknown) => (v as bigint).toString();
+const abs = (v: bigint) => (v < 0n ? -v : v);
+
+// ---------------------------------------------------------------------------------------------------------
+// Launches
+// ---------------------------------------------------------------------------------------------------------
+
+export type LaunchV2Row = {
+  chain_id: number;
+  // V1 columns every launch row carries. position_id, nft_token_id and pool_address are null for V2: a V4
+  // pool has no pool contract and no position NFT, and the V4 pool id below is its identity.
+  position_id: null;
+  token_address: Address;
+  pool_address: null;
+  creator: Address;
+  name: string;
+  symbol: string;
+  nft_token_id: null;
+  tx_hash: Hex;
+  block_number: string;
+  timestamp: string;
+  /** V1's name for "the launched token is the pool's token0"; for V2 it is the same value as token_is_currency0. */
+  project_token_is_token0: boolean;
+  fee_mode: "stakers" | "creator" | null;
+  // The V2 columns.
+  version: 2;
+  pool_id: Hex;
+  pair_currency: Address;
+  pair_symbol: string;
+  pair_decimals: number;
+  token_is_currency0: boolean;
+  tick_spacing: number;
+  range_tick_lower: number;
+  range_tick_upper: number;
+  oracle_mean_tick: number;
+  creator_tax_bps: number;
+  base_dest: number;
+  tax_dest: number;
+  stealth_until: string;
+  staking_pool_address: Address;
+  creator_vault_address: Address;
+  first_buy_amount: string;
+  first_buy_tokens_out: string;
+};
+
+export function launchRow(
+  e: V2Event,
+  ctx: {
+    chainDbId: number;
+    blockTime: Date;
+    pair: { symbol: string; decimals: number };
+    name: string;
+    symbol: string;
+    tickSpacing?: number;
+  },
+): LaunchV2Row {
+  const a = e.args;
+  const token = getAddress(a.token as string);
+  const pair = getAddress(a.pair as string);
+  // The factory's own rule: native ETH is the zero address and always sorts first, so the token is
+  // currency1 there; against an ERC-20 pair the lower address is currency0.
+  const tokenIsCurrency0 = BigInt(token) < BigInt(pair);
+  const baseDest = Number(a.baseDest);
+  return {
+    chain_id: ctx.chainDbId,
+    position_id: null,
+    token_address: token,
+    pool_address: null,
+    creator: getAddress(a.creator as string),
+    name: ctx.name,
+    symbol: ctx.symbol,
+    nft_token_id: null,
+    tx_hash: e.txHash,
+    block_number: e.blockNumber.toString(),
+    timestamp: iso(ctx.blockTime),
+    project_token_is_token0: tokenIsCurrency0,
+    fee_mode: baseDest === DEST.Stakers ? "stakers" : baseDest === DEST.Creator ? "creator" : null,
+    version: 2,
+    pool_id: String(a.id).toLowerCase() as Hex,
+    pair_currency: pair,
+    pair_symbol: ctx.pair.symbol,
+    pair_decimals: ctx.pair.decimals,
+    token_is_currency0: tokenIsCurrency0,
+    tick_spacing: ctx.tickSpacing ?? DEFAULT_TICK_SPACING,
+    range_tick_lower: Number(a.tickLower),
+    range_tick_upper: Number(a.tickUpper),
+    oracle_mean_tick: Number(a.meanTick),
+    creator_tax_bps: Number(a.creatorTaxBps),
+    base_dest: baseDest,
+    tax_dest: Number(a.taxDest),
+    stealth_until: iso(new Date(ctx.blockTime.getTime() + Number(a.stealthMinutes) * 60_000)),
+    staking_pool_address: getAddress(a.stakingPool as string),
+    creator_vault_address: getAddress(a.creatorVault as string),
+    first_buy_amount: str(a.firstBuyAmount),
+    first_buy_tokens_out: str(a.firstBuyTokensOut),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Whitelist
+// ---------------------------------------------------------------------------------------------------------
+
+export type WhitelistRow = { launch_id: number | bigint; wallet: Address };
+
+/**
+ * The launch_whitelist rows of a `whitelist` event (the hook's canonical record) or of a `launched` event
+ * (which repeats the same list). Both are idempotent against the (launch_id, wallet) primary key.
+ */
+export function whitelistRows(e: V2Event, ctx: { launchId: number | bigint }): WhitelistRow[] {
+  const wallets = (e.args.wallets ?? e.args.whitelist ?? []) as string[];
+  return [...new Set(wallets.map((w) => getAddress(w)))].map((wallet) => ({ launch_id: ctx.launchId, wallet }));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Swaps
+// ---------------------------------------------------------------------------------------------------------
+
+export type SwapV2Row = {
+  chain_id: number;
+  launch_id: number | bigint;
+  /** Null for V2: there is no pool contract; pool_id is the identity. */
+  pool_address: null;
+  pool_id: Hex;
+  /** The swapper as the PoolManager sees it: the Universal Router (or the escrow, for a buy-back). */
+  sender: Address;
+  /** V4's Swap event names no recipient. */
+  recipient: null;
+  /** The transaction's sender, the trader; null for a protocol buy-back, as V1 leaves it for fee liquidations. */
+  wallet: Address | null;
+  is_fee_liquidation: boolean;
+  amount0: string;
+  amount1: string;
+  sqrt_price_x96: string;
+  tick: number;
+  tx_hash: Hex;
+  log_index: number;
+  block_number: string;
+  timestamp: string;
+  fee_platform: string | null;
+  fee_base: string | null;
+  fee_tax: string | null;
+  snipe_tax_tokens: string | null;
+  /** Gross pair amount (see the finding at the top) times the pair's ETH price. */
+  volume_eth: number;
+};
+
+const poolOf = (e: V2Event) => String(e.args.id).toLowerCase();
+
+/**
+ * The hook events of `kind` that belong to `swap` among the same transaction's events: each candidate
+ * (same pool id) belongs to the nearest swap of that pool by log index, because the hook emits inside the
+ * swap's own execution. That keeps a transaction with several swaps (a multicall, a buy-back beside a
+ * trade) from giving one swap another's fee.
+ */
+function eventsOf(swap: V2Event, sameTx: V2Event[], kind: V2Event["kind"]): V2Event[] {
+  const id = poolOf(swap);
+  const swaps = sameTx.filter((e) => e.kind === "swap" && poolOf(e) === id);
+  return sameTx
+    .filter((e) => e.kind === kind && poolOf(e) === id)
+    .filter((c) => {
+      let best = swaps[0];
+      for (const s of swaps) if (Math.abs(s.logIndex - c.logIndex) < Math.abs(best.logIndex - c.logIndex)) best = s;
+      return best === swap || (best.txHash === swap.txHash && best.logIndex === swap.logIndex);
+    });
+}
+
+export function swapRow(
+  swap: V2Event,
+  sameTx: V2Event[],
+  ctx: {
+    chainDbId: number;
+    launchId: number | bigint;
+    tokenIsCurrency0: boolean;
+    txFrom: Address;
+    blockTime: Date;
+    /** ETH per whole unit of the pair token (1 for native ETH). */
+    pairToEth: number;
+    pairDecimals: number;
+  },
+): SwapV2Row {
+  const a = swap.args;
+  const amount0 = a.amount0 as bigint;
+  const amount1 = a.amount1 as bigint;
+  const pairAmount = ctx.tokenIsCurrency0 ? amount1 : amount0;
+
+  const fees = eventsOf(swap, sameTx, "fee");
+  const snipes = eventsOf(swap, sameTx, "snipe");
+  const fee = fees.length > 0 ? fees[0] : undefined;
+  const feeTotal = fee ? (fee.args.platform as bigint) + (fee.args.baseDest as bigint) + (fee.args.tax as bigint) : 0n;
+  const snipeTokens = snipes.reduce((sum, s) => sum + (s.args.tokens as bigint), 0n);
+
+  // The escrow swaps the pair for the launched token to burn it; that is the protocol, not a trader.
+  const isBuyback = sameTx.some((e) => e.kind === "buyback" && e.address === getAddress(a.sender as string) && poolOf(e) === poolOf(swap));
+
+  // The pair is paid in (a buy) when the pool's pair-side delta to the caller is negative, and then the
+  // event shows it net of the fee; paid out (a sell), the event is already gross.
+  const gross = pairAmount < 0n ? abs(pairAmount) + feeTotal : abs(pairAmount);
+
+  return {
+    chain_id: ctx.chainDbId,
+    launch_id: ctx.launchId,
+    pool_address: null,
+    pool_id: poolOf(swap) as Hex,
+    sender: getAddress(a.sender as string),
+    recipient: null,
+    wallet: isBuyback ? null : getAddress(ctx.txFrom),
+    is_fee_liquidation: isBuyback,
+    amount0: amount0.toString(),
+    amount1: amount1.toString(),
+    sqrt_price_x96: str(a.sqrtPriceX96),
+    tick: Number(a.tick),
+    tx_hash: swap.txHash,
+    log_index: swap.logIndex,
+    block_number: swap.blockNumber.toString(),
+    timestamp: iso(ctx.blockTime),
+    fee_platform: fee ? str(fee.args.platform) : null,
+    fee_base: fee ? str(fee.args.baseDest) : null,
+    fee_tax: fee ? str(fee.args.tax) : null,
+    snipe_tax_tokens: snipes.length > 0 ? snipeTokens.toString() : null,
+    volume_eth: Number(formatUnits(gross, ctx.pairDecimals)) * ctx.pairToEth,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Staking rewards
+// ---------------------------------------------------------------------------------------------------------
+
+export type StakingRewardRow = {
+  chain_id: number;
+  launch_id: number | bigint;
+  /** The contract that was notified: the launch's staking pool (dest 0) or its creator vault (dest 1). */
+  staking_pool_address: Address;
+  /**
+   * The reward amount in raw units of reward_currency. The column is V1's WETH amount and is NOT NULL, and
+   * V2 has no other amount column, so the amount goes here whatever the currency is; reward_currency and
+   * reward_decimals say what it is. A V1-style reader that treats it as WETH must only read V1 rows.
+   */
+  weth_amount: string;
+  /** V1's launched-token reward split. V2 rewards are paid in the pair token only, so both are zero. */
+  token_to_rewards: "0";
+  token_to_bonus_reserve: "0";
+  tx_hash: Hex;
+  log_index: number;
+  block_number: string;
+  timestamp: string;
+  reward_currency: Address;
+  reward_decimals: number;
+  /** Which of the launch's two reward receivers was notified: 0 = the staking pool, 1 = the creator vault. */
+  dest: 0 | 1;
+};
+
+/**
+ * One row per `RewardNotified`. The staking pool only emits it when someone is staked (otherwise the whole
+ * amount goes to the fee wallet as `RewardSentToPlatform`), so dest 0 rows are exactly the rewards that
+ * reached stakers, as in V1; a creator vault's notification is recorded with dest 1 so the two never mix in
+ * an APY.
+ */
+export function stakingRewardRow(
+  e: V2Event,
+  ctx: { chainDbId: number; launchId: number | bigint; blockTime: Date; pair: { address: Address; decimals: number }; dest: 0 | 1 },
+): StakingRewardRow {
+  return {
+    chain_id: ctx.chainDbId,
+    launch_id: ctx.launchId,
+    staking_pool_address: e.address,
+    weth_amount: str(e.args.amount),
+    token_to_rewards: "0",
+    token_to_bonus_reserve: "0",
+    tx_hash: e.txHash,
+    log_index: e.logIndex,
+    block_number: e.blockNumber.toString(),
+    timestamp: iso(ctx.blockTime),
+    reward_currency: getAddress(ctx.pair.address ?? ZERO_ADDRESS),
+    reward_decimals: ctx.pair.decimals,
+    dest: ctx.dest,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Burns
+// ---------------------------------------------------------------------------------------------------------
+
+export type BurnRow = {
+  chain_id: number;
+  launch_id: number | bigint;
+  burner: Address;
+  amount: string;
+  tx_hash: Hex;
+  log_index: number;
+  block_number: string;
+  timestamp: string;
+  source: "auto_claim";
+  fee_locker_position_id: null;
+  claim_tx_hash: Hex;
+};
+
+/**
+ * One row per `BoughtBackAndBurned`: the escrow spent pair tokens on the launched token and burned it.
+ * token_burns only allows 'spontaneous' and 'auto_claim'; a burn the protocol makes on its own is V1's
+ * auto_claim (FeeLocker burning claimed fees), so it is recorded as that, with the transaction as its
+ * claim. The burn's own Transfer(escrow -> 0) is a different log in the same transaction and would be a
+ * second row under the (tx_hash, log_index) key, so whoever indexes launched-token Transfers must skip a
+ * burn from the escrow.
+ */
+export function burnRow(e: V2Event, ctx: { chainDbId: number; launchId: number | bigint; blockTime: Date }): BurnRow {
+  return {
+    chain_id: ctx.chainDbId,
+    launch_id: ctx.launchId,
+    burner: e.address,
+    amount: str(e.args.tokensBurned),
+    tx_hash: e.txHash,
+    log_index: e.logIndex,
+    block_number: e.blockNumber.toString(),
+    timestamp: iso(ctx.blockTime),
+    source: "auto_claim",
+    fee_locker_position_id: null,
+    claim_tx_hash: e.txHash,
+  };
+}
