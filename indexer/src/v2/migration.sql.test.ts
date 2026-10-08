@@ -163,6 +163,8 @@ await db.exec(`
 const holders = async (fn: string, launchId: number) =>
   JSON.stringify((await db.query(`select * from public.${fn}(${launchId}, true, 20)`)).rows);
 
+// Supabase hands every new public table to anon and authenticated; the migration must take that away from launch_whitelist.
+await db.exec(`alter default privileges in schema public grant all on tables to anon, authenticated;`);
 await db.exec(migration);
 
 console.log("V1 rows");
@@ -203,6 +205,7 @@ await db.exec(`
   values (4663, 1, '0xsp', 1, 1, 0, '0xr2', 0, 300, now());
 `);
 check("a V2 swap stores its fee split, snipe tax and ETH volume", (await db.query<any>(`select fee_platform, fee_tax, volume_eth::text v from public.swaps where tx_hash = '0xs1'`)).rows[0].v === "0.25");
+check("a V2 swap with no pool_address but a pool_id inserts", (await raises(db, `insert into public.swaps (chain_id, launch_id, pool_address, sender, amount0, amount1, sqrt_price_x96, tick, tx_hash, log_index, block_number, "timestamp", pool_id) values (4663, 3, null, '0xs', '1', '-1', '1', 5, '0xs3', 0, 302, now(), '0xpool1')`, /./)) === false);
 check("a V1 swap still inserts without the new columns", (await db.query<any>(`select pool_id from public.swaps where tx_hash = '0xs2'`)).rows[0].pool_id === null);
 check("a V2 staking reward event stores currency, decimals and destination", (await db.query<any>(`select reward_decimals, dest from public.staking_reward_events where tx_hash = '0xr1'`)).rows[0].dest === 0);
 check("a V1 staking reward event still inserts without the new columns", (await db.query<any>(`select reward_currency from public.staking_reward_events where tx_hash = '0xr2'`)).rows[0].reward_currency === null);

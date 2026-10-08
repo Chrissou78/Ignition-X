@@ -15,9 +15,12 @@
 -- unchanged). A V2 launch has no pool contract to exclude, so it excludes
 -- the PoolManager (which custodies every V4 pool's tokens) and the launch's
 -- own staking pool instead; a V1 launch behaves exactly as before.
+-- swaps.pool_address also becomes nullable: a V2 swap is identified by pool_id.
 -- get_wallet_holdings, get_24h_baseline_ticks and apply_graduation_tracking
 -- need no change: they only read launch_id, tick and caller-supplied deltas.
--- Run it twice and nothing happens the second time.
+-- Run it twice and nothing happens the second time. It sets a 5 second lock
+-- timeout, so if it cannot get its table locks it fails and rolls back whole;
+-- that is safe, simply run it again later.
 --
 -- To roll back (only once no V2 rows exist, or after deleting them):
 --   begin;
@@ -36,6 +39,7 @@
 --   alter table public.swaps
 --     drop column if exists pool_id, drop column if exists fee_platform, drop column if exists fee_base,
 --     drop column if exists fee_tax, drop column if exists snipe_tax_tokens, drop column if exists volume_eth;
+--   alter table public.swaps alter column pool_address set not null;
 --   alter table public.staking_reward_events
 --     drop column if exists reward_currency, drop column if exists reward_decimals, drop column if exists dest;
 --   create or replace function public.get_token_holders(p_launch_id bigint, p_project_token_is_token0 boolean, p_limit integer default 20)
@@ -54,10 +58,13 @@
 --     order by tb.balance desc
 --     limit p_limit;
 --   $fn$;
+--   notify pgrst, 'reload schema';
 --   commit;
--- (The set not null statements fail while any V2 row has nulls there; delete those rows first.)
+-- (The set not null statements fail while any V2 launch or swap row has nulls there; delete those rows first.)
 
 begin;
+-- Fail fast rather than queue behind a long transaction and block every reader of launches, swaps and staking_reward_events.
+set local lock_timeout = '5s';
 
 alter table public.launches
   alter column position_id drop not null,
@@ -104,6 +111,8 @@ create policy "public read" on public.launch_whitelist for select using (true);
 revoke all on public.launch_whitelist from anon, authenticated;
 grant select on public.launch_whitelist to anon, authenticated;
 grant all on public.launch_whitelist to service_role;
+
+alter table public.swaps alter column pool_address drop not null;
 
 alter table public.swaps
   add column if not exists pool_id text,
