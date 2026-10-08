@@ -2,12 +2,17 @@
 // client that serves its logs, blocks and transactions, into the in-memory store, which keeps the
 // database's keys. Also: the V2_ENABLED gate makes no calls at all when off, re-running a range writes
 // nothing new, pool ids are fetched in batches of 50, and the backfill's dry run over the same history.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 import { getAddress, toEventSelector, type Abi, type AbiEvent, type Address, type Hex, type Log } from "viem";
+import { PROJECT_SUPPLY } from "../candles.js";
 import { v2Abis } from "./config.js";
 import { blockTime, loadFixture, makeLog } from "./fixture.js";
-import { backfillV2, ID_BATCH, indexV2Range, runV2Pass, type V2Client } from "./ingest.js";
+import { backfillV2, guardV2Pass, ID_BATCH, indexV2Range, runV2Pass, V2_MAX_ATTEMPTS, type V2Client, type V2PassFailures } from "./ingest.js";
 import { resetPairPriceCache } from "./pricing.js";
-import { GRADUATION_ETH_THRESHOLD, memoryV2Store, type V2LaunchRef } from "./store.js";
+import { GRADUATION_ETH_THRESHOLD, memoryV2Store, type V2LaunchRef, type V2Store } from "./store.js";
 
 let failures = 0;
 const check = (n: string, c: boolean, detail = "") => { console.log(`${c ? "ok  " : "FAIL"} ${n}${!c && detail ? ` (${detail})` : ""}`); if (!c) failures++; };
@@ -24,17 +29,31 @@ const L = (label: string) => f.launches.find((l) => l.label === label)!;
 
 // The pairs' reference pools on the fake chain. USDG sorts below WETH (token0 of its pool), cbBTC above
 // (token1), so both orientations are exercised.
-const ORACLE: Record<string, { pool: Address; token0: Address; token1: Address; tick: number }> = {
-  [USDG.toLowerCase()]: { pool: "0x000000000000000000000000000000000000a001", token0: USDG, token1: WETH, tick: 196_000 },
-  [CBBTC.toLowerCase()]: { pool: "0x000000000000000000000000000000000000a002", token0: WETH, token1: CBBTC, tick: -264_000 },
+// Each pool's spot tick and its 300-second mean tick differ (as just after a one-block push), so the
+// tests can tell which one a value used: candles and volume the spot, graduation the TWAP.
+const ORACLE: Record<string, { pool: Address; token0: Address; token1: Address; tick: number; mean: number }> = {
+  [USDG.toLowerCase()]: { pool: "0x000000000000000000000000000000000000a001", token0: USDG, token1: WETH, tick: 196_000, mean: 195_000 },
+  [CBBTC.toLowerCase()]: { pool: "0x000000000000000000000000000000000000a002", token0: WETH, token1: CBBTC, tick: -264_000, mean: -263_000 },
 };
 const DECIMALS: Record<string, number> = { [WETH.toLowerCase()]: 18, [USDG.toLowerCase()]: 6, [CBBTC.toLowerCase()]: 8 };
-const expectedPairEth: Record<string, number> = {
-  [ZERO]: 1,
-  [USDG.toLowerCase()]: Math.pow(1.0001, 196_000) * 1e-12,
-  [CBBTC.toLowerCase()]: (1 / Math.pow(1.0001, -264_000)) * 1e-10,
+const ethPer = (pair: string, tick: number) =>
+  pair.toLowerCase() === USDG.toLowerCase() ? Math.pow(1.0001, tick) * 1e-12 : (1 / Math.pow(1.0001, tick)) * 1e-10;
+const pairEth = (pair: string) => (BigInt(pair) === 0n ? 1 : ethPer(pair, ORACLE[pair.toLowerCase()].tick));
+const pairEthTwap = (pair: string) => (BigInt(pair) === 0n ? 1 : ethPer(pair, ORACLE[pair.toLowerCase()].mean));
+
+// The supply the fake factory reports is the contract's own constant, parsed from its source, so the test
+// fails if the contract and V1's PROJECT_SUPPLY (which V1 candles are priced with) ever disagree.
+const factorySource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../v2/contracts/LaunchFactoryV2.sol"), "utf8");
+const supplyMatch = factorySource.match(/TOTAL_SUPPLY\s*=\s*([0-9_]+)\s*ether/)!;
+const TOTAL_SUPPLY = BigInt(supplyMatch[1].replace(/_/g, "")) * 10n ** 18n;
+
+type FakeOptions = {
+  /** The reference pool the factory's pairConfig names for `pair` at `block` (zero = disabled). */
+  oracleAt?: (pair: string, block: bigint) => Address;
+  minOracleLiquidity?: bigint;
+  /** Throw this from a read, to model a node or contract failure. */
+  fail?: (functionName: string, block: bigint | undefined) => Error | null;
 };
-const pairEth = (pair: string) => (BigInt(pair) === 0n ? 1 : expectedPairEth[pair.toLowerCase()]);
 
 // Launched-token Transfers the scenario did not record (its producer only kept the V2 contracts' logs):
 // the buy-back's burn from the escrow, a holder's own burn to the dead address, a plain transfer and a
@@ -52,7 +71,7 @@ const extraTransfers: Log[] = [
 ];
 const allLogs = [...f.logs, ...extraTransfers];
 
-function fakeClient() {
+function fakeClient(opts: FakeOptions = {}) {
   const calls: { method: string; args: any }[] = [];
   const client: V2Client = {
     async getLogs(args: any) {
@@ -77,17 +96,26 @@ function fakeClient() {
       calls.push({ method: "getTransaction", args: hash });
       return { from: f.txs[hash].from };
     },
-    async readContract({ address, functionName, args }) {
-      calls.push({ method: `readContract:${functionName}`, args: address });
+    async readContract({ address, functionName, args, blockNumber }) {
+      calls.push({ method: `readContract:${functionName}`, args: address, block: blockNumber } as any);
+      const err = opts.fail?.(functionName, blockNumber);
+      if (err) throw err;
       const a = address.toLowerCase();
       const launch = f.launches.find((l) => l.token.toLowerCase() === a);
       if (launch && functionName === "name") return `Ignition X fixture ${launch.label}`;
       if (launch && functionName === "symbol") return `IGXFX${launch.label}`;
-      if (functionName === "pairConfig") return { enabled: true, decimals: 0, tickSpacing: 200, oraclePool: ORACLE[String(args![0]).toLowerCase()].pool, minOracleLiquidity: 1n };
+      if (functionName === "TOTAL_SUPPLY" && a === f.chain.factory.toLowerCase()) return TOTAL_SUPPLY;
+      if (functionName === "pairConfig") {
+        const pair = String(args![0]);
+        const pool = opts.oracleAt ? opts.oracleAt(pair, blockNumber!) : ORACLE[pair.toLowerCase()].pool;
+        return { enabled: BigInt(pool) !== 0n, decimals: 0, tickSpacing: 200, oraclePool: pool, minOracleLiquidity: opts.minOracleLiquidity ?? 1n };
+      }
       const oracle = Object.values(ORACLE).find((o) => o.pool.toLowerCase() === a);
       if (oracle && functionName === "token0") return oracle.token0;
       if (oracle && functionName === "token1") return oracle.token1;
       if (oracle && functionName === "slot0") return [0n, oracle.tick, 0, 0, 0, 0, true];
+      if (oracle && functionName === "liquidity") return 10n ** 18n;
+      if (oracle && functionName === "observe") return [[0n, BigInt(oracle.mean) * 300n], [0n, 0n]];
       if (functionName === "decimals" && a in DECIMALS) return DECIMALS[a];
       throw new Error(`fake chain: unexpected ${functionName} on ${address}`);
     },
@@ -157,9 +185,9 @@ check("10 swap rows: 9 trades and the buy-back", swaps.length === 10 && trades.l
 check("each trade's wallet is its transaction's sender; the buy-back has none", trades.every((r) => r.wallet === getAddress(f.txs[r.tx_hash].from)) && swaps.find((r) => r.is_fee_liquidation)!.wallet === null);
 check("the steps' wallets are all there", f.steps.every((st) => trades.some((r) => r.tx_hash === st.txHash && r.wallet === st.wallet)));
 const launchOfRow = (launch_id: number | bigint) => launchRows.find((l) => l.id === Number(launch_id))!;
-check("every swap has a positive volume_eth", swaps.every((r) => r.volume_eth > 0));
-check("volume_eth is valued with the pair's ETH price at the swap's block (B: 100 USDG gross)", near(swaps.find((r) => r.tx_hash === f.steps.find((x) => x.label === "B.buy")!.txHash)!.volume_eth, 100 * pairEth(USDG)));
-check("C's cbBTC buy: 1,000,000 units gross at cbBTC's ETH price", near(swaps.find((r) => r.tx_hash === f.steps.find((x) => x.label === "C.buy")!.txHash)!.volume_eth, 0.01 * pairEth(CBBTC)));
+check("every swap has a positive volume_eth", swaps.every((r) => r.volume_eth! > 0));
+check("volume_eth is valued with the pair's ETH price at the swap's block (B: 100 USDG gross)", near(swaps.find((r) => r.tx_hash === f.steps.find((x) => x.label === "B.buy")!.txHash)!.volume_eth!, 100 * pairEth(USDG)));
+check("C's cbBTC buy: 1,000,000 units gross at cbBTC's ETH price", near(swaps.find((r) => r.tx_hash === f.steps.find((x) => x.label === "C.buy")!.txHash)!.volume_eth!, 0.01 * pairEth(CBBTC)));
 
 // ---- Candles ----
 const candles = [...s.candles.values()];
@@ -174,11 +202,12 @@ for (const r of swaps) {
   const raw = Math.pow(1.0001, r.tick); // currency1 per currency0, raw units
   const pairPerTokenRaw = l.token_is_currency0 ? raw : 1 / raw;
   const pairPerToken = pairPerTokenRaw * Math.pow(10, 18 - l.pair_decimals);
-  const expected = pairPerToken * pairEth(l.pair_currency) * 1e9;
+  const expected = pairPerToken * pairEth(l.pair_currency) * Number(TOTAL_SUPPLY / 10n ** 18n);
   const c = s.candles.get(`${r.tx_hash.toLowerCase()}:${r.log_index}`)!;
   if (!near(c.priceEthMcap, expected)) { priceOk = false; console.log(`   price ${c.priceEthMcap} vs ${expected} for ${r.tx_hash}`); }
 }
-check("candle price = pair per token (from the tick, decimals-adjusted) x pairToEth x 1e9 supply", priceOk);
+check("candle price = pair per token (from the tick, decimals-adjusted) x spot pairToEth x the factory's TOTAL_SUPPLY", priceOk);
+check("the factory's TOTAL_SUPPLY (1e9 tokens of 18 decimals) is the supply V1 candles use, so V1 and V2 market caps compare", TOTAL_SUPPLY === BigInt(PROJECT_SUPPLY) * 10n ** 18n && calls.filter((c) => c.method === "readContract:TOTAL_SUPPLY").length === 1);
 check("A's candle price is in V1's range (an ETH market cap of a few ETH, not wei)", (() => {
   const c = candles.find((x) => x.launchId === launchId("A"))!;
   return c.priceEthMcap > 0.1 && c.priceEthMcap < 1000;
@@ -191,10 +220,11 @@ for (const r of swaps) {
   const l = launchOfRow(r.launch_id);
   const p = BigInt(l.token_is_currency0 ? r.amount1 : r.amount0);
   const g = s.graduation.get(`${r.tx_hash.toLowerCase()}:${r.log_index}`)!;
-  const expected = (-Number(p) / Math.pow(10, l.pair_decimals)) * pairEth(l.pair_currency);
+  const expected = (-Number(p) / Math.pow(10, l.pair_decimals)) * pairEthTwap(l.pair_currency);
   if (!g || !near(Number(g.ethValueDelta), expected)) { gradOk = false; console.log(`   graduation ${g?.ethValueDelta} vs ${expected}`); }
 }
-check("graduation delta = the pool's pair-side net change, in ETH value", gradOk && s.graduation.size === 10);
+check("graduation delta = the pool's pair-side net change, valued with the reference pool's TWAP (not its spot)", gradOk && s.graduation.size === 10);
+check("spot and TWAP really differ here, so the two checks above tell them apart", Math.abs(pairEth(USDG) / pairEthTwap(USDG) - 1) > 0.05 && Math.abs(pairEth(CBBTC) / pairEthTwap(CBBTC) - 1) > 0.05);
 check("a buy adds to the running total, a sell takes away", (() => {
   const buy = s.graduation.get(`${f.steps.find((x) => x.label === "A.buy")!.txHash.toLowerCase()}:${swaps.find((r) => r.tx_hash === f.steps.find((x) => x.label === "A.buy")!.txHash)!.log_index}`)!;
   const sell = s.graduation.get(`${f.steps.find((x) => x.label === "A.sell")!.txHash.toLowerCase()}:${swaps.find((r) => r.tx_hash === f.steps.find((x) => x.label === "A.sell")!.txHash)!.log_index}`)!;
@@ -300,5 +330,115 @@ check("each block's time is read once", new Set(calls.filter((c) => c.method ===
   check("and so does what it would write", JSON.stringify(dry.counts()) === JSON.stringify(store.counts()), `${JSON.stringify(dry.counts())} vs ${JSON.stringify(store.counts())}`);
 }
 
+
+// ===================================================================================================
+// Unpriced pairs: a disabled reference, a thin reference pool
+// ===================================================================================================
+{
+  // The owner disables cbBTC (oraclePool zero) before any C swap, while C's pool keeps trading.
+  resetPairPriceCache();
+  const warn = console.warn;
+  console.warn = () => {};
+  const { client: c5 } = fakeClient({ oracleAt: (pair) => (pair.toLowerCase() === CBBTC.toLowerCase() ? ZERO : ORACLE[pair.toLowerCase()].pool) });
+  const st = memoryV2Store();
+  const r = await indexV2Range({ client: c5, store: st, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  console.warn = warn;
+  const cId = [...st.state.launches.values()].find((l) => l.token_address === L("C").token)!.id;
+  const cSwaps = [...st.state.swaps.values()].filter((x) => x.launch_id === cId);
+  check("disabled pair: its swaps are still recorded, with volume_eth null", cSwaps.length === 2 && cSwaps.every((x) => x.volume_eth === null));
+  check("disabled pair: no candle and no graduation for them, and the pass does not throw",
+    [...st.state.candles.values()].every((x) => x.launchId !== cId) && [...st.state.graduation.values()].every((x) => x.launchId !== cId));
+  check("disabled pair: every other launch is indexed as before", st.state.swaps.size === 10 && st.state.candles.size === 8 && st.state.graduation.size === 8 && r.unpriced === 2);
+}
+{
+  // B's reference pool is thinner than the pair's minOracleLiquidity: no graduation value, candles stay.
+  resetPairPriceCache();
+  const warn = console.warn;
+  console.warn = () => {};
+  const { client: c6 } = fakeClient({ minOracleLiquidity: 10n ** 30n });
+  const st = memoryV2Store();
+  await indexV2Range({ client: c6, store: st, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  console.warn = warn;
+  const aId = [...st.state.launches.values()].find((l) => l.token_address === L("A").token)!.id;
+  check("thin reference pool: USDG and cbBTC swaps move no graduation total; ETH-paired A still does",
+    [...st.state.graduation.values()].every((g) => g.launchId === aId) && st.state.graduation.size === 7);
+  check("thin reference pool: their candles and volume still use the spot price", st.state.candles.size === 10 && [...st.state.swaps.values()].every((x) => x.volume_eth !== null));
+}
+
+// ===================================================================================================
+// The retry cap: a V2 failure that never clears cannot stop V1 for good
+// ===================================================================================================
+// indexChain's tail, in order: the V1 sections' writes (idempotent), then the guarded V2 pass, then the
+// checkpoint. A throw anywhere skips the checkpoint and the next poll re-runs the same range.
+async function simulatePolls(polls: number, v2: () => Promise<unknown>) {
+  const failures: V2PassFailures = new Map();
+  let cursor = 1000n;
+  const v1Writes = new Map<string, string>();
+  const advanced: boolean[] = [];
+  const errors: string[] = [];
+  const err = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a.map((x) => (typeof x === "string" ? x : inspect(x))).join(" ")); };
+  for (let i = 0; i < polls; i++) {
+    const from = cursor + 1n;
+    const to = cursor + 100n;
+    try {
+      v1Writes.set(`swaps ${from}-${to}`, "the V1 rows of this range"); // upserts on (tx_hash, log_index)
+      await guardV2Pass(failures, "robinhood", from, to, v2);
+      cursor = to;
+      advanced.push(true);
+    } catch {
+      advanced.push(false);
+    }
+  }
+  console.error = err;
+  return { cursor, v1Writes, advanced, errors };
+}
+
+const prunedErr = () => Object.assign(new Error("missing trie node abc (path ) state is not available"), { details: "missing trie node" });
+const migrationMissing: any = {
+  from: () => {
+    const q: any = new Proxy({}, {
+      get: (_, k) => (k === "then" ? (resolve: any) => resolve({ data: null, error: { code: "42703", message: "column launches.version does not exist" } }) : () => q),
+    });
+    return q;
+  },
+};
+const rejectingStore = (): V2Store => ({ ...memoryV2Store(), upsertLaunches: async () => { throw { code: "23502", message: "null value in column violates not-null constraint" }; } });
+
+const triggers: [string, () => Promise<unknown>, string][] = [
+  ["a fake V2 pass that always throws", async () => { throw new Error("boom"); }, "boom"],
+  ["V2_ENABLED=true before the migration (loadLaunches errors)", () =>
+    runV2Pass(4663, { client: fakeClient().client, supabase: migrationMissing, chainDbId: 1 }, 83_175_453n, 83_175_553n, { V2_ENABLED: "true" }), "launches.version does not exist"],
+  ["a launch upsert the database keeps rejecting", () => indexV2Range({ client: fakeClient().client, store: rejectingStore(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO), "not-null constraint"],
+  ["a slot0 read failing at an old block (pruned state)", () => {
+    resetPairPriceCache();
+    return indexV2Range({ client: fakeClient({ fail: (fn) => (fn === "slot0" ? prunedErr() : null) }).client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  }, "missing trie node"],
+];
+for (const [name, pass, cause] of triggers) {
+  const r = await simulatePolls(V2_MAX_ATTEMPTS + 1, pass);
+  const expected = [...Array(V2_MAX_ATTEMPTS - 1).fill(false), true, false].join();
+  check(`${name}: the pass is retried ${V2_MAX_ATTEMPTS - 1} times, then V1 checkpoints; a new range starts counting again`, r.advanced.join() === expected, r.advanced.join());
+  check(`${name}: V1's writes are the same on every retry and the cursor moved exactly one range`, r.v1Writes.size === 2 && r.cursor === 1100n);
+  const giveUp = r.errors.find((e) => e.includes("GIVING UP"));
+  check(`${name}: the give-up is logged with the chain, the range, the backfill command and the error`,
+    !!giveUp && giveUp.includes("[robinhood]") && giveUp.includes("1001–1100") && giveUp.includes("npm run backfill:v2") && giveUp.includes("BACKFILL_FROM_BLOCK=1001") && giveUp.includes(cause), giveUp);
+}
+{
+  // A pass that fails once and then succeeds resets the count, so a later failure gets its full retries.
+  let n = 0;
+  const r = await simulatePolls(5, async () => { n++; if (n === 1 || n >= 3) throw new Error("flaky"); });
+  check("a success resets the count", r.advanced.join() === "false,true,false,false,true", r.advanced.join());
+}
+{
+  // A disabled pair is not a failure at all: the pass succeeds on the first poll.
+  resetPairPriceCache();
+  const warn = console.warn;
+  console.warn = () => {};
+  const r = await simulatePolls(1, () =>
+    indexV2Range({ client: fakeClient({ oracleAt: () => ZERO }).client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO));
+  console.warn = warn;
+  check("a disabled pair never trips the cap (its swaps are just unpriced)", r.advanced.join() === "true" && r.errors.length === 0);
+}
 console.log(failures === 0 ? "\ningest: all checks passed" : `\ningest: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

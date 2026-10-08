@@ -10,12 +10,12 @@
 // failed pass that is retried, or a backfill over blocks the live indexer already did, counts nothing twice.
 
 import { decodeEventLog, formatUnits, getAddress, type Abi, type AbiEvent, type Address, type Hex, type Log } from "viem";
-import { bucketStartMs, INTERVALS, PROJECT_SUPPLY, tickToPrice } from "../candles.js";
+import { bucketStartMs, INTERVALS, tickToPrice } from "../candles.js";
 import { scanRange, withRateLimitRetry, type ScanTuning } from "../lib/scanTuning.js";
 import { isV2Enabled, V2_CHAINS, v2Abis, type V2ChainConfig } from "./config.js";
 import { decodeV2Logs, type V2Event, type V2Known } from "./decode.js";
 import { v2Deployments } from "./generated.js";
-import { pairToEth, type PricingClient } from "./pricing.js";
+import { pairToEth, pairToEthTwap, type PricingClient } from "./pricing.js";
 import { burnRow, launchRow, stakingRewardRow, swapRow, whitelistRows, type LaunchV2Row, type StakingRewardRow, type SwapV2Row, type WhitelistRow } from "./rows.js";
 import { supabaseV2Store, type SpontaneousBurnRow, type V2LaunchRef, type V2Store } from "./store.js";
 
@@ -40,10 +40,12 @@ export type V2RangeSummary = {
   stakeDeltas: number;
   transfers: number;
   cto: number;
+  /** Swaps of a pair with no usable ETH price at their block: recorded, but no candle (see pricing.ts). */
+  unpriced: number;
 };
 
 const emptySummary = (): V2RangeSummary => ({
-  launches: 0, whitelist: 0, swaps: 0, candles: 0, graduation: 0, stakingRewards: 0, burns: 0, stakeDeltas: 0, transfers: 0, cto: 0,
+  launches: 0, whitelist: 0, swaps: 0, candles: 0, graduation: 0, stakingRewards: 0, burns: 0, stakeDeltas: 0, transfers: 0, cto: 0, unpriced: 0,
 });
 
 /**
@@ -54,8 +56,66 @@ const emptySummary = (): V2RangeSummary => ({
  */
 export const ID_BATCH = 50;
 
-/** Every V2 token is minted once, 1,000,000,000 with 18 decimals (v2/contracts/LaunchToken.sol), the same supply candles.ts prices V1 with. */
-const TOKEN_DECIMALS = 18;
+// Every V2 token is minted once with the factory's TOTAL_SUPPLY (a contract constant), so it is read once
+// per factory for the life of the process.
+const supplies = new Map<string, Promise<bigint>>();
+function totalSupply(client: V2Client, factory: Address): Promise<bigint> {
+  const key = factory.toLowerCase();
+  let p = supplies.get(key);
+  if (!p) {
+    p = withRateLimitRetry(() => client.readContract({ address: factory, abi: v2Abis.factory as Abi, functionName: "TOTAL_SUPPLY" })).then((v) => BigInt(v as bigint));
+    supplies.set(key, p);
+    p.catch(() => supplies.delete(key));
+  }
+  return p;
+}
+
+/**
+ * How many consecutive failed V2 passes on the same range the live indexer retries before it gives up on
+ * V2 for that range and lets the cursor advance. The same cap and reasoning as V1's fee-mode resolve
+ * (FEE_MODE_MAX_ATTEMPTS in indexer.ts): V1 and V2 share one cursor, so a V2 failure that never clears (V2
+ * enabled before its migration, a write the database keeps rejecting, a node without the state a read
+ * needs) would otherwise stop V1 indexing on that chain for good.
+ */
+export const V2_MAX_ATTEMPTS = 3;
+export type V2PassFailures = Map<string, { fromBlock: bigint; count: number }>;
+
+/**
+ * Runs one V2 pass for the live indexer under the retry cap. A failure is rethrown (so the pass, every
+ * write of which is idempotent, is retried from the same cursor) until it has failed V2_MAX_ATTEMPTS times
+ * in a row on the same fromBlock; then it is logged loudly with the range and the error and swallowed, so
+ * V1 checkpoints and carries on. Nothing is lost for good: `backfill:v2` over that range heals it.
+ * In memory only, like the fee-mode count: a restart starts the count again.
+ */
+export async function guardV2Pass<T>(
+  failures: V2PassFailures,
+  slug: string,
+  fromBlock: bigint,
+  toBlock: bigint,
+  pass: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    const result = await pass();
+    failures.delete(slug);
+    return result;
+  } catch (err) {
+    const prev = failures.get(slug);
+    const count = prev && prev.fromBlock === fromBlock ? prev.count + 1 : 1;
+    failures.set(slug, { fromBlock, count });
+    if (count < V2_MAX_ATTEMPTS) {
+      console.error(`[${slug}] V2 pass failed on blocks ${fromBlock}–${toBlock} (attempt ${count}/${V2_MAX_ATTEMPTS}); retrying the pass:`, err);
+      throw err;
+    }
+    failures.delete(slug);
+    console.error(
+      `[${slug}] V2: GIVING UP on blocks ${fromBlock}–${toBlock} after ${V2_MAX_ATTEMPTS} attempts; the cursor advances so V1 keeps indexing, ` +
+        `and V2 rows for this range may be missing. Every V2 write is idempotent: heal it with ` +
+        `"V2_ENABLED=true BACKFILL_FROM_BLOCK=${fromBlock} BACKFILL_TO_BLOCK=${toBlock} npm run backfill:v2 -- --apply" once the cause is fixed. Last error:`,
+      err,
+    );
+    return null;
+  }
+}
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 // The well-known unspendable address some wallets send to as a manual burn; V1 counts it as a burn too.
@@ -196,60 +256,75 @@ export async function indexV2Range(ctx: V2Context, fromBlock: bigint, toBlock: b
   }
 
   // --- Swaps, candles and graduation ------------------------------------------------------------------
-  const swaps: { row: SwapV2Row; launch: V2LaunchRef; pairEth: number }[] = [];
+  const swaps: { row: SwapV2Row; launch: V2LaunchRef; spot: number | null; twap: number | null }[] = [];
   for (const e of events) {
     if (e.kind !== "swap") continue;
     const l = launchOfPool(e);
     if (!l) continue;
-    const pairEth = await pairToEth(client, l.pair_currency, e.blockNumber, chain.factory);
+    const spot = await rpc(() => pairToEth(client, l.pair_currency, e.blockNumber, chain.factory));
+    const twap = await rpc(() => pairToEthTwap(client, l.pair_currency, e.blockNumber, chain.factory));
     const row = swapRow(e, sameTx.get(e.txHash) ?? [e], {
       chainDbId,
       launchId: l.id,
       tokenIsCurrency0: l.token_is_currency0,
       txFrom: await txFrom(e.txHash),
       blockTime: await blockTime(e.blockNumber),
-      pairToEth: pairEth,
+      pairToEth: spot,
       pairDecimals: l.pair_decimals,
       creatorTaxBps: l.creator_tax_bps,
       escrow: chain.escrow,
     });
-    swaps.push({ row, launch: l, pairEth });
+    swaps.push({ row, launch: l, spot, twap });
   }
   if (swaps.length > 0) {
     await store.insertSwaps(swaps.map((s) => s.row));
     summary.swaps = swaps.length;
   }
-  for (const { row, launch: l, pairEth } of swaps) {
-    // Candles in V1's units (candles.ts): the price is the market cap in ETH, the token's price in its
-    // pair (from the tick, decimals-adjusted) times the pair's ETH price times the fixed supply; the
-    // volume is the trade's gross pair amount in whole ETH (rows.ts). A buy-back moves the price like
-    // V1's fee liquidation does but is not a trade, so it adds neither volume nor a trade.
-    const pairPerToken = tickToPrice(row.tick, l.token_is_currency0) * Math.pow(10, TOKEN_DECIMALS - l.pair_decimals);
-    const timestampMs = Date.parse(row.timestamp);
-    await store.applyCandles({
-      chainId: chainDbId,
-      launchId: l.id,
-      priceEthMcap: pairPerToken * pairEth * PROJECT_SUPPLY,
-      volumeEth: row.is_fee_liquidation ? 0 : row.volume_eth,
-      tradeCountDelta: row.is_fee_liquidation ? 0 : 1,
-      txHash: row.tx_hash,
-      logIndex: row.log_index,
-      buckets: INTERVALS.map((interval) => ({ interval, bucket_start: new Date(bucketStartMs(timestampMs, interval)).toISOString() })),
-    });
-    summary.candles++;
+  // The launched token's whole supply in raw units, read from the factory (LaunchFactoryV2.TOTAL_SUPPLY,
+  // which every V2 token is minted with) rather than typed here. Only needed once there is a swap.
+  const supply = swaps.length > 0 ? await totalSupply(client, chain.factory) : 0n;
+  for (const { row, launch: l, spot, twap } of swaps) {
+    // Candles in V1's units (candles.ts): the price is the market cap in ETH, i.e. the token's price in
+    // raw pair per raw token (from the tick) times the raw supply, in whole pair tokens, times the pair's
+    // spot ETH price; the volume is the trade's gross pair amount in whole ETH (rows.ts). A buy-back moves
+    // the price like V1's fee liquidation does but is not a trade, so it adds neither volume nor a trade.
+    // A swap of an unpriced pair (pricing.ts) is recorded above but moves no candle: a candle without an
+    // ETH price would be a wrong candle.
+    if (spot === null) {
+      summary.unpriced++;
+    } else {
+      const rawPairPerRawToken = tickToPrice(row.tick, l.token_is_currency0);
+      const timestampMs = Date.parse(row.timestamp);
+      await store.applyCandles({
+        chainId: chainDbId,
+        launchId: l.id,
+        priceEthMcap: rawPairPerRawToken * (Number(supply) / Math.pow(10, l.pair_decimals)) * spot,
+        volumeEth: row.is_fee_liquidation ? 0 : row.volume_eth ?? 0,
+        tradeCountDelta: row.is_fee_liquidation ? 0 : 1,
+        txHash: row.tx_hash,
+        logIndex: row.log_index,
+        buckets: INTERVALS.map((interval) => ({ interval, bucket_start: new Date(bucketStartMs(timestampMs, interval)).toISOString() })),
+      });
+      summary.candles++;
+    }
 
     // Sticky graduation, as V1 tracks it: the running pair-side balance of the pool, in ETH. V4's Swap
     // amounts are the swapper's deltas (negative = paid into the pool), so the pool's change is the
-    // negation. ETH-paired launches stay exact; other pairs are valued at the swap's block.
-    const pairAmount = BigInt(l.token_is_currency0 ? row.amount1 : row.amount0);
-    const poolDelta = formatUnits(-pairAmount, l.pair_decimals);
-    await store.applyGraduation({
-      launchId: l.id,
-      ethValueDelta: pairEth === 1 ? poolDelta : String(Number(poolDelta) * pairEth),
-      txHash: row.tx_hash,
-      logIndex: row.log_index,
-    });
-    summary.graduation++;
+    // negation. ETH-paired launches stay exact. Other pairs are valued with the reference pool's short
+    // TWAP, never its spot price: graduation is sticky and PROBETS markets settle on it, so one pushed
+    // block of a reference pool must not be able to graduate a launch. Without a usable TWAP (a thin or
+    // too-young reference pool, or none) the swap does not move the total.
+    if (twap !== null) {
+      const pairAmount = BigInt(l.token_is_currency0 ? row.amount1 : row.amount0);
+      const poolDelta = formatUnits(-pairAmount, l.pair_decimals);
+      await store.applyGraduation({
+        launchId: l.id,
+        ethValueDelta: BigInt(l.pair_currency) === 0n ? poolDelta : String(Number(poolDelta) * twap),
+        txHash: row.tx_hash,
+        logIndex: row.log_index,
+      });
+      summary.graduation++;
+    }
   }
 
   // --- Staking rewards and buy-back burns -------------------------------------------------------------

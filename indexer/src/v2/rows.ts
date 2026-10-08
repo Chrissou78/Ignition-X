@@ -200,8 +200,8 @@ export type SwapV2Row = {
   fee_base: string | null;
   fee_tax: string | null;
   snipe_tax_tokens: string | null;
-  /** Gross pair amount (see the finding at the top) times the pair's ETH price. */
-  volume_eth: number;
+  /** Gross pair amount (see the finding at the top) times the pair's ETH price; null when the pair had no usable ETH price at that block. */
+  volume_eth: number | null;
 };
 
 const poolOf = (e: V2Event) => String(e.args.id).toLowerCase();
@@ -278,8 +278,8 @@ export function swapRow(
     tokenIsCurrency0: boolean;
     txFrom: Address;
     blockTime: Date;
-    /** ETH per whole unit of the pair token (1 for native ETH). */
-    pairToEth: number;
+    /** ETH per whole unit of the pair token (1 for native ETH); null when it is unpriced at that block (see pricing.ts). */
+    pairToEth: number | null;
     pairDecimals: number;
     /** The launch's creator tax (TokenLaunchedV2.creatorTaxBps), which sets the hook's fee rate with the 1% base. */
     creatorTaxBps: number;
@@ -328,7 +328,7 @@ export function swapRow(
     fee_base: fee ? str(fee.args.baseDest) : null,
     fee_tax: fee ? str(fee.args.tax) : null,
     snipe_tax_tokens: snipes.length > 0 ? snipeTokens.toString() : null,
-    volume_eth: Number(formatUnits(gross, ctx.pairDecimals)) * ctx.pairToEth,
+    volume_eth: ctx.pairToEth === null ? null : Number(formatUnits(gross, ctx.pairDecimals)) * ctx.pairToEth,
   };
 }
 

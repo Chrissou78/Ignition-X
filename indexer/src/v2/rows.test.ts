@@ -101,17 +101,17 @@ const feeTotal = (r: { fee_platform: string | null; fee_base: string | null; fee
 for (const label of ["A.snipe.whitelisted", "A.snipe.taxed", "A.buy", "A.buy.afterStake1", "A.buy.afterStake2"]) {
   const r = stepSwap(label);
   check(`${label}: the buy's Swap amount is NET of the fee (net + fee = router input)`, -BigInt(r.amount0) + feeTotal(r) === stepIn(label));
-  check(`${label}: volume_eth is the gross amount, i.e. the router input in ETH`, Math.abs(r.volume_eth - Number(stepIn(label)) / 1e18) < 1e-12);
+  check(`${label}: volume_eth is the gross amount, i.e. the router input in ETH`, Math.abs(r.volume_eth! - Number(stepIn(label)) / 1e18) < 1e-12);
 }
 const usdgBuy = stepSwap("B.buy");
 const bTokenIs0 = BigInt(L("B").token) < BigInt(USDG);
 check("B.buy: the USDG-side Swap amount is net too (net + fee = 100 USDG input)", -BigInt(bTokenIs0 ? usdgBuy.amount1 : usdgBuy.amount0) + feeTotal(usdgBuy) === stepIn("B.buy"));
-check("B.buy: volume_eth is 100 USDG at the context's price (0.25 ETH each)", Math.abs(usdgBuy.volume_eth - 25) < 1e-9);
+check("B.buy: volume_eth is 100 USDG at the context's price (0.25 ETH each)", Math.abs(usdgBuy.volume_eth! - 25) < 1e-9);
 const btcBuy = stepSwap("C.buy");
 check("C.buy: the cbBTC-side Swap amount is net too (net + fee = 1,000,000 units)", -BigInt(BigInt(L("C").token) < BigInt(L("C").pair) ? btcBuy.amount1 : btcBuy.amount0) + feeTotal(btcBuy) === stepIn("C.buy"));
 const sell = stepSwap("A.sell");
 check("A.sell: the Swap amount is GROSS (the fee is exactly 2% of it, so it was taken after)", feeTotal(sell) === (BigInt(sell.amount0) * 200n) / 10_000n && BigInt(sell.amount0) > 0n);
-check("A.sell: volume_eth is that gross amount", Math.abs(sell.volume_eth - Number(sell.amount0) / 1e18) < 1e-12);
+check("A.sell: volume_eth is that gross amount", Math.abs(sell.volume_eth! - Number(sell.amount0) / 1e18) < 1e-12);
 
 // The buy-back.
 const bb = swapRows.find((r) => r.is_fee_liquidation)!;
@@ -174,14 +174,14 @@ const near = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   const tx = mk(101);
   const t = txRows([swapLog(P1, 1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 2_000_000n, 3, tx), feeLog(P1, 40_000n, 5, tx)]);
   check("two exact-in sells on one pool: each swap gets its own afterSwap fee", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 40_000n);
-  check("two exact-in sells: no fee dropped or double-assigned, volumes are the gross event amounts", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 2));
+  check("two exact-in sells: no fee dropped or double-assigned, volumes are the gross event amounts", t.attributed === t.taken && near(t.rows[0].volume_eth!, 1) && near(t.rows[1].volume_eth!, 2));
 }
 {
   // An exact-in buy (fee before its Swap, snipe after) then an exact-in sell (fee after its Swap) on one pool.
   const tx = mk(102);
   const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), snipeLog(P1, 777n, 2, tx), swapLog(P1, 500_000n, 3, tx), feeLog(P1, 10_000n, 5, tx)]);
   check("a buy then a sell on one pool: the buy has its beforeSwap fee and the snipe, the sell its afterSwap fee", total(t.rows[0]) === 20_000n && t.rows[0].snipe_tax_tokens === "777" && total(t.rows[1]) === 10_000n && t.rows[1].snipe_tax_tokens === null);
-  check("a buy then a sell: fees all attributed once; the buy's volume adds its fee back (net event), the sell's does not", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 0.5));
+  check("a buy then a sell: fees all attributed once; the buy's volume adds its fee back (net event), the sell's does not", t.attributed === t.taken && near(t.rows[0].volume_eth!, 1) && near(t.rows[1].volume_eth!, 0.5));
 }
 {
   // Two exact-out buys (fee after the Swap, feeOnNet = ceil(net * 200 / 9800)): the event shows the pool's
@@ -189,14 +189,14 @@ const near = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   const tx = mk(103);
   const t = txRows([swapLog(P1, -1_000_000n, 0, tx), feeLog(P1, 20_409n, 2, tx), swapLog(P1, -2_000_000n, 3, tx), feeLog(P1, 40_817n, 5, tx)]);
   check("two exact-out buys on one pool: each swap gets its own afterSwap fee", total(t.rows[0]) === 20_409n && total(t.rows[1]) === 40_817n);
-  check("two exact-out buys: no fee dropped, and volume_eth is the event amount plus the fee (a buy's event is net)", t.attributed === t.taken && near(t.rows[0].volume_eth, 1.020409) && near(t.rows[1].volume_eth, 2.040817));
+  check("two exact-out buys: no fee dropped, and volume_eth is the event amount plus the fee (a buy's event is net)", t.attributed === t.taken && near(t.rows[0].volume_eth!, 1.020409) && near(t.rows[1].volume_eth!, 2.040817));
 }
 {
   // Swaps on two pools in one transaction, their hook logs interleaved.
   const tx = mk(104);
   const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), snipeLog(P1, 555n, 2, tx), swapLog(P2, 700_000n, 3, tx), feeLog(P2, 14_000n, 5, tx)]);
   check("swaps on two pools: each gets its own pool's fee and snipe", total(t.rows[0]) === 20_000n && t.rows[0].snipe_tax_tokens === "555" && total(t.rows[1]) === 14_000n && t.rows[1].snipe_tax_tokens === null);
-  check("swaps on two pools: no fee dropped or double-assigned", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 0.7));
+  check("swaps on two pools: no fee dropped or double-assigned", t.attributed === t.taken && near(t.rows[0].volume_eth!, 1) && near(t.rows[1].volume_eth!, 0.7));
 }
 {
   // An exact-in sell and a same-pool buy-back in one transaction: the buy-back pays no fee and is not the trader's.
@@ -217,7 +217,7 @@ const near = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   const tx = mk(107);
   const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 1_000_000n, 3, tx)]);
   check("two beforeSwap-fee swaps in a row: each gets its own", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 20_000n && t.attributed === t.taken);
-  check("a buy's event is net and an exact-out sell's is gross: both volumes are 1.00", near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 1));
+  check("a buy's event is net and an exact-out sell's is gross: both volumes are 1.00", near(t.rows[0].volume_eth!, 1) && near(t.rows[1].volume_eth!, 1));
 }
 {
   // A dust sell that paid no fee, then two exact-in buys with beforeSwap fees: the dust swap's expected afterSwap

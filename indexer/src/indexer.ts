@@ -31,7 +31,7 @@ import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
-import { runV2Pass } from "./v2/ingest.js";
+import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -96,6 +96,8 @@ async function ensureChainRow(cfg: (typeof chains)[number]) {
 // more attempts. See the retry cap in indexChain.
 const FEE_MODE_MAX_ATTEMPTS = 3;
 const feeModeFailures = new Map<string, { fromBlock: bigint; count: number }>();
+// The same cap for the V2 pass (see guardV2Pass in v2/ingest.ts).
+const v2PassFailures: V2PassFailures = new Map();
 
 async function indexChain(cfg: (typeof chains)[number]) {
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
@@ -1376,9 +1378,14 @@ async function indexChain(cfg: (typeof chains)[number]) {
   // Same block range as every V1 section above, under the same cursor. Off
   // unless V2_ENABLED is exactly "true" for a chain with a V2 deployment, and
   // then runV2Pass returns before making a single RPC or database call. A
-  // failure here throws like any V1 RPC failure, so the cursor stays put and
-  // the whole pass (every write of which is idempotent) is retried.
-  await runV2Pass(cfg.chainId, { client, supabase, chainDbId: chainRow.id }, fromBlock, toBlock);
+  // failure is rethrown, so the cursor stays put and the whole pass (every
+  // write of which is idempotent) is retried, but only V2_MAX_ATTEMPTS times
+  // on the same range: after that guardV2Pass logs the range and lets the
+  // cursor advance, so a V2 failure that never clears cannot stop V1
+  // indexing for good (scripts/backfill-v2.ts heals the range).
+  await guardV2Pass(v2PassFailures, cfg.slug, fromBlock, toBlock, () =>
+    runV2Pass(cfg.chainId, { client, supabase, chainDbId: chainRow.id }, fromBlock, toBlock)
+  );
 
   // --- 11. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
