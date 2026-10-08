@@ -1,0 +1,172 @@
+{
+  "status": "ownership-pending",
+  "network": "robinhood",
+  "live": true,
+  "chainId": 4663,
+  "buildProfile": "production",
+  "deployer": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+  "ownerSafe": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
+  "feeWallet": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
+  "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+  "weth": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+  "v3Factory": "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
+  "v1Factory": "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
+  "universalRouters": [
+    "0x8876789976dEcBfCbBbe364623C63652db8C0904",
+    "0x204FAca1764B154221e35c0d20aBb3c525710498"
+  ],
+  "contracts": {
+    "IgnitionXHook": {
+      "address": "0x2201b9402093d631A4bD5178204571616b0DaACC",
+      "salt": "0x000000000000000000000000000000000000000000000000000000000000215f",
+      "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+      "constructorArgs": [
+        "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+        "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
+      ]
+    },
+    "FeeEscrowV2": {
+      "address": "0x86bfB5977CDB1a41f081a5Eb740A74C2F929330e",
+      "constructorArgs": [
+        "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+        "0x2201b9402093d631A4bD5178204571616b0DaACC",
+        "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+        "0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
+      ]
+    },
+    "TokenDeployerV2": {
+      "address": "0xD6738EDC9F2C7cF5016F0d153B16F27beC74cda8",
+      "constructorArgs": []
+    },
+    "LaunchFactoryV2": {
+      "address": "0xd3D4ba9673Dea4c871361a305455EE128486Da7e",
+      "constructorArgs": [
+        "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+        "0x2201b9402093d631A4bD5178204571616b0DaACC",
+        "0x86bfB5977CDB1a41f081a5Eb740A74C2F929330e",
+        "0xD6738EDC9F2C7cF5016F0d153B16F27beC74cda8",
+        "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+        "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA",
+        "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
+        "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
+      ]
+    },
+    "StakingPoolV2": {
+      "address": "0xfdf045aeC907f04E181890042C671af5781314a0",
+      "constructorArgs": [
+        "0xd3D4ba9673Dea4c871361a305455EE128486Da7e",
+        "0x86bfB5977CDB1a41f081a5Eb740A74C2F929330e"
+      ]
+    },
+    "CreatorVaultV2": {
+      "address": "0x60E6E73d2FeE3D2558472577E09fA11703565C5b",
+      "constructorArgs": [
+        "0xd3D4ba9673Dea4c871361a305455EE128486Da7e",
+        "0x86bfB5977CDB1a41f081a5Eb740A74C2F929330e"
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "symbol": "ETH",
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18,
+      "oraclePool": "0x0000000000000000000000000000000000000000",
+      "minOracleLiquidity": "0"
+    },
+    {
+      "symbol": "USDG",
+      "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+      "decimals": 6,
+      "oraclePool": "0x52e65B17fB6E5BA00Ed806f37Afcd2DaA50271Ca",
+      "minOracleLiquidity": "380000000000000000"
+    },
+    {
+      "symbol": "cbBTC",
+      "address": "0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4",
+      "decimals": 8,
+      "oraclePool": "0xD30e44aaE604B42a63f6F9A8109FD0408F35b9fb",
+      "minOracleLiquidity": "330000000000000"
+    }
+  ],
+  "steps": [
+    {
+      "step": "deploy IgnitionXHook (CREATE2)",
+      "tx": "0x1d007428fb6b7f439b57b074fba3c646ceea13a825b34c12cee80e4d8df6c7f8",
+      "block": 83175453,
+      "gasUsed": "2585070",
+      "address": "0x2201b9402093d631A4bD5178204571616b0DaACC"
+    },
+    {
+      "step": "deploy FeeEscrowV2",
+      "tx": "0x8d7a0d623777205e95cf3091c5a16d290757d36fab9597d194d760e5b9a91053",
+      "block": 83175478,
+      "gasUsed": "1950679",
+      "address": "0x86bfB5977CDB1a41f081a5Eb740A74C2F929330e"
+    },
+    {
+      "step": "deploy TokenDeployerV2",
+      "tx": "0xb065862f2bd7c8a59b97b1ceaf47322f85f6bade0d8e4acb7d225e08dd69075b",
+      "block": 83175498,
+      "gasUsed": "2100581",
+      "address": "0xD6738EDC9F2C7cF5016F0d153B16F27beC74cda8"
+    },
+    {
+      "step": "deploy LaunchFactoryV2",
+      "tx": "0x830011f06678b648b740015838775ae397c57bbe9209192ecef7c7c3f947db9a",
+      "block": 83175522,
+      "gasUsed": "4517956",
+      "address": "0xd3D4ba9673Dea4c871361a305455EE128486Da7e"
+    },
+    {
+      "step": "tokenDeployer.setFactory",
+      "tx": "0x916a4493b509427373edeacfa2cd9368cc773f3fae0c096a78c26fb87f4dee7a",
+      "block": 83175551,
+      "gasUsed": "44982"
+    },
+    {
+      "step": "hook.initialize",
+      "tx": "0xf9d634b28ae48aae5e1cd83e4d313e8173d55df53b0e25235f7531e76eb403a5",
+      "block": 83175569,
+      "gasUsed": "73741"
+    },
+    {
+      "step": "factory.setPair ETH",
+      "tx": "0xf10e05c8b485eb8598ce924948d8bfbefbb6686afd86c009f1f12dcc216aad7a",
+      "block": 83175609,
+      "gasUsed": "53037"
+    },
+    {
+      "step": "factory.setPair USDG",
+      "tx": "0x94d6cd66c46f67963f83a619ef2f19cca4d2f29430bcda12de96afe8dea57c2f",
+      "block": 83175627,
+      "gasUsed": "92246"
+    },
+    {
+      "step": "factory.setPair cbBTC",
+      "tx": "0x4b5b5e088f7dded34c76788b334642ac4145ef5b81660d9b61d4f14ba4310fcb",
+      "block": 83175644,
+      "gasUsed": "94295"
+    },
+    {
+      "step": "hook.transferOwnership",
+      "tx": "0x44e0f14bc8c53f763d565227cb4fb539eee0e31dd52d40d5c0acfe9f925f8083",
+      "block": 83175666,
+      "gasUsed": "48496"
+    },
+    {
+      "step": "escrow.transferOwnership",
+      "tx": "0xc31ab8f56e6b4f774ec8671f9e41b0d811e91ac4a6ed9f57849f340cd80ec3f6",
+      "block": 83175685,
+      "gasUsed": "47990"
+    },
+    {
+      "step": "factory.transferOwnership",
+      "tx": "0x89c871b68761760995b14e324d6bed7e38f13836fc5f596ff3a26a0ab2deb1d5",
+      "block": 83175702,
+      "gasUsed": "48315"
+    }
+  ],
+  "totalGas": "11657388",
+  "writtenAt": "2026-10-08T08:31:52.578Z"
+}
