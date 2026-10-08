@@ -68,6 +68,8 @@ function rowFor(swap: V2Event) {
     blockTime: blockTime(f, swap.blockNumber),
     pairToEth: l.pair === ZERO ? 1 : 0.25,
     pairDecimals: pair.decimals,
+    creatorTaxBps: Number(launchEvent(l.label).args.creatorTaxBps),
+    escrow: f.contracts.escrow,
   });
 }
 const swapRows = events.filter((e) => e.kind === "swap").map(rowFor);
@@ -151,7 +153,7 @@ const snipeLog = (pool: Hex, tokens: bigint, idx: number, tx: Hex) =>
 const buybackLog = (pool: Hex, idx: number, tx: Hex) =>
   makeLog(escrow, v2Abis.escrow as Abi, "BoughtBackAndBurned", { id: pool, pairIn: 5000n, tokensBurned: 5_000_000n }, idx, tx);
 
-const swapCtx = { chainDbId: 1, launchId: 1, tokenIsCurrency0: false, txFrom: f.steps[0].wallet, blockTime: new Date(0), pairToEth: 1, pairDecimals: 6 };
+const swapCtx = { chainDbId: 1, launchId: 1, tokenIsCurrency0: false, txFrom: f.steps[0].wallet, blockTime: new Date(0), pairToEth: 1, pairDecimals: 6, creatorTaxBps: 100, escrow: f.contracts.escrow };
 const knownPools = () => ({ pools: new Set([P1, P2]), stakingPools: new Map<Address, bigint>(), vaults: new Map<Address, bigint>() });
 
 /** Decodes one transaction's logs and builds every swap row, the way the indexer would (the pair has 6 decimals, 1 ETH each). */
@@ -182,11 +184,12 @@ const near = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   check("a buy then a sell: fees all attributed once; the buy's volume adds its fee back (net event), the sell's does not", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 0.5));
 }
 {
-  // Two exact-out buys (fee after the Swap, so the event amount is gross): the volume must not add the fee back.
+  // Two exact-out buys (fee after the Swap, feeOnNet = ceil(net * 200 / 9800)): the event shows the pool's
+  // input, net of the fee, so the trader paid that plus the fee and volume_eth must include it.
   const tx = mk(103);
-  const t = txRows([swapLog(P1, -1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, -2_000_000n, 3, tx), feeLog(P1, 40_000n, 5, tx)]);
-  check("two exact-out buys on one pool: each swap gets its own afterSwap fee", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 40_000n);
-  check("two exact-out buys: no fee dropped, and volume_eth is the gross event amount (fee not added again)", t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 2));
+  const t = txRows([swapLog(P1, -1_000_000n, 0, tx), feeLog(P1, 20_409n, 2, tx), swapLog(P1, -2_000_000n, 3, tx), feeLog(P1, 40_817n, 5, tx)]);
+  check("two exact-out buys on one pool: each swap gets its own afterSwap fee", total(t.rows[0]) === 20_409n && total(t.rows[1]) === 40_817n);
+  check("two exact-out buys: no fee dropped, and volume_eth is the event amount plus the fee (a buy's event is net)", t.attributed === t.taken && near(t.rows[0].volume_eth, 1.020409) && near(t.rows[1].volume_eth, 2.040817));
 }
 {
   // Swaps on two pools in one transaction, their hook logs interleaved.
@@ -209,19 +212,42 @@ const near = (x: number, y: number) => Math.abs(x - y) < 1e-9;
   check("a buy-back then a buy on one pool: the buy gets the fee", total(t.rows[0]) === null && total(t.rows[1]) === 20_000n && t.attributed === t.taken);
 }
 {
-  // An exact-in buy (fee before) then an exact-out sell (fee before) on one pool.
+  // An exact-in buy (fee before) then an exact-out sell (fee before, asking 980,000 out): the pool pays out
+  // the 980,000 plus the fee of 20,000, so the sell's event is +1,000,000 (gross) and its volume 1.00.
   const tx = mk(107);
-  const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 980_000n, 3, tx)]);
-  check("two beforeSwap-fee swaps in a row: each gets its own", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 20_000n && t.attributed === t.taken && near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 1));
+  const t = txRows([feeLog(P1, 20_000n, 0, tx), swapLog(P1, -980_000n, 1, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 1_000_000n, 3, tx)]);
+  check("two beforeSwap-fee swaps in a row: each gets its own", total(t.rows[0]) === 20_000n && total(t.rows[1]) === 20_000n && t.attributed === t.taken);
+  check("a buy's event is net and an exact-out sell's is gross: both volumes are 1.00", near(t.rows[0].volume_eth, 1) && near(t.rows[1].volume_eth, 1));
 }
 {
-  // A fee event for another pool, with no same-pool swap beside it, must not throw; the swap just has no fee.
+  // A dust sell that paid no fee, then two exact-in buys with beforeSwap fees: the dust swap's expected afterSwap
+  // fee is 0, so it must not take the next swap's beforeSwap fee.
+  const tx = mk(109);
+  const t = txRows([swapLog(P1, 40n, 0, tx), feeLog(P1, 20_000n, 1, tx), swapLog(P1, -980_000n, 2, tx), feeLog(P1, 40_000n, 3, tx), swapLog(P1, -1_960_000n, 4, tx)]);
+  check("a dust sell with no fee, then two buys: the dust swap has none, each buy its own", total(t.rows[0]) === null && total(t.rows[1]) === 20_000n && total(t.rows[2]) === 40_000n && t.attributed === t.taken);
+}
+{
+  // The same with the dust sell last, and a fee-paying sell before it: afterSwap fees stay with their own swaps.
+  const tx = mk(110);
+  const t = txRows([swapLog(P1, 1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 40n, 3, tx), feeLog(P1, 20_000n, 4, tx), swapLog(P1, -980_000n, 5, tx)]);
+  check("a sell, a dust sell with no fee, then a buy: the fee after the dust sell is the buy's beforeSwap fee", total(t.rows[0]) === 20_000n && total(t.rows[1]) === null && total(t.rows[2]) === 20_000n && t.attributed === t.taken);
+}
+{
+  // The escrow's swap is a buy-back even when no BoughtBackAndBurned was emitted (the escrow returns without
+  // the event when it paid nothing): no wallet, no fee, and the trade beside it is unaffected.
+  const tx = mk(111);
+  const t = txRows([swapLog(P1, 1_000_000n, 0, tx), feeLog(P1, 20_000n, 2, tx), swapLog(P1, 0n, 3, tx, escrow)]);
+  check("an escrow-sender swap without a buy-back event is still a buy-back row", t.rows[1].is_fee_liquidation && t.rows[1].wallet === null && total(t.rows[1]) === null && !t.rows[0].is_fee_liquidation && total(t.rows[0]) === 20_000n && t.attributed === t.taken);
+}
+{
+  // A same-pool FeeTaken in the transaction without its swap beside it must not throw and must not be attributed
+  // to anything: the swap is built from a sameTx that holds only the stray fee.
   const tx = mk(108);
-  const evs = decodeV2Logs([swapLog(P1, 1_000_000n, 0, tx), feeLog(P2, 20_000n, 1, tx)], knownPools(), [f.chain]);
+  const evs = decodeV2Logs([swapLog(P1, 1_000_000n, 0, tx), feeLog(P1, 20_000n, 1, tx)], knownPools(), [f.chain]);
   let threw = false;
   let r: ReturnType<typeof swapRow> | undefined;
   try { r = swapRow(evs.find((e) => e.kind === "swap")!, evs.filter((e) => e.kind === "fee"), swapCtx); } catch { threw = true; }
-  check("a fee event with no same-pool swap beside it is skipped safely", !threw && r!.fee_platform === null);
+  check("a same-pool fee event with no swap beside it is not attributed and does not throw", !threw && r!.fee_platform === null && r!.snipe_tax_tokens === null);
 }
 
 // ---- The Dest enum the rows' base_dest / tax_dest / fee_mode / dest values rely on ----
