@@ -40,7 +40,7 @@
 // so there is no FeeTaken for it and its amount is exact in both directions.
 // ---------------------------------------------------------------------------------------------------------
 
-import { formatUnits, getAddress, type Address } from "viem";
+import { encodeAbiParameters, formatUnits, getAddress, keccak256, type Address } from "viem";
 import type { V2Event } from "./decode.js";
 
 type Hex = `0x${string}`;
@@ -50,10 +50,55 @@ export const DEST = { Stakers: 0, Creator: 1, Burn: 2 } as const;
 
 /**
  * Every V2 pool is created with tick spacing 200 (LaunchFactoryV2 reads it from the pair's config and the
- * pair allowlist only ever registers 200); TokenLaunchedV2 does not carry it, so it is a named default the
- * caller can override from `hook.poolKey(id)` if a future pair uses another spacing.
+ * pair allowlist only ever registers 200); TokenLaunchedV2 does not carry it. Ingestion reads the real key
+ * from `hook.poolKey(id)` once per new launch (tickSpacingFromPoolKey below) and falls back to this only
+ * when that read fails or does not hash to the launch's pool id.
  */
 export const DEFAULT_TICK_SPACING = 200;
+
+/** A V4 PoolKey as `hook.poolKey(id)` returns it. */
+export type PoolKeyRead = { currency0: string; currency1: string; fee: number | bigint; tickSpacing: number | bigint; hooks: string };
+
+const POOL_KEY_TUPLE = [
+  {
+    type: "tuple",
+    components: [
+      { name: "currency0", type: "address" },
+      { name: "currency1", type: "address" },
+      { name: "fee", type: "uint24" },
+      { name: "tickSpacing", type: "int24" },
+      { name: "hooks", type: "address" },
+    ],
+  },
+] as const;
+
+/** A V4 pool id: keccak256 of the ABI-encoded key (v4-core PoolIdLibrary.toId), lower-case as the chain emits it. */
+export function v4PoolId(key: PoolKeyRead): Hex {
+  return keccak256(
+    encodeAbiParameters(POOL_KEY_TUPLE, [
+      {
+        currency0: getAddress(key.currency0),
+        currency1: getAddress(key.currency1),
+        fee: Number(key.fee),
+        tickSpacing: Number(key.tickSpacing),
+        hooks: getAddress(key.hooks),
+      },
+    ]),
+  ).toLowerCase() as Hex;
+}
+
+/**
+ * The tick spacing of a launch's pool from the key the hook returned for its pool id, but only when that key
+ * really is the pool's: it must hash back to the pool id the launch event named. A key that does not (a hook
+ * that does not know the id answers an empty key) is refused with the reason, and the caller keeps the default.
+ */
+export function tickSpacingFromPoolKey(key: PoolKeyRead, poolId: string): { tickSpacing: number } | { error: string } {
+  const id = v4PoolId(key);
+  if (id !== poolId.toLowerCase()) return { error: `hook.poolKey(${poolId}) hashes to ${id}, not to the pool id` };
+  const spacing = Number(key.tickSpacing);
+  if (!Number.isInteger(spacing) || spacing <= 0) return { error: `hook.poolKey(${poolId}) has tick spacing ${spacing}` };
+  return { tickSpacing: spacing };
+}
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const iso = (d: Date) => d.toISOString();

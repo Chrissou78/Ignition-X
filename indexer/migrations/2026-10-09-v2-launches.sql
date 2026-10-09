@@ -33,8 +33,42 @@
 -- timeout, so if it cannot get its table locks it fails and rolls back whole;
 -- that is safe, simply run it again later.
 --
--- To roll back (only once no V2 rows exist, or after deleting them):
+-- To roll back. It first deletes every V2 launch and every row that hangs off one, in dependency order, so
+-- the set not null restores further down can succeed; with no V2 rows the deletes simply delete nothing.
+-- What the deletes cannot reach: stake_events and token_transfer_events hold only (tx_hash, log_index), with
+-- nothing that ties a row to a launch, so the markers of V2 stakes and V2 token transfers stay behind. They
+-- are inert while V2 stays off (only apply_stake_delta and apply_token_transfer read them, and nothing calls
+-- those for a V2 launch any more). Before V2 is ever re-indexed into this same database they must be found
+-- from the chain (each V2 token's Transfer logs and each V2 staking pool's Staked/Unstaked logs) and deleted,
+-- or the re-index would skip exactly those transfers and stakes. Rows of other tables keyed by a token address
+-- with no foreign key (chat_messages, token_locks) are not V2 index data and are left alone.
 --   begin;
+--   -- The V2 launches and the keys of their swaps, captured before anything is deleted.
+--   create temporary table v2_rollback_launches on commit drop as
+--     select id, chain_id, token_address from public.launches where version = 2;
+--   create temporary table v2_rollback_swap_keys on commit drop as
+--     select tx_hash, log_index from public.swaps where launch_id in (select id from v2_rollback_launches);
+--   delete from public.launch_whitelist where launch_id in (select id from v2_rollback_launches);
+--   delete from public.swaps where launch_id in (select id from v2_rollback_launches);
+--   delete from public.candles where launch_id in (select id from v2_rollback_launches);
+--   -- apply_swap_to_candles' and apply_graduation_tracking's markers are keyed by the swap's own (tx_hash, log_index).
+--   delete from public.candle_swap_events e using v2_rollback_swap_keys k where e.tx_hash = k.tx_hash and e.log_index = k.log_index;
+--   delete from public.token_balances where launch_id in (select id from v2_rollback_launches);
+--   delete from public.token_burns where launch_id in (select id from v2_rollback_launches);
+--   delete from public.staked_balances where launch_id in (select id from v2_rollback_launches);
+--   delete from public.staking_reward_events where launch_id in (select id from v2_rollback_launches);
+--   delete from public.graduation_tracking_events e using v2_rollback_swap_keys k where e.tx_hash = k.tx_hash and e.log_index = k.log_index;
+--   -- Admin and metadata rows that reference a V2 launch (launch_metadata would also go by its cascade).
+--   delete from public.hidden_launches where launch_id in (select id from v2_rollback_launches);
+--   delete from public.rugged_launches where launch_id in (select id from v2_rollback_launches);
+--   delete from public.launch_metadata m using v2_rollback_launches v where m.chain_id = v.chain_id and m.token_address = v.token_address;
+--   delete from public.launch_cto_history h using v2_rollback_launches v where h.chain_id = v.chain_id and h.token_address = v.token_address;
+--   -- A V2 launch never has a FeeLocker position; these are here so the launches delete cannot trip the foreign keys.
+--   delete from public.fee_collections where position_id in (select id from public.fee_locker_positions where launch_id in (select id from v2_rollback_launches));
+--   delete from public.token_burns where fee_locker_position_id in (select id from public.fee_locker_positions where launch_id in (select id from v2_rollback_launches));
+--   delete from public.fee_locker_positions where launch_id in (select id from v2_rollback_launches);
+--   delete from public.launches where version = 2;
+--   -- Swaps of V2 pools are all gone with their launches; the not null restore below needs exactly that.
 --   drop table if exists public.indexer_skipped_ranges;
 --   drop table if exists public.launch_whitelist;
 --   drop index if exists public.launches_chain_pool_id_key;
@@ -103,7 +137,8 @@
 --   grant all on function public.get_creator_leaderboard(text, integer) to anon, authenticated, service_role;
 --   notify pgrst, 'reload schema';
 --   commit;
--- (The set not null statements fail while any V2 launch or swap row has nulls there; delete those rows first.)
+-- (The set not null statements fail while any launch or swap row has a null there. The deletes above remove
+-- every V2 row; a failure there means a row with a null that is not V2, and the whole rollback rolls back.)
 
 begin;
 -- Fail fast rather than queue behind a long transaction and block every reader of launches, swaps and staking_reward_events.

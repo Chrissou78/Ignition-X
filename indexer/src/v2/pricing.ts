@@ -108,6 +108,16 @@ export function isPrunedStateError(err: unknown): boolean {
   return /missing trie node|historical state|state (is )?not available|state histor|pruned|header not found/i.test(messages(err));
 }
 
+/**
+ * A pruned-state refusal that no retry can clear: the node has dropped that block's state for good, so the
+ * same read at the same block fails the same way every time. "header not found" is left out on purpose: near
+ * the head it is what a lagging backend of a load-balanced RPC answers for a block another backend just
+ * reported, and that clears on the next try (see guardV2Pass in ingest.ts).
+ */
+export function isPermanentPrunedStateError(err: unknown): boolean {
+  return /missing trie node|historical state|state (is )?not available|state histor|pruned/i.test(messages(err));
+}
+
 /** The call reached the contract and it reverted or returned nothing: a fact about that block, not a fault. */
 function isContractFailure(err: unknown): boolean {
   const walk = (err as { walk?: (fn: (e: unknown) => boolean) => unknown } | null)?.walk;

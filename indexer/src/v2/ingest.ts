@@ -11,12 +11,15 @@
 
 import { decodeEventLog, formatUnits, getAddress, type Abi, type AbiEvent, type Address, type Hex, type Log } from "viem";
 import { bucketStartMs, INTERVALS, tickToPrice } from "../candles.js";
-import { scanRange, withRateLimitRetry, type ScanTuning } from "../lib/scanTuning.js";
+import { scanRange, sleep, withRateLimitRetry, type ScanTuning } from "../lib/scanTuning.js";
 import { isV2Enabled, V2_CHAINS, v2Abis, type V2ChainConfig } from "./config.js";
 import { decodeV2Logs, type V2Event, type V2Known } from "./decode.js";
 import { v2Deployments } from "./generated.js";
-import { pairToEth, pairToEthTwap, type PricingClient } from "./pricing.js";
-import { burnRow, launchRow, stakingRewardRow, swapRow, whitelistRows, type LaunchV2Row, type StakingRewardRow, type SwapV2Row, type WhitelistRow } from "./rows.js";
+import { isPermanentPrunedStateError, pairToEth, pairToEthTwap, type PricingClient } from "./pricing.js";
+import {
+  burnRow, DEFAULT_TICK_SPACING, launchRow, stakingRewardRow, swapRow, tickSpacingFromPoolKey, whitelistRows,
+  type LaunchV2Row, type PoolKeyRead, type StakingRewardRow, type SwapV2Row, type WhitelistRow,
+} from "./rows.js";
 import { supabaseV2Store, type SpontaneousBurnRow, type V2LaunchRef, type V2Store } from "./store.js";
 import { healCommand, type SkippedRange } from "./skipped.js";
 
@@ -83,6 +86,12 @@ function totalSupply(client: V2Client, factory: Address): Promise<bigint> {
  * load-balanced RPC whose lagging backend answers "header not found" for a block another backend just
  * reported) would then drop that range's swaps, candles and sticky graduation. Ten minutes of retries
  * outlasts such blips; V1 waits for that long at most, then carries on.
+ *
+ * One failure is given up on at once: a node refusing a read because it no longer has that block's state
+ * (isPermanentPrunedStateError). Retrying the same block can never succeed, and after a long downtime every
+ * range holding a USDG or cbBTC swap (valued with reads at the swap's block) would otherwise hold V1 back for
+ * ten minutes each. The range is recorded and alerted like any other give-up, for the backfill on an archive
+ * endpoint to heal.
  */
 export const V2_MAX_ATTEMPTS = 3;
 export const V2_GIVE_UP_AFTER_MS = 10 * 60 * 1000;
@@ -116,7 +125,8 @@ export async function guardV2Pass<T>(
     const entry = prev && prev.fromBlock === fromBlock ? { ...prev, count: prev.count + 1 } : { fromBlock, count: 1, firstFailedAt: t };
     failures.set(slug, entry);
     const failingFor = t - entry.firstFailedAt;
-    if (entry.count < V2_MAX_ATTEMPTS || failingFor < V2_GIVE_UP_AFTER_MS) {
+    const pruned = isPermanentPrunedStateError(err);
+    if (!pruned && (entry.count < V2_MAX_ATTEMPTS || failingFor < V2_GIVE_UP_AFTER_MS)) {
       console.error(
         `[${slug}] V2 pass failed on blocks ${fromBlock}–${toBlock} (attempt ${entry.count}, failing for ${Math.round(failingFor / 1000)} s; ` +
           `V2 is given up on for this range after ${V2_MAX_ATTEMPTS} attempts and ${V2_GIVE_UP_AFTER_MS / 60_000} minutes); retrying the pass:`,
@@ -125,8 +135,11 @@ export async function guardV2Pass<T>(
       throw err;
     }
     failures.delete(slug);
+    const why = pruned
+      ? `at once: the node no longer has the state of a block in it (pruned; retrying cannot help, the backfill needs an archive endpoint)`
+      : `after ${entry.count} attempts over ${Math.round(failingFor / 60_000)} minutes`;
     console.error(
-      `[${slug}] V2: GIVING UP on blocks ${fromBlock}–${toBlock} after ${entry.count} attempts over ${Math.round(failingFor / 60_000)} minutes; ` +
+      `[${slug}] V2: GIVING UP on blocks ${fromBlock}–${toBlock} ${why}; ` +
         `the cursor advances so V1 keeps indexing, and V2 rows for this range may be missing. Every V2 write is idempotent: heal it with ` +
         `"${healCommand(fromBlock, toBlock)}" once the cause is fixed. Last error:`,
       err,
@@ -224,6 +237,7 @@ export async function indexV2Range(ctx: V2Context, fromBlock: bigint, toBlock: b
           pair: await pairInfo(client, chain.chainId, getAddress(String(e.args.pair))),
           name,
           symbol,
+          tickSpacing: await poolTickSpacing(client, chain.hook, String(e.args.id)),
         }),
       );
     }
@@ -457,6 +471,28 @@ export async function indexV2Range(ctx: V2Context, fromBlock: bigint, toBlock: b
 }
 
 /**
+ * A new launch's tick spacing from the hook's own record of its pool key, read once when the launch is first
+ * stored (the key never changes, so the latest block serves and no archive state is needed). The site builds
+ * the pool key for every swap and stake from this column, so it should be the chain's, not an assumption.
+ * A read that fails, or a key that does not hash back to the pool id, is logged and the known spacing
+ * (DEFAULT_TICK_SPACING) is kept: the launch is still indexed, and the site refuses to send a write whose key
+ * does not hash to the row's pool id, so a wrong spacing can never route a trade to another pool.
+ */
+async function poolTickSpacing(client: V2Client, hook: Address, poolId: string): Promise<number> {
+  try {
+    const key = (await withRateLimitRetry(() =>
+      client.readContract({ address: hook, abi: v2Abis.hook as Abi, functionName: "poolKey", args: [poolId as Hex] }),
+    )) as PoolKeyRead;
+    const r = tickSpacingFromPoolKey(key, poolId);
+    if ("tickSpacing" in r) return r.tickSpacing;
+    console.warn(`V2: ${r.error}; keeping tick spacing ${DEFAULT_TICK_SPACING} for this launch.`);
+  } catch (err) {
+    console.warn(`V2: reading hook.poolKey(${poolId}) failed; keeping tick spacing ${DEFAULT_TICK_SPACING} for this launch:`, err);
+  }
+  return DEFAULT_TICK_SPACING;
+}
+
+/**
  * A pair's symbol and decimals: from the generated deployment record when it lists the pair (no RPC),
  * otherwise from the token itself. Native ETH is the zero address.
  */
@@ -491,10 +527,81 @@ export async function backfillV2(
     toBlock,
     tuning,
     async (a, b) => {
-      const s = await indexV2Range(ctx, a, b);
-      for (const k of Object.keys(total) as (keyof V2RangeSummary)[]) total[k] += s[k];
+      addSummary(total, await indexV2Range(ctx, a, b));
     },
     onProgress,
   );
   return total;
+}
+
+function addSummary(total: V2RangeSummary, s: V2RangeSummary): void {
+  for (const k of Object.keys(total) as (keyof V2RangeSummary)[]) total[k] += s[k];
+}
+
+/**
+ * How many times the backfill re-reads the cursor after its range, and how long it waits before each read.
+ * Two rounds close the gap described at backfillV2UntilCaughtUp; the third is margin for a slow live pass.
+ * Each round's range is only the blocks the live indexer did meanwhile, so a round takes seconds.
+ */
+export const BACKFILL_CATCHUP_ROUNDS = 3;
+export const BACKFILL_SETTLE_MS = 15_000;
+/** Upper bound on BACKFILL_CATCHUP_ROUNDS from the environment, so a typo cannot make the run endless. */
+export const BACKFILL_MAX_CATCHUP_ROUNDS = 20;
+
+export type V2CatchUpResult = {
+  total: V2RangeSummary;
+  /** The last block the run covered: toBlock, or the cursor the last round read. */
+  coveredTo: bigint;
+  /** The ranges the rounds added after [fromBlock, toBlock], in order. */
+  extensions: { from: bigint; to: bigint }[];
+};
+
+/**
+ * The backfill, then catch-up rounds up to the live indexer's moving cursor.
+ *
+ * Why the rounds exist: the live V2 pass only knows the launches already in the database (or launched inside
+ * its own range). While the backfill walks history it is writing launches the live indexer has never heard of,
+ * and every live pass that ran in the meantime skipped those launches' swaps, transfers, stakes and rewards in
+ * its blocks, without an error and without an indexer_skipped_ranges row. The backfill's own range stops at the
+ * cursor it read when it started, so those live passes' blocks would be covered by nobody: silent gaps in
+ * swaps, candles, holders and stakes.
+ *
+ * So after its range the backfill waits `settleMs` (so a live pass in flight can checkpoint), re-reads the
+ * cursor and backfills the blocks the live indexer did meanwhile, `rounds` times. The first round covers every
+ * live pass that ran while the backfill walked; the second covers the one pass that may have been in flight
+ * when the first round read the cursor. Every live pass that starts after that knows all the launches and
+ * covers them itself. A round whose cursor has not moved adds nothing. Every write is idempotent, so the
+ * overlap with what the live indexer did write costs nothing but reads.
+ */
+export async function backfillV2UntilCaughtUp(
+  ctx: V2Context,
+  fromBlock: bigint,
+  toBlock: bigint,
+  tuning: ScanTuning,
+  opts: {
+    readCursor: () => Promise<bigint>;
+    rounds?: number;
+    settleMs?: number;
+    onProgress?: (at: bigint, window: bigint) => void;
+    onExtend?: (round: number, from: bigint, to: bigint) => void;
+    onRound?: (round: number, cursor: bigint, coveredTo: bigint) => void;
+  },
+): Promise<V2CatchUpResult> {
+  const rounds = Math.min(Math.max(0, Math.floor(opts.rounds ?? BACKFILL_CATCHUP_ROUNDS)), BACKFILL_MAX_CATCHUP_ROUNDS);
+  const settleMs = opts.settleMs ?? BACKFILL_SETTLE_MS;
+  const total = await backfillV2(ctx, fromBlock, toBlock, tuning, opts.onProgress);
+  let coveredTo = toBlock;
+  const extensions: { from: bigint; to: bigint }[] = [];
+  for (let round = 1; round <= rounds; round++) {
+    await sleep(settleMs);
+    const cursor = await opts.readCursor();
+    opts.onRound?.(round, cursor, coveredTo);
+    if (cursor <= coveredTo) continue;
+    const from = coveredTo + 1n;
+    opts.onExtend?.(round, from, cursor);
+    addSummary(total, await backfillV2(ctx, from, cursor, tuning, opts.onProgress));
+    extensions.push({ from, to: cursor });
+    coveredTo = cursor;
+  }
+  return { total, coveredTo, extensions };
 }

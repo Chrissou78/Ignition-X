@@ -119,6 +119,61 @@ await db.exec(`
     unique (tx_hash, log_index)
   );
 
+  -- The other tables that hang off a launch (by launch_id, or by chain and token address), and the per-event
+  -- marker tables keyed by (tx_hash, log_index), as the live dump has them, for the rollback's deletes.
+  create table public.candles (
+    id bigint generated always as identity primary key,
+    chain_id bigint not null,
+    launch_id bigint not null references public.launches (id),
+    interval text not null,
+    bucket_start timestamp with time zone not null,
+    close numeric,
+    unique (launch_id, interval, bucket_start)
+  );
+  create table public.candle_swap_events (tx_hash text not null, log_index bigint not null, primary key (tx_hash, log_index));
+  create table public.graduation_tracking_events (tx_hash text not null, log_index bigint not null, primary key (tx_hash, log_index));
+  create table public.stake_events (tx_hash text not null, log_index bigint not null, primary key (tx_hash, log_index));
+  create table public.token_transfer_events (tx_hash text not null, log_index bigint not null, primary key (tx_hash, log_index));
+  create table public.staked_balances (
+    id bigint generated always as identity primary key,
+    chain_id bigint not null,
+    launch_id bigint not null references public.launches (id),
+    wallet_address text not null,
+    balance numeric default 0 not null,
+    unique (launch_id, wallet_address)
+  );
+  create table public.hidden_launches (
+    id bigint generated always as identity primary key,
+    chain_id bigint not null,
+    launch_id bigint not null references public.launches (id),
+    hidden_by text not null default '0xadmin'
+  );
+  create table public.rugged_launches (
+    id bigint generated always as identity primary key,
+    chain_id bigint not null,
+    launch_id bigint not null references public.launches (id),
+    flagged_by text not null default '0xadmin'
+  );
+  create table public.launch_metadata (
+    id bigint generated always as identity primary key,
+    chain_id bigint not null,
+    token_address text not null,
+    description text,
+    constraint launch_metadata_fk foreign key (chain_id, token_address) references public.launches (chain_id, token_address) on delete cascade
+  );
+  create table public.launch_cto_history (
+    id bigint generated always as identity primary key,
+    chain_id integer not null,
+    token_address text not null,
+    reason text not null default 'takeover',
+    admin_wallet text not null default '0xadmin'
+  );
+  create table public.fee_collections (
+    id bigint generated always as identity primary key,
+    position_id bigint not null references public.fee_locker_positions (id),
+    amount_to_creator numeric
+  );
+
   create table public.chains (id bigint primary key, slug text not null unique);
   insert into public.chains (id, slug) values (4663, 'robinhood');
 
@@ -345,6 +400,63 @@ check("rows are untouched by the rerun", (await db.query<any>(`select count(*)::
 const once = (await db.query<any>(`select (select count(*) from pg_constraint where conname = 'launches_v2_has_pool_id')::int c, (select count(*) from pg_indexes where indexname = 'launches_chain_pool_id_key')::int i`)).rows[0];
 check("the constraint and index are still there once each", once.c === 1 && once.i === 1);
 check("the leaderboards are still one function each after the rerun", (await db.query<any>(`select count(*)::int n from pg_proc where proname in ('get_builder_leaderboard', 'get_creator_leaderboard') and pronamespace = 'public'::regnamespace`)).rows[0].n === 2);
+
+console.log("\nRollback (the header's script, run exactly as the runbook prints it)");
+// Every table that hangs off a launch gets a row for every launch, V1 and V2, so the checks can tell that the
+// deletes take the V2 rows and only those. The swap markers get every swap's key.
+await db.exec(`
+  insert into public.candles (chain_id, launch_id, interval, bucket_start, close) select 4663, id, '1h', now(), 1 from public.launches;
+  insert into public.candle_swap_events select tx_hash, log_index from public.swaps;
+  insert into public.graduation_tracking_events select tx_hash, log_index from public.swaps;
+  insert into public.staked_balances (chain_id, launch_id, wallet_address, balance) select 4663, id, '0xw', 1 from public.launches;
+  insert into public.hidden_launches (chain_id, launch_id) select 4663, id from public.launches;
+  insert into public.rugged_launches (chain_id, launch_id) select 4663, id from public.launches;
+  insert into public.launch_metadata (chain_id, token_address) select chain_id, token_address from public.launches;
+  insert into public.launch_cto_history (chain_id, token_address) select chain_id, token_address from public.launches;
+  insert into public.token_burns (chain_id, launch_id, burner, amount, tx_hash, log_index, block_number, "timestamp")
+    select 4663, id, '0xb', 1, '0xrollback-burn-' || id, 0, 1, now() from public.launches;
+  insert into public.fee_collections (position_id, amount_to_creator) select id, 1 from public.fee_locker_positions;
+`);
+const v1Ids = (await db.query<any>(`select id from public.launches where version = 1 order by id`)).rows.map((r: any) => Number(r.id));
+const v2Count = (await db.query<any>(`select count(*)::int n from public.launches where version = 2`)).rows[0].n;
+const perLaunch = async (table: string, where = "") =>
+  JSON.stringify((await db.query<any>(`select launch_id::int l, count(*)::int n from public.${table} ${where} group by 1 order by 1`)).rows);
+const dependants = ["swaps", "candles", "token_balances", "token_burns", "staked_balances", "staking_reward_events", "hidden_launches", "rugged_launches", "fee_locker_positions"];
+const v1Before: Record<string, string> = {};
+for (const t of dependants) v1Before[t] = await perLaunch(t, `where launch_id in (${v1Ids.join(",")})`);
+const v1SwapKeys = (await db.query<any>(`select tx_hash from public.swaps where launch_id in (${v1Ids.join(",")}) order by 1`)).rows.map((r: any) => r.tx_hash).join();
+const v1HoldersBefore = await holders("get_token_holders", 1);
+check("before the rollback there are V2 rows and V2 rows hang off them (a V2 swap with a null pool_address among them)",
+  v2Count === 2 && (await db.query<any>(`select count(*)::int n from public.swaps where pool_address is null`)).rows[0].n === 1 &&
+  (await db.query<any>(`select count(*)::int n from public.launch_whitelist`)).rows[0].n > 0);
+
+// The same extraction as the runbook's sed: the header's "--   " lines, from begin; to commit;.
+const stripped = migration.split("\n").filter((l) => l.startsWith("--   ")).map((l) => l.slice(5));
+const rollback = stripped.slice(stripped.indexOf("begin;"), stripped.indexOf("commit;") + 1).join("\n");
+let rolledBack = true;
+try { await db.exec(rollback); } catch (e: any) { rolledBack = false; console.log(String(e?.message)); }
+check("the rollback runs to its commit with V2 rows present (its deletes clear the way for the set not null restores)", rolledBack);
+check("every V2 launch is gone and every V1 launch is still there",
+  JSON.stringify((await db.query<any>(`select id::int id from public.launches order by id`)).rows.map((r: any) => r.id)) === JSON.stringify(v1Ids));
+let v1Same = true;
+for (const t of dependants) {
+  const after = await perLaunch(t);
+  if (after !== v1Before[t]) { v1Same = false; console.log(`  ${t}: ${after} vs ${v1Before[t]}`); }
+}
+check("every table that hangs off a launch keeps exactly its V1 rows (swaps, candles, balances, burns, stakes, rewards, hidden, rugged, positions)", v1Same);
+check("launch_metadata and launch_cto_history keep only the V1 tokens' rows",
+  (await db.query<any>(`select count(*)::int n from public.launch_metadata`)).rows[0].n === v1Ids.length &&
+  (await db.query<any>(`select count(*)::int n from public.launch_cto_history`)).rows[0].n === v1Ids.length);
+check("the candle and graduation markers of V2 swaps are gone, those of V1 swaps stay",
+  (await db.query<any>(`select string_agg(tx_hash, ',' order by tx_hash) k from public.candle_swap_events`)).rows[0].k === v1SwapKeys &&
+  (await db.query<any>(`select string_agg(tx_hash, ',' order by tx_hash) k from public.graduation_tracking_events`)).rows[0].k === v1SwapKeys);
+const nullable = (await db.query<any>(`select table_name || '.' || column_name c, is_nullable n from information_schema.columns where table_schema = 'public' and ((table_name = 'launches' and column_name in ('position_id', 'nft_token_id', 'pool_address')) or (table_name = 'swaps' and column_name = 'pool_address')) order by 1`)).rows;
+check("position_id, nft_token_id, pool_address and swaps.pool_address are not null again", nullable.length === 4 && nullable.every((r: any) => r.n === "NO"), JSON.stringify(nullable));
+check("the V2 columns, launch_whitelist and indexer_skipped_ranges are gone",
+  (await db.query<any>(`select count(*)::int n from information_schema.columns where table_schema = 'public' and table_name = 'launches' and column_name in ('version', 'pool_id', 'stealth_until')`)).rows[0].n === 0 &&
+  (await db.query<any>(`select count(*)::int n from information_schema.tables where table_schema = 'public' and table_name in ('launch_whitelist', 'indexer_skipped_ranges')`)).rows[0].n === 0);
+check("V1 holders and the V1 leaderboards are what they were",
+  (await holders("get_token_holders", 1)) === v1HoldersBefore && (await sameAsLive("get_builder_leaderboard")) && (await sameAsLive("get_creator_leaderboard")));
 
 console.log(failures === 0 ? "\nAll V2 migration SQL checks passed." : `\n${failures} check(s) failed.`);
 // Close the database before exiting: process.exit with PGlite still open trips a libuv assertion on Windows.

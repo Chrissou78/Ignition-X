@@ -3,7 +3,7 @@
 // disabled by the owner (reads are at the swap's block), reverts (unpriced) versus pruned state and
 // transport errors (thrown), and the graduation TWAP (mean tick, rounding, liquidity floor, short history).
 import type { Address } from "viem";
-import { GRADUATION_TWAP_SECONDS, isPrunedStateError, meanTick, pairToEth, pairToEthTwap, resetPairPriceCache, type PricingClient } from "./pricing.js";
+import { GRADUATION_TWAP_SECONDS, isPermanentPrunedStateError, isPrunedStateError, meanTick, pairToEth, pairToEthTwap, resetPairPriceCache, type PricingClient } from "./pricing.js";
 
 let failures = 0;
 const check = (n: string, c: boolean, detail = "") => { console.log(`${c ? "ok  " : "FAIL"} ${n}${!c && detail ? ` (${detail})` : ""}`); if (!c) failures++; };
@@ -141,6 +141,11 @@ resetPairPriceCache();
   mode = "ok";
   check("a thrown read is not cached: the retry prices it", near(await pairToEth(client, LOW, 9n, FACTORY), lowAt(TICK)));
   check("isPrunedStateError: other phrasings", isPrunedStateError(new Error("header not found")) && isPrunedStateError({ details: "historical state 0xabc is not available" }) && !isPrunedStateError(new Error("execution reverted")));
+  // The live indexer gives up on a range at once only for state that is gone for good; "header not found" is
+  // usually a lagging backend near the head and keeps the retry rule (guardV2Pass in ingest.ts).
+  check("isPermanentPrunedStateError: missing trie node and historical state yes, header not found and transport errors no",
+    isPermanentPrunedStateError(prunedErr) && isPermanentPrunedStateError({ cause: { details: "historical state 0xabc is not available" } }) &&
+    !isPermanentPrunedStateError(new Error("header not found")) && !isPermanentPrunedStateError(netErr) && !isPermanentPrunedStateError(new Error("execution reverted")));
 }
 
 // ---- Graduation TWAP ----

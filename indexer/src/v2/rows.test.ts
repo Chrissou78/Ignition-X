@@ -7,7 +7,7 @@ import type { Abi, Address, Hex, Log } from "viem";
 import { decodeV2Logs, type V2Event } from "./decode.js";
 import { v2Abis } from "./config.js";
 import { blockTime, loadFixture, makeLog } from "./fixture.js";
-import { burnRow, DEST, launchRow, stakingRewardRow, swapRow, whitelistRows } from "./rows.js";
+import { burnRow, DEFAULT_TICK_SPACING, DEST, launchRow, stakingRewardRow, swapRow, tickSpacingFromPoolKey, v4PoolId, whitelistRows } from "./rows.js";
 
 let failures = 0;
 const check = (n: string, c: boolean) => { console.log(`${c ? "ok  " : "FAIL"} ${n}`); if (!c) failures++; };
@@ -257,5 +257,26 @@ const members = (solidity.match(/enum\s+Dest\s*\{([^}]*)\}/)?.[1] ?? "").split("
 check("DEST matches the enum's declaration order in IIgnitionXHook.sol", members.length === 3 && members.every((m, i) => (DEST as Record<string, number>)[m] === i));
 check("the generated ABI types the launch's destinations as the enum (uint8)", (v2Abis.factory as unknown as any[]).find((x) => x.name === "TokenLaunchedV2").inputs.filter((i: any) => i.name === "baseDest" || i.name === "taxDest").every((i: any) => i.internalType === "enum Dest" && i.type === "uint8"));
 check("decoded from the fixture: A's base dest is Stakers and its tax dest Creator, C's base dest is Burn", a.base_dest === DEST.Stakers && a.tax_dest === DEST.Creator && c.base_dest === DEST.Burn && b.base_dest === DEST.Creator);
+
+// --- The pool key the hook returns, checked against the launch's pool id ---------------------------------
+{
+  const keyOf = (label: string, tickSpacing: number) => {
+    const l = L(label);
+    const [currency0, currency1] = BigInt(l.token) < BigInt(l.pair) ? [l.token, l.pair] : [l.pair, l.token];
+    return { currency0, currency1, fee: 0, tickSpacing, hooks: f.contracts.hook };
+  };
+  check("v4PoolId of each fixture launch's key (spacing 200, fee 0, the hook) is its pool id",
+    ["A", "B", "C"].every((x) => v4PoolId(keyOf(x, 200)) === L(x).poolId.toLowerCase()));
+  const a200 = tickSpacingFromPoolKey(keyOf("A", 200), L("A").poolId);
+  check("a key that hashes to the pool id gives its tick spacing", "tickSpacing" in a200 && a200.tickSpacing === 200);
+  const k60 = keyOf("A", 60);
+  const r60 = tickSpacingFromPoolKey(k60, v4PoolId(k60));
+  check("a pool created with another spacing (60) gets that spacing, not the default", "tickSpacing" in r60 && r60.tickSpacing === 60 && DEFAULT_TICK_SPACING === 200);
+  const wrong = tickSpacingFromPoolKey(keyOf("A", 60), L("A").poolId);
+  check("a key that does not hash to the pool id is refused with the reason", "error" in wrong && wrong.error.includes("hashes to"));
+  const empty = tickSpacingFromPoolKey({ currency0: ZERO, currency1: ZERO, fee: 0, tickSpacing: 0, hooks: ZERO }, L("A").poolId);
+  check("the empty key a hook returns for an unknown id is refused", "error" in empty);
+  check("row A carries the spacing it is given", row("A").tick_spacing === 200 && launchRow(launchEvent("A"), { chainDbId: 1, blockTime: new Date(0), pair: pairOf("A"), name: "n", symbol: "s", tickSpacing: 60 }).tick_spacing === 60);
+}
 
 if (failures) process.exit(1);

@@ -10,7 +10,10 @@ import { getAddress, toEventSelector, type Abi, type AbiEvent, type Address, typ
 import { PROJECT_SUPPLY } from "../candles.js";
 import { v2Abis } from "./config.js";
 import { blockTime, loadFixture, makeLog } from "./fixture.js";
-import { backfillV2, guardV2Pass, ID_BATCH, indexV2Range, runV2Pass, V2_GIVE_UP_AFTER_MS, V2_MAX_ATTEMPTS, type V2Client, type V2PassFailures } from "./ingest.js";
+import {
+  backfillV2, backfillV2UntilCaughtUp, BACKFILL_MAX_CATCHUP_ROUNDS, guardV2Pass, ID_BATCH, indexV2Range, runV2Pass, V2_GIVE_UP_AFTER_MS, V2_MAX_ATTEMPTS,
+  type V2Client, type V2PassFailures,
+} from "./ingest.js";
 import { healSkippedRanges, reportSkippedV2Range, type SkippedRange } from "./skipped.js";
 import { resetPairPriceCache } from "./pricing.js";
 import { GRADUATION_ETH_THRESHOLD, memoryV2Store, supabaseV2Store, type V2LaunchRef, type V2Store } from "./store.js";
@@ -54,6 +57,8 @@ type FakeOptions = {
   minOracleLiquidity?: bigint;
   /** Throw this from a read, to model a node or contract failure. */
   fail?: (functionName: string, block: bigint | undefined) => Error | null;
+  /** What hook.poolKey(id) answers (or throws); by default the launch's real key, spacing 200. */
+  poolKey?: (id: string) => unknown;
 };
 
 // Launched-token Transfers the scenario did not record (its producer only kept the V2 contracts' logs):
@@ -106,6 +111,19 @@ function fakeClient(opts: FakeOptions = {}) {
       if (launch && functionName === "name") return `Ignition X fixture ${launch.label}`;
       if (launch && functionName === "symbol") return `IGXFX${launch.label}`;
       if (functionName === "TOTAL_SUPPLY" && a === f.chain.factory.toLowerCase()) return TOTAL_SUPPLY;
+      if (functionName === "poolKey" && a === f.chain.hook.toLowerCase()) {
+        const id = String(args![0]).toLowerCase();
+        if (opts.poolKey) {
+          const r = opts.poolKey(id);
+          if (r instanceof Error) throw r;
+          return r;
+        }
+        const l = f.launches.find((x) => x.poolId.toLowerCase() === id);
+        // A hook answers an unknown id with an empty key, as a Solidity mapping does.
+        if (!l) return { currency0: ZERO, currency1: ZERO, fee: 0, tickSpacing: 0, hooks: ZERO };
+        const [currency0, currency1] = BigInt(l.token) < BigInt(l.pair) ? [l.token, l.pair] : [l.pair, l.token];
+        return { currency0, currency1, fee: 0, tickSpacing: 200, hooks: f.chain.hook };
+      }
       if (functionName === "pairConfig") {
         const pair = String(args![0]);
         const pool = opts.oracleAt ? opts.oracleAt(pair, blockNumber!) : ORACLE[pair.toLowerCase()].pool;
@@ -333,6 +351,104 @@ check("each block's time is read once", new Set(calls.filter((c) => c.method ===
 
 
 // ===================================================================================================
+// The backfill catches up with the live cursor (launches the live indexer did not know yet)
+// ===================================================================================================
+// The live pass only indexes launches already in the database or launched inside its own range. Here the live
+// indexer has run over (C1, TO] before the backfill wrote A and B (they launched before C1), so it recorded C
+// and nothing of A or B in those blocks. The backfill starts with the cursor at C1. Without the catch-up rounds
+// A's and B's activity in (C1, TO] is lost with no skipped range to show for it.
+{
+  const C1 = 83_686_998n; // after A (83686986) and B (83686997) launched, before most of their swaps
+  const tuning = { maxBlockRange: 5n, chunkDelayMs: 0, label: "test" };
+  const livePassFirst = async () => {
+    resetPairPriceCache();
+    const st = memoryV2Store();
+    await indexV2Range({ client: fakeClient().client, store: st, chain: f.chain, chainDbId: CHAIN_DB_ID }, C1 + 1n, TO);
+    return st;
+  };
+  const full = store.counts();
+
+  const noRounds = await livePassFirst();
+  await backfillV2UntilCaughtUp({ client: fakeClient().client, store: noRounds, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, C1, tuning, {
+    readCursor: async () => TO, rounds: 0, settleMs: 0,
+  });
+  check("the gap is real: a backfill that stops at the cursor it started with misses A's and B's swaps after it",
+    noRounds.state.swaps.size < full.swaps && noRounds.state.launches.size === 3, JSON.stringify(noRounds.counts()));
+
+  const caught = await livePassFirst();
+  const cursorReads: bigint[] = [];
+  const extended: string[] = [];
+  const r = await backfillV2UntilCaughtUp({ client: fakeClient().client, store: caught, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, C1, tuning, {
+    readCursor: async () => { cursorReads.push(TO); return TO; },
+    rounds: 2,
+    settleMs: 0,
+    onExtend: (round, from, to) => extended.push(`${round}:${from}-${to}`),
+  });
+  check("the first round re-reads the cursor and backfills (C1, cursor]; the second finds nothing new",
+    cursorReads.length === 2 && extended.join() === `1:${C1 + 1n}-${TO}` && r.coveredTo === TO && r.extensions.length === 1, extended.join());
+  check("after the rounds the database holds exactly what one pass over the whole history writes",
+    JSON.stringify(caught.counts()) === JSON.stringify(full), `${JSON.stringify(caught.counts())} vs ${JSON.stringify(full)}`);
+
+  // The cursor keeps moving while the rounds run: each round covers what the live indexer did meanwhile.
+  const moving = await livePassFirst();
+  const cursors = [C1 + 7n, TO, TO];
+  const rounds: string[] = [];
+  const r2 = await backfillV2UntilCaughtUp({ client: fakeClient().client, store: moving, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, C1, tuning, {
+    readCursor: async () => cursors.shift()!,
+    rounds: 3,
+    settleMs: 0,
+    onExtend: (round, from, to) => rounds.push(`${round}:${from}-${to}`),
+  });
+  check("a cursor that moves between rounds is followed round by round, with no gap and no overlap between extensions",
+    rounds.join() === `1:${C1 + 1n}-${C1 + 7n},2:${C1 + 8n}-${TO}` && r2.coveredTo === TO, rounds.join());
+  check("and the result is again the whole history", JSON.stringify(moving.counts()) === JSON.stringify(full));
+
+  // The number of rounds is bounded whatever is asked for.
+  let reads = 0;
+  await backfillV2UntilCaughtUp({ client: fakeClient().client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, TO, TO, tuning, {
+    readCursor: async () => { reads++; return TO; },
+    rounds: 10_000,
+    settleMs: 0,
+  });
+  check(`the catch-up rounds are capped at ${BACKFILL_MAX_CATCHUP_ROUNDS}`, reads === BACKFILL_MAX_CATCHUP_ROUNDS, String(reads));
+}
+
+// ===================================================================================================
+// The pool key: read once per new launch from the hook, checked against the pool id
+// ===================================================================================================
+{
+  resetPairPriceCache();
+  const { client: ck, calls: callsK } = fakeClient();
+  const st = memoryV2Store();
+  await indexV2Range({ client: ck, store: st, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  const keyReads = () => callsK.filter((c) => c.method === "readContract:poolKey");
+  check("hook.poolKey is read once per new launch, from the hook, at the latest block (the key never changes)",
+    keyReads().length === 3 && keyReads().every((c: any) => String(c.args).toLowerCase() === f.chain.hook.toLowerCase() && c.block === undefined));
+  check("every launch row's tick_spacing is the one in the hook's key", [...st.state.launches.values()].every((l: any) => l.tick_spacing === 200));
+  await indexV2Range({ client: ck, store: st, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  check("a launch already stored is not read again", keyReads().length === 3);
+
+  const warns: string[] = [];
+  const w0 = console.warn;
+  console.warn = (...a: unknown[]) => { warns.push(a.map((x) => (typeof x === "string" ? x : inspect(x))).join(" ")); };
+  resetPairPriceCache();
+  const mismatched = memoryV2Store();
+  await indexV2Range({
+    client: fakeClient({ poolKey: () => ({ currency0: ZERO, currency1: WETH, fee: 0, tickSpacing: 60, hooks: f.chain.hook }) }).client,
+    store: mismatched, chain: f.chain, chainDbId: CHAIN_DB_ID,
+  }, FROM, TO);
+  resetPairPriceCache();
+  const failing = memoryV2Store();
+  await indexV2Range({ client: fakeClient({ poolKey: () => new Error("poolKey rpc down") }).client, store: failing, chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  console.warn = w0;
+  check("a key that does not hash to the pool id is not trusted: the launch is indexed with spacing 200 and a warning",
+    mismatched.state.launches.size === 3 && [...mismatched.state.launches.values()].every((l: any) => l.tick_spacing === 200) &&
+    warns.filter((x) => x.includes("hashes to") && x.includes("keeping tick spacing 200")).length === 3, warns.join(" | "));
+  check("a failing poolKey read does not stop the launch: spacing 200, a warning, and every other row as before",
+    JSON.stringify(failing.counts()) === JSON.stringify(store.counts()) && warns.filter((x) => x.includes("poolKey rpc down")).length === 3);
+}
+
+// ===================================================================================================
 // Unpriced pairs: a disabled reference, a thin reference pool
 // ===================================================================================================
 {
@@ -419,10 +535,6 @@ const triggers: [string, () => Promise<unknown>, string][] = [
   ["V2_ENABLED=true before the migration (loadLaunches errors)", () =>
     runV2Pass(4663, { client: fakeClient().client, supabase: migrationMissing, chainDbId: 1 }, 83_175_453n, 83_175_553n, { V2_ENABLED: "true" }), "launches.version does not exist"],
   ["a launch upsert the database keeps rejecting", () => indexV2Range({ client: fakeClient().client, store: rejectingStore(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO), "not-null constraint"],
-  ["a slot0 read failing at an old block (pruned state)", () => {
-    resetPairPriceCache();
-    return indexV2Range({ client: fakeClient({ fail: (fn) => (fn === "slot0" ? prunedErr() : null) }).client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
-  }, "missing trie node"],
 ];
 for (const [name, pass, cause] of triggers) {
   const r = await simulatePolls(V2_MAX_ATTEMPTS + 1, pass);
@@ -448,6 +560,24 @@ for (const [name, pass, cause] of triggers) {
     indexV2Range({ client: fakeClient({ oracleAt: () => ZERO }).client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO));
   console.warn = warn;
   check("a disabled pair never trips the cap (its swaps are just unpriced)", r.advanced.join() === "true" && r.errors.length === 0);
+}
+
+{
+  // A node that no longer has an old block's state refuses the same read every time, so retrying cannot help:
+  // the range is given up on at the first failure (recorded and alerted like any give-up) instead of holding V1
+  // back for ten minutes per range after a long downtime.
+  const given: SkippedRange[] = [];
+  const pass = () => {
+    resetPairPriceCache();
+    return indexV2Range({ client: fakeClient({ fail: (fn) => (fn === "slot0" ? prunedErr() : null) }).client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  };
+  const r = await simulatePolls(2, pass, 8_000, async (s) => { given.push(s); });
+  check("a pruned-state read (missing trie node) is given up on at its first failure: V1 checkpoints on every poll",
+    r.advanced.join() === "true,true" && r.cursor === 1200n, r.advanced.join());
+  const giveUp = r.errors.find((e) => e.includes("GIVING UP"));
+  check("the pruned give-up says why, with the range, the heal command and the error",
+    !!giveUp && giveUp.includes("1001–1100") && giveUp.includes("pruned") && giveUp.includes("BACKFILL_FROM_BLOCK=1001") && giveUp.includes("missing trie node"), giveUp);
+  check("and the skipped range is recorded each time", given.length === 2 && given[0].fromBlock === 1001n && given[1].fromBlock === 1101n);
 }
 
 // ---- The give-up needs persistence: attempts AND time ----
