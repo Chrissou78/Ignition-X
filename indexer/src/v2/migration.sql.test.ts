@@ -119,6 +119,36 @@ await db.exec(`
     unique (tx_hash, log_index)
   );
 
+  create table public.chains (id bigint primary key, slug text not null unique);
+  insert into public.chains (id, slug) values (4663, 'robinhood');
+
+  -- The live leaderboards, copied from the dump: the originals as the migration finds them, and the same bodies
+  -- under reference names so V1 behaviour can be compared after the migration replaces the originals.
+  create function public.get_builder_leaderboard(p_chain_slug text, p_limit integer default 20) returns table(creator text, launch_count bigint, total_burned numeric)
+    language sql stable as $$
+    select l.creator, count(distinct l.id) as launch_count, coalesce(sum(tb.amount::numeric), 0) / 1e18 as total_burned
+    from launches l join chains c on c.id = l.chain_id and c.slug = p_chain_slug left join token_burns tb on tb.launch_id = l.id
+    group by l.creator order by launch_count desc, total_burned desc limit p_limit;
+  $$;
+  create function public.get_builder_leaderboard_v1_reference(p_chain_slug text, p_limit integer default 20) returns table(creator text, launch_count bigint, total_burned numeric)
+    language sql stable as $$
+    select l.creator, count(distinct l.id) as launch_count, coalesce(sum(tb.amount::numeric), 0) / 1e18 as total_burned
+    from launches l join chains c on c.id = l.chain_id and c.slug = p_chain_slug left join token_burns tb on tb.launch_id = l.id
+    group by l.creator order by launch_count desc, total_burned desc limit p_limit;
+  $$;
+  create function public.get_creator_leaderboard(p_chain_slug text, p_limit integer default 20) returns table(creator text, launch_count bigint)
+    language sql stable as $$
+    select l.creator, count(*) as launch_count from launches l join chains c on c.id = l.chain_id where c.slug = p_chain_slug
+    group by l.creator order by launch_count desc limit p_limit;
+  $$;
+  create function public.get_creator_leaderboard_v1_reference(p_chain_slug text, p_limit integer default 20) returns table(creator text, launch_count bigint)
+    language sql stable as $$
+    select l.creator, count(*) as launch_count from launches l join chains c on c.id = l.chain_id where c.slug = p_chain_slug
+    group by l.creator order by launch_count desc limit p_limit;
+  $$;
+  grant all on function public.get_builder_leaderboard(text, integer) to anon, authenticated, service_role;
+  grant all on function public.get_creator_leaderboard(text, integer) to anon, authenticated, service_role;
+
   -- The live get_token_holders, copied from the dump, kept under another name as the reference for V1 behaviour.
   create function public.get_token_holders_v1_reference(p_launch_id bigint, p_project_token_is_token0 boolean, p_limit integer default 20)
   returns table(address text, balance numeric)
@@ -177,6 +207,19 @@ await db.exec(`
   values (4663, 8, '0x1111000000000000000000000000000000000002', '0xAAAA000000000000000000000000000000000002', '0xc', 'Two', 'TWO', 80, '0xtx2', 101, now());
 `);
 check("a V1 insert with no new column still works and defaults to version 1", (await db.query<any>(`select version from public.launches where token_address = '0x1111000000000000000000000000000000000002'`)).rows[0].version === 1);
+
+// The leaderboards before any V2 row exists: the migrated functions with their default must return exactly what the
+// live ones returned. Two V1 creators with burns, so grouping and sums are exercised.
+await db.exec(`
+  update public.launches set creator = '0xd' where id = 2;
+  insert into public.token_burns (chain_id, launch_id, burner, amount, tx_hash, log_index, block_number, "timestamp")
+  values (4663, 1, '0xb', 2500000000000000000, '0xb1', 0, 120, now()), (4663, 2, '0xb', 1000000000000000000, '0xb2', 0, 121, now());
+`);
+const sameAsLive = async (fn: string) =>
+  JSON.stringify((await db.query(`select * from public.${fn}('robinhood', 20)`)).rows) === JSON.stringify((await db.query(`select * from public.${fn}_v1_reference('robinhood', 20)`)).rows);
+check("get_builder_leaderboard with the default equals the live function for V1 data", await sameAsLive("get_builder_leaderboard"));
+check("get_creator_leaderboard with the default equals the live function for V1 data", await sameAsLive("get_creator_leaderboard"));
+check("the V1 figures are what they should be (two creators, burns summed)", (await db.query<any>(`select creator, launch_count::int n, total_burned::float8 b from public.get_builder_leaderboard('robinhood')`)).rows.map((r: any) => `${r.creator}:${r.n}:${r.b}`).sort().join() === "0xc:1:2.5,0xd:1:1");
 
 console.log("\nV2 rows");
 const v2insert = (token: string, poolId: string | null, version = 2) => `
@@ -241,6 +284,33 @@ check("service_role can insert and update skipped ranges and use their sequence"
 check("row level security is on for skipped ranges, with no policy", (await db.query<any>(`select relrowsecurity from pg_class where oid = 'public.indexer_skipped_ranges'::regclass`)).rows[0].relrowsecurity === true
   && (await db.query<any>(`select count(*)::int n from pg_policies where tablename = 'indexer_skipped_ranges'`)).rows[0].n === 0);
 
+console.log("\nLeaderboards with V2 rows (p_include_v2)");
+// V2 rows 3 and 4 get their own creator and a burn, so a leak would show in both the counts and the totals.
+await db.exec(`
+  update public.launches set creator = '0xv2' where version = 2;
+  insert into public.token_burns (chain_id, launch_id, burner, amount, tx_hash, log_index, block_number, "timestamp")
+  values (4663, 3, '0xb', 7000000000000000000, '0xb3', 0, 122, now());
+`);
+const lb = async (fn: "get_builder_leaderboard" | "get_creator_leaderboard", extra = "") =>
+  (await db.query<any>(`select creator, launch_count::int as n, ${fn === "get_builder_leaderboard" ? "total_burned::float8" : "0"} as b from public.${fn}('robinhood', 20${extra})`)).rows;
+const summary = (rows: any[]) => rows.map((r) => `${r.creator}:${r.n}:${r.b}`).sort().join();
+check("builders, default: V2 launches and burns are left out", summary(await lb("get_builder_leaderboard")) === "0xc:1:2.5,0xd:1:1", summary(await lb("get_builder_leaderboard")));
+check("creators, default: V2 launches are left out", summary(await lb("get_creator_leaderboard")) === "0xc:1:0,0xd:1:0", summary(await lb("get_creator_leaderboard")));
+check("p_include_v2 = false is the same as the default", summary(await lb("get_builder_leaderboard", ", false")) === summary(await lb("get_builder_leaderboard")) && summary(await lb("get_creator_leaderboard", ", false")) === summary(await lb("get_creator_leaderboard")));
+check("builders, p_include_v2 = true: V2 launches and burns are included, V1 unchanged", summary(await lb("get_builder_leaderboard", ", true")) === "0xc:1:2.5,0xd:1:1,0xv2:2:7", summary(await lb("get_builder_leaderboard", ", true")));
+check("creators, p_include_v2 = true: V2 launches are included", summary(await lb("get_creator_leaderboard", ", true")) === "0xc:1:0,0xd:1:0,0xv2:2:0", summary(await lb("get_creator_leaderboard", ", true")));
+await db.exec(`update public.launches set stealth_until = now() + interval '1 hour' where pool_id = '0xpool2'`);
+check("a launch still in its stealth window is left out even with p_include_v2 = true (both functions)", summary(await lb("get_creator_leaderboard", ", true")) === "0xc:1:0,0xd:1:0,0xv2:1:0" && summary(await lb("get_builder_leaderboard", ", true")) === "0xc:1:2.5,0xd:1:1,0xv2:1:7");
+await db.exec(`update public.launches set stealth_until = now() - interval '1 second' where pool_id = '0xpool2'`);
+check("it is counted once its window has ended", summary(await lb("get_creator_leaderboard", ", true")) === "0xc:1:0,0xd:1:0,0xv2:2:0");
+await db.exec(`update public.launches set stealth_until = null where pool_id = '0xpool2'`);
+const lbFns = (await db.query<any>(`select proname, prosecdef, provolatile, proconfig, pronargdefaults, pg_get_function_identity_arguments(oid) as args from pg_proc where proname in ('get_builder_leaderboard', 'get_creator_leaderboard') and pronamespace = 'public'::regnamespace order by proname`)).rows;
+check("each leaderboard exists exactly once, with the old two parameters first and p_include_v2 last", lbFns.length === 2 && lbFns.every((f: any) => f.args === "p_chain_slug text, p_limit integer, p_include_v2 boolean" && f.pronargdefaults === 2), JSON.stringify(lbFns));
+check("they are still plain STABLE functions (not SECURITY DEFINER, no search_path override)", lbFns.every((f: any) => f.prosecdef === false && f.provolatile === "s" && f.proconfig === null), JSON.stringify(lbFns));
+const lbGrants = (await db.query<any>(`select has_function_privilege('anon', 'public.get_builder_leaderboard(text, integer, boolean)', 'execute') as a, has_function_privilege('authenticated', 'public.get_creator_leaderboard(text, integer, boolean)', 'execute') as b, has_function_privilege('service_role', 'public.get_builder_leaderboard(text, integer, boolean)', 'execute') as c`)).rows[0];
+check("anon, authenticated and service_role can execute them", lbGrants.a && lbGrants.b && lbGrants.c);
+check("a call with only the old two arguments still resolves (no ambiguity)", (await db.query<any>(`select * from public.get_creator_leaderboard('robinhood', 5)`)).rows.length === 2);
+
 console.log("\nget_token_holders");
 await db.exec(`
   insert into public.token_balances (chain_id, launch_id, token_address, wallet_address, balance) values
@@ -274,6 +344,7 @@ check("the migration runs a second time without error", again);
 check("rows are untouched by the rerun", (await db.query<any>(`select count(*)::int n from public.launches`)).rows[0].n === 4 && (await holders("get_token_holders", 1)) === newV1);
 const once = (await db.query<any>(`select (select count(*) from pg_constraint where conname = 'launches_v2_has_pool_id')::int c, (select count(*) from pg_indexes where indexname = 'launches_chain_pool_id_key')::int i`)).rows[0];
 check("the constraint and index are still there once each", once.c === 1 && once.i === 1);
+check("the leaderboards are still one function each after the rerun", (await db.query<any>(`select count(*)::int n from pg_proc where proname in ('get_builder_leaderboard', 'get_creator_leaderboard') and pronamespace = 'public'::regnamespace`)).rows[0].n === 2);
 
 console.log(failures === 0 ? "\nAll V2 migration SQL checks passed." : `\n${failures} check(s) failed.`);
 // Close the database before exiting: process.exit with PGlite still open trips a libuv assertion on Windows.

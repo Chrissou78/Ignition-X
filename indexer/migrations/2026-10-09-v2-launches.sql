@@ -20,6 +20,15 @@
 -- for V2 (so V1 kept going), until the V2 backfill heals it.
 -- get_wallet_holdings, get_24h_baseline_ticks and apply_graduation_tracking
 -- need no change: they only read launch_id, tick and caller-supplied deltas.
+-- get_builder_leaderboard and get_creator_leaderboard count launches, so they
+-- would count V2 launches (and stealth launches) while the site's V2 switch is
+-- off. They gain a trailing parameter p_include_v2 boolean default false: with
+-- the default they return exactly what they returned before for V1 data and
+-- leave V2 rows out; with true they include V2 rows whose stealth window has
+-- ended. The site passes true only when its V2 switch is on. A function with a
+-- new parameter list is a new function, and leaving the old two-argument one
+-- beside it would make a call with two arguments ambiguous, so the old ones are
+-- dropped here and recreated with the same grants.
 -- Run it twice and nothing happens the second time. It sets a 5 second lock
 -- timeout, so if it cannot get its table locks it fails and rolls back whole;
 -- that is safe, simply run it again later.
@@ -61,6 +70,37 @@
 --     order by tb.balance desc
 --     limit p_limit;
 --   $fn$;
+--   drop function if exists public.get_builder_leaderboard(text, integer, boolean);
+--   drop function if exists public.get_creator_leaderboard(text, integer, boolean);
+--   create or replace function public.get_builder_leaderboard(p_chain_slug text, p_limit integer default 20)
+--   returns table(creator text, launch_count bigint, total_burned numeric)
+--   language sql stable
+--   as $fn$
+--     select
+--       l.creator,
+--       count(distinct l.id) as launch_count,
+--       coalesce(sum(tb.amount::numeric), 0) / 1e18 as total_burned
+--     from launches l
+--     join chains c on c.id = l.chain_id and c.slug = p_chain_slug
+--     left join token_burns tb on tb.launch_id = l.id
+--     group by l.creator
+--     order by launch_count desc, total_burned desc
+--     limit p_limit;
+--   $fn$;
+--   create or replace function public.get_creator_leaderboard(p_chain_slug text, p_limit integer default 20)
+--   returns table(creator text, launch_count bigint)
+--   language sql stable
+--   as $fn$
+--     select l.creator, count(*) as launch_count
+--     from launches l
+--     join chains c on c.id = l.chain_id
+--     where c.slug = p_chain_slug
+--     group by l.creator
+--     order by launch_count desc
+--     limit p_limit;
+--   $fn$;
+--   grant all on function public.get_builder_leaderboard(text, integer) to anon, authenticated, service_role;
+--   grant all on function public.get_creator_leaderboard(text, integer) to anon, authenticated, service_role;
 --   notify pgrst, 'reload schema';
 --   commit;
 -- (The set not null statements fail while any V2 launch or swap row has nulls there; delete those rows first.)
@@ -149,6 +189,47 @@ as $$
   order by tb.balance desc
   limit p_limit;
 $$;
+
+-- The two leaderboards, with p_include_v2 (see the header). The bodies are the live ones plus the version filter;
+-- like the live ones they are plain SQL functions (not SECURITY DEFINER, no search_path override). The old
+-- two-argument versions are dropped first (see the header for why), and the grants are restated because a drop
+-- takes them with it.
+drop function if exists public.get_builder_leaderboard(text, integer);
+drop function if exists public.get_creator_leaderboard(text, integer);
+
+create or replace function public.get_builder_leaderboard(p_chain_slug text, p_limit integer default 20, p_include_v2 boolean default false)
+returns table(creator text, launch_count bigint, total_burned numeric)
+language sql stable
+as $$
+  select
+    l.creator,
+    count(distinct l.id) as launch_count,
+    coalesce(sum(tb.amount::numeric), 0) / 1e18 as total_burned
+  from public.launches l
+  join public.chains c on c.id = l.chain_id and c.slug = p_chain_slug
+  left join public.token_burns tb on tb.launch_id = l.id
+  where l.version = 1 or (p_include_v2 and (l.stealth_until is null or l.stealth_until <= now()))
+  group by l.creator
+  order by launch_count desc, total_burned desc
+  limit p_limit;
+$$;
+
+create or replace function public.get_creator_leaderboard(p_chain_slug text, p_limit integer default 20, p_include_v2 boolean default false)
+returns table(creator text, launch_count bigint)
+language sql stable
+as $$
+  select l.creator, count(*) as launch_count
+  from public.launches l
+  join public.chains c on c.id = l.chain_id
+  where c.slug = p_chain_slug
+    and (l.version = 1 or (p_include_v2 and (l.stealth_until is null or l.stealth_until <= now())))
+  group by l.creator
+  order by launch_count desc
+  limit p_limit;
+$$;
+
+grant all on function public.get_builder_leaderboard(text, integer, boolean) to anon, authenticated, service_role;
+grant all on function public.get_creator_leaderboard(text, integer, boolean) to anon, authenticated, service_role;
 
 -- Block ranges the live indexer gave up on for one component (today only 'v2') after its failures
 -- persisted, so V1 could keep indexing. One row per give-up; scripts/backfill-v2.ts --apply sets healed_at

@@ -1,4 +1,4 @@
-import { isListedLaunch, isV2Row, listFilter, withMigrationFallback } from "./listing.js";
+import { callWithIncludeV2, isListedLaunch, isV2Row, listFilter, withMigrationFallback } from "./listing.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -47,6 +47,10 @@ calls.length = 0;
 listFilter(fake, true, now);
 check("listFilter on: the stealth or-filter", calls.join("|") === "or(stealth_until.is.null,stealth_until.lte.2026-10-09T12:00:00.000Z)", calls.join("|"));
 
+const warnings: string[] = [];
+const realWarn = console.warn;
+console.warn = (m: string) => { warnings.push(String(m)); };
+
 // withMigrationFallback: a missing column (42703) with the switch on is run again as if the switch were off.
 const ran: boolean[] = [];
 const missingColumn = (on: boolean) => { ran.push(on); return Promise.resolve(on ? { data: null, error: { code: "42703" } } : { data: [1], error: null }); };
@@ -61,6 +65,32 @@ check("fallback: another error is returned as it is", ran.join() === "true" && r
 ran.length = 0;
 await withMigrationFallback((on) => { ran.push(on); return Promise.resolve({ data: null, error: { code: "42703" } }); }, false);
 check("fallback: with the switch off there is nothing to retry", ran.join() === "false");
+
+check("list fallback: the first fallback warned once", warnings.filter((w) => /stealth_until/.test(w)).length === 1, warnings.join("|"));
+warnings.length = 0;
+
+// callWithIncludeV2: the leaderboard RPCs.
+const sent: ({ p_include_v2?: boolean })[] = [];
+const rpc = (error: { code?: string } | null) => (extra: { p_include_v2?: boolean }) => { sent.push(extra); return Promise.resolve({ data: error ? null : [extra], error }); };
+await callWithIncludeV2(rpc(null), false);
+check("rpc: with V2 off the argument is not sent (the call V1 always made)", sent.length === 1 && !("p_include_v2" in sent[0]));
+sent.length = 0;
+const on = await callWithIncludeV2(rpc(null), true);
+check("rpc: with V2 on, p_include_v2 = true is sent", sent.length === 1 && sent[0].p_include_v2 === true && on.error === null);
+sent.length = 0;
+const missing = await callWithIncludeV2((extra) => { sent.push(extra); return Promise.resolve(extra.p_include_v2 ? { data: null, error: { code: "PGRST202" } } : { data: [1], error: null }); }, true);
+check("rpc: PGRST202 (no such parameter yet) retries without it and returns the V1 answer", sent.length === 2 && sent[1].p_include_v2 === undefined && missing.data?.[0] === 1 && missing.error === null);
+check("rpc: the retry warns", warnings.length === 1 && /p_include_v2/.test(warnings[0]), warnings.join("|"));
+sent.length = 0;
+await callWithIncludeV2((extra) => { sent.push(extra); return Promise.resolve(extra.p_include_v2 ? { data: null, error: { code: "42883" } } : { data: [1], error: null }); }, true);
+check("rpc: 42883 retries too, and the warning is printed only once", sent.length === 2 && warnings.length === 1, String(warnings.length));
+sent.length = 0;
+const other = await callWithIncludeV2(rpc({ code: "42501" }), true);
+check("rpc: any other error is returned without a retry", sent.length === 1 && other.error?.code === "42501");
+await withMigrationFallback(missingColumn, true);
+await withMigrationFallback(missingColumn, true);
+check("list fallback: a second and third fallback do not warn again", warnings.filter((w) => /stealth_until/.test(w)).length === 0, warnings.join("|"));
+console.warn = realWarn;
 
 console.log(failures === 0 ? "\nAll listing checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

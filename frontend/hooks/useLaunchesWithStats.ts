@@ -9,6 +9,7 @@ import { useTokenMarketCaps, MarketCapInfo } from "@/hooks/useTokenMarketCap";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useEthCollected } from "@/hooks/useEthCollected";
 import { useTrendingStats } from "@/hooks/useTrendingStats";
+import { useV2ListStats } from "@/hooks/v2/useV2ListStats";
 import { useRecentBuyFlashes } from "@/hooks/useRecentBuyFlashes";
 import { bondingPercent } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
@@ -95,6 +96,9 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   const marketCaps = useTokenMarketCaps(chain, launches, wethUsdPrice);
   const ethCollectedMap = useEthCollected(chain, launches);
   const { data: trendingStats } = useTrendingStats(chainId);
+  // A V2 launch has no V3 pool, so its market cap and 24h change come from the indexer's candles instead (see
+  // lib/v2/listStats.ts). Empty, and no query sent, while V2 is off or the list has no V2 launch.
+  const { data: v2Stats } = useV2ListStats(chain, launches);
 
   const baselineQuery = useQuery({
     queryKey: ["baselineTicks", chainId],
@@ -145,6 +149,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
     // below).
     const withRawStats = launches.map((launch) => {
       const mc: MarketCapInfo | undefined = marketCaps.get(launch.token_address.toLowerCase());
+      const v2 = launch.version === 2 ? v2Stats?.get(launch.id) : undefined;
       const ethCollected = ethCollectedMap.get(launch.id) ?? null;
       // Pinned at 100 once sticky-graduated (see launch.graduated's own doc
       // comment) — the live pool balance ethCollected reads from is
@@ -178,11 +183,12 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
 
       return {
         ...launch,
-        marketCapUsd: mc?.marketCapUsd ?? null,
+        // For V2 the candle's ETH market cap is priced with the same ETH/USD the page already uses.
+        marketCapUsd: launch.version === 2 ? (v2 && wethUsdPrice ? v2.marketCapEth * wethUsdPrice : null) : (mc?.marketCapUsd ?? null),
         bondingPct,
         ethCollected,
         lastActivityAt,
-        change24h,
+        change24h: launch.version === 2 ? (v2?.change24h ?? null) : change24h,
         swapCount24h,
         status,
         isHot: swapCount24h >= HOT_SWAP_THRESHOLD,
@@ -221,7 +227,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
         (l.holderCount / maxHolders) * TOP_IGNITOR_WEIGHTS.holders;
       return { ...l, trendingScore, isFlashing: false };
     });
-  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats]);
+  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats, v2Stats, wethUsdPrice]);
 
   // Kept separate from `enriched` above on purpose — a flash starting/
   // ending updates this on its own ~2.5s cadence per launch, and re-running

@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { ExtraSocial } from "@/lib/socialPlatforms";
 import { isV2Enabled } from "@/config/v2";
-import { listFilter, withMigrationFallback } from "@/lib/v2/listing";
+import { callWithIncludeV2, isV2EnabledAnywhere, listFilter, withMigrationFallback } from "@/lib/v2/listing";
 
 export interface LaunchRow {
   id: number;
@@ -61,10 +61,10 @@ export interface CreatorRankRow {
 }
 
 export async function getCreatorLeaderboard(chain: ChainUiConfig, limit = 20): Promise<CreatorRankRow[]> {
-  const { data, error } = await supabase.rpc("get_creator_leaderboard", {
-    p_chain_slug: chain.slug,
-    p_limit: limit,
-  });
+  const { data, error } = await callWithIncludeV2(
+    (extra) => supabase.rpc("get_creator_leaderboard", { p_chain_slug: chain.slug, p_limit: limit, ...extra }),
+    isV2EnabledAnywhere(),
+  );
   if (error) throw error;
   return data ?? [];
 }

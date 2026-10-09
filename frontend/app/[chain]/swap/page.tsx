@@ -552,9 +552,12 @@ export default function SwapPage() {
   // An Ignition X V2 launch lives in a Uniswap V4 pool that this page's V3 router cannot route through, so when
   // either side is one the page points to its token page instead of quoting (nothing here changes for a V1
   // launch or any other token, and with the V2 switch off the lookups are never sent).
-  const { data: v2LaunchOut } = useV2LaunchByToken(chainConfig, tokenOut && !tokenOut.isNative ? tokenOut.address : undefined);
-  const { data: v2LaunchIn } = useV2LaunchByToken(chainConfig, tokenIn && !tokenIn.isNative ? tokenIn.address : undefined);
+  const { data: v2LaunchOut, isLoading: v2OutPending } = useV2LaunchByToken(chainConfig, tokenOut && !tokenOut.isNative ? tokenOut.address : undefined);
+  const { data: v2LaunchIn, isLoading: v2InPending } = useV2LaunchByToken(chainConfig, tokenIn && !tokenIn.isNative ? tokenIn.address : undefined);
   const v2Launch = !useLifi ? (v2LaunchOut ?? v2LaunchIn ?? null) : null;
+  // Until the lookup has answered it is not known whether a V3 route is the right thing to look for, so the
+  // "No route found" message waits for it (the quote itself is only skipped for a confirmed V2 launch).
+  const v2LookupPending = !useLifi && (v2OutPending || v2InPending);
 
   const { data: route, isFetching: isRouting } = useQuery({
     queryKey: ["swapRoute", chainConfig?.slug, tokenInAddr, tokenOutAddr, parsedAmountIn.toString()],
@@ -1423,7 +1426,7 @@ export default function SwapPage() {
             </div>
           )}
 
-          {!useLifi && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && !v2Launch && (
+          {!useLifi && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && !v2Launch && !v2LookupPending && (
             <p className="text-sm text-red-400 mb-4">No route found for this pair — no direct pool and no multi-hop path via WETH/USDG.</p>
           )}
 

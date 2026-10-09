@@ -20,3 +20,14 @@ export function isHiddenByStealth(row: Pick<LaunchRow, "version" | "stealth_unti
 export function stealthListFilter(now: number): string {
   return `stealth_until.is.null,stealth_until.lte.${new Date(now).toISOString()}`;
 }
+
+// How long to wait before refetching a list so a launch whose stealth window ends at `until` shows up: the time left
+// plus a little slack (so the server's clock and ours do not leave the refetch a hair early). Null for a time that
+// does not parse or has already passed, where there is nothing to wait for.
+export const STEALTH_REFETCH_SLACK_MS = 1_500;
+export function stealthRefetchDelay(until: string | null | undefined, now: number): number | null {
+  if (!until) return null;
+  const at = Date.parse(until);
+  if (!Number.isFinite(at) || at <= now) return null;
+  return at - now + STEALTH_REFETCH_SLACK_MS;
+}

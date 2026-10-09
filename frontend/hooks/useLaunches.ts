@@ -4,11 +4,8 @@ import { ChainUiConfig } from "@/config/chains";
 import { isV2Enabled } from "@/config/v2";
 import { getLaunches, LaunchRow, LaunchListRow } from "@/lib/api";
 import { isListedLaunch } from "@/lib/v2/listing";
+import { stealthRefetchDelay } from "@/lib/v2/stealth";
 import { supabase } from "@/lib/supabase";
-
-// The longest a stealth window can be is an hour, so a timer set for the end of one is never far off; the
-// browser's timer limit (about 24 days) is nowhere near it.
-const STEALTH_REFETCH_SLACK_MS = 1_500;
 
 export function useLaunches(chain: ChainUiConfig | undefined, knownChainId?: number) {
   const queryClient = useQueryClient();
@@ -29,7 +26,41 @@ export function useLaunches(chain: ChainUiConfig | undefined, knownChainId?: num
   useEffect(() => {
     if (!chain) return;
     const v2Enabled = isV2Enabled(chain.chainId);
-    const timers: ReturnType<typeof setTimeout>[] = [];
+
+    // A launch in its stealth window is left out of the list, and nothing would bring it back when the window ends
+    // (no new row arrives for it), so one timer is kept for the soonest window end the list knows about: it
+    // refetches the list, then looks for the next one. Only ever one timer; a sooner end replaces a later one.
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let armedAt = Infinity;
+    function armFor(untilMs: number) {
+      const wait = stealthRefetchDelay(new Date(untilMs).toISOString(), Date.now());
+      if (wait === null || untilMs >= armedAt) return;
+      if (timer) clearTimeout(timer);
+      armedAt = untilMs;
+      timer = setTimeout(async () => {
+        timer = undefined;
+        armedAt = Infinity;
+        await queryClient.invalidateQueries({ queryKey });
+        if (!cancelled) void armForSoonestHidden();
+      }, wait);
+    }
+    // The soonest stealth_until still in the future, on this chain when its row id is known (one tiny query). A
+    // database without the V2 columns answers with an error, which just means nothing is hidden.
+    async function armForSoonestHidden() {
+      let q = supabase
+        .from("launches")
+        .select("stealth_until")
+        .gt("stealth_until", new Date().toISOString())
+        .order("stealth_until", { ascending: true })
+        .limit(1);
+      if (knownChainId !== undefined) q = q.eq("chain_id", knownChainId);
+      const { data, error } = await q;
+      if (cancelled || error || !data || data.length === 0) return;
+      const until = Date.parse(String((data[0] as { stealth_until: string }).stealth_until));
+      if (Number.isFinite(until)) armFor(until);
+    }
+    if (v2Enabled) void armForSoonestHidden();
 
     const channel = supabase
       .channel(`launches-${chain.slug}`)
@@ -42,14 +73,7 @@ export function useLaunches(chain: ChainUiConfig | undefined, knownChainId?: num
           // site's V2 switch says, V2 rows. Apply the same rule the list query applies: with V2 off a V2 row
           // never appears, with it on a launch in its stealth window does not appear yet.
           if (!isListedLaunch(row, v2Enabled, Date.now())) {
-            // A stealth launch that is not listed now should be once its window ends, which nothing else
-            // would prompt (no new insert arrives for it), so refetch the list at that moment.
-            if (v2Enabled && row.stealth_until) {
-              const wait = Date.parse(row.stealth_until) - Date.now() + STEALTH_REFETCH_SLACK_MS;
-              if (Number.isFinite(wait) && wait > 0) {
-                timers.push(setTimeout(() => queryClient.invalidateQueries({ queryKey }), wait));
-              }
-            }
+            if (v2Enabled && row.stealth_until) armFor(Date.parse(row.stealth_until));
             return;
           }
           const newLaunch: LaunchListRow = {
@@ -65,10 +89,11 @@ export function useLaunches(chain: ChainUiConfig | undefined, knownChainId?: num
       .subscribe();
 
     return () => {
-      timers.forEach(clearTimeout);
+      cancelled = true;
+      if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [chain?.slug]);
+  }, [chain?.slug, knownChainId]);
 
   return query;
 }

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Gift, Zap, Trophy, ArrowRight } from "lucide-react";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
+import { callWithIncludeV2, isV2EnabledAnywhere } from "@/lib/v2/listing";
 import { Reveal } from "@/components/ui/Reveal";
 import { Button } from "@/components/ui/Button";
 import { featureHref } from "@/lib/routes";
@@ -30,7 +31,11 @@ export function RewardsGrid({ chain }: { chain: ChainUiConfig }) {
   const { data: rows } = useQuery({
     queryKey: ["builderLeaderboardTop3", chain.slug],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_builder_leaderboard", { p_chain_slug: chain.slug, p_limit: 3 });
+      // With V2 on the tile counts V2 builders too (never a launch still in stealth: the SQL leaves those out).
+      const { data, error } = await callWithIncludeV2(
+        (extra) => supabase.rpc("get_builder_leaderboard", { p_chain_slug: chain.slug, p_limit: 3, ...extra }),
+        isV2EnabledAnywhere(),
+      );
       if (error) throw error;
       return (data ?? []) as LeaderboardRow[];
     },

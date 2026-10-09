@@ -8,6 +8,7 @@
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
+import { isV2EnabledAnywhere } from "@/lib/v2/listing";
 
 const SECTIONS = [
   { id: "overview", label: "Overview" },
@@ -39,6 +40,9 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 export default function DocsPage() {
+  // Nothing about Ignition X V2 is published while the V2 switch is off: not the section and not its nav entry.
+  const v2On = isV2EnabledAnywhere();
+  const sections = SECTIONS.filter((s) => s.id !== "v2" || v2On);
   return (
     <PageChrome>
       <Nav activeChainSlug="robinhood" />
@@ -58,7 +62,7 @@ export default function DocsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-8">
           <nav className="hidden lg:block">
             <div className="sticky top-24 space-y-1 text-sm">
-              {SECTIONS.map((s) => (
+              {sections.map((s) => (
                 <a
                   key={s.id}
                   href={`#${s.id}`}
@@ -308,12 +312,12 @@ export default function DocsPage() {
               </p>
             </Section>
 
+            {v2On && (
             <Section id="v2" title="Ignition X V2">
               <p>
                 Ignition X V2 is the second kind of launch, built on Uniswap V4. A V2 token is marked with a blue
-                <strong className="text-cream"> V2</strong> badge and the currency it trades against, wherever it is listed. V2
-                launches only show up on the site once V2 is switched on; this section is here so you can read how
-                they work before you launch or buy one. The sections above describe the original launches, which are unchanged.
+                <strong className="text-cream"> V2</strong> badge and the currency it trades against, wherever it is listed.
+                The sections above describe the original launches, which are unchanged.
               </p>
 
               <p className="pt-1 text-cream font-bold">Pairs and pricing</p>
@@ -374,9 +378,9 @@ export default function DocsPage() {
               <p className="pt-1 text-cream font-bold">Stealth launch</p>
               <p>
                 A creator can keep a launch in stealth for up to 60 minutes. While it lasts the token is hidden from every list —
-                the main page, the leaderboard and the token pickers — but it is live and tradeable, and its direct link works
-                from the first second, so a creator can share it with chosen people first. When the window ends it appears
-                in the lists like any other launch.
+                the main page, the leaderboard, the token pickers and the creator&rsquo;s own lists too — but it is live and
+                tradeable, and its direct link works from the first second, so a creator can share it with chosen people first.
+                When the window ends it appears in the lists like any other launch.
               </p>
 
               <p className="pt-1 text-cream font-bold">Staking a V2 token</p>
@@ -388,6 +392,7 @@ export default function DocsPage() {
                 clears, while unstake and claim keep working so you can always get out.
               </p>
             </Section>
+            )}
 
             <Section id="calculator" title="Profit calculator">
               <p className="text-muted">

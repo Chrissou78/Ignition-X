@@ -42,6 +42,14 @@ export function isV2EnabledAnywhere(): boolean {
   return Object.keys(V2_CHAINS).some((id) => isV2Enabled(Number(id)));
 }
 
+// A degraded path (a retry without V2) is worth one line in the console, not one per request.
+const warned = new Set<string>();
+function warnOnce(key: string, message: string) {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(message);
+}
+
 // Runs a list query built by `run(v2Enabled)`. If the V2 switch is on but the V2 migration has not been applied to
 // this database, the stealth filter names a column that does not exist and Postgres answers 42703; there can be no V2
 // row or stealth window in that database either, so the query is run again as if the switch were off, rather than
@@ -51,7 +59,29 @@ export async function withMigrationFallback<R extends { error: { code?: string }
   v2Enabled: boolean,
 ): Promise<R> {
   const first = await run(v2Enabled);
-  if (v2Enabled && first.error?.code === "42703") return run(false);
+  if (v2Enabled && first.error?.code === "42703") {
+    warnOnce("list-42703", "V2 is enabled but the V2 migration is not applied to this database (launches.stealth_until is missing); listing V1 launches only.");
+    return run(false);
+  }
+  return first;
+}
+
+// Calls a leaderboard RPC that takes the trailing p_include_v2 (indexer/migrations/2026-10-09-v2-launches.sql).
+// With the V2 switch off the argument is left out, so the call is the one V1 always made and the SQL default
+// (false) leaves V2 rows out, before and after the migration. With it on, p_include_v2 = true is sent; a database
+// without the migration has no such parameter (PostgREST PGRST202, or Postgres 42883) and the call is repeated
+// without it, which is the V1-only answer.
+export async function callWithIncludeV2<R extends { error: { code?: string } | null }>(
+  run: (extra: { p_include_v2?: boolean }) => PromiseLike<R>,
+  v2Enabled: boolean,
+): Promise<R> {
+  if (!v2Enabled) return run({});
+  const first = await run({ p_include_v2: true });
+  const code = first.error?.code;
+  if (code === "PGRST202" || code === "42883") {
+    warnOnce("rpc-include-v2", "V2 is enabled but the leaderboard functions have no p_include_v2 parameter yet (V2 migration not applied); showing V1 launches only.");
+    return run({});
+  }
   return first;
 }
 

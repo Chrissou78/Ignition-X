@@ -183,7 +183,7 @@ export default function CalculatorPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 text-xs">
               <Stat label="Current price" value={currentPriceUsd != null ? `$${formatCompactNumber(currentPriceUsd, 8)}` : "—"} />
               <Stat label="Market cap" value={formatUsd(selected.marketCapUsd) ?? "—"} />
-              <Stat label="Status" value={graduated ? "Graduated" : `${Math.round(selected.bondingPct)}% to graduation`} />
+              <Stat label="Status" value={graduated ? "Graduated" : selected.version === 2 ? "V2 launch (Uniswap V4)" : `${Math.round(selected.bondingPct)}% to graduation`} />
               <Stat label="ETH in pool" value={selected.ethCollected != null ? selected.ethCollected.toFixed(4) : "—"} />
             </div>
           )}
