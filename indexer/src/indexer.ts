@@ -33,7 +33,7 @@ import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
-import { BASE_POLL_MS, isRpcRefusal, nextPollDelay } from "./lib/pollBackoff.js";
+import { isRpcRefusal, nextPollDelay } from "./lib/pollBackoff.js";
 import { rpcTransport } from "./lib/rpcTransport.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
@@ -44,7 +44,14 @@ import { rpcTransport } from "./lib/rpcTransport.js";
 // token_burns upsert).
 const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
 
-const POLL_INTERVAL_MS = BASE_POLL_MS;
+// Pause between passes. 12 s by default (was 8 s): each pass is ~14 RPC
+// requests and the public RPC's Cloudflare challenges the server at ~90/min.
+// INDEXER_POLL_MS overrides it.
+const POLL_INTERVAL_MS = (() => {
+  const v = Number(process.env.INDEXER_POLL_MS);
+  return Number.isFinite(v) && v >= 1000 ? v : 12_000;
+})();
+const feeLockerCache = new Map<string, `0x${string}`>();
 const MAX_BLOCK_RANGE = 5000n;
 // Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD
 // exactly — used here only to detect the sticky "graduated" crossing (see
@@ -182,19 +189,24 @@ async function indexChain(cfg: (typeof chains)[number]) {
   }
 
   // --- 2. FeeLocker events ---
-  const feeLockerAddress = (await client.readContract({
-    address: cfg.factoryAddress,
-    abi: [
-      {
-        type: "function",
-        name: "feeLocker",
-        inputs: [],
-        outputs: [{ type: "address" }],
-        stateMutability: "view",
-      },
-    ],
-    functionName: "feeLocker",
-  })) as `0x${string}`;
+  // LaunchFactory.feeLocker is immutable: read it once per process, not every pass.
+  let feeLockerAddress = feeLockerCache.get(cfg.slug);
+  if (!feeLockerAddress) {
+    feeLockerAddress = (await client.readContract({
+      address: cfg.factoryAddress,
+      abi: [
+        {
+          type: "function",
+          name: "feeLocker",
+          inputs: [],
+          outputs: [{ type: "address" }],
+          stateMutability: "view",
+        },
+      ],
+      functionName: "feeLocker",
+    })) as `0x${string}`;
+    feeLockerCache.set(cfg.slug, feeLockerAddress);
+  }
 
   // --- 1b. Fee mode: set at launch, changed by an admin switch or a CTO ---
   // Both events resolve the same way — read the live target and compare it
