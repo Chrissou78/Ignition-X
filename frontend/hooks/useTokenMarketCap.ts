@@ -20,10 +20,19 @@ export function useTokenMarketCaps(
   launches: LaunchRow[] | undefined,
   wethUsdPrice: number | undefined
 ) {
-  const poolAddresses = useMemo(
-    () => (launches ?? []).map((l) => l.pool_address as `0x${string}`),
-    [launches]
-  );
+  // Only rows with a V3 pool contract are read. An Ignition X V2 row has none (its V4 pool is an id inside
+  // the PoolManager), and a null address in the multicall would fail the read or, worse, be read as some
+  // other contract; such a row simply gets the "unknown" entry below. resultIndex maps each launch to its
+  // read, or -1.
+  const { poolAddresses, resultIndex } = useMemo(() => {
+    const addrs: `0x${string}`[] = [];
+    const index = (launches ?? []).map((l) => {
+      if (!l.pool_address) return -1;
+      addrs.push(l.pool_address as `0x${string}`);
+      return addrs.length - 1;
+    });
+    return { poolAddresses: addrs, resultIndex: index };
+  }, [launches]);
 
   const { data: slot0Results } = useReadContracts({
     contracts: chain
@@ -44,8 +53,8 @@ export function useTokenMarketCaps(
     if (!launches) return map;
 
     launches.forEach((launch, i) => {
-      const slot0Result = slot0Results?.[i];
-      const token0Result = token0Results?.[i];
+      const slot0Result = resultIndex[i] >= 0 ? slot0Results?.[resultIndex[i]] : undefined;
+      const token0Result = resultIndex[i] >= 0 ? token0Results?.[resultIndex[i]] : undefined;
 
       if (slot0Result?.status !== "success" || token0Result?.status !== "success") {
         map.set(launch.token_address.toLowerCase(), {
@@ -65,5 +74,5 @@ export function useTokenMarketCaps(
     });
 
     return map;
-  }, [launches, slot0Results, token0Results, wethUsdPrice]);
+  }, [launches, resultIndex, slot0Results, token0Results, wethUsdPrice]);
 }

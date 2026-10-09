@@ -1,0 +1,115 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { notFound, useParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { getChainConfig } from "@/config/chains";
+import { isV2Enabled } from "@/config/v2";
+import { useTokenPrices } from "@/hooks/useTokenPrices";
+import type { TradeRow } from "@/hooks/useTradesHistory";
+import { bondingPercent } from "@/lib/v2/math";
+import { mapV2Swap, marketCapEthAtTick, summarizeSafety } from "@/lib/v2/tokenPage";
+import { PREVIEW_LAUNCH_A, PREVIEW_SWAPS_A, PREVIEW_TICK_A, PREVIEW_WHITELIST_A } from "@/lib/v2/previewFixture";
+import { PageChrome } from "@/components/ui/PageChrome";
+import { Nav } from "@/components/Nav";
+import { MarketCapBar } from "@/components/token/MarketCapBar";
+import { TradesTable } from "@/components/token/TradesTable";
+import { V2Badge } from "@/components/v2/V2Badge";
+import { V2TokenView } from "@/components/v2/V2TokenView";
+import { V2SafetyPanelView } from "@/components/v2/V2SafetyPanel";
+import { SnipeWarning } from "@/components/v2/V2BuySellPanel";
+
+// Dev-only preview of the V2 token page, for checking layout, states and copy before a real V2 launch exists.
+// It renders the page's components with a synthetic launch (lib/v2/previewFixture.ts, launch A of the fork
+// fixture). It is not linked from anywhere, and it is a 404 in a production build and whenever V2 is off.
+//
+// The top half is the real page body with that row: its on-chain reads find nothing on mainnet (the fixture's
+// pool exists only on the fork) and it reads nothing from the database (the row's id is negative), so it shows
+// the empty and error states. The bottom half feeds the same components the fixture's data directly to show the
+// populated states. The one database touch is the trades table's own read for the made-up launch id below,
+// a read-only query that matches no row; its rows are seeded into the query cache instead.
+const PREVIEW_TRADES_LAUNCH_ID = -2;
+
+export default function V2PreviewPage() {
+  const params = useParams<{ chain: string }>();
+  const chainConfig = getChainConfig(params.chain);
+  if (process.env.NODE_ENV === "production" || !chainConfig || !isV2Enabled(chainConfig.chainId)) notFound();
+  return <Preview chain={chainConfig!} />;
+}
+
+function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfig>> }) {
+  const row = PREVIEW_LAUNCH_A;
+  const queryClient = useQueryClient();
+  // Seeded once under the key useTradesHistory uses for a V2 launch, in an effect (a cache write during render
+  // would update other components mid-render); the table mounts after it.
+  const [seeded, setSeeded] = useState(false);
+  useEffect(() => {
+    const trades = PREVIEW_SWAPS_A.map((s) => mapV2Swap(s, false, 18)).filter((t): t is NonNullable<typeof t> => t !== null).reverse();
+    queryClient.setQueryData<TradeRow[]>(["trades", PREVIEW_TRADES_LAUNCH_ID, false, "v2", false, 18], trades);
+    setSeeded(true);
+  }, [queryClient]);
+
+  const { data: prices } = useTokenPrices([
+    { address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
+  ]);
+  const wethUsd = prices?.[chain.wethAddress.toLowerCase()];
+  const mcapEth = marketCapEthAtTick(PREVIEW_TICK_A, row, 1);
+  const now = Date.now();
+  const safety = summarizeSafety(row, PREVIEW_WHITELIST_A, PREVIEW_SWAPS_A, now);
+  const stealthRow = { ...row, timestamp: new Date(now - 60_000).toISOString(), stealth_until: new Date(now + 9 * 60_000).toISOString() };
+  const usdgRow = { ...row, pair_symbol: "USDG", pair_decimals: 6, creator_tax_bps: 0, base_dest: 2, first_buy_amount: "25000000" };
+
+  return (
+    <PageChrome>
+      <Nav activeChainSlug={chain.slug} />
+      <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
+        <div className="mb-6 rounded-panel border border-ignite/45 bg-ignite/[0.06] p-4 text-sm text-cream">
+          <b className="text-ignite">Dev preview.</b> A synthetic Ignition X V2 launch (launch A of the fork fixture). Nothing here is a
+          real token; it is not available in production builds.
+        </div>
+
+        <h2 className="font-display font-black text-xl mb-3">1. The token page with the synthetic row (live reads, empty on mainnet)</h2>
+        <V2TokenView row={row} chain={chain} />
+
+        <h2 className="font-display font-black text-xl mt-10 mb-3">2. Populated states from the fixture</h2>
+        <div className="mb-3 flex gap-2 flex-wrap">
+          <V2Badge pairSymbol="ETH" />
+          <V2Badge pairSymbol="USDG" />
+          <V2Badge pairSymbol="cbBTC" size="sm" />
+        </div>
+        <MarketCapBar
+          marketCapUsd={wethUsd ? mcapEth * wethUsd : null}
+          ethCollected={null}
+          symbol={row.symbol}
+          graduated={false}
+          percent={bondingPercent(PREVIEW_TICK_A, row.range_tick_lower!, row.range_tick_upper!, false)}
+          venue="v4"
+        />
+        <MarketCapBar marketCapUsd={null} ethCollected={null} symbol={row.symbol} graduated percent={100} venue="v4" />
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2">
+            {seeded && (
+              <TradesTable
+                chain={chain}
+                launchId={PREVIEW_TRADES_LAUNCH_ID}
+                projectTokenIsToken0={false}
+                symbol={row.symbol}
+                wethUsdPrice={wethUsd}
+                v2={{ pairSymbol: "ETH", pairDecimals: 18, tokenIsCurrency0: false }}
+              />
+            )}
+          </div>
+          <div>
+            <SnipeWarning bps={9900} secondsLeft={3} pairSymbol="ETH" />
+            <SnipeWarning bps={6600} secondsLeft={2} pairSymbol="USDG" />
+            <SnipeWarning bps={3300} secondsLeft={1} pairSymbol="ETH" />
+            <V2SafetyPanelView row={row} chain={chain} safety={safety} />
+            <V2SafetyPanelView row={stealthRow} chain={chain} safety={summarizeSafety(stealthRow, [], [], now)} />
+            <V2SafetyPanelView row={usdgRow} chain={chain} safety={summarizeSafety(usdgRow, PREVIEW_WHITELIST_A, [], now)} loading />
+          </div>
+        </div>
+      </main>
+    </PageChrome>
+  );
+}

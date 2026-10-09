@@ -30,7 +30,9 @@ export function useV2PoolState(row: LaunchRow | null | undefined, chainId: numbe
   const state = useMemo(() => {
     const slot0 = data?.[0]?.status === "success" ? (data[0].result as readonly [bigint, number, number, number]) : undefined;
     const liquidity = data?.[1]?.status === "success" ? (data[1].result as bigint) : undefined;
-    if (!slot0) return { tick: undefined, sqrtPriceX96: undefined, liquidity };
+    // StateView answers zeros for a pool id the PoolManager has never initialised rather than reverting, and
+    // tick 0 would read as a real (and absurd) price, so an uninitialised pool has no state at all.
+    if (!slot0 || slot0[0] === 0n) return { tick: undefined, sqrtPriceX96: undefined, liquidity: undefined };
     return { tick: Number(slot0[1]), sqrtPriceX96: slot0[0], liquidity };
   }, [data]);
 

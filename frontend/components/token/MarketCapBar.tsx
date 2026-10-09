@@ -6,6 +6,8 @@ export function MarketCapBar({
   ethCollected,
   symbol,
   graduated,
+  percent,
+  venue = "v3",
 }: {
   marketCapUsd: number | null;
   ethCollected: number | null;
@@ -16,9 +18,20 @@ export function MarketCapBar({
   // reversible WETH balance) later drops back under the graduation
   // threshold from net sells. That reversal was the actual bug this fixes.
   graduated: boolean;
+  // A progress figure the caller has already worked out, used instead of the
+  // ETH-collected estimate below. An Ignition X V2 launch passes its progress
+  // through the launch range by pool tick (lib/v2/math.ts bondingPercent):
+  // a V4 pool has no WETH balance of its own to read. Null while unknown.
+  percent?: number | null;
+  // Which pool the token trades in, for the copy: V1 launches graduate into a
+  // locked Uniswap V3 pool, V2 launches live in a locked Uniswap V4 pool from
+  // the first block.
+  venue?: "v3" | "v4";
 }) {
-  const pct = graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
-  const tokensRemaining = !graduated && ethCollected !== null ? tokensRemainingToGraduation(ethCollected) : 0;
+  const precomputed = percent !== undefined;
+  const pct = graduated ? 100 : precomputed ? (percent ?? 0) : ethCollected !== null ? bondingPercent(ethCollected) : 0;
+  const tokensRemaining = !graduated && !precomputed && ethCollected !== null ? tokensRemainingToGraduation(ethCollected) : 0;
+  const v4 = venue === "v4";
 
   // Once graduated, the bonding curve is done — permanently — so there's
   // nothing left to track a percentage toward. Show live trading info
@@ -37,7 +50,7 @@ export function MarketCapBar({
           </span>
         </div>
         <div className="flex justify-between text-xs text-muted mt-2">
-          <span>${symbol} is trading live on a locked Uniswap V3 pool.</span>
+          <span>${symbol} is trading live on a locked Uniswap {v4 ? "V4" : "V3"} pool.</span>
           {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
         </div>
       </div>
@@ -54,15 +67,19 @@ export function MarketCapBar({
       </div>
       <div className="flex justify-between items-center text-sm mb-2">
         <span className="text-muted inline-flex items-center gap-1.5">
-          <GraduationCap size={14} /> Bonding curve → graduation
+          <GraduationCap size={14} /> {v4 ? "Bonding range → graduation" : "Bonding curve → graduation"}
         </span>
-        <b className="font-mono text-gold">{pct.toFixed(0)}%</b>
+        <b className="font-mono text-gold">{precomputed && percent == null ? "—" : `${pct.toFixed(precomputed && pct > 0 && pct < 1 ? 1 : 0)}%`}</b>
       </div>
       <div className="h-2.5 rounded-full bg-bg/70 border border-line overflow-hidden">
         <div className="h-full bg-grad-gold transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
       </div>
       <div className="flex justify-between text-xs text-muted mt-2">
-        <span>When the curve fills, liquidity migrates to a locked Uniswap V3 pool and ${symbol} hits the open market.</span>
+        <span>
+          {v4
+            ? `How far $${symbol} has sold through its launch range. The liquidity is locked in its Uniswap V4 pool for good, so it trades there from the first block on.`
+            : `When the curve fills, liquidity migrates to a locked Uniswap V3 pool and $${symbol} hits the open market.`}
+        </span>
         {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
       </div>
       {tokensRemaining > 0 && (

@@ -70,7 +70,7 @@ export function usePoolLifetimeRewards(
         .single();
       if (error) throw error;
       return data as {
-        position_id: string | number;
+        position_id: string | number | null;
         timestamp: string;
         pool_address: string;
         nft_token_id: string | number;
@@ -82,9 +82,11 @@ export function usePoolLifetimeRewards(
     address: chain.feeLockerAddress,
     abi: feeLockerAbi,
     functionName: "getPositionStats",
-    args: launchRow ? [BigInt(launchRow.position_id)] : undefined,
+    // A V2 launch has no FeeLocker position (position_id is null), and BigInt(null) throws, so the read is
+    // skipped for it and the hook reports no data, as it does for a launch with no stats yet.
+    args: launchRow?.position_id != null ? [BigInt(launchRow.position_id)] : undefined,
     chainId: chain.chainId,
-    query: { enabled: Boolean(launchRow) },
+    query: { enabled: launchRow?.position_id != null },
   });
 
   if (!launchRow || !stats) return { data: null as PoolLifetimeRewards | null };

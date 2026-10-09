@@ -12,6 +12,7 @@ import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
 import { XIcon, TelegramIcon, DiscordIcon, MetaMaskIcon } from "@/components/icons/BrandIcons";
 import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
 import { PlatformIcon } from "@/components/icons/PlatformIcons";
+import { V2Badge } from "@/components/v2/V2Badge";
 
 interface Metadata {
   description: string | null;
@@ -49,6 +50,7 @@ export function TokenHeader({
   dexUrl,
   moontok,
   decimals = 18,
+  v2,
 }: {
   name: string;
   symbol: string;
@@ -74,6 +76,9 @@ export function TokenHeader({
   dexUrl?: string | null;
   moontok?: { listed: boolean; pair: string | null; url: string | null };
   decimals?: number;
+  /** Set for an Ignition X V2 launch: the V2 and pair badges, and the price in the pair's own unit when the
+   *  pair is not ETH (the `price` line above it stays in ETH, as on every other token). */
+  v2?: { pairSymbol: string; pricePair: number | null };
 }) {
   const [copied, setCopied] = useState(false);
   const [addedToWallet, setAddedToWallet] = useState(false);
@@ -197,6 +202,7 @@ export function TokenHeader({
               <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2.5 py-1">
                 <Lock size={11} /> LP Locked
               </span>
+              {v2 && <V2Badge pairSymbol={v2.pairSymbol} />}
             </div>
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
               <span className="text-ignite font-bold">${symbol}</span>
@@ -282,6 +288,11 @@ export function TokenHeader({
             {price !== null && (
               <div className={`font-mono text-muted ${priceUsd !== null ? "text-xs" : "text-3xl font-bold text-cream"}`}>
                 {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH
+              </div>
+            )}
+            {v2 && v2.pairSymbol !== "ETH" && v2.pricePair !== null && (
+              <div className="font-mono text-muted text-xs">
+                {v2.pricePair < 0.001 ? v2.pricePair.toExponential(3) : v2.pricePair.toFixed(6)} {v2.pairSymbol}
               </div>
             )}
             {change24h != null && (

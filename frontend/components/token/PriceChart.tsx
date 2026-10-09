@@ -15,7 +15,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 const SKELETON_BAR_HEIGHTS = [35, 55, 42, 68, 50, 74, 60, 45, 80, 58, 66, 40, 52, 70, 48, 62, 38, 56, 72, 44];
 
 export function PriceChart({
-  launchId, wethUsdPrice, graduated,
+  launchId, wethUsdPrice, graduated, graduationLine = true,
 }: {
   launchId: number;
   wethUsdPrice: number | undefined;
@@ -25,6 +25,10 @@ export function PriceChart({
   // existing callers that haven't been updated yet still compile; treated
   // as "not graduated" (i.e. still draws the line) when omitted.
   graduated?: boolean;
+  // The dashed line marks V1's graduation market cap. An Ignition X V2 launch
+  // graduates on 4.2 ETH of value traded, not at a market cap, so its page
+  // turns the line off rather than draw a threshold that does not apply.
+  graduationLine?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -132,7 +136,7 @@ export function PriceChart({
     // sticky reasoning as MarketCapBar's own graduated gate — so the line
     // no longer marks anything upcoming and just gets in the way of a
     // token that may have long since traded well past it either direction.
-    if (!graduated) {
+    if (!graduated && graduationLine) {
       series.createPriceLine({
         price: GRADUATION_MARKET_CAP_ETH * wethUsdPrice,
         color: "#FF5A6E",
@@ -152,7 +156,7 @@ export function PriceChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, wethUsdPrice, graduated]);
+  }, [candles, wethUsdPrice, graduated, graduationLine]);
 
   if (!wethUsdPrice || !candles) {
     return (

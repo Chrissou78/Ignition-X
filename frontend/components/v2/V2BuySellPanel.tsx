@@ -1,0 +1,368 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useAccount, useBalance, useReadContract } from "wagmi";
+import { formatUnits, parseUnits, zeroAddress, type Address } from "viem";
+import { AlertTriangle, Check, Pencil } from "lucide-react";
+import type { LaunchRow } from "@/lib/api";
+import { ChainUiConfig } from "@/config/chains";
+import { erc20Abi, permit2Abi } from "@/config/abis";
+import { getV2Chain } from "@/config/v2";
+import { permit2NeedsApproval, TOKEN_DECIMALS } from "@/lib/v2/math";
+import { snipeWindowAt, tradeFeePreview } from "@/lib/v2/tokenPage";
+import { swapErrorMessage } from "@/lib/v2/swapErrors";
+import { DEST, type Dest } from "@/lib/v2/createParams";
+import { destLabel } from "@/components/v2/DestinationChoice";
+import { useV2Quote } from "@/hooks/v2/useV2Quote";
+import { useV2Swap } from "@/hooks/v2/useV2Swap";
+import { useV2Safety } from "@/hooks/v2/useV2Safety";
+import { Button } from "@/components/ui/Button";
+
+const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
+const SLIPPAGE_PRESETS_BPS = [100, 500, 1000]; // 1%, 5%, 10%
+const DEFAULT_SLIPPAGE_BPS = 500; // 5%, as on V1 launches: a fresh launch's price moves fast
+// The swap deadline useV2Swap signs; used here only to say whether the Permit2 allowance would be renewed.
+const SWAP_DEADLINE_SECONDS = 20 * 60;
+
+function fmt(raw: bigint, decimals: number, maxFraction = 6): string {
+  const n = Number(formatUnits(raw, decimals));
+  if (n !== 0 && Math.abs(n) < 10 ** -maxFraction) return n.toExponential(2);
+  return n.toLocaleString("en-US", { maximumFractionDigits: maxFraction });
+}
+
+/// The snipe-tax warning for the first three seconds after a launch. Its own component so the dev preview can
+/// show every step of it.
+export function SnipeWarning({ bps, secondsLeft, pairSymbol }: { bps: number; secondsLeft: number; pairSymbol: string }) {
+  return (
+    <div role="alert" className="mb-3 rounded-xl border border-down/50 bg-down/[0.08] p-3 text-xs text-cream">
+      <div className="flex items-center gap-1.5 font-bold text-down mb-1">
+        <AlertTriangle size={13} /> Snipe tax {bps / 100}% right now
+      </div>
+      This launch is {3 - secondsLeft} second{3 - secondsLeft === 1 ? "" : "s"} old. A buy now keeps only {(10_000 - bps) / 100}% of the
+      tokens it receives; the rest is taxed (99%, then 66%, then 33%, then none from the fourth second). You still pay
+      the full {pairSymbol}. Waiting {secondsLeft} second{secondsLeft === 1 ? "" : "s"} avoids it. Whitelisted wallets are exempt.
+    </div>
+  );
+}
+
+/// Buy and sell an Ignition X V2 launch through the Universal Router: the same layout and states as V1's
+/// BuySellPanel, with the input in the pair token on a buy (ETH is paid from the call's value, USDG or cbBTC go
+/// through Permit2) and in the launched token on a sell (always Permit2). The quote is the V4 Quoter's, so it is
+/// already net of the hook's fee and any snipe tax; the fee split is shown beside it.
+export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiConfig }) {
+  const v2 = getV2Chain(chain.chainId);
+  const { address, isConnected } = useAccount();
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [amount, setAmount] = useState("");
+  const [percentages, setPercentages] = useState(DEFAULT_PERCENTAGES);
+  const [editingPct, setEditingPct] = useState(false);
+  const [slippageBps, setSlippageBps] = useState(DEFAULT_SLIPPAGE_BPS);
+  const [editingSlippage, setEditingSlippage] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+
+  const isBuy = side === "buy";
+  const pairSymbol = row.pair_symbol ?? "ETH";
+  const pairDecimals = row.pair_decimals ?? 18;
+  const taxBps = row.creator_tax_bps ?? 0;
+  const pair = (row.pair_currency ?? zeroAddress) as Address;
+  const pairIsNative = pair.toLowerCase() === zeroAddress;
+  const input = (isBuy ? pair : row.token_address) as Address;
+  const inputIsNative = isBuy && pairIsNative;
+  const inDecimals = isBuy ? pairDecimals : TOKEN_DECIMALS;
+  const outDecimals = isBuy ? TOKEN_DECIMALS : pairDecimals;
+  const inSymbol = isBuy ? pairSymbol : row.symbol;
+  const outSymbol = isBuy ? row.symbol : pairSymbol;
+
+  // The snipe window is three seconds long, so the clock only ticks while a launch is that young (plus a
+  // margin for the browser clock); an older launch renders once and never re-renders for it.
+  const [now, setNow] = useState(() => Date.now());
+  const launchMs = new Date(row.timestamp).getTime();
+  useEffect(() => {
+    if (Date.now() > launchMs + 10_000) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [launchMs]);
+  const snipe = snipeWindowAt(row.timestamp, now);
+  const { data: safetyData } = useV2Safety(row);
+  const whitelisted = !!address && !!safetyData?.whitelist.some((w) => w.toLowerCase() === address.toLowerCase());
+
+  // Balances: the pair (native or ERC-20) on a buy, the launched token on a sell.
+  const nativeBalance = useBalance({ address, chainId: chain.chainId, query: { enabled: inputIsNative && !!address } });
+  const { data: erc20Balance, refetch: refetchErc20Balance } = useReadContract({
+    address: input,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    chainId: chain.chainId,
+    query: { enabled: !inputIsNative && !!address },
+  });
+  const rawBalance = inputIsNative ? (nativeBalance.data?.value ?? 0n) : ((erc20Balance as bigint | undefined) ?? 0n);
+
+  let amountIn = 0n;
+  try {
+    amountIn = amount ? parseUnits(amount, inDecimals) : 0n;
+  } catch {
+    amountIn = 0n;
+  }
+
+  const quote = useV2Quote(row, chain.chainId, side, amountIn);
+  const minOut = quote.minOut(slippageBps);
+  const swap = useV2Swap(row, chain.chainId);
+  const fees = useMemo(() => tradeFeePreview(side, amountIn, quote.amountOut, taxBps), [side, amountIn, quote.amountOut, taxBps]);
+
+  // Whether this trade will ask for approvals first (any ERC-20 input): the token's allowance to Permit2, then
+  // Permit2's allowance of the router. useV2Swap reads both again at send time; these are for the label only.
+  const { data: tokenToPermit2 } = useReadContract({
+    address: input,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address && v2 ? [address, v2.permit2] : undefined,
+    chainId: chain.chainId,
+    query: { enabled: !inputIsNative && !!address && !!v2 },
+  });
+  const { data: permit2ToRouter } = useReadContract({
+    address: v2?.permit2,
+    abi: permit2Abi,
+    functionName: "allowance",
+    args: address && v2 ? [address, input, v2.universalRouter] : undefined,
+    chainId: chain.chainId,
+    query: { enabled: !inputIsNative && !!address && !!v2 },
+  });
+  const needsApproval =
+    !inputIsNative &&
+    amountIn > 0n &&
+    (tokenToPermit2 === undefined ||
+      (tokenToPermit2 as bigint) < amountIn ||
+      permit2ToRouter === undefined ||
+      permit2NeedsApproval(
+        { amount: (permit2ToRouter as readonly [bigint, number, number])[0], expiration: Number((permit2ToRouter as readonly [bigint, number, number])[1]) },
+        amountIn,
+        Math.floor(now / 1000),
+        SWAP_DEADLINE_SECONDS,
+      ));
+
+  const handlePercentClick = (pct: number) => {
+    const raw = (rawBalance * BigInt(Math.round(pct * 100))) / 10_000n;
+    setAmount(formatUnits(raw, inDecimals));
+  };
+  const handlePctEdit = (index: number, value: string) => {
+    const n = Math.min(Math.max(Number(value) || 0, 1), 100);
+    const next = [...percentages];
+    next[index] = n;
+    setPercentages(next);
+  };
+  const handleSlippageEdit = (value: string) => {
+    const pct = Math.min(Math.max(Number(value) || 0, 0.1), 50); // 0.1%–50% guardrails, as on V1
+    setSlippageBps(Math.round(pct * 100));
+  };
+  const handleSideChange = (next: "buy" | "sell") => {
+    setSide(next);
+    setAmount("");
+    setConfirmed(false);
+    swap.reset();
+  };
+
+  const handleSwap = async () => {
+    if (minOut === undefined) return;
+    setConfirmed(false);
+    const hash = await (isBuy ? swap.buy(amountIn, minOut) : swap.sell(amountIn, minOut));
+    if (hash) {
+      setConfirmed(true);
+      setAmount("");
+      nativeBalance.refetch();
+      refetchErc20Balance();
+    }
+  };
+
+  const quoteMessage =
+    quote.error && amountIn > 0n
+      ? swapErrorMessage(quote.error, { side, tokenSymbol: row.symbol, pairSymbol, pairDecimals }) ?? "No quote for this amount."
+      : null;
+  const overBalance = !!address && amountIn > rawBalance;
+  const canSwap = !!v2 && amountIn > 0n && minOut !== undefined && minOut > 0n && !quote.isFetching && !swap.isPending && !overBalance;
+  const actionLabel = isBuy ? "Buy" : "Sell";
+
+  if (!v2) {
+    return (
+      <div className="border border-line rounded-panel bg-grad-panel p-5 text-sm text-muted">
+        Trading Ignition X V2 launches is not available on this site yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className="border border-line rounded-panel bg-grad-panel p-5">
+      <div className="flex gap-1 mb-4 bg-bg/70 border border-line rounded-2xl p-1">
+        <button
+          onClick={() => handleSideChange("buy")}
+          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "buy" ? "bg-grad-green text-[#06110B] shadow-greenGlow" : "text-muted"}`}
+        >
+          Buy
+        </button>
+        <button
+          onClick={() => handleSideChange("sell")}
+          className={`flex-1 py-2.5 rounded-xl text-sm font-extrabold transition-all ${side === "sell" ? "bg-gradient-to-b from-down to-[#c8323f] text-white shadow-[0_0_24px_-8px_rgba(255,90,110,0.5)]" : "text-muted"}`}
+        >
+          Sell
+        </button>
+      </div>
+
+      {isBuy && snipe && !whitelisted && <SnipeWarning bps={snipe.bps} secondsLeft={snipe.secondsLeft} pairSymbol={pairSymbol} />}
+
+      <div className="flex justify-between text-xs text-muted mb-1">
+        <span>
+          Balance: {fmt(rawBalance, inDecimals, 4)} {inSymbol}
+        </span>
+        <span>Pay in {inSymbol}</span>
+      </div>
+
+      <input
+        value={amount}
+        onChange={(e) => {
+          setAmount(e.target.value);
+          setConfirmed(false);
+        }}
+        placeholder="0.0"
+        inputMode="decimal"
+        aria-label={`Amount in ${inSymbol}`}
+        className="w-full bg-bg/70 border border-line rounded-full px-4 py-3 mb-2 outline-none focus:border-silver font-mono"
+      />
+
+      <div className="flex gap-2 mb-3 items-center">
+        {percentages.map((pct, i) =>
+          editingPct ? (
+            <input
+              key={i}
+              value={pct}
+              onChange={(e) => handlePctEdit(i, e.target.value)}
+              className="w-12 text-center bg-bg/70 border border-line rounded-full text-xs py-1 font-mono"
+            />
+          ) : (
+            <button
+              key={i}
+              onClick={() => handlePercentClick(pct)}
+              className="flex-1 text-xs font-bold py-1.5 rounded-full border border-line text-muted hover:text-chrome hover:border-silver transition-colors"
+            >
+              {pct}%
+            </button>
+          )
+        )}
+        <button onClick={() => setEditingPct(!editingPct)} className="text-xs text-muted hover:text-chrome px-1" aria-label="Edit the percentage buttons">
+          {editingPct ? <Check size={13} /> : <Pencil size={13} />}
+        </button>
+      </div>
+
+      <div className="flex justify-between items-center mb-2 text-xs text-muted">
+        <span>Slippage tolerance</span>
+        <div className="flex gap-1 items-center">
+          {editingSlippage ? (
+            <input
+              value={(slippageBps / 100).toString()}
+              onChange={(e) => handleSlippageEdit(e.target.value)}
+              className="w-14 text-center bg-bg/70 border border-line rounded-full text-xs py-1 font-mono"
+            />
+          ) : (
+            SLIPPAGE_PRESETS_BPS.map((bps) => (
+              <button
+                key={bps}
+                onClick={() => setSlippageBps(bps)}
+                className={`px-2 py-1 rounded-full border text-xs font-bold ${
+                  slippageBps === bps ? "border-silver text-chrome" : "border-line text-muted hover:text-chrome"
+                }`}
+              >
+                {bps / 100}%
+              </button>
+            ))
+          )}
+          <button onClick={() => setEditingSlippage(!editingSlippage)} className="text-muted hover:text-chrome px-1" aria-label="Edit the slippage">
+            {editingSlippage ? <Check size={13} /> : <Pencil size={13} />}
+          </button>
+        </div>
+      </div>
+
+      {amountIn > 0n && (
+        <div className="text-xs text-muted mb-3 rounded-xl border border-line/70 bg-bg/40 p-3 space-y-1">
+          {fees && (
+            <>
+              <div className="flex justify-between">
+                <span>Fee ({fees.totalBps / 100}%)</span>
+                <span className="font-mono text-cream/90">
+                  {fmt(fees.platform + fees.base + fees.tax, pairDecimals)} {pairSymbol}
+                </span>
+              </div>
+              <div className="flex justify-between pl-3 text-[11px]">
+                <span>Platform 0.5% · {destLabel((row.base_dest ?? DEST.Stakers) as Dest)} 0.5%</span>
+                <span className="font-mono">
+                  {fmt(fees.platform, pairDecimals)} · {fmt(fees.base, pairDecimals)}
+                </span>
+              </div>
+              {taxBps > 0 && (
+                <div className="flex justify-between pl-3 text-[11px]">
+                  <span>
+                    Creator tax {taxBps / 100}% → {destLabel((row.tax_dest ?? DEST.Creator) as Dest)}
+                  </span>
+                  <span className="font-mono">{fmt(fees.tax, pairDecimals)}</span>
+                </div>
+              )}
+            </>
+          )}
+          <div className="flex justify-between pt-1">
+            <span>You receive</span>
+            <span className="font-mono text-cream">
+              {quote.isFetching
+                ? "Fetching quote…"
+                : quote.amountOut !== undefined
+                  ? `≈ ${fmt(quote.amountOut, outDecimals, isBuy ? 2 : 6)} ${outSymbol}`
+                  : quoteMessage
+                    ? "—"
+                    : ""}
+            </span>
+          </div>
+          {minOut !== undefined && !quote.isFetching && (
+            <div className="flex justify-between">
+              <span>Min. received</span>
+              <span className="font-mono">
+                {fmt(minOut, outDecimals, isBuy ? 2 : 6)} {outSymbol}
+              </span>
+            </div>
+          )}
+          {isBuy && snipe && !whitelisted && quote.amountOut !== undefined && (
+            <p className="text-[11px] text-down">This quote already has the {snipe.bps / 100}% snipe tax taken out.</p>
+          )}
+          {isBuy && snipe && whitelisted && (
+            <p className="text-[11px]">
+              Your wallet is whitelisted: you will not pay the snipe tax, so you will receive more than this quote, which is worked
+              out as for anyone else.
+            </p>
+          )}
+        </div>
+      )}
+
+      {quoteMessage && !quote.isFetching && <p role="alert" className="text-center text-red-400 text-xs mb-3">{quoteMessage}</p>}
+      {overBalance && <p className="text-center text-red-400 text-xs mb-3">Not enough {inSymbol} in your wallet.</p>}
+
+      {isConnected && needsApproval && !swap.isPending && (
+        <p className="text-[11px] text-muted mb-2 text-center">
+          Trading {inSymbol} goes through Permit2: your wallet will ask for {tokenToPermit2 !== undefined && (tokenToPermit2 as bigint) >= amountIn ? "one approval" : "up to two approvals"} before the {actionLabel.toLowerCase()}.
+        </p>
+      )}
+
+      {isConnected ? (
+        <div onClick={canSwap ? handleSwap : undefined}>
+          <Button variant={isBuy ? "signal" : "danger"} disabled={!canSwap}>
+            {swap.step ? `${swap.step}…` : needsApproval ? `Approve & ${actionLabel}` : actionLabel}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-center text-xs text-muted">Connect a wallet to trade.</p>
+      )}
+
+      {swap.error && <p role="alert" className="text-center text-red-400 text-xs mt-3">{swap.error}</p>}
+      {confirmed && !swap.error && (
+        <p className="text-center text-green-lite text-sm mt-3 inline-flex items-center gap-1 justify-center w-full">
+          <Check size={14} /> Swap confirmed
+        </p>
+      )}
+    </div>
+  );
+}

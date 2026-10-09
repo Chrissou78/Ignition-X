@@ -33,6 +33,13 @@ function shortAddr(addr: string | null | undefined) {
 
 const PAGE_SIZE = 50;
 
+// A V2 trade's pair-token amount in that token's own precision: a 6-decimal stablecoin reads in cents, an
+// 18- or 8-decimal token (ETH, cbBTC) keeps enough places that a small trade is not shown as 0.
+function formatPairAmount(n: number, decimals: number): string {
+  if (decimals <= 6) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n < 0.01 ? n.toFixed(6) : n.toFixed(4);
+}
+
 type SortKey = "type" | "wallet" | "tokenAmount" | "price" | "ethAmount" | "timestamp";
 type SortDir = "asc" | "desc";
 
@@ -136,6 +143,7 @@ export function TradesTable({
   projectTokenIsToken0,
   symbol,
   wethUsdPrice,
+  v2,
 }: {
   chain: ChainUiConfig;
   launchId: number;
@@ -145,8 +153,16 @@ export function TradesTable({
   // the ETH/USD rate loads, in which case the summary shows ETH only
   // rather than blocking on it.
   wethUsdPrice?: number;
+  // Set for an Ignition X V2 launch: its swaps are read as V4 trades, the money column is in the pair's own
+  // token (with its decimals, never "ETH" for a USDG or cbBTC pair), and a snipe-tax column is added. The PnL
+  // summary stays in ETH value, which every V2 swap row carries.
+  v2?: { pairSymbol: string; pairDecimals: number; tokenIsCurrency0: boolean };
 }) {
-  const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
+  const { data: trades, isLoading } = useTradesHistory(
+    launchId,
+    projectTokenIsToken0,
+    v2 ? { tokenIsCurrency0: v2.tokenIsCurrency0, pairDecimals: v2.pairDecimals } : undefined
+  );
   const [hideMicro, setHideMicro] = useState(true);
   const [walletFilter, setWalletFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("timestamp");
@@ -377,18 +393,29 @@ export function TradesTable({
           <SortableHeader label="Wallet" sortKey="wallet" active={sortKey === "wallet"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label={`${symbol} Amount`} sortKey="tokenAmount" active={sortKey === "tokenAmount"} dir={sortDir} onClick={handleSort} align="right" />
           <SortableHeader label={wethUsdPrice ? "Price ($)" : "Price (ETH)"} sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
-          <SortableHeader label="ETH" sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label={v2 ? v2.pairSymbol : "ETH"} sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          {v2 && <th className="py-2 text-right" title="Tokens a buy in a launch's first three seconds paid as snipe tax">Snipe tax</th>}
           <SortableHeader label="Time" sortKey="timestamp" active={sortKey === "timestamp"} dir={sortDir} onClick={handleSort} align="right" />
           <th className="py-2 text-right">Tx</th>
         </tr>
       </thead>
       <tbody>
         {visibleTrades.length === 0 ? (
-          <tr><td colSpan={7} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
+          <tr><td colSpan={v2 ? 8 : 7} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
         ) : visibleTrades.map((t, i) => (
           <tr key={i} className="border-b border-line/50">
             <td className={`py-2 font-bold ${TYPE_STYLE[t.type]}`}>
-              {t.type === "burn" && t.source === "auto_claim" ? (
+              {t.type === "burn" && t.source === "auto_claim" && v2 ? (
+                <span
+                  className="inline-flex items-center gap-1"
+                  title="Bought back with this launch's fees by the Ignition X fee escrow and burned — not a holder-initiated burn."
+                >
+                  Buy-back burn
+                  <span className="text-[10px] font-normal text-muted border border-line rounded-full px-1.5 py-px normal-case">
+                    platform
+                  </span>
+                </span>
+              ) : t.type === "burn" && t.source === "auto_claim" ? (
                 <span
                   className="inline-flex items-center gap-1"
                   title="Automatic burn from this token's LP trading fees, via FeeLocker's collectAndDistribute — not a holder-initiated burn."
@@ -404,7 +431,7 @@ export function TradesTable({
             </td>
             <td className="py-2 font-mono text-muted">
               {t.type === "burn" && t.source === "auto_claim" ? (
-                <span title={t.wallet}>FeeLocker</span>
+                <span title={t.wallet}>{v2 ? "Fee escrow" : "FeeLocker"}</span>
               ) : (
                 <span className="inline-flex items-center gap-1">
                   {shortAddr(t.wallet)}
@@ -442,7 +469,22 @@ export function TradesTable({
                 );
               })()}
             </td>
-            <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
+            {v2 ? (
+              <td className="py-2 text-right font-mono text-muted" title={t.ethAmount !== null ? `≈ ${t.ethAmount.toFixed(6)} ETH` : undefined}>
+                {t.pairAmount !== undefined ? formatPairAmount(t.pairAmount, v2.pairDecimals) : "—"}
+              </td>
+            ) : (
+              <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
+            )}
+            {v2 && (
+              <td className="py-2 text-right font-mono text-muted">
+                {t.snipeTaxTokens ? (
+                  <span className="text-down">{t.snipeTaxTokens.toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>
+                ) : (
+                  "—"
+                )}
+              </td>
+            )}
             <td className="py-2 text-right text-muted text-xs whitespace-nowrap" title={`${new Date(t.timestamp).toLocaleString()} · block ${t.blockNumber ?? "?"}`}>
               {/* Date AND time — a bare time is ambiguous the moment the
                   list spans more than one day, which it almost always does.

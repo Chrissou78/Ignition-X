@@ -5,7 +5,7 @@ import { useReadContract } from "wagmi";
 import type { LaunchRow } from "@/lib/api";
 import { getV2Chain } from "@/config/v2";
 import { poolKeyFor, slippageMinOut, zeroForOneFor } from "@/lib/v2/math";
-import { v4QuoterAbi } from "@/lib/v2/encode";
+import { v2QuoterAbi } from "@/lib/v2/swapErrors";
 
 // Same as V1's panel: the quote trails the typed amount so the RPC is not hit on every keystroke.
 const QUOTE_DEBOUNCE_MS = 350;
@@ -28,7 +28,8 @@ export function useV2Quote(row: LaunchRow | null | undefined, chainId: number | 
 
   const { data, isFetching, error } = useReadContract({
     address: chain?.quoter,
-    abi: v4QuoterAbi,
+    // With the router, PoolManager and hook errors declared, so a refused quote can be explained.
+    abi: v2QuoterAbi,
     functionName: "quoteExactInputSingle",
     args:
       key && row

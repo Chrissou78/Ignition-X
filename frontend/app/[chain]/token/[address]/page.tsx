@@ -34,6 +34,9 @@ import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { getV2Chain } from "@/config/v2";
+import { V2TokenView } from "@/components/v2/V2TokenView";
+import type { TokenDetailRow } from "@/lib/api";
 
 // Mirrors the loaded page's shape (header, market cap bar, chart + side
 // panels) so the layout doesn't jump once the token finishes loading.
@@ -70,7 +73,54 @@ function TokenDetailSkeleton() {
   );
 }
 
+// One route, two launchpads. A V2 row (Ignition X on Uniswap V4) has no pool contract, no position NFT and no
+// FeeLocker entry, and every one of the V1 body's reads assumes them, so the row's version picks which body
+// renders: separate components rather than conditional hooks, so each keeps a fixed hook order and no V1 hook is
+// ever handed a V2 row. Both bodies read the same cached token query. While it loads, and for every V1 row, the
+// V1 body renders exactly as before.
 export default function TokenDetailPage() {
+  const params = useParams<{ chain: string; address: string }>();
+  const chainConfig = getChainConfig(params.chain);
+  if (!chainConfig) return notFound();
+  const { data: token, refetch } = useToken(chainConfig, params.address);
+  if (token?.version === 2) return <V2TokenDetailPage chainConfig={chainConfig} token={token} onSaved={() => refetch()} />;
+  return <V1TokenDetailPage />;
+}
+
+function V2TokenDetailPage({
+  chainConfig,
+  token,
+  onSaved,
+}: {
+  chainConfig: NonNullable<ReturnType<typeof getChainConfig>>;
+  token: TokenDetailRow;
+  onSaved: () => void;
+}) {
+  const subdomain = useSubdomain();
+  // With V2 switched off the site behaves as it did before V2 existed, when such a row was not in the database
+  // at all: nothing about the token is shown, only that this site does not trade it.
+  const enabled = !!getV2Chain(chainConfig.chainId);
+  return (
+    <PageChrome>
+      <Nav activeChainSlug={chainConfig.slug} />
+      <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
+        <a
+          href={homeHref(chainConfig.slug, subdomain)}
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-chrome transition-colors mb-4"
+        >
+          <ArrowLeft size={15} /> Back
+        </a>
+        {enabled ? (
+          <V2TokenView row={token} chain={chainConfig} onMetadataSaved={onSaved} />
+        ) : (
+          <p role="alert" className="text-muted">This token is not available on this site.</p>
+        )}
+      </main>
+    </PageChrome>
+  );
+}
+
+function V1TokenDetailPage() {
   const params = useParams<{ chain: string; address: string }>();
   const chainConfig = getChainConfig(params.chain);
   if (!chainConfig) return notFound();
