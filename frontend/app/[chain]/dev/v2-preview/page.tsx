@@ -102,7 +102,8 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
           </div>
           <div>
             <SnipeWarning bps={9900} secondsLeft={3} pairSymbol="ETH" />
-            <SnipeWarning bps={6600} secondsLeft={2} pairSymbol="USDG" />
+            <SnipeWarning bps={6600} secondsLeft={2} pairSymbol="USDG" buyAnyway={false} onBuyAnyway={() => {}} />
+            <SnipeWarning bps={6600} secondsLeft={2} pairSymbol="USDG" buyAnyway onBuyAnyway={() => {}} />
             <SnipeWarning bps={3300} secondsLeft={1} pairSymbol="ETH" />
             <V2SafetyPanelView row={row} chain={chain} safety={safety} />
             <V2SafetyPanelView row={stealthRow} chain={chain} safety={summarizeSafety(stealthRow, [], [], now)} />

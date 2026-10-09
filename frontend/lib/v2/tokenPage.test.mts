@@ -1,8 +1,9 @@
 // Run: cd frontend && npx tsx lib/v2/tokenPage.test.mts
 import type { LaunchRow } from "../api.js";
-import { bondingPercent, feeBreakdown } from "./math.js";
+import { bondingPercent, feeBreakdown, snipeBpsAt } from "./math.js";
 import {
-  isCompleteV2Row, isNativePair, mapV2Swap, marketCapEthAtTick, resolveMarketCapEth, snipeWindowAt, startEdgeTick,
+  effectiveBuyAnyway, isCompleteV2Row, isNativePair, mapV2Swap, marketCapEthAtTick, resolveMarketCapEth, snipeAwareMinOut,
+  snipeBpsAtBlock, snipeWindowAt, startEdgeTick, untaxedOutput,
   startMarketCapEth, summarizeSafety, tradeFeePreview, type V2SwapDbRow,
 } from "./tokenPage.js";
 import { PREVIEW_LAUNCH_A as A, PREVIEW_SWAPS_A as SWAPS, PREVIEW_TICK_A, PREVIEW_WHITELIST_A as WL } from "./previewFixture.js";
@@ -116,6 +117,57 @@ check("a V1 row has no V2 start market cap", startMarketCapEth(V1, WETH) === nul
   check("second 2: 33%, 1 s left", at(2900)?.bps === 3300 && at(2900)?.secondsLeft === 1);
   check("from second 3: no window", at(3000) === null && at(60_000) === null);
   check("a clock behind the chain reads as the launch second", at(-2000)?.bps === 9900);
+}
+
+// --- Snipe tax and the slippage floor (fix round 1) -----------------------------------------------------------------
+{
+  const launchSec = Math.floor(new Date(A.timestamp).getTime() / 1000);
+  check("block-time step: same second as launch is 99%", snipeBpsAtBlock(A.timestamp, launchSec) === 9900);
+  check("block-time step: one second later is 66%", snipeBpsAtBlock(A.timestamp, launchSec + 1) === 6600);
+  check("block-time step: two seconds later is 33%", snipeBpsAtBlock(A.timestamp, launchSec + 2) === 3300);
+  check("block-time step: three seconds later is 0", snipeBpsAtBlock(A.timestamp, launchSec + 3) === 0);
+  check("block-time step: a block before the launch time reads as the launch second", snipeBpsAtBlock(A.timestamp, launchSec - 1) === 9900);
+  check("elapsed 0 / 0.999 / 1 / 2 / 3 -> 9900 / 9900 / 6600 / 3300 / 0",
+    snipeBpsAt(0) === 9900 && snipeBpsAt(0.999) === 9900 && snipeBpsAt(1) === 6600 && snipeBpsAt(2) === 3300 && snipeBpsAt(3) === 0);
+
+  // The hook: tax = floor(out * bps / 1e4), received = out - tax.
+  const taxed = (out: bigint, bps: number) => out - (out * BigInt(bps)) / 10_000n;
+  check("untaxed output with no tax is the quote", untaxedOutput(123n, 0) === 123n);
+  const sniped = 8951155079703246306387669n; // the fixture's sniped buy, 66% in second 1
+  const q = taxed(sniped, 6600);
+  check("the fixture's sniped buy: received = gross - snipe tax", q === sniped - 5907762352604142562215861n, String(q));
+  const back = untaxedOutput(q, 6600);
+  check("untaxed output of the fixture's quote is at most the true output and taxes back to the quote", back <= sniped && taxed(back, 6600) === q && sniped - back < 4n, String(sniped - back));
+  let ok = true;
+  let seed = 11;
+  for (let i = 0; i < 600; i++) {
+    seed = (seed * 48271) % 2147483647;
+    const out = BigInt(seed) * 7_919n + BigInt(i);
+    for (const bps of [9900, 6600, 3300]) {
+      const quoted = taxed(out, bps);
+      const u = untaxedOutput(quoted, bps);
+      // Never above the true output, taxes back to exactly the quote, and is the smallest such output.
+      if (u > out || taxed(u, bps) !== quoted || (u > 0n && taxed(u - 1n, bps) >= quoted)) ok = false;
+    }
+  }
+  check("1,800 random outputs at 99/66/33%: the untaxed output is the smallest that taxes to the quote, never above the truth", ok);
+  check("at 99% a quote of 1 unit maps back to 1 (the smallest output that leaves 1)", untaxedOutput(1n, 9900) === 1n);
+
+  const quoted = 1_000_000n; // a taxed quote at 99%
+  const untaxed = untaxedOutput(quoted, 9900);
+  const base = { side: "buy" as const, quoted, quoteSnipeBps: 9900, slippageBps: 500 };
+  const def = snipeAwareMinOut({ ...base, whitelisted: false, buyAnyway: false });
+  check("default (not whitelisted, no toggle): the floor is 95% of the untaxed output, so a taxed fill reverts", def.floorOn === "untaxed" && def.minOut === (untaxed * 9500n) / 10_000n && def.minOut > quoted);
+  const anyway = snipeAwareMinOut({ ...base, whitelisted: false, buyAnyway: true });
+  check("buy anyway: the floor is on the taxed quote", anyway.floorOn === "taxed" && anyway.minOut === 950_000n);
+  const wl = snipeAwareMinOut({ ...base, whitelisted: true, buyAnyway: false });
+  check("whitelisted: expected output is the untaxed output, normal slippage on it", wl.floorOn === "untaxed" && wl.expectedOut === untaxed && wl.minOut === (untaxed * 9500n) / 10_000n);
+  check("whitelisted ignores a stray buy-anyway", snipeAwareMinOut({ ...base, whitelisted: true, buyAnyway: true }).expectedOut === untaxed);
+  check("outside the window: plain slippage on the quote", snipeAwareMinOut({ ...base, quoteSnipeBps: 0, whitelisted: false, buyAnyway: false }).minOut === 950_000n);
+  check("a sell is never snipe-taxed", snipeAwareMinOut({ ...base, side: "sell", whitelisted: false, buyAnyway: false }).minOut === 950_000n);
+  check("the toggle is off by default", effectiveBuyAnyway(false, 9900, false) === false);
+  check("the toggle applies only inside the window and for a non-whitelisted wallet",
+    effectiveBuyAnyway(true, 6600, false) === true && effectiveBuyAnyway(true, 0, false) === false && effectiveBuyAnyway(true, 9900, true) === false);
 }
 
 if (failures > 0) {

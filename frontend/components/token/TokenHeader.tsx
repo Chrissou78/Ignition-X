@@ -78,7 +78,7 @@ export function TokenHeader({
   decimals?: number;
   /** Set for an Ignition X V2 launch: the V2 and pair badges, and the price in the pair's own unit when the
    *  pair is not ETH (the `price` line above it stays in ETH, as on every other token). */
-  v2?: { pairSymbol: string; pricePair: number | null };
+  v2?: { pairSymbol: string; pricePair: number | null; ethSourceLabel?: string | null };
 }) {
   const [copied, setCopied] = useState(false);
   const [addedToWallet, setAddedToWallet] = useState(false);
@@ -288,11 +288,13 @@ export function TokenHeader({
             {price !== null && (
               <div className={`font-mono text-muted ${priceUsd !== null ? "text-xs" : "text-3xl font-bold text-cream"}`}>
                 {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH
+                {v2?.ethSourceLabel && <span className="text-[10px] text-muted/70"> ({v2.ethSourceLabel})</span>}
               </div>
             )}
             {v2 && v2.pairSymbol !== "ETH" && v2.pricePair !== null && (
               <div className="font-mono text-muted text-xs">
                 {v2.pricePair < 0.001 ? v2.pricePair.toExponential(3) : v2.pricePair.toFixed(6)} {v2.pairSymbol}
+                <span className="text-[10px] text-muted/70"> (live pool)</span>
               </div>
             )}
             {change24h != null && (

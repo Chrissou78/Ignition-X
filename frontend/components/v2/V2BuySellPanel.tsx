@@ -7,15 +7,15 @@ import { AlertTriangle, Check, Pencil } from "lucide-react";
 import type { LaunchRow } from "@/lib/api";
 import { ChainUiConfig } from "@/config/chains";
 import { erc20Abi, permit2Abi } from "@/config/abis";
-import { getV2Chain } from "@/config/v2";
+import { getV2Chain, v2Abis } from "@/config/v2";
 import { permit2NeedsApproval, TOKEN_DECIMALS } from "@/lib/v2/math";
-import { snipeWindowAt, tradeFeePreview } from "@/lib/v2/tokenPage";
+import { effectiveBuyAnyway, snipeAwareMinOut, tradeFeePreview } from "@/lib/v2/tokenPage";
 import { swapErrorMessage } from "@/lib/v2/swapErrors";
 import { DEST, type Dest } from "@/lib/v2/createParams";
 import { destLabel } from "@/components/v2/DestinationChoice";
 import { useV2Quote } from "@/hooks/v2/useV2Quote";
 import { useV2Swap } from "@/hooks/v2/useV2Swap";
-import { useV2Safety } from "@/hooks/v2/useV2Safety";
+import { useSnipeClock } from "@/hooks/v2/useSnipeClock";
 import { Button } from "@/components/ui/Button";
 
 const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
@@ -32,15 +32,42 @@ function fmt(raw: bigint, decimals: number, maxFraction = 6): string {
 
 /// The snipe-tax warning for the first three seconds after a launch. Its own component so the dev preview can
 /// show every step of it.
-export function SnipeWarning({ bps, secondsLeft, pairSymbol }: { bps: number; secondsLeft: number; pairSymbol: string }) {
+export function SnipeWarning({
+  bps,
+  secondsLeft,
+  pairSymbol,
+  buyAnyway = false,
+  onBuyAnyway,
+}: {
+  bps: number;
+  secondsLeft: number;
+  pairSymbol: string;
+  buyAnyway?: boolean;
+  onBuyAnyway?: (on: boolean) => void;
+}) {
   return (
     <div role="alert" className="mb-3 rounded-xl border border-down/50 bg-down/[0.08] p-3 text-xs text-cream">
       <div className="flex items-center gap-1.5 font-bold text-down mb-1">
-        <AlertTriangle size={13} /> Snipe tax {bps / 100}% right now
+        <AlertTriangle size={13} /> A snipe tax of {bps / 100}% applies for the next {secondsLeft} s
       </div>
-      This launch is {3 - secondsLeft} second{3 - secondsLeft === 1 ? "" : "s"} old. A buy now keeps only {(10_000 - bps) / 100}% of the
-      tokens it receives; the rest is taxed (99%, then 66%, then 33%, then none from the fourth second). You still pay
-      the full {pairSymbol}. Waiting {secondsLeft} second{secondsLeft === 1 ? "" : "s"} avoids it. Whitelisted wallets are exempt.
+      {buyAnyway ? (
+        <>
+          Your buy will keep only {(10_000 - bps) / 100}% of the tokens it receives (more if it lands after the tax steps
+          down). You still pay the full {pairSymbol}.
+        </>
+      ) : (
+        <>
+          Your buy would revert under your slippage: its minimum is set from the untaxed amount, so it cannot fill while the
+          tax applies. Wait, or buy anyway. The tax steps 99%, 66%, 33%, then none from the fourth second; whitelisted
+          wallets are exempt.
+        </>
+      )}
+      {onBuyAnyway && (
+        <label className="mt-2 flex items-center gap-2 font-bold text-down cursor-pointer select-none">
+          <input type="checkbox" checked={buyAnyway} onChange={(e) => onBuyAnyway(e.target.checked)} className="accent-down" />
+          Buy anyway at {bps / 100}% tax
+        </label>
+      )}
     </div>
   );
 }
@@ -73,18 +100,21 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
   const inSymbol = isBuy ? pairSymbol : row.symbol;
   const outSymbol = isBuy ? row.symbol : pairSymbol;
 
-  // The snipe window is three seconds long, so the clock only ticks while a launch is that young (plus a
-  // margin for the browser clock); an older launch renders once and never re-renders for it.
-  const [now, setNow] = useState(() => Date.now());
-  const launchMs = new Date(row.timestamp).getTime();
-  useEffect(() => {
-    if (Date.now() > launchMs + 10_000) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(t);
-  }, [launchMs]);
-  const snipe = snipeWindowAt(row.timestamp, now);
-  const { data: safetyData } = useV2Safety(row);
-  const whitelisted = !!address && !!safetyData?.whitelist.some((w) => w.toLowerCase() === address.toLowerCase());
+  // The snipe window by chain time (block timestamps), polled only while the launch is that young.
+  const { window: snipe } = useSnipeClock(row.timestamp, chain.chainId);
+  // Whether the connected wallet is exempt, from the hook itself (the mapping the swap checks). Undefined while
+  // it loads, so the panel neither warns nor reassures until it knows; no wallet means not exempt.
+  const { data: whitelistedRead, isLoading: whitelistLoading } = useReadContract({
+    address: v2?.hook,
+    abi: v2Abis.hook,
+    functionName: "isWhitelisted",
+    args: address && row.pool_id ? [row.pool_id as `0x${string}`, address] : undefined,
+    chainId: chain.chainId,
+    query: { enabled: !!v2 && !!address && !!row.pool_id },
+  });
+  const whitelisted: boolean | undefined = !address ? false : whitelistedRead === undefined ? undefined : Boolean(whitelistedRead);
+  // "Buy anyway at N% tax": off by default, for one swap only, and cleared when the window ends.
+  const [buyAnywayChosen, setBuyAnywayChosen] = useState(false);
 
   // Balances: the pair (native or ERC-20) on a buy, the launched token on a sell.
   const nativeBalance = useBalance({ address, chainId: chain.chainId, query: { enabled: inputIsNative && !!address } });
@@ -106,7 +136,18 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
   }
 
   const quote = useV2Quote(row, chain.chainId, side, amountIn);
-  const minOut = quote.minOut(slippageBps);
+  const buyAnyway = effectiveBuyAnyway(buyAnywayChosen, quote.snipeBps, whitelisted === true);
+  // The floor accounts for the snipe tax: the Quoter's quote is taxed inside the window even for a whitelisted
+  // wallet, so the floor is built on the untaxed output unless this one swap is a chosen "buy anyway". While the
+  // whitelist read is pending the wallet is treated as not exempt, the stricter floor.
+  const floor =
+    quote.amountOut !== undefined && !quote.isFetching
+      ? snipeAwareMinOut({ side, quoted: quote.amountOut, quoteSnipeBps: quote.snipeBps, whitelisted: whitelisted === true, buyAnyway, slippageBps })
+      : undefined;
+  const minOut = floor?.minOut;
+  useEffect(() => {
+    if (!snipe && quote.snipeBps === 0) setBuyAnywayChosen(false);
+  }, [snipe, quote.snipeBps]);
   const swap = useV2Swap(row, chain.chainId);
   const fees = useMemo(() => tradeFeePreview(side, amountIn, quote.amountOut, taxBps), [side, amountIn, quote.amountOut, taxBps]);
 
@@ -137,7 +178,7 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
       permit2NeedsApproval(
         { amount: (permit2ToRouter as readonly [bigint, number, number])[0], expiration: Number((permit2ToRouter as readonly [bigint, number, number])[1]) },
         amountIn,
-        Math.floor(now / 1000),
+        Math.floor(Date.now() / 1000),
         SWAP_DEADLINE_SECONDS,
       ));
 
@@ -159,6 +200,7 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
     setSide(next);
     setAmount("");
     setConfirmed(false);
+    setBuyAnywayChosen(false);
     swap.reset();
   };
 
@@ -166,6 +208,8 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
     if (minOut === undefined) return;
     setConfirmed(false);
     const hash = await (isBuy ? swap.buy(amountIn, minOut) : swap.sell(amountIn, minOut));
+    // A "buy anyway" covers one swap only.
+    setBuyAnywayChosen(false);
     if (hash) {
       setConfirmed(true);
       setAmount("");
@@ -207,7 +251,15 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
         </button>
       </div>
 
-      {isBuy && snipe && !whitelisted && <SnipeWarning bps={snipe.bps} secondsLeft={snipe.secondsLeft} pairSymbol={pairSymbol} />}
+      {isBuy && snipe && whitelisted === false && (
+        <SnipeWarning bps={snipe.bps} secondsLeft={snipe.secondsLeft} pairSymbol={pairSymbol} buyAnyway={buyAnywayChosen} onBuyAnyway={setBuyAnywayChosen} />
+      )}
+      {isBuy && snipe && whitelisted === undefined && whitelistLoading && (
+        <p className="mb-3 text-[11px] text-muted text-center">This launch is in its first three seconds. Checking whether your wallet is whitelisted…</p>
+      )}
+      {isBuy && snipe && whitelisted === true && (
+        <p className="mb-3 text-[11px] text-green-lite text-center">Your wallet is whitelisted for this launch: no snipe tax on your buy.</p>
+      )}
 
       <div className="flex justify-between text-xs text-muted mb-1">
         <span>
@@ -311,8 +363,8 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
             <span className="font-mono text-cream">
               {quote.isFetching
                 ? "Fetching quote…"
-                : quote.amountOut !== undefined
-                  ? `≈ ${fmt(quote.amountOut, outDecimals, isBuy ? 2 : 6)} ${outSymbol}`
+                : floor !== undefined
+                  ? `≈ ${fmt(floor.expectedOut, outDecimals, isBuy ? 2 : 6)} ${outSymbol}`
                   : quoteMessage
                     ? "—"
                     : ""}
@@ -326,13 +378,19 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
               </span>
             </div>
           )}
-          {isBuy && snipe && !whitelisted && quote.amountOut !== undefined && (
-            <p className="text-[11px] text-down">This quote already has the {snipe.bps / 100}% snipe tax taken out.</p>
+          {isBuy && floor && quote.snipeBps > 0 && floor.floorOn === "untaxed" && whitelisted !== true && (
+            <p className="text-[11px] text-down">
+              Quoted at a {quote.snipeBps / 100}% snipe tax. The minimum is set from the untaxed amount, so this buy reverts
+              unless the tax is over when it lands.
+            </p>
           )}
-          {isBuy && snipe && whitelisted && (
+          {isBuy && floor && floor.floorOn === "taxed" && (
+            <p className="text-[11px] text-down">Buying anyway: the {quote.snipeBps / 100}% snipe tax is taken out of this amount.</p>
+          )}
+          {isBuy && floor && quote.snipeBps > 0 && whitelisted === true && (
             <p className="text-[11px]">
-              Your wallet is whitelisted: you will not pay the snipe tax, so you will receive more than this quote, which is worked
-              out as for anyone else.
+              Your wallet is whitelisted, so this is the untaxed amount (the quote itself comes back taxed, because the quoter
+              is not exempt) and your minimum is set from it.
             </p>
           )}
         </div>

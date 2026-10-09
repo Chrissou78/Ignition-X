@@ -152,7 +152,7 @@ export function V2TokenView({
         ctoReason={row.cto_reason ?? null}
         dexUrl={dexUrl}
         moontok={moontok}
-        v2={{ pairSymbol, pricePair: market.pricePair }}
+        v2={{ pairSymbol, pricePair: market.pricePair, ethSourceLabel: pairSymbol !== "ETH" ? marketCapSourceLabel(market.source, pairSymbol) : null }}
       />
       {row.cto_at ? (
         <>
@@ -188,8 +188,11 @@ export function V2TokenView({
       {market.marketCapEth !== null && (
         <p className="-mt-4 mb-6 text-[11px] text-muted text-right font-mono" title={marketCapSourceNote(market.source, pairSymbol)}>
           {market.marketCapEth.toLocaleString("en-US", { maximumFractionDigits: 3 })} ETH market cap
+          {/* For a non-ETH pair the two figures can come from different moments (the ETH value from the last indexed
+              trade, the pair value from the live pool), so each says where it is from, inline. */}
+          {pairSymbol !== "ETH" && <> ({marketCapSourceLabel(market.source, pairSymbol)})</>}
           {pairSymbol !== "ETH" && market.pricePair !== null && (
-            <> · {(market.pricePair * TOTAL_SUPPLY).toLocaleString("en-US", { maximumFractionDigits: pairDecimals <= 6 ? 0 : 4 })} {pairSymbol}</>
+            <> · {(market.pricePair * TOTAL_SUPPLY).toLocaleString("en-US", { maximumFractionDigits: pairDecimals <= 6 ? 0 : 4 })} {pairSymbol} (live pool)</>
           )}
         </p>
       )}
@@ -222,6 +225,20 @@ export function V2TokenView({
       </div>
     </>
   );
+}
+
+/** The short inline name of where an ETH figure comes from (see resolveMarketCapEth). */
+function marketCapSourceLabel(source: string | null, pairSymbol: string): string {
+  switch (source) {
+    case "pool":
+      return "live pool";
+    case "candle":
+      return "last indexed trade";
+    case "reference-pool":
+      return `live pool, ${pairSymbol} priced by its reference pool`;
+    default:
+      return "";
+  }
 }
 
 function marketCapSourceNote(source: string | null, pairSymbol: string): string {

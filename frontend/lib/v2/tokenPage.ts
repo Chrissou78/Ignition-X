@@ -1,6 +1,6 @@
 import { formatUnits } from "viem";
 import type { LaunchRow } from "../api";
-import { ethPerPairFromMeanTick, feeBreakdown, pairPerTokenFromTick, snipeBpsAt, TOKEN_DECIMALS, TOTAL_SUPPLY, type FeeBreakdown } from "./math";
+import { ethPerPairFromMeanTick, feeBreakdown, pairPerTokenFromTick, slippageMinOut, snipeBpsAt, TOKEN_DECIMALS, TOTAL_SUPPLY, type FeeBreakdown } from "./math";
 
 // The pure arithmetic behind the V2 token page: market cap and its source, a trade's fee preview, a V4 swap row
 // as a trade, and the launch's safety facts. Kept out of the components so it can be tested without React or a
@@ -276,11 +276,63 @@ export function summarizeSafety(row: LaunchRow, whitelist: string[], earlySwaps:
   };
 }
 
-/// The snipe rate a non-whitelisted buy would pay right now, and the whole seconds left in the window, or null
-/// once it is over. The chain's block time decides; the browser clock is only an estimate of it.
+/// The snipe rate a non-whitelisted buy would pay at a moment, and the whole seconds left in the window, or null
+/// once it is over. Pass the chain's time (a block timestamp × 1000): the hook decides by block time, and the
+/// browser clock can be seconds off it.
 export function snipeWindowAt(launchTimestamp: string, nowMs: number): { bps: 9900 | 6600 | 3300; secondsLeft: number } | null {
   const elapsed = (nowMs - new Date(launchTimestamp).getTime()) / 1000;
   const bps = snipeBpsAt(elapsed);
   if (bps === 0) return null;
   return { bps, secondsLeft: Math.max(1, SNIPE_WINDOW_SECONDS - Math.max(0, Math.floor(elapsed))) };
+}
+
+/// The snipe rate the hook applies in a block, from that block's timestamp and the launch's block time (the row's
+/// timestamp), both in whole seconds as the chain keeps them: IgnitionXFeeMath.snipeBps(launchTs, block.timestamp).
+export function snipeBpsAtBlock(launchTimestamp: string, blockTimestampSec: number): 9900 | 6600 | 3300 | 0 {
+  return snipeBpsAt(blockTimestampSec - Math.floor(new Date(launchTimestamp).getTime() / 1000));
+}
+
+/// The output a buy quoted at a snipe rate would have had untaxed. The hook keeps tax = floor(out * bps / 1e4)
+/// of the token output (IgnitionXHook._snipeTax via IgnitionXFeeMath.feeOnGross), so the quote is
+/// out - floor(out * bps / 1e4). Several outputs can give the same quote (up to 1e4 / (1e4 - bps), so 100 units
+/// at 99%); the smallest one is returned, which never overstates what the pool pays out and so can only make a
+/// slippage floor built on it looser, never one the real swap could miss.
+export function untaxedOutput(quoted: bigint, snipeBps: number): bigint {
+  if (snipeBps <= 0 || quoted <= 0n) return quoted;
+  const bps = BigInt(snipeBps);
+  const keep = BPS - bps;
+  // net <= out * keep / 1e4 + 1, so (quoted - 1) * 1e4 / keep is a lower bound; step up to the first match.
+  let out = ((quoted - 1n) * BPS) / keep;
+  while (out - (out * bps) / BPS < quoted) out += 1n;
+  return out;
+}
+
+/// The minimum output to sign for a trade, taking the snipe tax into account. The V4 Quoter swaps as itself,
+/// not through an allowlisted router, so inside the window its quote is always taxed, even for a whitelisted
+/// wallet. Building the floor on that taxed quote would let a buy fill at 99% tax with nothing to stop it, so:
+///  - a sell, or a quote taken outside the window: the quote is the real output, normal slippage on it;
+///  - a whitelisted wallet: it pays no snipe tax, so the untaxed output is its real output;
+///  - anyone else: the floor is still the untaxed output by default, so a taxed buy reverts instead of filling,
+///    unless they chose to buy anyway, which puts the floor on the taxed quote for that one swap.
+/// Whether "buy anyway" is in force: only when the trader chose it, the quote is inside the window and the wallet
+/// is not whitelisted (which has no tax to accept). The panel's toggle starts off and is cleared after every swap
+/// and once the window is over; this keeps a stale choice from ever reaching a floor outside the window.
+export function effectiveBuyAnyway(chosen: boolean, quoteSnipeBps: number, whitelisted: boolean): boolean {
+  return chosen && quoteSnipeBps > 0 && !whitelisted;
+}
+
+export function snipeAwareMinOut(input: {
+  side: "buy" | "sell";
+  quoted: bigint;
+  quoteSnipeBps: number;
+  whitelisted: boolean;
+  buyAnyway: boolean;
+  slippageBps: number;
+}): { minOut: bigint; expectedOut: bigint; floorOn: "quote" | "untaxed" | "taxed" } {
+  const { side, quoted, quoteSnipeBps, whitelisted, buyAnyway, slippageBps } = input;
+  if (side === "sell" || quoteSnipeBps <= 0) return { minOut: slippageMinOut(quoted, slippageBps), expectedOut: quoted, floorOn: "quote" };
+  const untaxed = untaxedOutput(quoted, quoteSnipeBps);
+  if (whitelisted) return { minOut: slippageMinOut(untaxed, slippageBps), expectedOut: untaxed, floorOn: "untaxed" };
+  if (buyAnyway) return { minOut: slippageMinOut(quoted, slippageBps), expectedOut: quoted, floorOn: "taxed" };
+  return { minOut: slippageMinOut(untaxed, slippageBps), expectedOut: quoted, floorOn: "untaxed" };
 }
