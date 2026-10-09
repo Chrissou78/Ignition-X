@@ -619,6 +619,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
               socials={{ website, twitter, telegram, discord }}
               extraSocials={extraSocials}
               creatorFees={baseDest === DEST.Creator}
+              feeMode={baseDest === DEST.Burn ? "burn" : baseDest === DEST.Creator ? "creator" : "stakers"}
               v2={{ pairSymbol, baseDestLabel: destLabel(baseDest), taxBps, stealthMinutes }}
             />
             <Panel className={STILL_PANEL}>

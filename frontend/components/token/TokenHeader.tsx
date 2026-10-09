@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-react";
 import { FeeModePill, CtoTag } from "@/components/FeeModePill";
+import type { FeeMode } from "@/lib/feeModePill";
 import { ChainBadge } from "@/components/ChainBadge";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
@@ -12,7 +13,7 @@ import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
 import { XIcon, TelegramIcon, DiscordIcon, MetaMaskIcon } from "@/components/icons/BrandIcons";
 import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
 import { PlatformIcon } from "@/components/icons/PlatformIcons";
-import { V2Badge } from "@/components/v2/V2Badge";
+import { TaxBadge, V2Badge, WhitelistBadge } from "@/components/v2/V2Badge";
 
 interface Metadata {
   description: string | null;
@@ -67,7 +68,7 @@ export function TokenHeader({
   dexPaid?: boolean;
   /** Where this token's LP fees go, and its community takeover if it had one.
    *  Shown beside Dex Paid so the three facts read as one set. */
-  feeMode?: "stakers" | "creator" | null;
+  feeMode?: FeeMode | null;
   ctoAt?: string | null;
   ctoReason?: string | null;
   /** Dexscreener page for this token. Only linked here, not on the cards —
@@ -78,7 +79,7 @@ export function TokenHeader({
   decimals?: number;
   /** Set for an Ignition X V2 launch: the V2 and pair badges, and the price in the pair's own unit when the
    *  pair is not ETH (the `price` line above it stays in ETH, as on every other token). */
-  v2?: { pairSymbol: string; pricePair: number | null; ethSourceLabel?: string | null };
+  v2?: { pairSymbol: string; pricePair: number | null; ethSourceLabel?: string | null; creatorTaxBps?: number; whitelistCount?: number };
 }) {
   const [copied, setCopied] = useState(false);
   const [addedToWallet, setAddedToWallet] = useState(false);
@@ -203,6 +204,8 @@ export function TokenHeader({
                 <Lock size={11} /> LP Locked
               </span>
               {v2 && <V2Badge pairSymbol={v2.pairSymbol} />}
+              {v2 && <TaxBadge bps={v2.creatorTaxBps ?? 0} />}
+              {v2 && <WhitelistBadge count={v2.whitelistCount ?? 0} />}
             </div>
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
               <span className="text-ignite font-bold">${symbol}</span>

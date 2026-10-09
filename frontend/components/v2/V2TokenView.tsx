@@ -23,6 +23,9 @@ import { TokenTabs } from "@/components/token/TokenTabs";
 import { V2BuySellPanel } from "@/components/v2/V2BuySellPanel";
 import { V2SafetyPanel } from "@/components/v2/V2SafetyPanel";
 import { V2RewardPanels } from "@/components/v2/V2RewardPanels";
+import { V2WhitelistHoldings } from "@/components/v2/V2WhitelistHoldings";
+import { useV2Safety } from "@/hooks/v2/useV2Safety";
+import { launchFeeMode } from "@/lib/feeModePill";
 
 // The body of an Ignition X V2 launch's token page. The page renders it instead of the V1 body whenever the
 // row is version 2, so no V1-only hook (pool contract reads, the position NFT, FeeLocker) ever sees a V2 row;
@@ -136,6 +139,8 @@ export function V2TokenView({
           extra_socials: lm?.extra_socials ?? [],
         }
       : lm;
+  // The whitelist (shared react-query cache with the safety panel and the whitelist card): its size for the header.
+  const { data: safetyData } = useV2Safety(row);
 
   return (
     <>
@@ -153,12 +158,18 @@ export function V2TokenView({
         metadata={mergedMetadata}
         metadataLoading={infoLoading}
         dexPaid={dexPaid}
-        feeMode={row.fee_mode ?? null}
+        feeMode={launchFeeMode(row)}
         ctoAt={row.cto_at ?? null}
         ctoReason={row.cto_reason ?? null}
         dexUrl={dexUrl}
         moontok={moontok}
-        v2={{ pairSymbol, pricePair: market.pricePair, ethSourceLabel: pairSymbol !== "ETH" ? marketCapSourceLabel(market.source, pairSymbol) : null }}
+        v2={{
+          pairSymbol,
+          pricePair: market.pricePair,
+          ethSourceLabel: pairSymbol !== "ETH" ? marketCapSourceLabel(market.source, pairSymbol) : null,
+          creatorTaxBps: row.creator_tax_bps ?? 0,
+          whitelistCount: safetyData?.whitelist.length ?? 0,
+        }}
       />
       {row.cto_at ? (
         <>
@@ -205,6 +216,8 @@ export function V2TokenView({
           )}
         </p>
       )}
+
+      <V2WhitelistHoldings row={row} chain={chain} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
         <div className="lg:col-span-2">

@@ -37,3 +37,47 @@ export function V2Badge({ pairSymbol, size = "md" }: { pairSymbol: string; size?
     </span>
   );
 }
+
+// A creator tax is charged on top of the 1% on every buy and sell, so a launch with one says so wherever it is
+// listed: the narrow stacked tag under a card's logo, and the header pill on its page.
+const TAX_TONE = "text-down border-down/45 bg-down/[0.08]";
+const taxLabel = (bps: number) => `+${bps / 100}%`;
+
+export function TaxStackBadge({ bps }: { bps: number }) {
+  if (!(bps > 0)) return null;
+  return (
+    <span
+      className={`inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full ${TAX_TONE}`}
+      title={`Creator tax: ${bps / 100}% on every buy and sell, on top of the 1% fee`}
+    >
+      {taxLabel(bps)} tax
+    </span>
+  );
+}
+
+export function TaxBadge({ bps, size = "md" }: { bps: number; size?: "sm" | "md" }) {
+  if (!(bps > 0)) return null;
+  const pad = size === "sm" ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 font-bold tracking-wide border rounded-full ${pad} ${TAX_TONE}`}
+      title={`Creator tax: ${bps / 100}% on every buy and sell, on top of the 1% fee. Fixed at launch.`}
+    >
+      {taxLabel(bps)} creator tax
+    </span>
+  );
+}
+
+/** How many wallets skipped the snipe tax; links to the list of them and what they hold. */
+export function WhitelistBadge({ count, href = "#whitelist" }: { count: number; href?: string }) {
+  if (!(count > 0)) return null;
+  return (
+    <a
+      href={href}
+      className="inline-flex items-center gap-1 font-bold tracking-wide border rounded-full px-2.5 py-1 text-[11px] text-ignite border-ignite/45 bg-ignite/[0.08] hover:bg-ignite/[0.14] transition-colors"
+      title="Wallets the creator whitelisted: they paid no snipe tax in the first seconds. See what they hold."
+    >
+      {count} whitelisted
+    </a>
+  );
+}

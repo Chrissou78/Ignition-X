@@ -11,6 +11,7 @@ import { PlatformIcon } from "@/components/icons/PlatformIcons";
 import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
 import { CUSTOM_SOCIAL_PLATFORM, type ExtraSocial } from "@/lib/socialPlatforms";
 import { FeeModePill } from "@/components/FeeModePill";
+import type { FeeMode } from "@/lib/feeModePill";
 import type { MainSocials } from "@/components/create/MainSocialFields";
 
 // One blob URL per picked file, not per render: the create page re-renders
@@ -47,7 +48,7 @@ function V2Pill({ children }: { children: React.ReactNode }) {
 }
 
 export function TokenPreviewCard({
-  name, symbol, description, logoFile, bannerFile, socials, extraSocials, creatorFees, v2,
+  name, symbol, description, logoFile, bannerFile, socials, extraSocials, creatorFees, feeMode, v2,
 }: {
   name: string;
   symbol: string;
@@ -57,6 +58,8 @@ export function TokenPreviewCard({
   socials: MainSocials;
   extraSocials: ExtraSocial[];
   creatorFees: boolean;
+  /** Overrides creatorFees for a V2 launch, whose base share can also go to a buy-back and burn. */
+  feeMode?: FeeMode;
   /** Set on the V2 create page: the pills describe the V2 terms instead of V1's fee mode. */
   v2?: { pairSymbol: string; baseDestLabel: string; taxBps: number; stealthMinutes: number };
 }) {
@@ -99,7 +102,7 @@ export function TokenPreviewCard({
             </div>
             {!v2 && (
               <span className="shrink-0">
-                <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} size="md" />
+                <FeeModePill feeMode={feeMode ?? (creatorFees ? "creator" : "stakers")} size="md" />
               </span>
             )}
           </div>
