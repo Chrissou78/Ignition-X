@@ -17,7 +17,8 @@ const limited = createLimitedFetch({ minIntervalMs: 50, cooldownMs: 300, fetch: 
 await Promise.all(Array.from({ length: 5 }, () => limited("http://rpc")));
 assert.equal(starts.length, 5);
 for (let i = 1; i < starts.length; i++) {
-  assert.ok(starts[i] - starts[i - 1] >= 45, `gap ${i} was ${starts[i] - starts[i - 1]}ms`);
+  // Measured from the first start: a late wake-up of one request must not look like a short gap after it.
+  assert.ok(starts[i] - starts[0] >= 45 * i, `request ${i} started ${starts[i] - starts[0]}ms after the first`);
 }
 
 // A 403 pauses everything: requests already queued and new ones fail at once
@@ -57,5 +58,18 @@ await refusing("http://rpc", { body: JSON.stringify({ method: "eth_call" }) });
 assert.match(lines[0], /429 from the RPC on eth_call; pausing all RPC requests for 7s \| [^|]*retry-after=7 \|/);
 assert.ok(!lines[0].includes("cookie"));
 assert.ok(lines[0].endsWith('body: {"error":"slow down"}'));
+
+// eth_getLogs gets its own, wider spacing; other calls keep the short one.
+const logStarts: { m: string; t: number }[] = [];
+const spaced = createLimitedFetch({
+  minIntervalMs: 10, logsIntervalMs: 120, cooldownMs: 300,
+  fetch: (async (_: any, init: any) => { logStarts.push({ m: JSON.parse(init.body).method, t: Date.now() }); return new Response("{}"); }) as typeof fetch,
+});
+const call = (method: string) => spaced("http://rpc", { body: JSON.stringify({ method }) });
+await Promise.all([call("eth_getLogs"), call("eth_blockNumber"), call("eth_getLogs"), call("eth_call")]);
+const logsAt = logStarts.filter((s) => s.m === "eth_getLogs").map((s) => s.t);
+assert.ok(logsAt[1] - logsAt[0] >= 110, `getLogs gap ${logsAt[1] - logsAt[0]}ms`);
+const blockAt = logStarts.find((s) => s.m === "eth_blockNumber")!.t;
+assert.ok(blockAt - logsAt[0] < 100, "a light call is not held back by the getLogs spacing");
 
 console.log("rpcTransport: ok");
