@@ -6,6 +6,12 @@ import hardhatContractSizer from "@solidstate/hardhat-contract-sizer";
 
 export default defineConfig({
   plugins: [hardhatToolboxMochaEthers, hardhatVerify, hardhatContractSizer],
+  // Mainnet has two explorers: Blockscout (chain descriptor below, no key) and the official Etherscan one,
+  // robin.etherscan.io, via Etherscan's multichain API and one ETHERSCAN_API_KEY.
+  verify: {
+    blockscout: { enabled: true },
+    etherscan: { apiKey: configVariable("ETHERSCAN_API_KEY") },
+  },
   contractSizer: {
     strict: true,
     runOnCompile: false,

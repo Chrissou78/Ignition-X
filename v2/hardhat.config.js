@@ -32,11 +32,12 @@ const COMPILERS = [
 // byte of V1's build output, metadata hashes included.
 export default defineConfig({
   plugins: [hardhatToolboxMochaEthers, hardhatVerify, hardhatContractSizer],
-  // Robinhood Chain's explorer is a Blockscout instance (its chain descriptor below), which needs no API
-  // key. Etherscan is off because no key is configured for it; Sourcify stays on as a second record.
+  // Robinhood Chain has two explorers: Blockscout (its chain descriptor below, no API key) and the official
+  // Etherscan one, robin.etherscan.io, reached through Etherscan's multichain API with one ETHERSCAN_API_KEY
+  // (hardhat-verify finds chain 4663 in Etherscan's chain list). Sourcify stays on as a third record.
   verify: {
     blockscout: { enabled: true },
-    etherscan: { enabled: false },
+    etherscan: { apiKey: configVariable("ETHERSCAN_API_KEY") },
   },
   contractSizer: {
     strict: true,
