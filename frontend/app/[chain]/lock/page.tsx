@@ -124,7 +124,8 @@ export default function LockPage() {
     queryFn: () => getStakingPoolForToken(chainConfig, normalizedToken!),
     enabled: Boolean(normalizedToken),
   });
-  const detectedStakingPool = stakingPoolQuery.data ?? null;
+  const detectedStakingPool = stakingPoolQuery.data?.pool ?? null;
+  const poolKind = stakingPoolQuery.data?.kind ?? "unknown";
 
   const amount = useMemo(() => {
     try {
@@ -152,10 +153,25 @@ export default function LockPage() {
   // broadcast (or one on another network) ends in a message instead of a button that spins forever.
   const publicClient = usePublicClient({ chainId: chainConfig.chainId });
   const RECEIPT_TIMEOUT_MS = 3 * 60_000;
-  const txProblem = (err: any, what: string) =>
-    err?.name === "WaitForTransactionReceiptTimeoutError"
-      ? `The ${what} was not seen on chain after 3 minutes. Check your wallet's activity (it may not have been sent), then try again.`
-      : (err?.shortMessage ?? err?.message?.split("\n")[0] ?? `The ${what} failed.`);
+  // The locker's own refusals, in words (viem names the custom error when the ABI declares it).
+  const LOCKER_ERRORS: Record<string, string> = {
+    ZeroAmount: "Enter an amount above zero.",
+    ZeroAddress: "Choose a token first.",
+    UnlockInPast: "The unlock date must be in the future.",
+    StakingPoolTokenMismatch: "The staking pool found for this token does not stake this token, so the lock cannot use it.",
+    IncorrectLockFee: "The lock fee changed; reload the page and try again.",
+    InvalidTrancheCount: "Choose between 1 and 60 parts.",
+    ZeroInterval: "Set the days between parts above zero.",
+    AmountTooSmall: "The amount is too small to split into that many parts.",
+  };
+  const txProblem = (err: any, what: string) => {
+    if (err?.name === "WaitForTransactionReceiptTimeoutError") {
+      return `The ${what} was not seen on chain after 3 minutes. Check your wallet's activity (it may not have been sent), then try again.`;
+    }
+    const errorName = err?.walk?.((e: any) => e?.data?.errorName)?.data?.errorName as string | undefined;
+    if (errorName && LOCKER_ERRORS[errorName]) return LOCKER_ERRORS[errorName];
+    return err?.shortMessage ?? err?.message?.split("\n")[0] ?? `The ${what} failed.`;
+  };
 
   async function handleApprove() {
     if (!normalizedToken || !lockerAddress || !publicClient) return;
@@ -330,6 +346,10 @@ export default function LockPage() {
                     ${tokenSymbol} — balance {formatTokenAmount(walletBalance, tokenDecimals)}.{" "}
                     {detectedStakingPool ? (
                       <span className="text-green-lite">Staking pool found — this lock will earn yield.</span>
+                    ) : poolKind === "creator" ? (
+                      <span>Creator-fee token: its fees go to the creator, not to stakers, so this lock just holds the balance (no yield).</span>
+                    ) : poolKind === "v2" ? (
+                      <span>Ignition X V2 token: this lock just holds the balance; stake it on its token page to earn.</span>
                     ) : (
                       <span>No staking pool found — this lock will just hold the balance.</span>
                     )}

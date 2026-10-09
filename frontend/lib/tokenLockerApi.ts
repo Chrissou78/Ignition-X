@@ -96,16 +96,26 @@ export async function getRecentLocks(chain: ChainUiConfig, limit = 50): Promise<
 // launch this platform knows about — the lock form falls back to "plain
 // hold" for those, exactly like TokenLocker.sol itself does for
 // stakingPool = address(0).
-export async function getStakingPoolForToken(chain: ChainUiConfig, tokenAddress: string): Promise<string | null> {
+/** What a lock of this token can do with it: stake it (a V1 staking launch), or just hold it, and why. */
+export type LockPoolInfo = { pool: string | null; kind: "staking" | "creator" | "v2" | "unknown" };
+
+export async function getStakingPoolForToken(chain: ChainUiConfig, tokenAddress: string): Promise<LockPoolInfo> {
   const chainId = await resolveChainId(chain.slug);
-  if (chainId === null) return null;
+  if (chainId === null) return { pool: null, kind: "unknown" };
   const { data, error } = await supabase
     .from("launches")
-    .select("fee_locker_positions(staking_pool_address)")
+    .select("version, fee_mode, fee_locker_positions(staking_pool_address)")
     .eq("chain_id", chainId)
     .ilike("token_address", tokenAddress)
     .maybeSingle();
   if (error) throw error;
-  const positions = (data as any)?.fee_locker_positions;
-  return positions?.staking_pool_address ?? null;
+  // Only a V1 staking launch has a pool the locker can stake into. For a creator-fee launch the same column holds
+  // its CreatorFeeVault, which has no stakingToken(): passing it made every lock of that token revert (MSIMP).
+  // A V2 launch is left out too: its StakingPoolV2 is not the pool interface TokenLocker was written against.
+  const row = data as { version?: number | null; fee_mode?: string | null; fee_locker_positions?: { staking_pool_address?: string | null } | null } | null;
+  if (!row) return { pool: null, kind: "unknown" };
+  if (row.version === 2) return { pool: null, kind: "v2" };
+  if (row.fee_mode === "creator") return { pool: null, kind: "creator" };
+  const pool = row.fee_locker_positions?.staking_pool_address ?? null;
+  return { pool, kind: pool ? "staking" : "unknown" };
 }
