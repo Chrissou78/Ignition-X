@@ -30,7 +30,8 @@
 // BACKFILL_TO_BLOCK (healing a given range) there are no rounds: the operator chose the end.
 // Run AFTER applying migrations/2026-10-09-v2-launches.sql.
 import "dotenv/config";
-import { createPublicClient, http } from "viem";
+import { createPublicClient } from "viem";
+import { rpcTransport } from "../src/lib/rpcTransport.js";
 import { chains } from "../src/config/chains.js";
 import { scanBounds, scanTuning } from "../src/lib/scanTuning.js";
 import { isV2Enabled, V2_CHAINS, v2Abis } from "../src/v2/config.js";
@@ -96,7 +97,8 @@ for (const cfg of chains) {
     continue;
   }
 
-  const publicClient = createPublicClient({ transport: http(cfg.rpcUrl) });
+  // The same limited transport as the live indexer, with its Etherscan fallback when ETHERSCAN_API_KEY is set.
+  const publicClient = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
   // Fail before writing anything if the endpoint cannot read state at the oldest block of the range.
   // BACKFILL_SKIP_ARCHIVE_CHECK=1 skips this for a range whose launches are all ETH-paired (valued without
   // historical reads) on a pruned RPC; a historical read the run does need still stops it below.

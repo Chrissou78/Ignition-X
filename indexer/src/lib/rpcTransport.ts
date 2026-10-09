@@ -13,11 +13,16 @@
 //   During the pause requests fail at once without touching the network
 //   (RpcPausedError), so a pass ends quickly and backs off rather than
 //   queueing past viem's timeout;
-// - viem retries a failed call once, not three times.
+// - viem retries a failed call once, not three times;
+// - with ETHERSCAN_API_KEY set, a refused request, and every request during
+//   the pause after a refusal, is answered through Etherscan's API instead
+//   (etherscanRpc.ts), so a refusal no longer stops indexing. While the node
+//   answers, Etherscan is not used at all.
 //
-// Use rpcTransport(url) wherever a viem client is created in the indexer.
+// Use rpcTransport(url, chainId) wherever a viem client is created in the indexer.
 
 import { http } from "viem";
+import { createEtherscanRpc } from "./etherscanRpc.js";
 
 type Fetch = typeof fetch;
 
@@ -28,6 +33,9 @@ export type LimiterOptions = {
   cooldownMs: number;
   fetch?: Fetch;
   log?: (msg: string) => void;
+  /** Answers a JSON-RPC body when the node refuses (403/429) or during the pause after it; throws if it cannot. */
+  fallback?: (body: unknown) => Promise<unknown>;
+  fallbackName?: string;
 };
 
 /** Thrown instead of sending a request while the limiter is paused after a 403/429. */
@@ -63,7 +71,26 @@ export function createLimitedFetch(opts: LimiterOptions): Fetch {
     checkPause();
   }
 
+  // The fallback's answer as the HTTP response viem expects, or null when it cannot answer.
+  const viaFallback = async (body: unknown): Promise<Response | null> => {
+    if (!opts.fallback) return null;
+    try {
+      const answer = await opts.fallback(body);
+      fallbackAnswered++;
+      return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
+    } catch (err) {
+      log(`[rpc] fallback could not answer ${rpcMethods(body)}: ${(err as Error)?.message ?? err}`);
+      return null;
+    }
+  };
+  let fallbackAnswered = 0;
+
   return (async (input: any, init?: any) => {
+    // While paused, the fallback answers instead of the node; without one the request fails at once.
+    if (opts.fallback && pausedUntil > Date.now()) {
+      const answered = await viaFallback(init?.body);
+      if (answered) return answered;
+    }
     await takeSlot(rpcMethods(init?.body).includes("eth_getLogs"));
     const res = await doFetch(input, init);
     if (res.status === 403 || res.status === 429) {
@@ -73,10 +100,13 @@ export function createLimitedFetch(opts: LimiterOptions): Fetch {
       if (until > pausedUntil) {
         pausedUntil = until;
         log(
-          `[rpc] ${res.status} from the RPC on ${rpcMethods(init?.body)}; pausing all RPC requests for ${Math.round(pauseMs / 1000)}s | ` +
+          `[rpc] ${res.status} from the RPC on ${rpcMethods(init?.body)}; pausing all RPC requests for ${Math.round(pauseMs / 1000)}s` +
+            `${opts.fallback ? ` (answering through ${opts.fallbackName ?? "the fallback"} meanwhile; ${fallbackAnswered} answered so far)` : ""} | ` +
             `${refusalHeaders(res.headers)} | body: ${await bodySnippet(res)}`,
         );
       }
+      const answered = await viaFallback(init?.body);
+      if (answered) return answered;
     }
     return res;
   }) as Fetch;
@@ -128,13 +158,30 @@ const envMs = (name: string, fallback: number) => {
   return Number.isFinite(v) && v >= 0 ? v : fallback;
 };
 
-const limitedFetch = createLimitedFetch({
-  minIntervalMs: envMs("RPC_MIN_INTERVAL_MS", 500),
-  logsIntervalMs: envMs("RPC_LOGS_INTERVAL_MS", 2000),
-  cooldownMs: envMs("RPC_COOLDOWN_MS", 120_000),
-});
+// One limiter per chain, all of the process's clients for that chain sharing it. The Etherscan fallback is
+// on when ETHERSCAN_API_KEY is set (Etherscan's multichain API covers Robinhood Chain, 4663).
+const limiters = new Map<number, Fetch>();
+function limiterFor(chainId: number): Fetch {
+  let f = limiters.get(chainId);
+  if (!f) {
+    const apiKey = process.env.ETHERSCAN_API_KEY?.trim();
+    const etherscan = apiKey
+      ? createEtherscanRpc({ apiKey, chainId, minIntervalMs: envMs("ETHERSCAN_MIN_INTERVAL_MS", 350) })
+      : undefined;
+    f = createLimitedFetch({
+      minIntervalMs: envMs("RPC_MIN_INTERVAL_MS", 500),
+      logsIntervalMs: envMs("RPC_LOGS_INTERVAL_MS", 2000),
+      cooldownMs: envMs("RPC_COOLDOWN_MS", 120_000),
+      fallback: etherscan?.answer,
+      fallbackName: etherscan ? "Etherscan" : undefined,
+    });
+    limiters.set(chainId, f);
+  }
+  return f;
+}
 
-export function rpcTransport(url: string) {
-  // 30 s timeout (viem's default is 10 s): the time a call waits for its slot counts toward it.
-  return http(url, { fetchFn: limitedFetch, retryCount: 1, retryDelay: 2000, timeout: 30_000 });
+export function rpcTransport(url: string, chainId: number) {
+  // 120 s timeout (viem's default is 10 s): waiting for a slot counts toward it, and an eth_getLogs answered
+  // through Etherscan takes one paced call per address.
+  return http(url, { fetchFn: limiterFor(chainId), retryCount: 1, retryDelay: 2000, timeout: 120_000 });
 }

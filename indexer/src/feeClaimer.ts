@@ -233,8 +233,8 @@ async function claimLaunchPositions(
 }
 
 async function claimForChain(cfg: ChainConfig, account: ReturnType<typeof privateKeyToAccount>) {
-  const publicClient = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
-  const walletClient = createWalletClient({ account, transport: rpcTransport(cfg.rpcUrl) });
+  const publicClient = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
+  const walletClient = createWalletClient({ account, transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
 
   const chainRowId = await getChainRowId(cfg.slug);
   const launches = chainRowId !== null ? await getLaunches(chainRowId) : [];

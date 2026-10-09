@@ -118,7 +118,7 @@ const v2PassFailures: V2PassFailures = new Map();
 
 /** One pass over the next block span. Returns true while the chain head is further than this pass reached. */
 async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
-  const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
+  const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
   // Each block read once per pass: a swap and its token transfers share a block, and every handler below
   // reads the block's timestamp. On a busy catch-up range that was hundreds of repeated requests.
   const blocks = new Map<bigint, ReturnType<typeof client.getBlock>>();

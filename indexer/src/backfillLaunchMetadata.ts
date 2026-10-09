@@ -89,7 +89,7 @@ export async function backfillMissingLogos() {
     const broken = launches.filter((l) => !(l as any).cto_at && !(l as any).launch_metadata?.logo_url);
     if (broken.length === 0) continue;
 
-    const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
+    const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
 
     for (const launch of broken) {
       let info;
