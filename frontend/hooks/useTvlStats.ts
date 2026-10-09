@@ -6,7 +6,9 @@ import { erc20Abi, stakingPoolAbi } from "@/config/abis";
 
 export interface TvlSource {
   token_address: string;
-  pool_address: string;
+  // Null for an Ignition X V2 launch: its liquidity lives inside the V4 PoolManager, not in a pool contract,
+  // so there is no pool balance to read and the pool figures stay null for it.
+  pool_address: string | null;
   fee_locker_positions: { staking_pool_address: string | null } | null;
 }
 
@@ -47,6 +49,7 @@ export function useTvlStats(
   tokenUsdPriceByAddress: Map<string, number | null>
 ) {
   const items = sources ?? [];
+  const poolIndexes = useMemo(() => items.map((s, i) => (s.pool_address ? i : -1)).filter((i) => i >= 0), [items]);
   const stakingIndexes = useMemo(
     () => items.map((s, i) => (s.fee_locker_positions?.staking_pool_address ? i : -1)).filter((i) => i >= 0),
     [items]
@@ -54,28 +57,28 @@ export function useTvlStats(
 
   const { data: wethBalances } = useReadContracts({
     contracts: chain
-      ? items.map((s) => ({
+      ? poolIndexes.map((i) => ({
           address: chain.wethAddress,
           abi: erc20Abi,
           functionName: "balanceOf" as const,
-          args: [s.pool_address as `0x${string}`] as const,
+          args: [items[i].pool_address as `0x${string}`] as const,
           chainId: chain.chainId,
         }))
       : [],
-    query: { enabled: !!chain && items.length > 0, refetchInterval: 30000 },
+    query: { enabled: !!chain && poolIndexes.length > 0, refetchInterval: 30000 },
   });
 
   const { data: tokenBalances } = useReadContracts({
     contracts: chain
-      ? items.map((s) => ({
-          address: s.token_address as `0x${string}`,
+      ? poolIndexes.map((i) => ({
+          address: items[i].token_address as `0x${string}`,
           abi: erc20Abi,
           functionName: "balanceOf" as const,
-          args: [s.pool_address as `0x${string}`] as const,
+          args: [items[i].pool_address as `0x${string}`] as const,
           chainId: chain.chainId,
         }))
       : [],
-    query: { enabled: !!chain && items.length > 0, refetchInterval: 30000 },
+    query: { enabled: !!chain && poolIndexes.length > 0, refetchInterval: 30000 },
   });
 
   const { data: totalStakedResults } = useReadContracts({
@@ -113,8 +116,9 @@ export function useTvlStats(
       let tokenInPool: number | null = null;
       let wethSideUsd: number | null = null;
       let tokenSideUsd: number | null = null;
-      const wethResult = wethBalances?.[i];
-      const tokenResult = tokenBalances?.[i];
+      const poolIdx = poolIndexes.indexOf(i);
+      const wethResult = poolIdx >= 0 ? wethBalances?.[poolIdx] : undefined;
+      const tokenResult = poolIdx >= 0 ? tokenBalances?.[poolIdx] : undefined;
       // The AMOUNTS are recorded whenever the balance reads succeed, even if a
       // price is missing — a pool's composition is a fact about the pool, and
       // withholding it because Dexscreener has no quote for a young token is
@@ -163,5 +167,5 @@ export function useTvlStats(
       platformPoolWethUsd: anyPoolKnown ? platformPoolWethUsd : null,
       platformPoolTokenUsd: anyPoolKnown ? platformPoolTokenUsd : null,
     };
-  }, [items, wethBalances, tokenBalances, totalStakedResults, stakingIndexes, wethUsdPrice, tokenUsdPriceByAddress]);
+  }, [items, wethBalances, tokenBalances, totalStakedResults, poolIndexes, stakingIndexes, wethUsdPrice, tokenUsdPriceByAddress]);
 }

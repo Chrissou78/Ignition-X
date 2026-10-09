@@ -1,0 +1,63 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { useAccount, useChainId, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import type { Abi, Address, Hex } from "viem";
+
+export type V2Write = {
+  address: Address;
+  abi: Abi | readonly unknown[];
+  functionName: string;
+  args?: readonly unknown[];
+  value?: bigint;
+};
+
+// The write-then-wait plumbing the V2 swap and staking hooks share. V1's panels drive each write from its own
+// useWriteContract and effects; the V2 flows chain several transactions (approve, then approve, then swap), so
+// they are written as one async sequence and each step waits for its receipt before the next is sent.
+export function useV2Tx(chainId: number) {
+  const { address: account } = useAccount();
+  const walletChainId = useChainId();
+  const { switchChainAsync } = useSwitchChain();
+  const { writeContractAsync } = useWriteContract();
+  const publicClient = usePublicClient({ chainId });
+  const [label, setLabel] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const ensureChain = useCallback(async () => {
+    if (walletChainId !== chainId) await switchChainAsync({ chainId });
+  }, [walletChainId, chainId, switchChainAsync]);
+
+  /** Sends one write on the V2 chain and resolves once it is mined, throwing if it reverted. */
+  const send = useCallback(
+    async (stepLabel: string, w: V2Write): Promise<Hex> => {
+      await ensureChain();
+      setLabel(stepLabel);
+      const hash = await writeContractAsync({ ...w, chainId } as Parameters<typeof writeContractAsync>[0]);
+      const receipt = await publicClient?.waitForTransactionReceipt({ hash });
+      if (receipt && receipt.status !== "success") throw new Error(`${stepLabel} reverted`);
+      return hash;
+    },
+    [ensureChain, writeContractAsync, chainId, publicClient],
+  );
+
+  /** Runs a multi-step flow, tracking the current step and turning a failure into a one-line message. */
+  const run = useCallback(async <T,>(flow: () => Promise<T>): Promise<T | undefined> => {
+    setError(null);
+    try {
+      return await flow();
+    } catch (e: any) {
+      setError(e?.shortMessage ?? e?.message?.split("\n")[0] ?? "Transaction failed.");
+      return undefined;
+    } finally {
+      setLabel(null);
+    }
+  }, []);
+
+  const reset = useCallback(() => {
+    setError(null);
+    setLabel(null);
+  }, []);
+
+  return { account, publicClient, send, run, step: label, error, reset, isPending: label !== null };
+}

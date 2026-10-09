@@ -5,13 +5,15 @@ import { ExtraSocial } from "@/lib/socialPlatforms";
 
 export interface LaunchRow {
   id: number;
-  position_id: string;
+  // A V2 launch has no position NFT and no pool contract (a V4 pool is only a pool id inside the
+  // PoolManager), so these three are null for version 2 and always set for version 1.
+  position_id: string | null;
   token_address: string;
-  pool_address: string;
+  pool_address: string | null;
   creator: string;
   name: string;
   symbol: string;
-  nft_token_id: string;
+  nft_token_id: string | null;
   tx_hash: string;
   block_number: string;
   timestamp: string;
@@ -27,6 +29,28 @@ export interface LaunchRow {
   fee_mode: "stakers" | "creator" | null;
   cto_at: string | null;
   cto_reason: string | null;
+  // Ignition X V2 columns (indexer/migrations/2026-10-09-v2-launches.sql). `version` is 1 for every row the
+  // V1 indexer wrote; the rest are null on a V1 row and optional so a V1-only query that does not select
+  // them still type-checks. Amounts are decimal strings (uint256 does not fit a JS number).
+  version?: 1 | 2;
+  pool_id?: string | null;
+  pair_currency?: string | null;
+  pair_symbol?: string | null;
+  pair_decimals?: number | null;
+  token_is_currency0?: boolean | null;
+  tick_spacing?: number | null;
+  range_tick_lower?: number | null;
+  range_tick_upper?: number | null;
+  oracle_mean_tick?: number | null;
+  creator_tax_bps?: number | null;
+  // Dest enum: 0 = Stakers, 1 = Creator, 2 = Burn.
+  base_dest?: number | null;
+  tax_dest?: number | null;
+  stealth_until?: string | null;
+  staking_pool_address?: string | null;
+  creator_vault_address?: string | null;
+  first_buy_amount?: string | null;
+  first_buy_tokens_out?: string | null;
 }
 
 export interface CreatorRankRow {

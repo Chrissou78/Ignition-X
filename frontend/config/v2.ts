@@ -5,6 +5,8 @@ export { v2Abis };
 
 type Address = `0x${string}`;
 
+export type V2Pair = { symbol: string; address: Address; decimals: number };
+
 export type V2ChainConfig = {
   chainId: number;
   factory: Address;
@@ -16,6 +18,10 @@ export type V2ChainConfig = {
   quoter: Address;
   stateView: Address;
   permit2: Address;
+  weth: Address;
+  // The pair currencies the factory's deployment record lists (native ETH is the zero address). Whether each is
+  // enabled right now is the factory's say, read by useV2Pairs.
+  pairs: readonly V2Pair[];
 };
 
 // The Quoter, StateView and Permit2 are the same contracts V1's chain config already points at, so they are
@@ -35,6 +41,8 @@ function build(chainId: number): V2ChainConfig | undefined {
     quoter: ui.v4Quoter,
     stateView: ui.v4StateView,
     permit2: ui.permit2,
+    weth: d.weth,
+    pairs: d.pairs.map((x) => ({ symbol: x.symbol, address: x.address, decimals: x.decimals })),
   };
 }
 
