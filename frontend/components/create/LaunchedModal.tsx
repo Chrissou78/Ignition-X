@@ -55,7 +55,7 @@ export function LaunchedModal({
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm px-4" role="dialog" aria-modal="true" aria-labelledby="launched-title">
       <div className="w-full max-w-md rounded-panel border border-silver/40 bg-grad-panel shadow-goldGlow p-6 text-center">
-        <div className="mx-auto w-12 h-12 rounded-full border border-green/50 bg-green/[0.08] text-green flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full border border-ignite/50 bg-ignite/[0.08] text-ignite flex items-center justify-center">
           <Rocket size={22} />
         </div>
         <h2 id="launched-title" className="font-display font-black uppercase text-2xl mt-3">Token launched</h2>
