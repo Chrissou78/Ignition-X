@@ -115,4 +115,57 @@ export const PAIRS_4663: PairEntry[] = [
       "Coinbase Wrapped BTC, bridged by Chainlink CCIP: name, symbol and 8 decimals read on-chain, listed as " +
       "cbBTC by the chain's Etherscan and in Pons's live pair list. A proxy whose issuer can pause and freeze (brief §8).",
   },
+  // Robinhood stock tokens, added 2026-10-09 (enabled by the Safe with setPair). All five are BeaconProxy
+  // copies of one verified `Stock` implementation; addresses match the QuickNode and SQD Robinhood Chain
+  // stock-token lists. They settle by exact balance difference: no transfer fee, and splits/dividends are a
+  // UI-only multiplier (balanceOfUI), so raw balances never change under the PoolManager. The issuer can
+  // upgrade, pause (per token and globally), block addresses and adminBurn from any address, all through
+  // single-key wallets: a pause or block stops trading against that pair while it lasts. In every
+  // reference pool WETH is token0 and observe([1800, 0]) answered; minimums are about 10% of liquidity()
+  // read on 2026-10-09, as for USDG and cbBTC.
+  {
+    symbol: "SPY",
+    address: "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+    decimals: 18,
+    // Uniswap V3 SPY/WETH 0.05%, about 494 WETH deep, cardinality 5,331; liquidity() 1.167e22.
+    oraclePool: "0xDDCBBa3666f578E3F09516f21Ff85BFee859AB5e",
+    minOracleLiquidity: 1_170_000_000_000_000_000_000n,
+    note: "Robinhood stock token (SPDR S&P 500 ETF): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+  {
+    symbol: "NVDA",
+    address: "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+    decimals: 18,
+    // Uniswap V3 NVDA/WETH 0.05%, about 210 WETH deep, cardinality 7,871; liquidity() 7.92e21.
+    oraclePool: "0x62AB521f71431f78ac374CdbadC6cda3c8916b6C",
+    minOracleLiquidity: 790_000_000_000_000_000_000n,
+    note: "Robinhood stock token (NVIDIA): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+  {
+    symbol: "COIN",
+    address: "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+    decimals: 18,
+    // Uniswap V3 COIN/WETH 0.3%, about 154 WETH deep, cardinality 2,000; liquidity() 1.776e22.
+    oraclePool: "0x6707aeAc7D0e519B083219d27BB427364363183A",
+    minOracleLiquidity: 1_780_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Coinbase): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+  {
+    symbol: "TSLA",
+    address: "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+    decimals: 18,
+    // Uniswap V3 TSLA/WETH 0.3%, about 109 WETH deep (thin), cardinality 2,400; liquidity() 2.10e21.
+    oraclePool: "0xA953CA88ff430e9487c60cA34d757414f4efdA07",
+    minOracleLiquidity: 210_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Tesla): beacon proxy, issuer can upgrade, pause, block and adminBurn. Thin reference pool: re-point if a deeper TSLA/WETH appears.",
+  },
+  {
+    symbol: "AAPL",
+    address: "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+    decimals: 18,
+    // Uniswap V3 AAPL/WETH 0.05%, about 67 WETH deep (thinnest), cardinality 14,400; liquidity() 3.64e21.
+    oraclePool: "0x8bb3514e2204E1cDF3Ac149EFEe7Ff04D91B719f",
+    minOracleLiquidity: 360_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Apple): beacon proxy, issuer can upgrade, pause, block and adminBurn. Thinnest reference pool: re-point if a deeper AAPL/WETH appears.",
+  },
 ];

@@ -87,6 +87,41 @@
       "decimals": 8,
       "oraclePool": "0xD30e44aaE604B42a63f6F9A8109FD0408F35b9fb",
       "minOracleLiquidity": "330000000000000"
+    },
+    {
+      "symbol": "SPY",
+      "address": "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+      "decimals": 18,
+      "oraclePool": "0xDDCBBa3666f578E3F09516f21Ff85BFee859AB5e",
+      "minOracleLiquidity": "1170000000000000000000"
+    },
+    {
+      "symbol": "NVDA",
+      "address": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+      "decimals": 18,
+      "oraclePool": "0x62AB521f71431f78ac374CdbadC6cda3c8916b6C",
+      "minOracleLiquidity": "790000000000000000000"
+    },
+    {
+      "symbol": "COIN",
+      "address": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+      "decimals": 18,
+      "oraclePool": "0x6707aeAc7D0e519B083219d27BB427364363183A",
+      "minOracleLiquidity": "1780000000000000000000"
+    },
+    {
+      "symbol": "TSLA",
+      "address": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+      "decimals": 18,
+      "oraclePool": "0xA953CA88ff430e9487c60cA34d757414f4efdA07",
+      "minOracleLiquidity": "210000000000000000000"
+    },
+    {
+      "symbol": "AAPL",
+      "address": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+      "decimals": 18,
+      "oraclePool": "0x8bb3514e2204E1cDF3Ac149EFEe7Ff04D91B719f",
+      "minOracleLiquidity": "360000000000000000000"
     }
   ],
   "steps": [
