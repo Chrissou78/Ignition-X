@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useAccount, useChainId, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useConfig, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { getCapabilities, sendCalls, waitForCallsStatus } from "wagmi/actions";
 import type { Abi, Address, Hex } from "viem";
 
 export type V2Write = {
@@ -28,6 +29,7 @@ export function useV2Tx(chainId: number) {
   const walletChainId = useChainId();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
+  const config = useConfig();
   const publicClient = usePublicClient({ chainId });
   const [label, setLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +59,45 @@ export function useV2Tx(chainId: number) {
     [ensureChain, writeContractAsync, chainId, publicClient],
   );
 
+  /**
+   * Whether the connected wallet can send several calls as one atomic batch on this chain (EIP-5792): "supported",
+   * or "ready" (it will offer to upgrade the account when asked). Any error, or a wallet without the method, is no.
+   */
+  const canBatch = useCallback(async (): Promise<boolean> => {
+    if (!account) return false;
+    try {
+      const caps = (await getCapabilities(config, { account, chainId })) as { atomic?: { status?: string } };
+      return caps?.atomic?.status === "supported" || caps?.atomic?.status === "ready";
+    } catch {
+      return false;
+    }
+  }, [config, account, chainId]);
+
+  /**
+   * Sends several writes as ONE atomic batch (one wallet confirmation; all or nothing) and resolves once it is
+   * mined, throwing if it failed. Only for a wallet canBatch() said yes to. Returns the last call's tx hash.
+   */
+  const sendBatch = useCallback(
+    async (stepLabel: string, writes: V2Write[]): Promise<Hex> => {
+      if (!publicClient) throw new Error("No connection to the chain.");
+      await ensureChain();
+      setLabel(stepLabel);
+      const { id } = await sendCalls(config, {
+        chainId,
+        forceAtomic: true,
+        calls: writes.map((w) => ({ to: w.address, abi: w.abi as Abi, functionName: w.functionName, args: w.args, value: w.value })),
+      } as Parameters<typeof sendCalls>[1]);
+      const result = await waitForCallsStatus(config, { id, timeout: 10 * 60_000 });
+      const last = result.receipts?.[result.receipts.length - 1];
+      if (result.status !== "success" || !last || last.status !== "success") {
+        if (last) throw new V2TxRevertedError(stepLabel, last.transactionHash, last.blockNumber);
+        throw new Error(`${stepLabel} failed.`);
+      }
+      return last.transactionHash;
+    },
+    [ensureChain, config, chainId, publicClient],
+  );
+
   /** Runs a multi-step flow, tracking the current step and turning a failure into a one-line message. */
   const run = useCallback(async <T,>(flow: () => Promise<T>): Promise<T | undefined> => {
     setError(null);
@@ -75,5 +116,5 @@ export function useV2Tx(chainId: number) {
     setLabel(null);
   }, []);
 
-  return { account, publicClient, send, run, step: label, error, reset, isPending: label !== null };
+  return { account, publicClient, send, canBatch, sendBatch, run, step: label, error, reset, isPending: label !== null };
 }

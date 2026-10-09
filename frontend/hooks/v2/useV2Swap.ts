@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { zeroAddress, type Address } from "viem";
+import { zeroAddress, type Abi, type Address } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi, permit2Abi } from "@/config/abis";
 import { getV2Chain } from "@/config/v2";
 import { encodeV4SwapExactInSingle } from "@/lib/v2/encode";
 import { assertSwapParams, checkedPoolKey, permit2NeedsApproval, zeroForOneFor } from "@/lib/v2/math";
 import { swapErrorMessage, v2SwapRouterAbi, type SwapErrorContext } from "@/lib/v2/swapErrors";
-import { useV2Tx, V2TxRevertedError } from "./useV2Tx";
+import { useV2Tx, V2TxRevertedError, type V2Write } from "./useV2Tx";
 
 // How long a Permit2 allowance and a swap's deadline stay valid. Short on purpose: the Permit2 allowance is
 // for the exact amount being swapped, so it should not outlive the trade the user just signed.
@@ -19,7 +19,8 @@ const SWAP_DEADLINE_SECONDS = 20 * 60;
 // input (the launch token on a sell, USDG or cbBTC on a buy) goes through Permit2: the token is approved to
 // Permit2 for exactly this swap's amount (never unlimited: scanners flag unlimited approvals), and Permit2
 // then approves the router for the same amount and a short expiry. Each step is skipped when the on-chain
-// allowance already covers it, and each waits for its receipt.
+// allowance already covers it. A wallet that batches (EIP-5792 atomic) gets the approvals and the swap as ONE
+// confirmation, simulated together first; any other wallet gets them one at a time, each mined before the next.
 //
 // The swap itself is simulated before the wallet is asked to sign it, so a trade the hook or the router would
 // refuse (a partial fill, a price that moved past the slippage floor, an expired Permit2 allowance) is explained
@@ -55,12 +56,14 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
         let simulate: ((blockNumber?: bigint) => Promise<unknown>) | undefined;
 
         try {
+          // The exact-amount approvals this swap still needs (never unlimited: scanners flag unlimited approvals).
+          const approvals: V2Write[] = [];
           if (!isNative) {
             const tokenAllowance = (await client.readContract({
               address: input, abi: erc20Abi, functionName: "allowance", args: [tx.account, chain.permit2],
             })) as bigint;
             if (tokenAllowance < amountIn) {
-              await tx.send("Approve token for Permit2", { address: input, abi: erc20Abi, functionName: "approve", args: [chain.permit2, amountIn] });
+              approvals.push({ address: input, abi: erc20Abi, functionName: "approve", args: [chain.permit2, amountIn] });
             }
             const [permitAmount, permitExpiry] = (await client.readContract({
               address: chain.permit2, abi: permit2Abi, functionName: "allowance", args: [tx.account, input, chain.universalRouter],
@@ -68,7 +71,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
             const now = Math.floor(Date.now() / 1000);
             // Re-approve when the allowance would lapse before the swap's own deadline, not only when it is short.
             if (permit2NeedsApproval({ amount: permitAmount, expiration: permitExpiry }, amountIn, now, SWAP_DEADLINE_SECONDS)) {
-              await tx.send("Approve router in Permit2", {
+              approvals.push({
                 address: chain.permit2, abi: permit2Abi, functionName: "approve",
                 args: [input, chain.universalRouter, amountIn, now + PERMIT2_EXPIRY_SECONDS],
               });
@@ -89,6 +92,28 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
             value: isNative ? amountIn : 0n,
           };
           const account = tx.account;
+          const label = side === "buy" ? "Buy" : "Sell";
+
+          // A wallet that batches (EIP-5792) signs the approvals and the swap once, atomically. The batch is
+          // simulated as a whole first (eth_simulateV1): the swap only works after its approvals, so it cannot
+          // be simulated alone.
+          if (approvals.length > 0 && (await tx.canBatch())) {
+            const batch = [...approvals, write as V2Write];
+            const calls = batch.map((w) => ({ to: w.address, abi: w.abi as Abi, functionName: w.functionName, args: w.args, value: w.value }));
+            simulate = async (blockNumber?: bigint) => {
+              const { results } = await client.simulateCalls({ account, calls, ...(blockNumber === undefined ? {} : { blockNumber }) } as Parameters<typeof client.simulateCalls>[0]);
+              const failed = (results as readonly { status: string; error?: unknown }[]).find((r) => r.status === "failure");
+              if (failed) throw failed.error ?? new Error(`The ${side} would fail.`);
+              return results;
+            };
+            await simulate();
+            return await tx.sendBatch(label, batch);
+          }
+
+          // Otherwise one transaction at a time, each mined before the next.
+          for (const a of approvals) {
+            await tx.send(a.address === chain.permit2 ? "Approve router in Permit2" : "Approve token for Permit2", a);
+          }
           simulate = (blockNumber?: bigint) =>
             blockNumber === undefined
               ? client.simulateContract({ ...write, account })
@@ -96,7 +121,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
           // After the approvals are mined (the router pulls an ERC-20 input through Permit2, so the simulation
           // needs them) and before the wallet prompt.
           await simulate();
-          return await tx.send(side === "buy" ? "Buy" : "Sell", write);
+          return await tx.send(label, write);
         } catch (e) {
           if (e instanceof V2TxRevertedError && simulate) {
             try {

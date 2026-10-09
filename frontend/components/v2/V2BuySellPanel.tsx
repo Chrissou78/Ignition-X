@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useAccount, useBalance, useReadContract } from "wagmi";
+import { useAccount, useBalance, useCapabilities, useReadContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatUnits, parseUnits, zeroAddress, type Address } from "viem";
 import { AlertTriangle, Check, Pencil } from "lucide-react";
@@ -183,6 +183,11 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
         Math.floor(Date.now() / 1000),
         SWAP_DEADLINE_SECONDS,
       ));
+
+  // A wallet that batches (EIP-5792) confirms the approvals and the trade once; useV2Swap decides the same way.
+  const { data: capabilities } = useCapabilities({ chainId: chain.chainId, query: { enabled: isConnected } });
+  const atomicStatus = (capabilities as { atomic?: { status?: string } } | undefined)?.atomic?.status;
+  const walletBatches = atomicStatus === "supported" || atomicStatus === "ready";
 
   const handlePercentClick = (pct: number) => {
     const raw = (rawBalance * BigInt(Math.round(pct * 100))) / 10_000n;
@@ -406,7 +411,9 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
 
       {isConnected && needsApproval && !swap.isPending && (
         <p className="text-[11px] text-muted mb-2 text-center">
-          Trading {inSymbol} goes through Permit2: your wallet will ask for {tokenToPermit2 !== undefined && (tokenToPermit2 as bigint) >= amountIn ? "one approval" : "up to two approvals"} before the {actionLabel.toLowerCase()}.
+          {walletBatches
+            ? `Trading ${inSymbol} goes through Permit2: your wallet asks once, for the exact-amount approvals and the ${actionLabel.toLowerCase()} together.`
+            : `Trading ${inSymbol} goes through Permit2: your wallet will ask for ${tokenToPermit2 !== undefined && (tokenToPermit2 as bigint) >= amountIn ? "one approval" : "up to two approvals"} before the ${actionLabel.toLowerCase()}.`}
         </p>
       )}
 
