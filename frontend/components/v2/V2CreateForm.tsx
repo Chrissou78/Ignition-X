@@ -31,7 +31,7 @@ import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ImagePicker } from "@/components/ImagePicker";
 import { ExtraSocialsEditor } from "@/components/ExtraSocialsEditor";
-import { FormSection, STILL_PANEL } from "@/components/create/FormSection";
+import { CollapsibleFormSection, FormSection, STILL_PANEL } from "@/components/create/FormSection";
 import { MainSocialFields } from "@/components/create/MainSocialFields";
 import { TokenPreviewCard } from "@/components/create/TokenPreviewCard";
 import { V2LaunchSummary } from "@/components/create/LaunchSummary";
@@ -102,6 +102,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [baseDest, setBaseDest] = useState<Dest>(DEST.Stakers);
   const [taxDest, setTaxDest] = useState<Dest>(DEST.Stakers);
   const [taxBps, setTaxBps] = useState(0);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [stealthMinutes, setStealthMinutes] = useState(0);
   const [whitelist, setWhitelist] = useState("");
   const [firstBuy, setFirstBuy] = useState("");
@@ -482,9 +483,25 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
 
             <FormSection n={4} title="Fees" hint="Every trade pays 1%: half to the platform, half to the destination you choose. Fixed at launch.">
               <DestinationChoice label="Where the 0.5% base share goes" value={baseDest} onChange={setBaseDest} disabled={locked} />
-              <div className="border-t border-line pt-4">
+            </FormSection>
+
+            {/* Folded by default; the summary always says what is set inside, so nothing hidden here is a surprise. */}
+            <CollapsibleFormSection
+              n={5}
+              title="Optional settings"
+              open={optionsOpen}
+              onToggle={() => setOptionsOpen((o) => !o)}
+              summary={
+                <>
+                  Creator tax: {taxBps === 0 ? "none" : `${taxBps / 100}%`} · Whitelist:{" "}
+                  {whitelistCount === 0 ? "none" : `${whitelistCount} wallet${whitelistCount === 1 ? "" : "s"}`} · Stealth:{" "}
+                  {stealthMinutes === 0 ? "off" : `${stealthMinutes} min`}
+                </>
+              }
+            >
+              <div>
                 <div className="flex items-baseline justify-between gap-3 mb-2">
-                  <label htmlFor="v2-tax" className="text-sm text-muted">Creator tax (optional)</label>
+                  <label htmlFor="v2-tax" className="text-sm font-bold text-cream">Creator tax</label>
                   <span className="font-mono text-sm text-cream">{taxBps === 0 ? "None" : `${taxBps / 100}%`}</span>
                 </div>
                 <input
@@ -503,20 +520,28 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                 </p>
               </div>
               {taxBps > 0 && <DestinationChoice label="Where the creator tax goes" value={taxDest} onChange={setTaxDest} disabled={locked} />}
-            </FormSection>
 
-            <FormSection n={5} title="Launch protection" hint="Snipers pay for being first; people you trust can skip it.">
-              <div className="rounded-lg border border-ignite/30 bg-ignite/[0.06] px-3 py-2.5 text-xs text-cream leading-relaxed">
-                Snipe tax: 99% → 66% → 33% → 0 over the first 3 seconds, on buys only, paid to the platform. Your own first buy is exempt.
+              <div className="border-t border-line pt-5 space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-cream">Launch protection</h3>
+                  <p className="text-xs text-muted mt-1">Snipers pay for being first; people you trust can skip it.</p>
+                </div>
+                <div className="rounded-lg border border-ignite/30 bg-ignite/[0.06] px-3 py-2.5 text-xs text-cream leading-relaxed">
+                  Snipe tax: 99% → 66% → 33% → 0 over the first 3 seconds, on buys only, paid to the platform. Your own first buy is exempt.
+                </div>
+                <WhitelistEditor value={whitelist} onChange={setWhitelist} disabled={locked} />
               </div>
-              <WhitelistEditor value={whitelist} onChange={setWhitelist} disabled={locked} />
-            </FormSection>
 
-            <FormSection n={6} title="Stealth" hint="Optionally keep the launch out of the lists for a while.">
-              <StealthChoice value={stealthMinutes} onChange={setStealthMinutes} disabled={locked} />
-            </FormSection>
+              <div className="border-t border-line pt-5 space-y-3">
+                <div>
+                  <h3 className="text-sm font-bold text-cream">Stealth</h3>
+                  <p className="text-xs text-muted mt-1">Keep the launch out of the lists for a while.</p>
+                </div>
+                <StealthChoice value={stealthMinutes} onChange={setStealthMinutes} disabled={locked} />
+              </div>
+            </CollapsibleFormSection>
 
-            <FormSection n={7} title="First buy" hint="Optional. Buy your own token the instant it launches, with no snipe tax.">
+            <FormSection n={6} title="First buy" hint="Optional. Buy your own token the instant it launches, with no snipe tax.">
               <div>
                 <label className="text-sm text-muted block mb-1">Amount ({pairSymbol})</label>
                 <div className="relative">
