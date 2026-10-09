@@ -13,6 +13,7 @@ import { useV2ListStats } from "@/hooks/v2/useV2ListStats";
 import { useRecentBuyFlashes } from "@/hooks/useRecentBuyFlashes";
 import { bondingPercent } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
+import { v2ListBonding } from "@/lib/v2/tokenPage";
 
 export type LaunchStatus = "new" | "graduating" | "graduated" | null;
 
@@ -155,7 +156,10 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       // comment) — the live pool balance ethCollected reads from is
       // reversible (net sells pull it back down), but the bonding curve
       // itself is a one-way, permanent milestone once crossed.
-      const bondingPct = launch.graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
+      // A V2 row has no pool balance to read: its figure is the indexer's running total over 4.2 ETH, the same
+      // progress the token page's bar shows (lib/v2/tokenPage.ts v2ListBonding). V1 rows are unchanged.
+      const v2Bonding = launch.version === 2 ? v2ListBonding(launch, GRADUATING_ETH_THRESHOLD) : null;
+      const bondingPct = v2Bonding ? v2Bonding.bondingPct : launch.graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
 
       const baselineTick = baselineQuery.data?.get(launch.id);
       let change24h: number | null = null;
@@ -176,7 +180,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       // "graduating"/"new" are fine to stay live; neither claims permanence.
       let status: LaunchStatus = null;
       if (launch.graduated) status = "graduated";
-      else if (ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
+      else if (v2Bonding ? v2Bonding.graduating : ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
       else if (ageHours <= NEW_THRESHOLD_HOURS) status = "new";
 
       const trend = trendingStats?.get(launch.id);

@@ -4,7 +4,8 @@ import { bondingPercent, feeBreakdown, snipeBpsAt } from "./math.js";
 import {
   effectiveBuyAnyway, isCompleteV2Row, isNativePair, mapV2Swap, marketCapEthAtTick, resolveMarketCapEth, snipeAwareMinOut,
   snipeBpsAtBlock, snipeWindowAt, startEdgeTick, untaxedOutput,
-  startMarketCapEth, summarizeSafety, tradeFeePreview, v2GraduationProgress, V2_GRADUATION_ETH, type V2SwapDbRow,
+  startMarketCapEth, summarizeSafety, tradeFeePreview, v2GraduationProgress, v2ListBonding, v2TokenRefetchInterval, V2_GRADUATION_ETH,
+  V2_TOKEN_REFETCH_MS, type V2SwapDbRow,
 } from "./tokenPage.js";
 import { readFileSync } from "node:fs";
 import { PREVIEW_LAUNCH_A as A, PREVIEW_SWAPS_A as SWAPS, PREVIEW_TICK_A, PREVIEW_WHITELIST_A as WL } from "./previewFixture.js";
@@ -192,6 +193,28 @@ check("a V1 row has no V2 start market cap", startMarketCapEth(V1, WETH) === nul
   check("the toggle is off by default", effectiveBuyAnyway(false, 9900, false) === false);
   check("the toggle applies only inside the window and for a non-whitelisted wallet",
     effectiveBuyAnyway(true, 6600, false) === true && effectiveBuyAnyway(true, 0, false) === false && effectiveBuyAnyway(true, 9900, true) === false);
+}
+
+{
+  // Home list: bonding % and graduating/graduated for a V2 row, from the graduation progress; 2 ETH is V1's "graduating" line.
+  const L = (graduated: boolean, eth: number | string | null | undefined) => v2ListBonding({ graduated, eth_collected_running: eth }, 2);
+  const half = L(false, 2.1);
+  check("list: 2.1 ETH of 4.2 is 50 % and graduating", Math.abs(half.bondingPct - 50) < 1e-9 && half.graduating && !half.graduated);
+  check("list: exactly 2 ETH is graduating (>=, as V1)", L(false, 2).graduating && !L(false, 1.999).graduating);
+  check("list: a string total (numeric column as text) is read", Math.abs(L(false, "4.2").bondingPct - 100) < 1e-9);
+  check("list: over the threshold is clamped to 100", L(false, 9).bondingPct === 100);
+  const grad = L(true, 0.5);
+  check("list: graduated is 100 % and not 'graduating'", grad.bondingPct === 100 && grad.graduated && !grad.graduating);
+  const unknown = L(false, null);
+  check("list: unknown total is 0 %, not graduating", unknown.bondingPct === 0 && !unknown.graduating && !unknown.graduated);
+  check("list: missing total is 0 %", L(false, undefined).bondingPct === 0);
+  check("list: a young low-collected launch is neither", L(false, 0.3).bondingPct > 0 && !L(false, 0.3).graduating);
+
+  // Token page refresh: only a V2 row that has not graduated polls.
+  check("refetch: a live V2 row polls", v2TokenRefetchInterval({ version: 2, graduated: false }) === V2_TOKEN_REFETCH_MS && V2_TOKEN_REFETCH_MS <= 15_000);
+  check("refetch: a graduated V2 row stops", v2TokenRefetchInterval({ version: 2, graduated: true }) === false);
+  check("refetch: a V1 row never polls", v2TokenRefetchInterval({ version: 1, graduated: false }) === false && v2TokenRefetchInterval({ graduated: false }) === false);
+  check("refetch: no row yet does not poll", v2TokenRefetchInterval(undefined) === false && v2TokenRefetchInterval(null) === false);
 }
 
 if (failures > 0) {

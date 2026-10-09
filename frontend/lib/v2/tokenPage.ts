@@ -88,6 +88,30 @@ export function v2GraduationProgress(
   return { percent, ethValue, thresholdEth, graduated };
 }
 
+/// A V2 row's bonding figure and graduation state for the home list, from the same progress the token page's bar
+/// shows. `graduating` mirrors V1's list status: not yet graduated and at least `graduatingEth` collected (the
+/// caller passes the threshold V1 uses, so both launchpads share one definition). A row whose running total is
+/// unknown has 0 % and is not graduating.
+export function v2ListBonding(
+  row: Pick<LaunchRow, "graduated" | "eth_collected_running">,
+  graduatingEth: number,
+): { bondingPct: number; graduated: boolean; graduating: boolean } {
+  const p = v2GraduationProgress(row);
+  return {
+    bondingPct: p.percent ?? 0,
+    graduated: p.graduated,
+    graduating: !p.graduated && p.ethValue !== null && p.ethValue >= graduatingEth,
+  };
+}
+
+/// How often the token page re-reads a V2 launch row so its bar follows `eth_collected_running`: a short interval
+/// while the launch is not graduated, none otherwise (graduation is sticky) and none for anything but a V2 row, so
+/// a V1 token query keeps its plain 30 s staleness.
+export const V2_TOKEN_REFETCH_MS = 10_000;
+export function v2TokenRefetchInterval(row: { version?: 1 | 2 | null; graduated?: boolean | null } | null | undefined): number | false {
+  return row && row.version === 2 && !row.graduated ? V2_TOKEN_REFETCH_MS : false;
+}
+
 export type MarketCapSource = "pool" | "candle" | "reference-pool";
 
 /// Picks the ETH market cap the page shows and says where it came from.

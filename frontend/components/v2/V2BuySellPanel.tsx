@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useAccount, useBalance, useReadContract } from "wagmi";
+import { useQueryClient } from "@tanstack/react-query";
 import { formatUnits, parseUnits, zeroAddress, type Address } from "viem";
 import { AlertTriangle, Check, Pencil } from "lucide-react";
 import type { LaunchRow } from "@/lib/api";
@@ -149,6 +150,7 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
     if (!snipe && quote.snipeBps === 0) setBuyAnywayChosen(false);
   }, [snipe, quote.snipeBps]);
   const swap = useV2Swap(row, chain.chainId);
+  const queryClient = useQueryClient();
   const fees = useMemo(() => tradeFeePreview(side, amountIn, quote.amountOut, taxBps), [side, amountIn, quote.amountOut, taxBps]);
 
   // Whether this trade will ask for approvals first (any ERC-20 input): the token's allowance to Permit2, then
@@ -215,6 +217,9 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
       setAmount("");
       nativeBalance.refetch();
       refetchErc20Balance();
+      // The graduation bar reads eth_collected_running from the token query: re-read it now rather than at the
+      // next poll. Same key as hooks/useToken.ts.
+      queryClient.invalidateQueries({ queryKey: ["token", chain.slug, row.token_address.toLowerCase()] });
     }
   };
 
