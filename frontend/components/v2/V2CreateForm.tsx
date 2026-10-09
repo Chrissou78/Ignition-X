@@ -65,7 +65,7 @@ interface LaunchSnapshot {
   telegram: string;
   discord: string;
   extraSocials: ExtraSocial[];
-  bannerFile: File | null;
+  bannerUrl: string | undefined;
   logoUrl: string | undefined;
 }
 const INPUT =
@@ -112,7 +112,6 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [launchedToken, setLaunchedToken] = useState<Address | null>(null);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
-  const [bannerError, setBannerError] = useState<string | null>(null);
   const [launchFinished, setLaunchFinished] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
@@ -245,21 +244,38 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
     let sentHash: Hex | undefined;
     let request: LaunchRequest | undefined;
     try {
-      // The logo is part of the on-chain TokenInfo, so it has to exist before the transaction.
+      // Both images are uploaded before the transaction: the logo is part of the on-chain TokenInfo, and a
+      // banner that fails must stop the launch here, while the user can still retry, instead of leaving a live
+      // token without the banner it was launched with.
       let logoUrl = "";
-      if (logoFile) {
+      let bannerUrl = "";
+      if (logoFile || bannerFile) {
         setIsPreparing(true);
+        const pendingKey = `pending-${sender.toLowerCase()}-${Date.now()}`;
         try {
-          logoUrl = await uploadTokenMedia(logoFile, `pending-${sender.toLowerCase()}-${Date.now()}`, "logo");
-        } catch {
-          setPrepError("Logo upload failed. Please retry before launching.");
-          return;
+          if (logoFile) {
+            try {
+              logoUrl = await uploadTokenMedia(logoFile, pendingKey, "logo");
+            } catch (e) {
+              setPrepError(`Logo upload failed (${(e as Error)?.message ?? "upload failed"}). Nothing was launched; please retry.`);
+              return;
+            }
+          }
+          if (bannerFile) {
+            try {
+              bannerUrl = await uploadTokenMedia(bannerFile, pendingKey, "banner");
+            } catch (e) {
+              setPrepError(`Banner upload failed (${(e as Error)?.message ?? "upload failed"}). Nothing was launched; retry, or remove the banner to launch without one.`);
+              return;
+            }
+          }
         } finally {
           setIsPreparing(false);
         }
       }
       setSnapshot({
-        name: name.trim(), symbol: symbol.trim(), description, website, twitter, telegram, discord, extraSocials, bannerFile,
+        name: name.trim(), symbol: symbol.trim(), description, website, twitter, telegram, discord, extraSocials,
+        bannerUrl: bannerUrl || undefined,
         logoUrl: logoUrl || undefined,
       });
 
@@ -332,7 +348,8 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
     }
   }
 
-  // Banner + Supabase cache write happens after the deploy (the banner is not on chain), as in V1.
+  // The Supabase cache write happens after the deploy (it needs the token address); the banner was uploaded
+  // before the launch, in handleCreate.
   useEffect(() => {
     if (!launchedToken || !snapshot) return;
     const snap = snapshot;
@@ -344,16 +361,13 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
         setLaunchFinished(true);
         return;
       }
-      let bannerUrl: string | undefined;
-      try { if (snap.bannerFile) bannerUrl = await uploadTokenMedia(snap.bannerFile, launchedToken, "banner"); }
-      catch (e) { console.error("Banner upload failed:", e); setBannerError((e as Error)?.message ?? "upload failed"); }
       try {
         await saveLaunchMetadata({
           chainId: chainRow.id,
           tokenAddress: launchedToken,
           description: snap.description,
           logoUrl: snap.logoUrl,
-          bannerUrl,
+          bannerUrl: snap.bannerUrl,
           websiteUrl: normalizeUrl(snap.website),
           twitterUrl: snap.twitter,
           telegramUrl: snap.telegram,
@@ -618,14 +632,14 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                 {!submittedHash ? (
                   <div className="pt-1 [&>button]:w-full">
                     <Button variant="ignite" onClick={handleCreate} disabled={!canLaunch}>
-                      {isPreparing ? "Uploading logo…" : tx.step === "Launching" ? "Confirm in wallet…" : launching ? "Checking…" : "Launch token"}
+                      {isPreparing ? "Uploading images…" : tx.step === "Launching" ? "Confirm in wallet…" : launching ? "Checking…" : "Launch token"}
                     </Button>
                   </div>
                 ) : (
                   <div className="text-sm space-y-1">
                     <p className="text-muted">
                       {!launchedToken && !notice && "Launching…"}
-                      {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
+                      {launchedToken && metaStatus === "saving" && "Saving token info…"}
                       {launchedToken && metaStatus !== "saving" && "Launched!"}
                     </p>
                     <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-ignite text-xs">
@@ -645,7 +659,6 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           name={snapshot.name}
           symbol={snapshot.symbol}
           metadataFailed={metaStatus === "failed"}
-          bannerError={bannerError}
         />
       )}
     </PageChrome>

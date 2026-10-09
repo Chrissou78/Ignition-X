@@ -82,7 +82,6 @@ function V1CreateTokenPage() {
   const [creatorFees, setCreatorFees] = useState(false);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
-  const [bannerError, setBannerError] = useState<string | null>(null);
   // Set once the launch and its metadata cache write are finished: shows the
   // pop-up with the contract address, which then opens the token page. Token
   // pages only live on the root domain, never on a feature subdomain like
@@ -170,7 +169,8 @@ function V1CreateTokenPage() {
     }
   }, [receipt.data, chainConfig]);
 
-  // Banner + Supabase cache write happens AFTER deploy (banner isn't on-chain).
+  // Supabase cache write happens AFTER deploy (it needs the token address); the banner was uploaded before
+  // the launch, in handleCreate.
   useEffect(() => {
     if (!launchedToken || !chainConfig) return;
 
@@ -186,10 +186,6 @@ function V1CreateTokenPage() {
         return;
       }
 
-      let bannerUrl: string | undefined;
-      try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
-      catch (e) { console.error("Banner upload failed:", e); setBannerError((e as Error)?.message ?? "upload failed"); }
-
       try {
         // logo/description/socials are already on-chain now; this call is just an
         // optimistic cache write so the UI has data before the indexer catches up.
@@ -198,7 +194,7 @@ function V1CreateTokenPage() {
           tokenAddress: launchedToken,
           description,
           logoUrl: preparedLogoUrl ?? undefined,
-          bannerUrl,
+          bannerUrl: preparedBannerUrl ?? undefined,
           websiteUrl: normalizeUrl(website),
           twitterUrl: twitter,
           telegramUrl: telegram,
@@ -218,27 +214,42 @@ function V1CreateTokenPage() {
 
   // Holds the logo URL once uploaded, pre-transaction.
   const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | null>(null);
+  const [preparedBannerUrl, setPreparedBannerUrl] = useState<string | null>(null);
 
   async function handleCreate() {
     if (!chainConfig || !sender) return;
     setLaunchError(null);
     setPrepError(null);
+    setPreparedBannerUrl(null);
 
     let logoUrl = "";
 
-    // Logo must exist BEFORE the tx because it's part of the on-chain TokenInfo struct.
-    if (logoFile) {
+    // Both images are uploaded BEFORE the tx: the logo is part of the on-chain TokenInfo struct, and a banner
+    // that fails must stop the launch here, while the user can retry, not leave a live token without it.
+    if (logoFile || bannerFile) {
       setIsPreparing(true);
+      const tempId = `pending-${sender.toLowerCase()}-${Date.now()}`;
       try {
-        const tempId = `pending-${sender.toLowerCase()}-${Date.now()}`;
-        logoUrl = await uploadTokenMedia(logoFile, tempId, "logo");
-        setPreparedLogoUrl(logoUrl);
-      } catch (err: any) {
+        if (logoFile) {
+          try {
+            logoUrl = await uploadTokenMedia(logoFile, tempId, "logo");
+            setPreparedLogoUrl(logoUrl);
+          } catch (err: any) {
+            setPrepError(`Logo upload failed (${err?.message ?? "upload failed"}). Nothing was launched; please retry.`);
+            return;
+          }
+        }
+        if (bannerFile) {
+          try {
+            setPreparedBannerUrl(await uploadTokenMedia(bannerFile, tempId, "banner"));
+          } catch (err: any) {
+            setPrepError(`Banner upload failed (${err?.message ?? "upload failed"}). Nothing was launched; retry, or remove the banner to launch without one.`);
+            return;
+          }
+        }
+      } finally {
         setIsPreparing(false);
-        setPrepError("Logo upload failed — please retry before launching.");
-        return;
       }
-      setIsPreparing(false);
     }
 
     // NOTE: field order here MUST exactly match LauncherTypes.TokenInfo / Socials
@@ -415,7 +426,7 @@ function V1CreateTokenPage() {
                   // one action, so it spans the card.
                   <div className="pt-1 [&>button]:w-full">
                     <Button onClick={handleCreate} disabled={!canSubmit || isSubmitting}>
-                      {isPreparing ? "Uploading logo…" : isSubmitting ? "Confirm in wallet…" : "Launch token"}
+                      {isPreparing ? "Uploading images…" : isSubmitting ? "Confirm in wallet…" : "Launch token"}
                     </Button>
                   </div>
                 ) : (
@@ -423,7 +434,7 @@ function V1CreateTokenPage() {
                     <p className="text-muted">
                       {receipt.isLoading && "Waiting for confirmation…"}
                       {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
-                      {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
+                      {launchedToken && metaStatus === "saving" && "Saving token info…"}
                       {launchedToken && metaStatus !== "saving" && "Launched!"}
                     </p>
                     <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-ignite text-xs">
@@ -443,7 +454,6 @@ function V1CreateTokenPage() {
           name={name.trim()}
           symbol={symbol.trim()}
           metadataFailed={metaStatus === "failed"}
-          bannerError={bannerError}
         />
       )}
     </PageChrome>
