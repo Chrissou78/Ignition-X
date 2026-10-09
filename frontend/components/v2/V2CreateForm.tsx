@@ -5,7 +5,7 @@
 // the launched pop-up) and its two-column layout with the live preview, and adds what V2 lets a creator choose:
 // the pair, a creator tax, where each fee share goes, launch protection, stealth and an ERC-20 first buy.
 import { useEffect, useMemo, useState } from "react";
-import { decodeEventLog, formatUnits, type Address } from "viem";
+import { decodeEventLog, formatUnits, type Address, type Hex } from "viem";
 import { useAccount, useBalance, useReadContract } from "wagmi";
 import type { ChainUiConfig } from "@/config/chains";
 import { erc20Abi } from "@/config/abis";
@@ -17,13 +17,14 @@ import { supabase } from "@/lib/supabase";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
 import {
-  CREATION_FEE, DEST, MAX_CREATOR_TAX_BPS, TAX_STEP_BPS, LAUNCH_COOLDOWN_SECONDS, isNativePair, isValidTicker,
-  msgValueFor, buildLaunchParams, validateV2Form, parseFirstBuy, parseWhitelist, previewFirstBuyTokens, taxPercentToBps,
-  type Dest, type V2FormState, type TokenInfo,
+  CREATION_FEE, DEST, MAX_CREATOR_TAX_BPS, MAX_WHITELIST, TAX_STEP_BPS, LAUNCH_COOLDOWN_SECONDS, isNativePair, isValidTicker,
+  isWalletCode, defaultSlippageBps, msgValueFor, buildLaunchParams, validateV2Form, parseFirstBuy, parseWhitelist, previewFirstBuyTokens, taxPercentToBps,
+  type Dest, type V2FormState, type TokenInfo, type LaunchParams,
 } from "@/lib/v2/createParams";
 import { TOTAL_SUPPLY, TOKEN_DECIMALS } from "@/lib/v2/math";
+import { factoryErrorMessage } from "@/lib/v2/factoryErrors";
 import { useV2Pairs } from "@/hooks/v2/useV2Pairs";
-import { useV2Tx } from "@/hooks/v2/useV2Tx";
+import { useV2Tx, V2TxRevertedError } from "@/hooks/v2/useV2Tx";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -40,7 +41,32 @@ import { DestinationChoice, destLabel } from "@/components/v2/DestinationChoice"
 import { WhitelistEditor } from "@/components/v2/WhitelistEditor";
 import { StealthChoice } from "@/components/v2/StealthChoice";
 
-const SLIPPAGE_CHOICES = [50, 100, 200, 500];
+const SLIPPAGE_CHOICES = [50, 100, 200, 300, 500];
+
+// The call the launch is simulated with, before the wallet prompt and again to explain a mined revert.
+interface LaunchRequest {
+  account: Address;
+  address: Address;
+  abi: typeof v2Abis.factory;
+  functionName: "createToken";
+  args: readonly [LaunchParams];
+  value: bigint;
+}
+
+// What the post-launch cache write needs, captured when the launch is sent: the form is locked from then on,
+// but the pop-up and the metadata write must say what was launched even if anything on the page changes.
+interface LaunchSnapshot {
+  name: string;
+  symbol: string;
+  description: string;
+  website: string;
+  twitter: string;
+  telegram: string;
+  discord: string;
+  extraSocials: ExtraSocial[];
+  bannerFile: File | null;
+  logoUrl: string | undefined;
+}
 const INPUT =
   "w-full bg-transparent border border-line rounded-lg px-3 py-2 text-sm outline-none focus:border-silver transition-colors disabled:opacity-60";
 
@@ -78,7 +104,8 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [stealthMinutes, setStealthMinutes] = useState(0);
   const [whitelist, setWhitelist] = useState("");
   const [firstBuy, setFirstBuy] = useState("");
-  const [slippageBps, setSlippageBps] = useState(100);
+  // null until the creator picks one, so the default follows the pair (see defaultSlippageBps).
+  const [slippageChoice, setSlippageChoice] = useState<number | null>(null);
   const [pairAddress, setPairAddress] = useState<string | null>(null);
 
   const [launchedToken, setLaunchedToken] = useState<Address | null>(null);
@@ -87,7 +114,14 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [launchFinished, setLaunchFinished] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
-  const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | null>(null);
+  // True from the click on Launch until the attempt has failed or been sent; after the send submittedHash holds it.
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  // A problem with a transaction that was sent: it reverted, or it was mined without the event we look for.
+  const [notice, setNotice] = useState<{ message: string; hash: Hex } | null>(null);
+  const [snapshot, setSnapshot] = useState<LaunchSnapshot | null>(null);
+  // Whether each whitelisted address is a wallet (true) or has contract code (false), by lower-cased address.
+  const [walletCheck, setWalletCheck] = useState<Record<string, boolean>>({});
 
   const tx = useV2Tx(chainId);
   const { enabledPairs, isLoading: pairsLoading } = useV2Pairs(chainId);
@@ -96,9 +130,14 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const native = pair ? isNativePair(pair.address) : true;
   const pairSymbol = pair?.symbol ?? "ETH";
   const pairDecimals = pair?.decimals ?? 18;
+  const slippageBps = slippageChoice ?? defaultSlippageBps(native);
+  // Locked from the click on Launch (and while an approval is pending) through to the end, so nothing the launch
+  // was built from can change under it.
+  const locked = launching || isPreparing || tx.isPending || Boolean(submittedHash);
 
   const ethBalance = useBalance({ address: sender, chainId, query: { enabled: Boolean(sender) } });
   const creationFeeQuery = useReadContract({ address: v2.factory, abi: v2Abis.factory, functionName: "creationFee", chainId });
+  const cooldownQuery = useReadContract({ address: v2.factory, abi: v2Abis.factory, functionName: "LAUNCH_COOLDOWN", chainId });
   const lastLaunchQuery = useReadContract({
     address: v2.factory, abi: v2Abis.factory, functionName: "lastLaunchAt", args: sender ? [sender] : undefined, chainId,
     query: { enabled: Boolean(sender) },
@@ -120,7 +159,9 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
 
   const creationFee = (creationFeeQuery.data as bigint | undefined) ?? CREATION_FEE;
   const lastLaunchAt = lastLaunchQuery.data as bigint | undefined;
-  const cooldownEndsAt = lastLaunchAt && lastLaunchAt > 0n ? Number(lastLaunchAt) + LAUNCH_COOLDOWN_SECONDS : null;
+  // The cooldown comes from the contract like the creation fee; the constant is the fallback while it loads.
+  const cooldownSeconds = cooldownQuery.data !== undefined ? Number(cooldownQuery.data as bigint) : LAUNCH_COOLDOWN_SECONDS;
+  const cooldownEndsAt = lastLaunchAt && lastLaunchAt > 0n ? Number(lastLaunchAt) + cooldownSeconds : null;
   const tickerTaken = tickerValid && tickerQuery.data === true;
   const pairBalance = native ? ethBalance.data?.value : (pairBalanceQuery.data as bigint | undefined);
   const allowance = allowanceQuery.data as bigint | undefined;
@@ -133,24 +174,56 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
     [pair?.previewRange, firstBuyRaw, taxBps],
   );
 
+  // The factory refuses a whitelist entry that is a contract. It is cheap to know first (at most ten getCode
+  // reads), so the entries are checked as they are typed and a contract is named in the form instead of failing
+  // at the wallet. A failed read is treated as a wallet: the simulation before the wallet prompt still decides.
+  const whitelistAddresses = useMemo(() => parseWhitelist(whitelist).addresses.slice(0, MAX_WHITELIST), [whitelist]);
+  const publicClient = tx.publicClient;
+  useEffect(() => {
+    if (!publicClient) return;
+    const todo = whitelistAddresses.filter((a) => !(a.toLowerCase() in walletCheck));
+    if (todo.length === 0) return;
+    let cancelled = false;
+    Promise.all(
+      todo.map(async (a) => {
+        try {
+          return [a.toLowerCase(), isWalletCode(await publicClient.getCode({ address: a }))] as const;
+        } catch {
+          return [a.toLowerCase(), true] as const;
+        }
+      }),
+    ).then((rows) => {
+      if (!cancelled) setWalletCheck((prev) => ({ ...prev, ...Object.fromEntries(rows) }));
+    });
+    return () => { cancelled = true; };
+  }, [whitelistAddresses, publicClient, walletCheck]);
+  const whitelistChecking = whitelistAddresses.some((a) => !(a.toLowerCase() in walletCheck));
+  const contractEntries = whitelistAddresses.filter((a) => walletCheck[a.toLowerCase()] === false);
+  const protocolAddresses = [v2.factory, v2.hook, v2.escrow, v2.poolManager, ...v2.universalRouters];
+
   const formState: V2FormState = {
     name, symbol, pair: (pair?.address ?? "") as Address, pairDecimals, baseDest, taxDest, taxBps, stealthMinutes, whitelist,
     firstBuy, slippageBps, expectedTokensOut: preview?.tokensOut ?? 0n,
   };
   const errors = validateV2Form(formState, {
     isTickerTaken: tickerTaken, cooldownEndsAt, now, firstBuyExceedsCurve: preview ? !preview.fillsCurve : false,
+    protocolAddresses, contractWhitelistEntries: contractEntries,
   });
   const msgValue = msgValueFor(formState, creationFee);
 
   const ethShort = ethBalance.data ? ethBalance.data.value < msgValue : false;
   const pairShort = !native && firstBuyRaw > 0n && pairBalance !== undefined && pairBalance < firstBuyRaw;
   const needsApproval = !native && firstBuyRaw > 0n && allowance !== undefined && allowance < firstBuyRaw;
-  const busy = isPreparing || tx.isPending || Boolean(submittedHash);
+  // An ERC-20 first buy needs the wallet's balance and allowance; until they have loaded neither the shortfall
+  // nor the approval step can be judged, so Launch waits for them.
+  const balancesLoading = !native && firstBuyRaw > 0n && Boolean(sender) && (pairBalance === undefined || allowance === undefined);
 
   const blockers: string[] = [...errors];
+  if (whitelistChecking) blockers.push("Checking the whitelisted addresses…");
+  if (balancesLoading) blockers.push(`Loading your ${pairSymbol} balance and allowance…`);
   if (ethShort) blockers.push(native && firstBuyRaw > 0n ? "Not enough ETH for the creation fee and the first buy." : "Not enough ETH for the creation fee.");
   if (pairShort) blockers.push(`Not enough ${pairSymbol} for the first buy.`);
-  const canLaunch = Boolean(sender) && Boolean(pair) && blockers.length === 0 && !needsApproval && !busy;
+  const canLaunch = Boolean(sender) && Boolean(pair) && blockers.length === 0 && !needsApproval && !locked;
 
   async function handleApprove() {
     if (!pair || native) return;
@@ -162,37 +235,60 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
 
   async function handleCreate() {
     if (!sender || !pair || !tx.publicClient) return;
+    const client = tx.publicClient;
     setPrepError(null);
+    setLaunchError(null);
+    setNotice(null);
+    setLaunching(true);
+    let sentHash: Hex | undefined;
+    let request: LaunchRequest | undefined;
+    try {
+      // The logo is part of the on-chain TokenInfo, so it has to exist before the transaction.
+      let logoUrl = "";
+      if (logoFile) {
+        setIsPreparing(true);
+        try {
+          logoUrl = await uploadTokenMedia(logoFile, `pending-${sender.toLowerCase()}-${Date.now()}`, "logo");
+        } catch {
+          setPrepError("Logo upload failed. Please retry before launching.");
+          return;
+        } finally {
+          setIsPreparing(false);
+        }
+      }
+      setSnapshot({
+        name: name.trim(), symbol: symbol.trim(), description, website, twitter, telegram, discord, extraSocials, bannerFile,
+        logoUrl: logoUrl || undefined,
+      });
 
-    // The logo is part of the on-chain TokenInfo, so it has to exist before the transaction.
-    let logoUrl = "";
-    if (logoFile) {
-      setIsPreparing(true);
+      const info: TokenInfo = {
+        deployer: sender,
+        logo: logoUrl,
+        description: description.trim(),
+        socials: { telegram: telegram.trim(), twitter: twitter.trim(), discord: discord.trim(), website: website.trim(), farcaster: "" },
+      };
+      const params = buildLaunchParams(formState, info);
+      request = { account: sender, address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue };
+
+      // wagmi's write does not simulate, and viem's message for a custom error is only 'the function reverted',
+      // so the call is simulated first: a launch the factory would refuse is explained here, before the wallet
+      // prompt and before any gas is spent.
       try {
-        logoUrl = await uploadTokenMedia(logoFile, `pending-${sender.toLowerCase()}-${Date.now()}`, "logo");
-        setPreparedLogoUrl(logoUrl);
-      } catch {
-        setIsPreparing(false);
-        setPrepError("Logo upload failed. Please retry before launching.");
+        await client.simulateContract(request);
+      } catch (e) {
+        setLaunchError(factoryErrorMessage(e, now) ?? (e as { shortMessage?: string })?.shortMessage ?? "The launch could not be simulated.");
         return;
       }
-      setIsPreparing(false);
-    }
 
-    const info: TokenInfo = {
-      deployer: sender,
-      logo: logoUrl,
-      description: description.trim(),
-      socials: { telegram: telegram.trim(), twitter: twitter.trim(), discord: discord.trim(), website: website.trim(), farcaster: "" },
-    };
-    const params = buildLaunchParams(formState, info);
-
-    await tx.run(async () => {
-      const hash = await tx.send("Launching", {
-        address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue,
-      });
-      setSubmittedHash(hash);
-      const receipt = await tx.publicClient!.getTransactionReceipt({ hash });
+      await tx.send(
+        "Launching",
+        { address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue },
+        (hash) => {
+          sentHash = hash;
+          setSubmittedHash(hash);
+        },
+      );
+      const receipt = await client.getTransactionReceipt({ hash: sentHash! });
       for (const log of receipt.logs) {
         if (log.address.toLowerCase() !== v2.factory.toLowerCase()) continue;
         try {
@@ -201,13 +297,39 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           return;
         } catch {}
       }
-      throw new Error("The launch was confirmed but its event was not found. Check the transaction.");
-    });
+      // Mined and successful, so the token exists; only its address could not be read. The form stays locked (a
+      // second launch would only hit the cooldown) and the creator is pointed at the transaction.
+      setNotice({
+        message: "The launch was confirmed, but its launch event could not be found in the receipt, so the token page cannot open automatically. Find your token from the transaction:",
+        hash: sentHash!,
+      });
+    } catch (e) {
+      if (e instanceof V2TxRevertedError && request) {
+        // Mined and reverted: the form unlocks so it can be fixed. The reason is not in the receipt, so the call
+        // is replayed against the block before it.
+        setSubmittedHash(undefined);
+        let reason: string | undefined;
+        try {
+          await client.simulateContract({ ...request, blockNumber: e.blockNumber - 1n });
+        } catch (replay) {
+          reason = factoryErrorMessage(replay, now);
+        }
+        setNotice({ message: reason ?? "The launch transaction reverted on chain.", hash: e.hash });
+      } else if (sentHash) {
+        // Sent but not confirmed (a dropped connection while waiting, say): it may still land, so stay locked.
+        setNotice({ message: "The launch was sent, but its confirmation could not be read. Check the transaction:", hash: sentHash });
+      } else {
+        setLaunchError(factoryErrorMessage(e, now) ?? (e as { shortMessage?: string })?.shortMessage ?? (e as Error)?.message?.split("\n")[0] ?? "Transaction failed.");
+      }
+    } finally {
+      setLaunching(false);
+    }
   }
 
   // Banner + Supabase cache write happens after the deploy (the banner is not on chain), as in V1.
   useEffect(() => {
-    if (!launchedToken) return;
+    if (!launchedToken || !snapshot) return;
+    const snap = snapshot;
     (async () => {
       setMetaStatus("saving");
       const { data: chainRow, error: chainRowError } = await supabase.from("chains").select("id").eq("slug", chainConfig.slug).single();
@@ -217,20 +339,20 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
         return;
       }
       let bannerUrl: string | undefined;
-      try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
+      try { if (snap.bannerFile) bannerUrl = await uploadTokenMedia(snap.bannerFile, launchedToken, "banner"); }
       catch (e) { console.error("Banner upload failed:", e); }
       try {
         await saveLaunchMetadata({
           chainId: chainRow.id,
           tokenAddress: launchedToken,
-          description,
-          logoUrl: preparedLogoUrl ?? undefined,
+          description: snap.description,
+          logoUrl: snap.logoUrl,
           bannerUrl,
-          websiteUrl: website,
-          twitterUrl: twitter,
-          telegramUrl: telegram,
-          discordUrl: discord,
-          extraSocials: extraSocials
+          websiteUrl: snap.website,
+          twitterUrl: snap.twitter,
+          telegramUrl: snap.telegram,
+          discordUrl: snap.discord,
+          extraSocials: snap.extraSocials
             .map((r) => ({ ...r, url: r.url.trim(), label: r.label?.trim() }))
             .filter((r) => r.url.length > 0 && (r.platform !== CUSTOM_SOCIAL_PLATFORM || !!r.label)),
         });
@@ -242,9 +364,8 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
       setLaunchFinished(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [launchedToken]);
+  }, [launchedToken, snapshot]);
 
-  const locked = Boolean(submittedHash);
   const whitelistCount = parseWhitelist(whitelist).addresses.length;
   const tokensOutPct = preview ? (Number(preview.tokensOut) / 10 ** TOKEN_DECIMALS / TOTAL_SUPPLY) * 100 : 0;
 
@@ -296,6 +417,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                   placeholder="What's this token about?"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
+                  disabled={locked}
                 />
               </div>
             </FormSection>
@@ -409,7 +531,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                         key={b}
                         type="button"
                         disabled={locked}
-                        onClick={() => setSlippageBps(b)}
+                        onClick={() => setSlippageChoice(b)}
                         className={`px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
                           slippageBps === b ? "border-ignite/70 bg-ignite/[0.08] text-cream" : "border-line text-muted hover:border-ignite/40"
                         }`}
@@ -420,7 +542,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                   </div>
                   <p className="text-[11px] text-muted leading-relaxed mt-1.5">
                     The launch range is priced from the pair's recent price when the transaction lands, so the first buy reverts rather than
-                    return less than this.
+                    return less than this.{!native && " ERC-20 pairs start at 3% because the range moves in steps of about 2% when that price crosses a tick boundary."}
                   </p>
                 </div>
               )}
@@ -456,7 +578,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                   v={{
                     pairSymbol, pairDecimals, native, taxBps,
                     baseDestLabel: destLabel(baseDest), taxDestLabel: destLabel(taxDest),
-                    stealthMinutes, whitelistCount, creationFee, firstBuy: firstBuyRaw,
+                    stealthMinutes, whitelistCount, creationFee, firstBuy: firstBuyRaw, slippageBps,
                     tokensOut: preview?.tokensOut ?? 0n,
                     ethBalance: ethBalance.data?.value, pairBalance,
                   }}
@@ -465,7 +587,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                 {blockers.length > 0 && (
                   <ul className="space-y-1">
                     {blockers.map((m) => (
-                      <li key={m} className={`text-sm break-words ${m.startsWith("Launch cooldown") ? "text-gold-lite" : "text-red-400"}`}>{m}</li>
+                      <li key={m} className={`text-sm break-words ${/^(Launch cooldown|Checking|Loading)/.test(m) ? "text-gold-lite" : "text-red-400"}`}>{m}</li>
                     ))}
                   </ul>
                 )}
@@ -473,17 +595,26 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                 {needsApproval && blockers.length === 0 && <p className="text-muted text-sm">Approve {pairSymbol} for the first buy, then launch.</p>}
                 {prepError && <p className="text-red-400 text-sm">{prepError}</p>}
                 {tx.error && <p className="text-red-400 text-sm">{tx.error}</p>}
+                {launchError && <p className="text-red-400 text-sm break-words">{launchError}</p>}
+                {notice && (
+                  <p className="text-red-400 text-sm break-words">
+                    {notice.message}{" "}
+                    <a href={`${chainConfig.explorerUrl}/tx/${notice.hash}`} target="_blank" rel="noreferrer" className="underline text-ignite">
+                      View transaction
+                    </a>
+                  </p>
+                )}
 
                 {!submittedHash ? (
                   <div className="pt-1 [&>button]:w-full">
                     <Button variant="ignite" onClick={handleCreate} disabled={!canLaunch}>
-                      {isPreparing ? "Uploading logo…" : tx.step === "Launching" ? "Confirm in wallet…" : "Launch token"}
+                      {isPreparing ? "Uploading logo…" : tx.step === "Launching" ? "Confirm in wallet…" : launching ? "Checking…" : "Launch token"}
                     </Button>
                   </div>
                 ) : (
                   <div className="text-sm space-y-1">
                     <p className="text-muted">
-                      {!launchedToken && "Confirmed, reading the launch event…"}
+                      {!launchedToken && !notice && "Launching…"}
                       {launchedToken && metaStatus === "saving" && "Uploading banner & caching metadata…"}
                       {launchedToken && metaStatus !== "saving" && "Launched!"}
                     </p>
@@ -497,12 +628,12 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           </aside>
         </div>
       </main>
-      {launchFinished && launchedToken && (
+      {launchFinished && launchedToken && snapshot && (
         <LaunchedModal
           tokenAddress={launchedToken}
           tokenPageHref={tokenHref(chainConfig.slug, launchedToken, subdomain)}
-          name={name.trim()}
-          symbol={symbol.trim()}
+          name={snapshot.name}
+          symbol={snapshot.symbol}
           metadataFailed={metaStatus === "failed"}
         />
       )}

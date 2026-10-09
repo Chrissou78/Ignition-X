@@ -67,6 +67,8 @@ export interface V2SummaryValues {
   whitelistCount: number;
   creationFee: bigint;
   firstBuy: bigint;
+  /** The first buy's slippage tolerance in basis points; the default is 3% for an ERC-20 pair and 1% for ETH. */
+  slippageBps: number;
   /** The launched token the first buy is expected to return, in raw 18-decimal units; 0n when there is none. */
   tokensOut: bigint;
   ethBalance: bigint | undefined;
@@ -94,6 +96,9 @@ export function V2LaunchSummary({ v }: { v: V2SummaryValues }) {
         <Row label="First buy">{pair(v.firstBuy)}</Row>
         {v.tokensOut > 0n && (
           <Row label="Tokens received" className="text-green-lite">≈ {formatNumber(tokens, 0)}</Row>
+        )}
+        {v.firstBuy > 0n && (
+          <Row label="First buy slippage">{v.slippageBps / 100}%{!v.native && " (range steps ≈2%)"}</Row>
         )}
       </div>
       <div className="flex justify-between gap-3 items-baseline border-t border-line mt-3 pt-3">

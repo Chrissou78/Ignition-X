@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { parseEther } from "viem";
 import {
   buildLaunchParams, validateV2Form, msgValueFor, parseWhitelist, parseFirstBuy, taxPercentToBps, effectiveTaxDest,
-  previewFirstBuyTokens, isValidTicker, MESSAGES, DEST,
+  previewFirstBuyTokens, isValidTicker, MESSAGES, DEST, isWalletCode, defaultSlippageBps,
   CREATION_FEE, MAX_CREATOR_TAX_BPS, MAX_WHITELIST, MAX_STEALTH_MINUTES, LAUNCH_COOLDOWN_SECONDS,
   type V2FormState, type TokenInfo,
 } from "./createParams.js";
@@ -167,6 +167,41 @@ check("a first buy past the curve is reported", validateV2Form(form({ firstBuy: 
   const eth = previewFirstBuyTokens({ tickLower: 46000, tickUpper: 206800 }, parseEther("1"), 0);
   const six = previewFirstBuyTokens({ tickLower: 46000 + shift, tickUpper: 206800 + shift }, 1_000_000n, 0);
   check("a 6-decimals pair on a shifted range prices the same as ETH", Math.abs(Number(six.tokensOut) / Number(eth.tokensOut) - 1) < 1e-3, `${six.tokensOut} vs ${eth.tokensOut}`);
+}
+
+// --- A first buy is never sent without a minimum ---------------------------------------------------------------------
+{
+  const fb = { firstBuy: "1", slippageBps: 100 };
+  check("a first buy with no estimate is blocked", validateV2Form(form({ ...fb, expectedTokensOut: 0n }), ctx).includes(MESSAGES.noPreview));
+  check("a first buy with an estimate is not blocked for it", !validateV2Form(form({ ...fb, expectedTokensOut: 10n ** 24n }), ctx).includes(MESSAGES.noPreview));
+  check("a first buy whose minimum rounds to 0 is blocked", validateV2Form(form({ ...fb, expectedTokensOut: 1n, slippageBps: 5000 }), ctx).includes(MESSAGES.noPreview));
+  check("no first buy needs no estimate", !validateV2Form(form({ firstBuy: "", expectedTokensOut: 0n }), ctx).includes(MESSAGES.noPreview));
+  let threw = "";
+  try { buildLaunchParams(form({ ...fb, expectedTokensOut: 0n }), info); } catch (e: any) { threw = e.message; }
+  check("buildLaunchParams refuses a first buy with minTokensOut 0", threw === MESSAGES.noPreview, threw);
+  threw = "";
+  try { buildLaunchParams(form({ ...fb, expectedTokensOut: 1n, slippageBps: 5000 }), info); } catch (e: any) { threw = e.message; }
+  check("buildLaunchParams refuses a minimum that rounds to 0", threw === MESSAGES.noPreview, threw);
+  check("buildLaunchParams still builds with no first buy", buildLaunchParams(form({ firstBuy: "", expectedTokensOut: 0n }), info).minTokensOut === 0n);
+}
+
+// --- Default slippage ------------------------------------------------------------------------------------------------------
+check("default slippage is 1% for ETH and 3% for an ERC-20 pair", defaultSlippageBps(true) === 100 && defaultSlippageBps(false) === 300);
+
+// --- Whitelist entries that cannot be wallets -----------------------------------------------------------------------------
+{
+  const factory = "0xd3D4ba9673Dea4c871361a305455EE128486Da7e";
+  const reserved = [factory.toLowerCase(), "0x2201b9402093d631A4bD5178204571616b0DaACC"];
+  const errs = validateV2Form(form({ whitelist: A1 + "\n" + factory }), { ...ctx, protocolAddresses: reserved });
+  check("a protocol contract in the whitelist is reported by address", errs.includes(MESSAGES.whitelistProtocol([factory])), errs.join("|"));
+  check("a protocol contract is matched case-insensitively", validateV2Form(form({ whitelist: factory.toLowerCase() }), { ...ctx, protocolAddresses: reserved }).length === 1);
+  const withCode = validateV2Form(form({ whitelist: A1 + ", " + A2 }), { ...ctx, contractWhitelistEntries: [A2.toLowerCase()] });
+  check("an entry with contract code is reported as not a wallet", withCode.length === 1 && withCode[0] === MESSAGES.whitelistContract([A2]), withCode.join("|"));
+  check("no contract entries and no protocol addresses add nothing", validateV2Form(form({ whitelist: A1 + ", " + A2 }), ctx).length === 0);
+  const del = "0xef0100" + "ab".repeat(20);
+  check("isWalletCode: no code is a wallet", isWalletCode("0x") && isWalletCode(undefined) && isWalletCode(null));
+  check("isWalletCode: an EIP-7702 delegation (0xef0100 + 20 bytes, 23 bytes in all) is a wallet", isWalletCode(del) && isWalletCode("0xef0100" + "AB".repeat(20)));
+  check("isWalletCode: any other code is a contract", !isWalletCode("0x6080604052") && !isWalletCode(del + "00") && !isWalletCode("0xef0100" + "ab".repeat(19)) && !isWalletCode("0xef0101" + "ab".repeat(20)));
 }
 
 console.log(failures === 0 ? "\nAll create-form checks passed." : `\n${failures} check(s) failed.`);

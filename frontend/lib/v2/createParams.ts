@@ -18,6 +18,13 @@ export const MAX_STEALTH_MINUTES = 60;
 export const LAUNCH_COOLDOWN_SECONDS = 3600;
 /** The creator tax moves in 0.1% steps, the granularity of the slider. */
 export const TAX_STEP_BPS = 10;
+/// The first-buy slippage a form starts with. For an ERC-20 pair the range's lower tick is floored to the
+/// 200-tick spacing, about 2% in price, so if the pair's 30-minute mean tick crosses a spacing boundary between
+/// the preview and the launch block the real output can differ by about that much; 3% leaves room for it. ETH's
+/// range is a constant and has no such step.
+export const DEFAULT_SLIPPAGE_BPS_NATIVE = 100;
+export const DEFAULT_SLIPPAGE_BPS_ERC20 = 300;
+export const defaultSlippageBps = (native: boolean) => (native ? DEFAULT_SLIPPAGE_BPS_NATIVE : DEFAULT_SLIPPAGE_BPS_ERC20);
 /** Bounds of the first-buy slippage the form lets a creator pick, in basis points. */
 export const MIN_SLIPPAGE_BPS = 10;
 export const MAX_SLIPPAGE_BPS = 5000;
@@ -135,6 +142,9 @@ export function effectiveTaxDest(form: Pick<V2FormState, "taxBps" | "taxDest" | 
 
 export function buildLaunchParams(form: V2FormState, info: TokenInfo): LaunchParams {
   const firstBuyAmount = parseFirstBuy(form.firstBuy, form.pairDecimals) ?? 0n;
+  const minTokensOut = firstBuyAmount > 0n ? slippageMinOut(form.expectedTokensOut, form.slippageBps) : 0n;
+  // A first buy with no minimum would accept any output, so it is never built; validateV2Form reports this first.
+  if (firstBuyAmount > 0n && minTokensOut <= 0n) throw new Error(MESSAGES.noPreview);
   return {
     name: form.name.trim(),
     symbol: form.symbol.trim(),
@@ -146,7 +156,7 @@ export function buildLaunchParams(form: V2FormState, info: TokenInfo): LaunchPar
     whitelist: parseWhitelist(form.whitelist).addresses,
     firstBuyAmount,
     // The factory reverts MinOutWithoutFirstBuy for a minimum with nothing to buy, so it is zero then.
-    minTokensOut: firstBuyAmount > 0n ? slippageMinOut(form.expectedTokensOut, form.slippageBps) : 0n,
+    minTokensOut,
     info,
   };
 }
@@ -166,6 +176,10 @@ export interface ValidationCtx {
   cooldownEndsAt: number | null;
   /** Unix seconds now. */
   now: number;
+  /** Wallet addresses that are Ignition X contracts (factory, hook, escrow, PoolManager, routers); never whitelistable. */
+  protocolAddresses?: readonly string[];
+  /** Whitelist entries found to have contract code on chain (see isWalletCode). */
+  contractWhitelistEntries?: readonly string[];
   /** True when the first buy is larger than the whole curve can fill (the factory would revert it). */
   firstBuyExceedsCurve?: boolean;
 }
@@ -183,8 +197,20 @@ export const MESSAGES = {
   whitelistDuplicate: (entries: string[]) => `Listed more than once: ${entries.join(", ")}.`,
   firstBuy: "The first buy is not a valid amount for this pair.",
   slippage: `Slippage must be between ${MIN_SLIPPAGE_BPS / 100}% and ${MAX_SLIPPAGE_BPS / 100}%.`,
+  whitelistProtocol: (entries: string[]) => `These are Ignition X contracts, not wallets, and cannot be whitelisted: ${entries.join(", ")}.`,
+  whitelistContract: (entries: string[]) => `Whitelisted addresses must be wallets, not contracts: ${entries.join(", ")}.`,
+  noPreview: "The first buy has no estimate yet, or is too small to buy any tokens. Enter a larger amount.",
   exceedsCurve: "The first buy is larger than the whole curve can fill. Lower it.",
 } as const;
+
+/// Whether an address may be whitelisted as far as its code goes, the factory's own test (LaunchFactoryV2.
+/// _isWallet): no code, or an EIP-7702 delegated EOA, whose code is exactly the 23-byte designator 0xef0100
+/// followed by the delegate's address. Any other code is a contract, which the factory refuses because it would
+/// exempt everyone trading through it.
+export function isWalletCode(code: string | undefined | null): boolean {
+  if (!code || code === "0x") return true;
+  return /^0xef0100[0-9a-fA-F]{40}$/.test(code);
+}
 
 /** The ticker the factory accepts: 1 to 12 ASCII letters or digits (LaunchFactoryV2._tickerHash). */
 export const isValidTicker = (symbol: string) => /^[A-Za-z0-9]{1,12}$/.test(symbol.trim());
@@ -209,6 +235,12 @@ export function validateV2Form(form: V2FormState, ctx: ValidationCtx): string[] 
   if (wl.invalid.length > 0) errors.push(MESSAGES.whitelistInvalid(wl.invalid));
   if (wl.duplicates.length > 0) errors.push(MESSAGES.whitelistDuplicate(wl.duplicates));
   if (wl.addresses.length > MAX_WHITELIST) errors.push(MESSAGES.whitelistTooLong);
+  const reserved = new Set((ctx.protocolAddresses ?? []).map((a) => a.toLowerCase()));
+  const protocol = wl.addresses.filter((a) => reserved.has(a.toLowerCase()));
+  if (protocol.length > 0) errors.push(MESSAGES.whitelistProtocol(protocol));
+  const contractEntries = new Set((ctx.contractWhitelistEntries ?? []).map((a) => a.toLowerCase()));
+  const contracts = wl.addresses.filter((a) => contractEntries.has(a.toLowerCase()) && !reserved.has(a.toLowerCase()));
+  if (contracts.length > 0) errors.push(MESSAGES.whitelistContract(contracts));
 
   const firstBuy = parseFirstBuy(form.firstBuy, form.pairDecimals);
   if (firstBuy === null) errors.push(MESSAGES.firstBuy);
@@ -216,6 +248,7 @@ export function validateV2Form(form: V2FormState, ctx: ValidationCtx): string[] 
     if (form.slippageBps < MIN_SLIPPAGE_BPS || form.slippageBps > MAX_SLIPPAGE_BPS || !Number.isFinite(form.slippageBps)) {
       errors.push(MESSAGES.slippage);
     }
+    if (form.expectedTokensOut <= 0n || slippageMinOut(form.expectedTokensOut, form.slippageBps) <= 0n) errors.push(MESSAGES.noPreview);
     if (ctx.firstBuyExceedsCurve) errors.push(MESSAGES.exceedsCurve);
   }
 

@@ -12,6 +12,14 @@ export type V2Write = {
   value?: bigint;
 };
 
+/** Thrown when a transaction was mined but reverted; carries what a caller needs to replay it for the reason. */
+export class V2TxRevertedError extends Error {
+  constructor(public readonly stepLabel: string, public readonly hash: Hex, public readonly blockNumber: bigint) {
+    super(`${stepLabel} reverted`);
+    this.name = "V2TxRevertedError";
+  }
+}
+
 // The write-then-wait plumbing the V2 swap and staking hooks share. V1's panels drive each write from its own
 // useWriteContract and effects; the V2 flows chain several transactions (approve, then approve, then swap), so
 // they are written as one async sequence and each step waits for its receipt before the next is sent.
@@ -28,17 +36,22 @@ export function useV2Tx(chainId: number) {
     if (walletChainId !== chainId) await switchChainAsync({ chainId });
   }, [walletChainId, chainId, switchChainAsync]);
 
-  /** Sends one write on the V2 chain and resolves once it is mined, throwing if it reverted. */
+  /**
+   * Sends one write on the V2 chain and resolves once it is mined, throwing if it reverted. `onHash` is called
+   * the moment the wallet has sent it, before the wait, for a caller that must react to "sent" (lock a form,
+   * show the hash) and not only to "mined".
+   */
   const send = useCallback(
-    async (stepLabel: string, w: V2Write): Promise<Hex> => {
+    async (stepLabel: string, w: V2Write, onHash?: (hash: Hex) => void): Promise<Hex> => {
       // Checked before anything is sent: a flow that cannot wait for a receipt must not start, or the next
       // step would go out before the previous one is mined.
       if (!publicClient) throw new Error("No connection to the chain.");
       await ensureChain();
       setLabel(stepLabel);
       const hash = await writeContractAsync({ ...w, chainId } as Parameters<typeof writeContractAsync>[0]);
+      onHash?.(hash);
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") throw new Error(`${stepLabel} reverted`);
+      if (receipt.status !== "success") throw new V2TxRevertedError(stepLabel, hash, receipt.blockNumber);
       return hash;
     },
     [ensureChain, writeContractAsync, chainId, publicClient],

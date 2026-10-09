@@ -15,6 +15,8 @@ export type V2ChainConfig = {
   poolManager: Address;
   startBlock: bigint;
   universalRouter: Address;
+  /** Every Universal Router in the deployment record (the first is the default above). */
+  universalRouters: readonly Address[];
   quoter: Address;
   stateView: Address;
   permit2: Address;
@@ -38,6 +40,7 @@ function build(chainId: number): V2ChainConfig | undefined {
     poolManager: d.poolManager,
     startBlock: BigInt(d.startBlock),
     universalRouter: d.universalRouters[0],
+    universalRouters: d.universalRouters,
     quoter: ui.v4Quoter,
     stateView: ui.v4StateView,
     permit2: ui.permit2,
