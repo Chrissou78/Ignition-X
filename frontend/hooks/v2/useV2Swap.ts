@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { zeroAddress, maxUint256, type Address } from "viem";
+import { zeroAddress, type Address } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi, permit2Abi } from "@/config/abis";
 import { getV2Chain } from "@/config/v2";
@@ -17,8 +17,9 @@ const SWAP_DEADLINE_SECONDS = 20 * 60;
 
 // Buy and sell through the Universal Router. A native-ETH input is paid from the call's value. Any ERC-20
 // input (the launch token on a sell, USDG or cbBTC on a buy) goes through Permit2: the token is approved to
-// Permit2 for the maximum once, and Permit2 then approves the router for this swap's amount and a short
-// expiry. Each step is skipped when the on-chain allowance already covers it, and each waits for its receipt.
+// Permit2 for exactly this swap's amount (never unlimited: scanners flag unlimited approvals), and Permit2
+// then approves the router for the same amount and a short expiry. Each step is skipped when the on-chain
+// allowance already covers it, and each waits for its receipt.
 //
 // The swap itself is simulated before the wallet is asked to sign it, so a trade the hook or the router would
 // refuse (a partial fill, a price that moved past the slippage floor, an expired Permit2 allowance) is explained
@@ -59,7 +60,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
               address: input, abi: erc20Abi, functionName: "allowance", args: [tx.account, chain.permit2],
             })) as bigint;
             if (tokenAllowance < amountIn) {
-              await tx.send("Approve token for Permit2", { address: input, abi: erc20Abi, functionName: "approve", args: [chain.permit2, maxUint256] });
+              await tx.send("Approve token for Permit2", { address: input, abi: erc20Abi, functionName: "approve", args: [chain.permit2, amountIn] });
             }
             const [permitAmount, permitExpiry] = (await client.readContract({
               address: chain.permit2, abi: permit2Abi, functionName: "allowance", args: [tx.account, input, chain.universalRouter],
