@@ -51,6 +51,7 @@ const POLL_INTERVAL_MS = (() => {
   const v = Number(process.env.INDEXER_POLL_MS);
   return Number.isFinite(v) && v >= 1000 ? v : 12_000;
 })();
+const CATCH_UP_PAUSE_MS = 1000;
 const feeLockerCache = new Map<string, `0x${string}`>();
 // Blocks per pass per chain, adapted by the main loop (see nextBlockSpan).
 const blockSpan = new Map<string, bigint>();
@@ -115,15 +116,28 @@ const feeModeFailures = new Map<string, { fromBlock: bigint; count: number }>();
 // The same cap for the V2 pass (see guardV2Pass in v2/ingest.ts).
 const v2PassFailures: V2PassFailures = new Map();
 
-async function indexChain(cfg: (typeof chains)[number]) {
+/** One pass over the next block span. Returns true while the chain head is further than this pass reached. */
+async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
+  // Each block read once per pass: a swap and its token transfers share a block, and every handler below
+  // reads the block's timestamp. On a busy catch-up range that was hundreds of repeated requests.
+  const blocks = new Map<bigint, ReturnType<typeof client.getBlock>>();
+  const getBlock = (n: bigint) => {
+    let p = blocks.get(n);
+    if (!p) {
+      p = client.getBlock({ blockNumber: n });
+      blocks.set(n, p);
+      p.catch(() => blocks.delete(n));
+    }
+    return p;
+  };
   const chainRow = await ensureChainRow(cfg);
 
   const latest = await client.getBlockNumber();
   const safeBlock = latest - BigInt(cfg.confirmations);
   let fromBlock = BigInt(chainRow.last_indexed_block) + 1n;
 
-  if (fromBlock > safeBlock) return;
+  if (fromBlock > safeBlock) return false;
 
   const span = blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE;
   const toBlock = fromBlock + span < safeBlock ? fromBlock + span : safeBlock;
@@ -145,7 +159,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     if (log.eventName !== "TokenLaunched") continue;
     const { positionId, token, creator, name, symbol, nftTokenId, pool } = log.args as any;
     const tokenAddress = getAddress(token);
-    const block = await client.getBlock({ blockNumber: log.blockNumber! });
+    const block = await getBlock(log.blockNumber!);
 
     const { data: existing } = await supabase
       .from("launches")
@@ -291,7 +305,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
   });
 
   for (const log of feeLockerLogs) {
-    const block = await client.getBlock({ blockNumber: log.blockNumber! });
+    const block = await getBlock(log.blockNumber!);
 
     if (log.eventName === "PositionLocked") {
       const { positionId, stakingPool } = log.args as any;
@@ -427,7 +441,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const launchId = poolToLaunchId.get(getAddress(log.address));
       if (!launchId) continue;
 
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       const a0 = amount0 as bigint;
       const a1 = amount1 as bigint;
@@ -575,7 +589,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const toAddr = getAddress(to);
       if (toAddr !== zeroAddress && toAddr !== DEAD_ADDRESS) continue;
 
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       const isAutoClaimBurn = getAddress(from) === feeLockerAddress;
       const feeLockerPositionId = isAutoClaimBurn
@@ -642,7 +656,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
           // window APY (see migrations/2026-08-06-staking-reward-events.sql),
           // not the per-wallet staked-balance ledger below.
           const { wethAmount, tokenToRewards, tokenToBonusReserve } = log.args as any;
-          const block = await client.getBlock({ blockNumber: log.blockNumber! });
+          const block = await getBlock(log.blockNumber!);
           const { error: rewardError } = await supabase.from("staking_reward_events").upsert(
             {
               chain_id: chainRow.id,
@@ -708,7 +722,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       if (log.eventName !== "CollectionLaunched") continue;
       const { collection, creator, name, symbol, maxSupply, mintPrice } = log.args as any;
       const collectionAddress = getAddress(collection);
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       const { data: existing } = await supabase
         .from("nft_collections")
@@ -848,7 +862,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         const collectionId = collectionAddressToId.get(getAddress(log.address));
         if (!collectionId) continue;
 
-        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const block = await getBlock(log.blockNumber!);
         const toAddr = getAddress(to);
         const fromAddr = getAddress(from);
         const tokenIdStr = (tokenId as bigint).toString();
@@ -912,7 +926,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         });
 
         for (const log of marketLogs) {
-          const block = await client.getBlock({ blockNumber: log.blockNumber! });
+          const block = await getBlock(log.blockNumber!);
 
           if (log.eventName === "Listed") {
             const { listingId, nftContract, tokenId, seller, price } = log.args as any;
@@ -1090,7 +1104,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const { artist, token, sale, distributor, name, revenueShareBps, agreementDocHash } = log.args as any;
       const tokenAddress = getAddress(token);
       const saleAddress = getAddress(sale);
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       // symbol/totalSupplyForSale/fundingGoal/deadline/platformFeeBps aren't
       // in the event itself — read them straight off the sale/token
@@ -1158,7 +1172,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       for (const log of saleLogs) {
         const campaignId = saleAddressToCampaignId.get(getAddress(log.address));
         if (!campaignId) continue;
-        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const block = await getBlock(log.blockNumber!);
 
         if (log.eventName === "Invested") {
           const { investor, amountUsdg, tokenAllocation } = log.args as any;
@@ -1240,7 +1254,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       for (const log of distributorLogs) {
         const campaignId = distributorAddressToCampaignId.get(getAddress(log.address));
         if (!campaignId) continue;
-        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const block = await getBlock(log.blockNumber!);
 
         if (log.eventName === "DistributionCreated") {
           const { distributionId, paymentToken, amount, snapshotId, description } = log.args as any;
@@ -1353,7 +1367,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
 
     for (const log of lockerLogs) {
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       if (log.eventName === "Locked") {
         const { lockId, token, owner, amount, unlockTime, stakingPool } = log.args as any;
@@ -1419,6 +1433,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
   console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
+  return toBlock < safeBlock;
 }
 
 function scheduleFeeClaimer() {
@@ -1479,12 +1494,15 @@ async function main() {
   // the RPC every POLL_INTERVAL_MS; one good pass resets it.
   const backoff = new Map<string, { failures: number; nextAt: number }>();
   while (true) {
+    // A chain still behind the head after a good pass goes again after a short breath instead of the full
+    // poll interval; the RPC limiter paces its requests either way.
+    let behind = false;
     await Promise.all(
       enabledChains.map(async (cfg) => {
         const state = backoff.get(cfg.slug) ?? { failures: 0, nextAt: 0 };
         if (Date.now() < state.nextAt) return;
         try {
-          await indexChain(cfg);
+          if (await indexChain(cfg)) behind = true;
           if (state.failures > 0) console.log(`[${cfg.slug}] RPC recovered after ${state.failures} failed pass(es)`);
           backoff.set(cfg.slug, { failures: 0, nextAt: 0 });
           blockSpan.set(cfg.slug, nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, false));
@@ -1507,7 +1525,7 @@ async function main() {
         }
       })
     );
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+    await new Promise((r) => setTimeout(r, behind ? CATCH_UP_PAUSE_MS : POLL_INTERVAL_MS));
   }
 }
 
