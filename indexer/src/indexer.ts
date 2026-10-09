@@ -33,7 +33,7 @@ import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
-import { isRpcRefusal, nextPollDelay } from "./lib/pollBackoff.js";
+import { isRpcRefusal, nextBlockSpan, nextPollDelay } from "./lib/pollBackoff.js";
 import { rpcTransport } from "./lib/rpcTransport.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
@@ -52,6 +52,8 @@ const POLL_INTERVAL_MS = (() => {
   return Number.isFinite(v) && v >= 1000 ? v : 12_000;
 })();
 const feeLockerCache = new Map<string, `0x${string}`>();
+// Blocks per pass per chain, adapted by the main loop (see nextBlockSpan).
+const blockSpan = new Map<string, bigint>();
 const MAX_BLOCK_RANGE = 5000n;
 // Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD
 // exactly — used here only to detect the sticky "graduated" crossing (see
@@ -123,7 +125,8 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
   if (fromBlock > safeBlock) return;
 
-  const toBlock = fromBlock + MAX_BLOCK_RANGE < safeBlock ? fromBlock + MAX_BLOCK_RANGE : safeBlock;
+  const span = blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE;
+  const toBlock = fromBlock + span < safeBlock ? fromBlock + span : safeBlock;
 
   // --- 1. New launches from the factory ---
   const launchLogs = await client.getLogs({
@@ -1484,6 +1487,7 @@ async function main() {
           await indexChain(cfg);
           if (state.failures > 0) console.log(`[${cfg.slug}] RPC recovered after ${state.failures} failed pass(es)`);
           backoff.set(cfg.slug, { failures: 0, nextAt: 0 });
+          blockSpan.set(cfg.slug, nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, false));
         } catch (err) {
           const failures = state.failures + 1;
           const refused = isRpcRefusal(err);
@@ -1492,7 +1496,13 @@ async function main() {
           // challenge page is not dumped into the log every pass.
           if (failures === 1) console.error(`[${cfg.slug}] indexing error:`, err);
           else console.error(`[${cfg.slug}] indexing error (${failures} in a row): ${(err as any)?.shortMessage ?? (err as Error)?.message ?? err}`);
-          console.error(`[${cfg.slug}] ${refused ? "RPC refused the request (403/429)" : "pass failed"}; next attempt in ${Math.round(delay / 1000)}s`);
+          let spanNote = "";
+          if (refused) {
+            const span = nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, true);
+            blockSpan.set(cfg.slug, span);
+            spanNote = `, next pass over ${span} blocks`;
+          }
+          console.error(`[${cfg.slug}] ${refused ? "RPC refused the request (403/429)" : "pass failed"}; next attempt in ${Math.round(delay / 1000)}s${spanNote}`);
           backoff.set(cfg.slug, { failures, nextAt: Date.now() + delay });
         }
       })

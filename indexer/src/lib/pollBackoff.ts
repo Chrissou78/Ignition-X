@@ -28,3 +28,15 @@ export function nextPollDelay(failures: number, refused: boolean): number {
   const exp = Math.min(MAX_BACKOFF_MS, BASE_POLL_MS * 2 ** failures);
   return refused ? Math.max(BLOCKED_MIN_MS, exp) : exp;
 }
+
+// Blocks per pass. The public RPC answers wide eth_getLogs (thousands of
+// blocks over every pool and token, i.e. catching up after downtime) with 429
+// "Too Many Requests" while narrow ones pass. So the span halves after a
+// refusal and grows back by half after each good pass, up to the maximum.
+export const MIN_BLOCK_SPAN = 100n;
+
+export function nextBlockSpan(span: bigint, max: bigint, refused: boolean): bigint {
+  if (refused) return span / 2n > MIN_BLOCK_SPAN ? span / 2n : MIN_BLOCK_SPAN;
+  const grown = span + span / 2n;
+  return grown < max ? grown : max;
+}

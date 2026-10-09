@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { BASE_POLL_MS, BLOCKED_MIN_MS, MAX_BACKOFF_MS, isRpcRefusal, nextPollDelay } from "./pollBackoff.js";
+import { BASE_POLL_MS, BLOCKED_MIN_MS, MAX_BACKOFF_MS, MIN_BLOCK_SPAN, isRpcRefusal, nextBlockSpan, nextPollDelay } from "./pollBackoff.js";
 
 // Healthy: plain poll interval.
 assert.equal(nextPollDelay(0, false), BASE_POLL_MS);
@@ -22,5 +22,12 @@ assert.ok(isRpcRefusal({ details: "Too Many Requests" }));
 assert.ok(!isRpcRefusal(new Error("fetch failed")));
 assert.ok(!isRpcRefusal({ status: 500 }));
 assert.ok(!isRpcRefusal(undefined));
+
+// Block span: halves on a refusal (floor 100), grows by half after a good pass (cap = max).
+assert.equal(nextBlockSpan(5000n, 5000n, true), 2500n);
+assert.equal(nextBlockSpan(150n, 5000n, true), MIN_BLOCK_SPAN);
+assert.equal(nextBlockSpan(100n, 5000n, false), 150n);
+assert.equal(nextBlockSpan(4000n, 5000n, false), 5000n);
+assert.equal(nextBlockSpan(5000n, 5000n, false), 5000n);
 
 console.log("pollBackoff: ok");
