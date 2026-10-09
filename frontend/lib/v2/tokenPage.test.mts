@@ -4,8 +4,9 @@ import { bondingPercent, feeBreakdown, snipeBpsAt } from "./math.js";
 import {
   effectiveBuyAnyway, isCompleteV2Row, isNativePair, mapV2Swap, marketCapEthAtTick, resolveMarketCapEth, snipeAwareMinOut,
   snipeBpsAtBlock, snipeWindowAt, startEdgeTick, untaxedOutput,
-  startMarketCapEth, summarizeSafety, tradeFeePreview, type V2SwapDbRow,
+  startMarketCapEth, summarizeSafety, tradeFeePreview, v2GraduationProgress, V2_GRADUATION_ETH, type V2SwapDbRow,
 } from "./tokenPage.js";
+import { readFileSync } from "node:fs";
 import { PREVIEW_LAUNCH_A as A, PREVIEW_SWAPS_A as SWAPS, PREVIEW_TICK_A, PREVIEW_WHITELIST_A as WL } from "./previewFixture.js";
 
 let failures = 0;
@@ -34,6 +35,29 @@ check("a V1 row has no V2 start market cap", startMarketCapEth(V1, WETH) === nul
   // 1.0001^-205103 * 1e9; the price rose as the tick fell from 206800.
   check("market cap at the fixture's last tick", near(mcap, Math.pow(1.0001, -205103) * 1e9, 1e-9) && mcap > 1.0453, String(mcap));
   check("bonding progress at the fixture's last tick is (206800 - 205103) / 160800", near(bondingPercent(PREVIEW_TICK_A, 46000, 206800, false), (1697 / 160800) * 100, 1e-9));
+}
+
+// --- Graduation progress: the bar is ETH value collected over 4.2 ETH, not the tick range ------------------------
+{
+  const g = (eth: number | string | null | undefined, graduated = false) => v2GraduationProgress({ graduated, eth_collected_running: eth });
+  const store = readFileSync(new URL("../../../indexer/src/v2/store.ts", import.meta.url), "utf8");
+  const indexerThreshold = Number(store.match(/export const GRADUATION_ETH_THRESHOLD = ([0-9.]+);/)?.[1]);
+  check("the threshold is the indexer's (4.2 ETH), the one it sets graduated with", V2_GRADUATION_ETH === 4.2 && indexerThreshold === V2_GRADUATION_ETH, String(indexerThreshold));
+  check("nothing collected: 0%", g(0).percent === 0 && g(0).ethValue === 0 && !g(0).graduated);
+  check("2.1 ETH of value: 50%", near(g(2.1).percent, 50, 1e-9));
+  check("4.2 ETH of value: 100% (the bar is full exactly at graduation, not at ~20%)", near(g(4.2).percent, 100, 1e-9));
+  check("above the threshold it is capped at 100", g(6).percent === 100);
+  check("a net-negative running total (rounding of a valued pair after sells) shows 0, not a negative bar", g(-0.3).percent === 0);
+  check("graduated is 100 and graduated, whatever the running total (sticky, as V1)", g(1, true).percent === 100 && g(1, true).graduated && g(null, true).percent === 100);
+  check("PostgREST's numeric as a string is read", near(g("1.05").percent, 25, 1e-9) && g("1.05").ethValue === 1.05);
+  check("an unknown running total (not selected, null, garbage) is unknown, not 0", g(undefined).percent === null && g(null).percent === null && g("").percent === null && g("abc").ethValue === null);
+  // The preview fixture's figure is what the indexer would hold after its swaps: the pool's ETH change, summed.
+  const poolEth = SWAPS.reduce((t, x) => t - BigInt(x.amount0), 0n);
+  check("the preview fixture's eth_collected_running is its swaps' net ETH into the pool", near(Number(A.eth_collected_running), Number(poolEth) / 1e18, 1e-15));
+  const pa = v2GraduationProgress(A);
+  // The tick-range figure for the same moment: a different measure, kept only as a labelled secondary number.
+  const range = bondingPercent(PREVIEW_TICK_A, 46000, 206800, false);
+  check("for the fixture the bar (pool value / 4.2) and the range position are different figures", near(pa.percent, (0.09255408632058869 / 4.2) * 100, 1e-9) && Math.abs((pa.percent as number) - range) > 0.5, `${pa.percent} vs ${range}`);
 }
 
 // --- Which market cap the page shows --------------------------------------------------------------------------------

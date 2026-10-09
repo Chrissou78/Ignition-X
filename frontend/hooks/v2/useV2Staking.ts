@@ -6,7 +6,7 @@ import type { Address } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi } from "@/config/abis";
 import { getV2Chain, v2Abis } from "@/config/v2";
-import { poolKeyFor } from "@/lib/v2/math";
+import { checkedPoolKey } from "@/lib/v2/math";
 import { usedNearlyAllGas, waitingFees, type WaitingFees } from "@/lib/v2/staking";
 import { decodeRevert } from "@/lib/v2/factoryErrors";
 import { describeStakingError, stakingErrorMessage, v2CreatorVaultAbi, v2EscrowAbi, v2StakingPoolAbi, type StakingErrorContext } from "@/lib/v2/stakingErrors";
@@ -34,7 +34,11 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
   const vault = (row?.version === 2 ? row.creator_vault_address : null) as Address | null | undefined;
   const hasPool = !!pool && pool.toLowerCase() !== ZERO;
   const hasVault = !!vault && vault.toLowerCase() !== ZERO;
-  const key = useMemo(() => (chain && row?.version === 2 ? poolKeyFor(row, chain) : undefined), [chain, row]);
+  // Distribute names the pool by its key, checked to hash to the row's pool id (checkedPoolKey).
+  const { key, error: keyError } = useMemo(
+    () => (chain && row?.version === 2 ? checkedPoolKey(row, chain) : { key: undefined, error: null }),
+    [chain, row],
+  );
   const poolId = (row?.version === 2 ? row.pool_id : null) as `0x${string}` | null | undefined;
   const token = row?.token_address as Address | undefined;
 
@@ -238,12 +242,13 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
   const distribute = useCallback(
     () =>
       tx.run(async () => {
+        if (keyError) throw new Error(keyError);
         if (!chain || !key) throw new Error("Ignition X is not available for this token.");
         const hash = await checked("Distribute fees", { address: chain.escrow, abi: v2EscrowAbi, functionName: "distribute", args: [key] }, "distribution");
         refetch();
         return hash;
       }),
-    [chain, key, tx, checked, refetch],
+    [chain, key, keyError, tx, checked, refetch],
   );
 
   const claimVault = useCallback(

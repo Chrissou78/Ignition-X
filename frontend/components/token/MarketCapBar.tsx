@@ -8,6 +8,9 @@ export function MarketCapBar({
   graduated,
   percent,
   venue = "v3",
+  poolValueEth,
+  graduationEth,
+  rangePercent,
 }: {
   marketCapUsd: number | null;
   ethCollected: number | null;
@@ -20,18 +23,28 @@ export function MarketCapBar({
   graduated: boolean;
   // A progress figure the caller has already worked out, used instead of the
   // ETH-collected estimate below. An Ignition X V2 launch passes its progress
-  // through the launch range by pool tick (lib/v2/math.ts bondingPercent):
-  // a V4 pool has no WETH balance of its own to read. Null while unknown.
+  // to graduation, the indexer's ETH value collected in the pool over the
+  // 4.2 ETH threshold (lib/v2/tokenPage.ts v2GraduationProgress): a V4 pool
+  // has no WETH balance of its own to read. Null while unknown.
   percent?: number | null;
   // Which pool the token trades in, for the copy: V1 launches graduate into a
   // locked Uniswap V3 pool, V2 launches live in a locked Uniswap V4 pool from
   // the first block.
   venue?: "v3" | "v4";
+  // V2 only: the ETH value collected in the pool (what `percent` measures)
+  // and the threshold, shown beside the bar.
+  poolValueEth?: number | null;
+  graduationEth?: number;
+  // V2 only, secondary: how far the pool price has moved through the whole
+  // launch range. A launch graduates early in its range, so this is a
+  // separate, clearly labelled figure, never the bar.
+  rangePercent?: number | null;
 }) {
   const precomputed = percent !== undefined;
   const pct = graduated ? 100 : precomputed ? (percent ?? 0) : ethCollected !== null ? bondingPercent(ethCollected) : 0;
   const tokensRemaining = !graduated && !precomputed && ethCollected !== null ? tokensRemainingToGraduation(ethCollected) : 0;
   const v4 = venue === "v4";
+  const poolValue = v4 && poolValueEth != null ? poolValueEth.toFixed(4) : null;
 
   // Once graduated, the bonding curve is done — permanently — so there's
   // nothing left to track a percentage toward. Show live trading info
@@ -52,6 +65,7 @@ export function MarketCapBar({
         <div className="flex justify-between text-xs text-muted mt-2">
           <span>${symbol} is trading live on a locked Uniswap {v4 ? "V4" : "V3"} pool.</span>
           {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
+          {poolValue !== null && <span className="shrink-0 ml-3">{poolValue} ETH of value in pool</span>}
         </div>
       </div>
     );
@@ -67,7 +81,7 @@ export function MarketCapBar({
       </div>
       <div className="flex justify-between items-center text-sm mb-2">
         <span className="text-muted inline-flex items-center gap-1.5">
-          <GraduationCap size={14} /> {v4 ? "Bonding range → graduation" : "Bonding curve → graduation"}
+          <GraduationCap size={14} /> {v4 ? "Pool value → graduation" : "Bonding curve → graduation"}
         </span>
         <b className="font-mono text-gold">{precomputed && percent == null ? "—" : `${pct.toFixed(precomputed && pct > 0 && pct < 1 ? 1 : 0)}%`}</b>
       </div>
@@ -77,11 +91,24 @@ export function MarketCapBar({
       <div className="flex justify-between text-xs text-muted mt-2">
         <span>
           {v4
-            ? `How far $${symbol} has sold through its launch range. The liquidity is locked in its Uniswap V4 pool for good, so it trades there from the first block on.`
+            ? `$${symbol} graduates once its pool has collected ${graduationEth ?? "4.2"} ETH of value. The liquidity is locked in its Uniswap V4 pool for good, so it trades there from the first block on.`
             : `When the curve fills, liquidity migrates to a locked Uniswap V3 pool and $${symbol} hits the open market.`}
         </span>
         {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
+        {poolValue !== null && (
+          <span className="shrink-0 ml-3 font-mono">
+            {poolValue} / {graduationEth ?? 4.2} ETH
+          </span>
+        )}
       </div>
+      {v4 && rangePercent != null && (
+        <div
+          className="text-xs text-muted mt-1 text-right"
+          title="How far the pool price has moved through the launch's whole price range. Graduation comes long before the end of the range, so this is not graduation progress."
+        >
+          Launch range sold through: {rangePercent.toFixed(rangePercent > 0 && rangePercent < 1 ? 1 : 0)}%
+        </div>
+      )}
       {tokensRemaining > 0 && (
         <div className="text-xs text-muted mt-1 text-right">
           {tokensRemaining.toLocaleString(undefined, { maximumFractionDigits: 0 })} {symbol} left to sell before graduation

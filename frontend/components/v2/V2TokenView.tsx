@@ -12,7 +12,7 @@ import { useMoontok } from "@/hooks/useMoontok";
 import { useCandles } from "@/hooks/useCandles";
 import { useV2MarketCap } from "@/hooks/v2/useV2MarketCap";
 import { bondingPercent, TOTAL_SUPPLY } from "@/lib/v2/math";
-import { startMarketCapEth } from "@/lib/v2/tokenPage";
+import { startMarketCapEth, v2GraduationProgress } from "@/lib/v2/tokenPage";
 import { TokenHeader } from "@/components/token/TokenHeader";
 import { MarketCapBar } from "@/components/token/MarketCapBar";
 import { PriceChart } from "@/components/token/PriceChart";
@@ -27,8 +27,9 @@ import { V2RewardPanels } from "@/components/v2/V2RewardPanels";
 // The body of an Ignition X V2 launch's token page. The page renders it instead of the V1 body whenever the
 // row is version 2, so no V1-only hook (pool contract reads, the position NFT, FeeLocker) ever sees a V2 row;
 // it reuses every V1 component that has no V1-only assumption (header, chart, trades, holders, chat, burns).
-// Price comes from the V4 pool through StateView, progress is by pool tick through the launch range, and
-// trading goes through the Universal Router. Staking, the creator-vault claim and the Distribute button are
+// Price comes from the V4 pool through StateView, progress to graduation is the indexer's ETH value collected
+// in the pool over the 4.2 ETH threshold (with the pool tick's position in the launch range as a labelled
+// secondary figure), and trading goes through the Universal Router. Staking, the creator-vault claim and the Distribute button are
 // V2RewardPanels, which decides from the row's own fee destinations which of them to show.
 //
 // A row whose id is not a database id (the dev preview's synthetic launch) reads nothing from the database:
@@ -60,7 +61,10 @@ export function V2TokenView({
   const marketCapUsd = market.marketCapEth !== null && wethUsdPrice ? market.marketCapEth * wethUsdPrice : null;
   const priceUsd = market.priceEth !== null && wethUsdPrice ? market.priceEth * wethUsdPrice : null;
 
-  const bonding =
+  // The bar is graduation progress, the figure PROBETS settles on (see v2GraduationProgress). The pool tick's
+  // position in the whole launch range is shown under it, labelled, as it is a different and slower measure.
+  const graduation = v2GraduationProgress(row);
+  const rangePercent =
     market.tick !== undefined && row.range_tick_lower != null && row.range_tick_upper != null
       ? bondingPercent(market.tick, row.range_tick_lower, row.range_tick_upper, tokenIsCurrency0)
       : null;
@@ -183,9 +187,12 @@ export function V2TokenView({
         marketCapUsd={marketCapUsd}
         ethCollected={null}
         symbol={row.symbol}
-        graduated={row.graduated}
-        percent={bonding}
+        graduated={graduation.graduated}
+        percent={graduation.percent}
         venue="v4"
+        poolValueEth={graduation.ethValue}
+        graduationEth={graduation.thresholdEth}
+        rangePercent={rangePercent}
       />
       {market.marketCapEth !== null && (
         <p className="-mt-4 mb-6 text-[11px] text-muted text-right font-mono" title={marketCapSourceNote(market.source, pairSymbol)}>

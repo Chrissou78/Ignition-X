@@ -92,3 +92,16 @@ export function adminListFilter<Q>(query: Q): Q {
   if (isV2EnabledAnywhere()) return query;
   return (query as unknown as { not: (c: string, op: string, v: unknown) => unknown }).not("pool_address", "is", null) as Q;
 }
+
+// The holdings whose launch the list rule lets through, given the result of the query that asked which of their
+// launches are listed (get_wallet_holdings knows nothing of V2 or stealth, so the wallet page asks separately).
+// A failed query throws, so react-query retries it and keeps the last good list; read as "nothing is visible" it
+// would hide every holding the wallet has, V1 ones included and with the V2 switch off too.
+export function visibleHoldings<H extends { launch_id: number | string }>(
+  holdings: H[],
+  visible: { data: { id: number | string }[] | null; error: unknown },
+): H[] {
+  if (visible.error) throw visible.error;
+  const ids = new Set((visible.data ?? []).map((r) => String(r.id)));
+  return holdings.filter((h) => ids.has(String(h.launch_id)));
+}

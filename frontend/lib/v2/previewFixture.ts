@@ -22,6 +22,9 @@ export const PREVIEW_LAUNCH_A: TokenDetailRow = {
   timestamp: "2026-10-08T23:04:56.000Z",
   graduated: false,
   graduated_at: null,
+  // The indexer's running pool value after the swaps below: the ETH paid in by the buys less the ETH paid out
+  // by the sell (tokenPage.test.mts recomputes it from PREVIEW_SWAPS_A).
+  eth_collected_running: 0.09255408632058869,
   fee_mode: "stakers",
   cto_at: null,
   cto_reason: null,

@@ -6,7 +6,7 @@ import type { LaunchRow } from "@/lib/api";
 import { erc20Abi, permit2Abi } from "@/config/abis";
 import { getV2Chain } from "@/config/v2";
 import { encodeV4SwapExactInSingle } from "@/lib/v2/encode";
-import { assertSwapParams, permit2NeedsApproval, poolKeyFor, zeroForOneFor } from "@/lib/v2/math";
+import { assertSwapParams, checkedPoolKey, permit2NeedsApproval, zeroForOneFor } from "@/lib/v2/math";
 import { swapErrorMessage, v2SwapRouterAbi, type SwapErrorContext } from "@/lib/v2/swapErrors";
 import { useV2Tx, V2TxRevertedError } from "./useV2Tx";
 
@@ -27,11 +27,16 @@ const SWAP_DEADLINE_SECONDS = 20 * 60;
 export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | undefined) {
   const chain = chainId !== undefined ? getV2Chain(chainId) : undefined;
   const tx = useV2Tx(chainId ?? 0);
-  const key = useMemo(() => (chain && row?.version === 2 ? poolKeyFor(row, chain) : undefined), [chain, row]);
+  // The key is checked to hash to the row's pool id; a mismatch refuses the swap with its reason (checkedPoolKey).
+  const { key, error: keyError } = useMemo(
+    () => (chain && row?.version === 2 ? checkedPoolKey(row, chain) : { key: undefined, error: null }),
+    [chain, row],
+  );
 
   const swap = useCallback(
     async (side: "buy" | "sell", amountIn: bigint, minOut: bigint) =>
       tx.run(async () => {
+        if (keyError) throw new Error(keyError);
         if (!chain || !row || !key) throw new Error("Ignition X is not available for this token.");
         if (!tx.account) throw new Error("Wallet not connected.");
         // Before any approval or send: a zero minimum output would accept any price.
@@ -104,7 +109,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
           throw readable(e);
         }
       }),
-    [chain, row, key, tx],
+    [chain, row, key, keyError, tx],
   );
 
   const buy = useCallback((amountIn: bigint, minOut: bigint) => swap("buy", amountIn, minOut), [swap]);

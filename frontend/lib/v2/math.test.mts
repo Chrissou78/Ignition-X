@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
-  poolIdOf, poolKeyFor, pairPerTokenFromTick, bondingPercent, snipeBpsAt, feeBreakdown, TOTAL_SUPPLY,
+  poolIdOf, poolKeyFor, checkedPoolKey, pairPerTokenFromTick, bondingPercent, snipeBpsAt, feeBreakdown, TOTAL_SUPPLY,
   zeroForOneFor, ethPerPairFromMeanTick, startMarketCap, slippageMinOut, assertSwapParams, permit2NeedsApproval,
 } from "./math.js";
 
@@ -23,7 +23,27 @@ for (const l of fixture.launches as { label: string; poolId: string; token: Hex;
   const row = { token_address: l.token, pair_currency: l.pair, tick_spacing: 200 } as Parameters<typeof poolKeyFor>[0];
   const key = poolKeyFor(row, { hook });
   check(`poolKeyFor sorts the currencies and uses fee 0 (launch ${l.label})`, key.currency0 === c0 && key.currency1 === c1 && key.fee === 0 && key.tickSpacing === 200 && key.hooks === hook);
+
+  // Every write builds its key through checkedPoolKey: only a key that hashes to the row's pool id is returned.
+  const full = { ...row, symbol: `FX${l.label}`, pool_id: l.poolId } as Parameters<typeof checkedPoolKey>[0];
+  const ok = checkedPoolKey(full, { hook });
+  check(`checkedPoolKey accepts the key that hashes to the pool id (launch ${l.label})`, ok.error === null && ok.key !== undefined && poolIdOf(ok.key) === l.poolId);
+  check(`checkedPoolKey: the pool id's case does not matter (launch ${l.label})`, checkedPoolKey({ ...full, pool_id: l.poolId.toUpperCase().replace("0X", "0x") }, { hook }).error === null);
+  const wrongSpacing = checkedPoolKey({ ...full, tick_spacing: 60 }, { hook });
+  check(`checkedPoolKey refuses a wrong tick spacing with a message naming it (launch ${l.label})`,
+    wrongSpacing.key === undefined && /does not match its pool id/.test(wrongSpacing.error ?? "") && /tick spacing 60/.test(wrongSpacing.error ?? ""), wrongSpacing.error ?? "");
   check(`poolIdOf(poolKeyFor(row)) equals the pool id (launch ${l.label})`, poolIdOf(key) === l.poolId);
+
+  check(`checkedPoolKey refuses another hook (launch ${l.label})`, checkedPoolKey(full, { hook: "0x2201b9402093d631A4bD5178204571616b0DaACC" }).key === undefined);
+}
+{
+  const l = fixture.launches[0] as { token: Hex; pair: Hex; poolId: Hex };
+  const base = { token_address: l.token, pair_currency: l.pair, tick_spacing: 200, symbol: "FX" } as Parameters<typeof checkedPoolKey>[0];
+  check("checkedPoolKey refuses a row with no pool id", checkedPoolKey({ ...base, pool_id: null }, { hook }).key === undefined);
+  let threw = false;
+  let v1: ReturnType<typeof checkedPoolKey> | undefined;
+  try { v1 = checkedPoolKey({ ...base, pair_currency: null, pool_id: l.poolId }, { hook }); } catch { threw = true; }
+  check("checkedPoolKey never throws (a hook calls it while rendering): a V1-shaped row is an error result", !threw && v1?.key === undefined && /needs a V2 launch row/.test(v1?.error ?? ""));
 }
 
 // The rehearsal's ETH launch starts at tick 206800 with the token as currency1: 1.0001^206800 tokens per ETH,

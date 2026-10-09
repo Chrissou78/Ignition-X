@@ -1,5 +1,6 @@
 import { formatUnits } from "viem";
 import type { LaunchRow } from "../api";
+import { GRADUATION_ETH_THRESHOLD } from "../launchConstants";
 import { ethPerPairFromMeanTick, feeBreakdown, pairPerTokenFromTick, slippageMinOut, snipeBpsAt, TOKEN_DECIMALS, TOTAL_SUPPLY, type FeeBreakdown } from "./math";
 
 // The pure arithmetic behind the V2 token page: market cap and its source, a trade's fee preview, a V4 swap row
@@ -53,6 +54,38 @@ export function startMarketCapEth(row: LaunchRow, weth: string): number | null {
       ? null
       : ethPerPairFromMeanTick(row.oracle_mean_tick, row.pair_currency as string, weth, row.pair_decimals as number);
   return ethPerPair === null ? null : marketCapEthAtTick(startEdgeTick(row), row, ethPerPair);
+}
+
+/// The graduation threshold V1 and V2 share: 4.2 ETH of value collected in the pool. The indexer graduates a
+/// launch on the same constant (indexer/src/v2/store.ts GRADUATION_ETH_THRESHOLD; tokenPage.test.mts checks
+/// they agree), and PROBETS settles on that sticky flag.
+export const V2_GRADUATION_ETH = GRADUATION_ETH_THRESHOLD;
+
+export type V2GraduationProgress = {
+  /** 0 to 100 toward graduation; 100 once graduated; null while the running total is unknown. */
+  percent: number | null;
+  /** The ETH value collected in the pool so far (launches.eth_collected_running); null when not selected. */
+  ethValue: number | null;
+  thresholdEth: number;
+  graduated: boolean;
+};
+
+/// A V2 launch's progress toward graduation, the figure the token page's bar shows. Graduation is the indexer's
+/// sticky flag, set when the pool has collected 4.2 ETH of value (eth_collected_running, which every swap moves
+/// by the pool's pair-side change, in ETH), and PROBETS markets settle on it. So the bar is that total over the
+/// threshold, capped at 100, and 100 once `graduated`, as V1's bar relates to the same 4.2 ETH. How far the pool
+/// tick has moved through the launch's whole 160,800-tick range is a different and much slower measure (a launch
+/// graduates about a fifth of the way through it), so it is never the bar, only a labelled secondary figure.
+export function v2GraduationProgress(
+  row: Pick<LaunchRow, "graduated" | "eth_collected_running">,
+  thresholdEth: number = V2_GRADUATION_ETH,
+): V2GraduationProgress {
+  const raw = row.eth_collected_running;
+  const n = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+  const ethValue = Number.isFinite(n) ? n : null;
+  const graduated = !!row.graduated;
+  const percent = graduated ? 100 : ethValue === null || thresholdEth <= 0 ? null : Math.min(100, Math.max(0, (ethValue / thresholdEth) * 100));
+  return { percent, ethValue, thresholdEth, graduated };
 }
 
 export type MarketCapSource = "pool" | "candle" | "reference-pool";

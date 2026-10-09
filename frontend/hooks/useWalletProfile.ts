@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { isV2Enabled } from "@/config/v2";
-import { listFilter, withMigrationFallback } from "@/lib/v2/listing";
+import { listFilter, visibleHoldings, withMigrationFallback } from "@/lib/v2/listing";
 
 export interface CreatedLaunch {
   id: string;
@@ -36,10 +36,12 @@ export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: strin
       // out, with it on one still in its stealth window is (the token page, by direct link, is where a
       // stealth launch can be reached early).
       const v2Enabled = isV2Enabled(chain!.chainId);
-      const { data: created } = await withMigrationFallback(
+      const { data: created, error: createdErr } = await withMigrationFallback(
         (on) => listFilter(supabase.from("launches").select("*").eq("chain_id", chainRow.id).ilike("creator", wallet!), on, Date.now()),
         v2Enabled,
       );
+      // A failed read is an error to retry, not an empty list.
+      if (createdErr) throw createdErr;
 
       const { data: invested, error } = await supabase.rpc("get_wallet_holdings", {
         p_chain_id: chainRow.id, p_wallet: wallet,
@@ -47,17 +49,17 @@ export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: strin
       if (error) throw error;
 
       // get_wallet_holdings is not told about V2, so it also returns a V2 token the wallet holds. Keep only the
-      // holdings whose launch the list rule lets through.
+      // holdings whose launch the list rule lets through. visibleHoldings throws when that query fails (react-query
+      // then retries), so a transient error never hides every holding.
       const holdings = (invested ?? []) as InvestedHolding[];
       let listed = holdings;
       if (holdings.length > 0) {
-        const { data: visible } = await withMigrationFallback(
+        const visible = await withMigrationFallback(
           (on) =>
             listFilter(supabase.from("launches").select("id").eq("chain_id", chainRow.id).in("id", holdings.map((h) => h.launch_id)), on, Date.now()),
           v2Enabled,
         );
-        const visibleIds = new Set((visible ?? []).map((r: { id: number | string }) => String(r.id)));
-        listed = holdings.filter((h) => visibleIds.has(String(h.launch_id)));
+        listed = visibleHoldings(holdings, visible);
       }
 
       // The RPC returns raw on-chain amounts (18 decimals, e.g.

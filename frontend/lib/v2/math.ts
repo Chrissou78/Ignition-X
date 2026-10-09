@@ -38,6 +38,33 @@ export function poolKeyFor(row: LaunchRow, chain: Pick<V2ChainConfig, "hook">): 
   };
 }
 
+/// poolKeyFor, refused unless the key hashes to the row's own pool id. The key is rebuilt from indexed columns
+/// (the currencies, tick_spacing) plus the configured hook; if any of them is wrong it names a different pool,
+/// and a swap, quote or distribute against it would trade on the wrong pool or revert. Every caller that sends a
+/// pool key builds it here and refuses with the returned message instead of sending. Never throws, so a hook can
+/// call it while rendering.
+export function checkedPoolKey(
+  row: LaunchRow,
+  chain: Pick<V2ChainConfig, "hook">,
+): { key: PoolKey; error: null } | { key: undefined; error: string } {
+  let key: PoolKey;
+  try {
+    key = poolKeyFor(row, chain);
+  } catch (e) {
+    return { key: undefined, error: (e as Error).message };
+  }
+  const id = poolIdOf(key);
+  if (!row.pool_id || id.toLowerCase() !== row.pool_id.toLowerCase()) {
+    return {
+      key: undefined,
+      error:
+        `The pool key built for ${row.symbol} (tick spacing ${key.tickSpacing}) does not match its pool id ` +
+        `${row.pool_id ?? "(none)"}, so nothing was sent. The token's indexed data looks wrong; please report it.`,
+    };
+  }
+  return { key, error: null };
+}
+
 /// Price of one launch token in the pair token (human units on both sides) at a pool tick. A V4 tick is
 /// log base 1.0001 of currency1-per-currency0 in raw units, so when the token is currency0 the price is
 /// 1.0001^tick, and when it is currency1 the price is the inverse. The decimal factor converts raw units
@@ -47,9 +74,11 @@ export function pairPerTokenFromTick(tick: number, tokenIsCurrency0: boolean, pa
   return raw * Math.pow(10, TOKEN_DECIMALS - pairDecimals);
 }
 
-/// How far through its bonding range a launch is, 0 to 100. The whole supply starts as single-sided
-/// liquidity at the range edge where the token is cheapest and is sold towards the far edge, so progress is
-/// the distance from the start edge. That start edge is the lower tick when the token is currency0 (price
+/// How far through its launch range a launch's pool price is, 0 to 100. This is NOT graduation progress: a
+/// launch graduates at 4.2 ETH of value collected (lib/v2/tokenPage.ts v2GraduationProgress), long before the
+/// far edge, so the token page shows this only as a labelled secondary figure. The whole supply starts as
+/// single-sided liquidity at the range edge where the token is cheapest and is sold towards the far edge, so
+/// this is the distance from the start edge. That start edge is the lower tick when the token is currency0 (price
 /// rises with the tick) and the upper tick when it is currency1 (price rises as the tick falls). Clamped,
 /// because the pool tick can sit outside the range once the whole range has been bought or sold through.
 export function bondingPercent(tick: number, rangeLower: number, rangeUpper: number, tokenIsCurrency0: boolean): number {

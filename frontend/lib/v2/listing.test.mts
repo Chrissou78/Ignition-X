@@ -1,4 +1,4 @@
-import { callWithIncludeV2, isListedLaunch, isV2Row, listFilter, withMigrationFallback } from "./listing.js";
+import { callWithIncludeV2, isListedLaunch, isV2Row, listFilter, visibleHoldings, withMigrationFallback } from "./listing.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -91,6 +91,18 @@ await withMigrationFallback(missingColumn, true);
 await withMigrationFallback(missingColumn, true);
 check("list fallback: a second and third fallback do not warn again", warnings.filter((w) => /stealth_until/.test(w)).length === 0, warnings.join("|"));
 console.warn = realWarn;
+
+// --- The wallet page's holdings: a failed visibility query is an error, never "nothing visible" -----------------
+{
+  const holdings = [{ launch_id: "1", symbol: "ONE" }, { launch_id: "2", symbol: "TWO" }, { launch_id: 3, symbol: "V2S" }];
+  const kept = visibleHoldings(holdings, { data: [{ id: 1 }, { id: "2" }], error: null });
+  check("visibleHoldings keeps the holdings whose launch is listed (ids compared as strings)", kept.map((h) => h.symbol).join() === "ONE,TWO");
+  check("visibleHoldings with no listed launch keeps none", visibleHoldings(holdings, { data: [], error: null }).length === 0 && visibleHoldings(holdings, { data: null, error: null }).length === 0);
+  let thrown: unknown = null;
+  const err = { code: "57014", message: "canceling statement due to statement timeout" };
+  try { visibleHoldings(holdings, { data: null, error: err }); } catch (e) { thrown = e; }
+  check("a failed visibility query throws its error (react-query retries) instead of hiding every holding", thrown === err);
+}
 
 console.log(failures === 0 ? "\nAll listing checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

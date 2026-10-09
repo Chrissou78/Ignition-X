@@ -25,6 +25,12 @@ export interface LaunchRow {
   // this over re-deriving "graduated" from a live ethCollected reading.
   graduated: boolean;
   graduated_at: string | null;
+  // The indexer's running total behind `graduated` (apply_graduation_tracking): the ETH value the pool has
+  // collected, net of sells. For V2 it is the only graduation measure (a V4 pool has no WETH balance of its
+  // own to read), valued with the pair's reference-pool TWAP for a USDG or cbBTC pair. PostgREST returns the
+  // numeric as a number, or as a string when it is too precise for one; optional because not every query
+  // selects it.
+  eth_collected_running?: number | string | null;
   // Where this launch's LP fees go now (indexer-maintained; null until
   // indexed), and its community takeover if it had one — see
   // indexer/migrations/2026-10-02-launch-fee-mode-cto.sql.

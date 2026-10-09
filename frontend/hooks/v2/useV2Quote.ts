@@ -5,7 +5,7 @@ import { usePublicClient } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
 import type { LaunchRow } from "@/lib/api";
 import { getV2Chain } from "@/config/v2";
-import { poolKeyFor, slippageMinOut, zeroForOneFor } from "@/lib/v2/math";
+import { checkedPoolKey, slippageMinOut, zeroForOneFor } from "@/lib/v2/math";
 import { snipeBpsAtBlock } from "@/lib/v2/tokenPage";
 import { v2QuoterAbi } from "@/lib/v2/swapErrors";
 
@@ -35,7 +35,12 @@ export function useV2Quote(row: LaunchRow | null | undefined, chainId: number | 
     return () => clearTimeout(t);
   }, [amountIn]);
 
-  const key = useMemo(() => (chain && row?.version === 2 ? poolKeyFor(row, chain) : undefined), [chain, row]);
+  // A key that does not hash to the row's pool id is never quoted; its reason is the quote's error.
+  const { key, error: keyMessage } = useMemo(
+    () => (chain && row?.version === 2 ? checkedPoolKey(row, chain) : { key: undefined, error: null }),
+    [chain, row],
+  );
+  const keyError = useMemo(() => (keyMessage ? new Error(keyMessage) : null), [keyMessage]);
   const enabled = !!chain && !!client && !!key && !!row && debounced > 0n && debounced <= MAX_UINT128;
 
   const { data, isFetching, error } = useQuery({
@@ -78,7 +83,7 @@ export function useV2Quote(row: LaunchRow | null | undefined, chainId: number | 
     // A background re-quote inside the snipe window keeps the last quote usable; only a missing or stale one
     // counts as fetching, so the button does not flicker every second.
     isFetching: (isFetching && !data) || isStale,
-    error: debounced > 0n ? error : null,
+    error: keyError ?? (debounced > 0n ? error : null),
     /**
      * The quote less a slippage tolerance in basis points (clamped to 0-10000), with no snipe-tax handling.
      * Undefined while the quote is stale. A buy panel should use snipeAwareMinOut instead.
