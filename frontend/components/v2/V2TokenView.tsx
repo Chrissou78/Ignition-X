@@ -22,12 +22,14 @@ import { EditMetadataPanel } from "@/components/token/EditMetadataPanel";
 import { TokenTabs } from "@/components/token/TokenTabs";
 import { V2BuySellPanel } from "@/components/v2/V2BuySellPanel";
 import { V2SafetyPanel } from "@/components/v2/V2SafetyPanel";
+import { V2RewardPanels } from "@/components/v2/V2RewardPanels";
 
 // The body of an Ignition X V2 launch's token page. The page renders it instead of the V1 body whenever the
 // row is version 2, so no V1-only hook (pool contract reads, the position NFT, FeeLocker) ever sees a V2 row;
 // it reuses every V1 component that has no V1-only assumption (header, chart, trades, holders, chat, burns).
 // Price comes from the V4 pool through StateView, progress is by pool tick through the launch range, and
-// trading goes through the Universal Router. The staking and claim panels arrive with the V2 staking work.
+// trading goes through the Universal Router. Staking, the creator-vault claim and the Distribute button are
+// V2RewardPanels, which decides from the row's own fee destinations which of them to show.
 //
 // A row whose id is not a database id (the dev preview's synthetic launch) reads nothing from the database:
 // candles, trades, holders and the safety data all key off `launchId`, which is undefined for it.
@@ -219,6 +221,7 @@ export function V2TokenView({
         </div>
         <div>
           <V2BuySellPanel row={row} chain={chain} />
+          <V2RewardPanels row={row} chain={chain} />
           <V2SafetyPanel row={row} chain={chain} />
           <TopHoldersMini launchId={launchId} projectTokenIsToken0={tokenIsCurrency0} />
         </div>

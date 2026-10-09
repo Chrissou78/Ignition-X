@@ -2,6 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { formatEther, formatUnits } from "viem";
 import { supabase } from "@/lib/supabase";
 
+// V1 launches only. For an Ignition X V2 row the weth_amount column holds the pair token's raw amount, and the table
+// also carries the creator vault's payouts (dest 1), so these readers (which format every row as WETH) must not be
+// given one: the V2 staking panel reads its rewards with hooks/v2/useV2StakingRewards.ts instead.
 const WINDOW_DAYS = 30;
 
 export interface StakingRewardHistory {

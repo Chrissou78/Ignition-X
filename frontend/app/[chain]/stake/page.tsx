@@ -17,6 +17,7 @@ import { StakingPanel } from "@/components/stake/StakingPanel";
 import { RewardPanel } from "@/components/stake/RewardPanel";
 import { CreatorServicesPanel } from "@/components/stake/CreatorServicesPanel";
 import { Skeleton } from "@/components/ui/Skeleton";
+import type { LaunchRow } from "@/lib/api";
 
 function ProfileRowSkeleton() {
   return (
@@ -82,7 +83,7 @@ export default function StakePage() {
                       </button>
                     </div>
                     {isOpen(l.id) && (
-                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} ctoAt={l.cto_at} positionId={l.position_id} onChange={refetch} />
+                      <RewardPanel chain={chainConfig} launchId={l.id} tokenAddress={l.token_address as `0x${string}`} symbol={l.symbol} ctoAt={l.cto_at} positionId={l.position_id} launchRow={l as unknown as LaunchRow} onChange={refetch} />
                     )}
                   </div>
                 ))}

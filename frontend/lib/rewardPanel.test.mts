@@ -1,4 +1,5 @@
-import { chooseRewardPanel } from "./rewardPanel.js";
+import { chooseRewardPanel, chooseV2RewardPanels, isV2Row, type V2RoutingRow } from "./rewardPanel.js";
+import { DEST } from "./v2/createParams.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -23,6 +24,30 @@ check("vault + unknown settled, ctoAt null -> creator", chooseRewardPanel({ vaul
 check("vault + position still loading -> pending", chooseRewardPanel({ vault: VAULT, mode: "unknown", loading: true, vaultLoading: false }) === "pending");
 check("caller pending -> pending", chooseRewardPanel({ vault: VAULT, mode: "creator", pending: true, ...settled }) === "pending");
 check("caller pending -> pending, even with no vault", chooseRewardPanel({ vault: undefined, mode: "unknown", pending: true, ...settled }) === "pending");
+
+// --- Ignition X V2 routing ---------------------------------------------------------------------------------------------
+console.log("\nchooseV2RewardPanels");
+const CREATOR = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const OTHER = "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65";
+const POOL = "0xB559eb242BCf7287D65cC2383b5fa9Af6DaF210a";
+const CVAULT = "0x9626530BdeaF8bC10F947C48Ac755Dac550fCC0e";
+const v2: V2RoutingRow = { version: 2, creator: CREATOR, base_dest: DEST.Stakers, tax_dest: DEST.Creator, staking_pool_address: POOL, creator_vault_address: CVAULT };
+const routes = (r: Partial<V2RoutingRow>, wallet?: string | null, vaultCreator?: string | null) =>
+  chooseV2RewardPanels({ row: { ...v2, ...r }, wallet, vaultCreator }).join(",");
+
+check("base share to Stakers -> v2-staking for any wallet, creator panel only for the creator", routes({}, OTHER) === "v2-staking" && routes({}, CREATOR) === "v2-staking,v2-creator");
+check("staking panel is shown with no wallet connected", routes({}, null) === "v2-staking");
+check("tax to Stakers (base to Creator) -> v2-staking too", routes({ base_dest: DEST.Creator, tax_dest: DEST.Stakers }, OTHER) === "v2-staking");
+check("Stakers and Burn -> v2-staking, no creator panel even for the creator", routes({ base_dest: DEST.Stakers, tax_dest: DEST.Burn }, CREATOR) === "v2-staking");
+check("Creator for both shares -> only the creator's wallet gets v2-creator, nobody gets v2-staking", routes({ base_dest: DEST.Creator, tax_dest: DEST.Creator }, CREATOR) === "v2-creator" && routes({ base_dest: DEST.Creator, tax_dest: DEST.Creator }, OTHER) === "");
+check("Burn for both shares -> no V2 reward panel at all", routes({ base_dest: DEST.Burn, tax_dest: DEST.Burn }, CREATOR) === "");
+check("creator match ignores address case", routes({ base_dest: DEST.Creator }, CREATOR.toLowerCase()) === "v2-creator");
+check("after a vault hand-over the new holder gets the creator panel and the original creator does not", routes({}, OTHER, OTHER) === "v2-staking,v2-creator" && routes({}, CREATOR, OTHER) === "v2-staking");
+check("no staking pool address -> no staking panel", routes({ staking_pool_address: null }, OTHER) === "" && routes({ staking_pool_address: "0x0000000000000000000000000000000000000000" }, OTHER) === "");
+check("no vault address -> no creator panel", routes({ creator_vault_address: null }, CREATOR) === "v2-staking");
+check("missing dests fall back to the factory defaults (base Stakers, tax Creator)", routes({ base_dest: null, tax_dest: null }, CREATOR) === "v2-staking,v2-creator");
+check("a V1 row never routes to a V2 panel, whatever else it carries", routes({ version: 1 }, CREATOR) === "" && routes({ version: undefined }, CREATOR) === "" && routes({ version: null }, CREATOR) === "");
+check("isV2Row", isV2Row({ version: 2 }) && !isV2Row({ version: 1 }) && !isV2Row({}) && !isV2Row(null));
 
 console.log(failures === 0 ? "\nAll reward-panel checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

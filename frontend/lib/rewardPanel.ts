@@ -1,3 +1,5 @@
+import { DEST } from "./v2/createParams";
+
 // The pure half of useLiveRewardTarget: which reward panel to render, given
 // what the chain reads said. Kept free of wagmi so it can be tested directly.
 
@@ -30,4 +32,43 @@ export function chooseRewardPanel(opts: {
   if (opts.mode === "creator") return "creator";
   if (opts.mode === "staking") return "staking";
   return opts.ctoAt ? "staking" : "creator";
+}
+
+// --- Ignition X V2 ----------------------------------------------------------
+// A V2 launch has no FeeLocker position and no V1 staking pool or vault, so none of the logic above applies to it
+// and a V2 row must never reach it (it would read `position_id` null). V2 rows are routed here instead, from the
+// row's own fee destinations (IIgnitionXHook.Dest) rather than from chain reads, because a V2 launch can pay one
+// share to stakers and the other to the creator at once.
+
+export type V2RewardPanel = "v2-staking" | "v2-creator";
+
+/** The row fields the V2 routing reads. A V1 row has version 1 (or no version column yet) and routes nowhere. */
+export interface V2RoutingRow {
+  version?: 1 | 2 | null;
+  creator: string;
+  base_dest?: number | null;
+  tax_dest?: number | null;
+  staking_pool_address?: string | null;
+  creator_vault_address?: string | null;
+}
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const hasAddress = (a: string | null | undefined) => !!a && a.toLowerCase() !== ZERO_ADDRESS;
+
+export const isV2Row = (row: { version?: 1 | 2 | null } | null | undefined) => row?.version === 2;
+
+/** Which V2 reward panels a launch gets, in display order. Empty for a V1 row. `vaultCreator` is the vault's
+ *  on-chain creator when known: the creator can hand the vault to another wallet, after which the indexed
+ *  `creator` is no longer the one who can claim. */
+export function chooseV2RewardPanels(opts: { row: V2RoutingRow; wallet?: string | null; vaultCreator?: string | null }): V2RewardPanel[] {
+  const { row, wallet, vaultCreator } = opts;
+  if (!isV2Row(row)) return [];
+  const panels: V2RewardPanel[] = [];
+  const dests = [row.base_dest ?? DEST.Stakers, row.tax_dest ?? DEST.Creator];
+  if (dests.includes(DEST.Stakers) && hasAddress(row.staking_pool_address)) panels.push("v2-staking");
+  if (dests.includes(DEST.Creator) && hasAddress(row.creator_vault_address) && wallet) {
+    const holder = vaultCreator ?? row.creator;
+    if (holder.toLowerCase() === wallet.toLowerCase()) panels.push("v2-creator");
+  }
+  return panels;
 }

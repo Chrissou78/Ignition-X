@@ -18,6 +18,10 @@ import { V2Badge } from "@/components/v2/V2Badge";
 import { V2TokenView } from "@/components/v2/V2TokenView";
 import { V2SafetyPanelView } from "@/components/v2/V2SafetyPanel";
 import { SnipeWarning } from "@/components/v2/V2BuySellPanel";
+import { V2StakingPanelView } from "@/components/v2/V2StakingPanel";
+import { V2ClaimPanelView } from "@/components/v2/V2ClaimPanel";
+import { V2DistributeBoxView } from "@/components/v2/V2DistributeBox";
+import { describeStakingError } from "@/lib/v2/stakingErrors";
 
 // Dev-only preview of the V2 token page, for checking layout, states and copy before a real V2 launch exists.
 // It renders the page's components with a synthetic launch (lib/v2/previewFixture.ts, launch A of the fork
@@ -26,7 +30,8 @@ import { SnipeWarning } from "@/components/v2/V2BuySellPanel";
 // The top half is the real page body with that row: its on-chain reads find nothing on mainnet (the fixture's
 // pool exists only on the fork) and it reads nothing from the database (the row's id is negative), so it shows
 // the empty and error states. The bottom half feeds the same components the fixture's data directly to show the
-// populated states. The one database touch is the trades table's own read for the made-up launch id below,
+// populated states, including the staking, creator-claim and Distribute panels (their views take the chain reads as
+// props). The one database touch is the trades table's own read for the made-up launch id below,
 // a read-only query that matches no row; its rows are seeded into the query cache instead.
 const PREVIEW_TRADES_LAUNCH_ID = -2;
 
@@ -58,6 +63,10 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
   const safety = summarizeSafety(row, PREVIEW_WHITELIST_A, PREVIEW_SWAPS_A, now);
   const stealthRow = { ...row, timestamp: new Date(now - 60_000).toISOString(), stealth_until: new Date(now + 9 * 60_000).toISOString() };
   const usdgRow = { ...row, pair_symbol: "USDG", pair_decimals: 6, creator_tax_bps: 0, base_dest: 2, first_buy_amount: "25000000" };
+
+  // A USDG launch whose base share goes to Stakers and whose creator tax goes to the Creator.
+  const usdgStakeRow = { ...row, pair_symbol: "USDG", pair_decimals: 6, base_dest: 0, tax_dest: 1 };
+  const noop3 = { stake: async () => true, unstake: async () => true, claim: async () => true };
 
   return (
     <PageChrome>
@@ -108,6 +117,52 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
             <V2SafetyPanelView row={row} chain={chain} safety={safety} />
             <V2SafetyPanelView row={stealthRow} chain={chain} safety={summarizeSafety(stealthRow, [], [], now)} />
             <V2SafetyPanelView row={usdgRow} chain={chain} safety={summarizeSafety(usdgRow, PREVIEW_WHITELIST_A, [], now)} loading />
+          </div>
+        </div>
+
+        <h2 className="font-display font-black text-xl mt-10 mb-3">3. Staking, creator claim and Distribute (fixture data)</h2>
+        <p className="text-xs text-muted mb-3">
+          Left: a USDG launch with a staker (6-decimal reward, APY in USDG), then the same panel while a stake is mining and after a refused stake.
+          Right: the creator vault panel and the Distribute box in three states. The actions here do nothing.
+        </p>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div>
+            <V2StakingPanelView
+              row={usdgStakeRow}
+              data={{ staked: 5_000_000n * 10n ** 18n, earned: 12_345_678n, wallet: 20_000_000n * 10n ** 18n, totalStaked: 80_000_000n * 10n ** 18n, apy: { stakerPct: 42.8, poolPct: 3.42, stakedShareOfMcPct: 8, windowDays: 12, lifetimeDays: 20 } }}
+              tx={{ busy: false, step: null, error: null }}
+              actions={noop3}
+            />
+            <V2StakingPanelView
+              row={usdgStakeRow}
+              data={{ staked: 0n, earned: 0n, wallet: 20_000_000n * 10n ** 18n, totalStaked: 0n, apy: { stakerPct: null, poolPct: 1.2, stakedShareOfMcPct: 0, windowDays: 0, lifetimeDays: 3 } }}
+              tx={{ busy: true, step: "Approve token for staking", error: null }}
+              actions={noop3}
+            />
+            <V2StakingPanelView
+              row={usdgStakeRow}
+              data={{ staked: 1_000_000n * 10n ** 18n, earned: 0n, wallet: 0n, totalStaked: 1_000_000n * 10n ** 18n, apy: null }}
+              tx={{ busy: false, step: null, error: describeStakingError("StakersPayoutPending", [], { tokenSymbol: usdgStakeRow.symbol, pairSymbol: "USDG", pairDecimals: 6 }) }}
+              actions={noop3}
+            />
+          </div>
+          <div>
+            <V2ClaimPanelView row={usdgStakeRow} claimable={7_250_000n} tx={{ busy: false, step: null, error: null }} actions={{ claim: async () => true, handOver: async () => true }} />
+            <V2DistributeBoxView
+              row={usdgStakeRow}
+              waiting={{ stakers: 3_100_000n, creator: 1_550_000n, burn: 900_000n, total: 5_550_000n }}
+              maxBuyback={400_000n}
+              tx={{ busy: false, error: null }}
+              onDistribute={async () => true}
+            />
+            <V2DistributeBoxView row={row} waiting={{ stakers: 0n, creator: 0n, burn: 0n, total: 0n }} maxBuyback={0n} tx={{ busy: false, error: null }} onDistribute={async () => true} />
+            <V2DistributeBoxView
+              row={row}
+              waiting={{ stakers: 25_000_000_000_000n, creator: 50_000_000_000_000n, burn: 0n, total: 75_000_000_000_000n }}
+              maxBuyback={0n}
+              tx={{ busy: false, error: describeStakingError("PayoutOutOfGas", [], { tokenSymbol: row.symbol, pairSymbol: "ETH", pairDecimals: 18 }) }}
+              onDistribute={async () => false}
+            />
           </div>
         </div>
       </main>
