@@ -209,7 +209,7 @@ export const MESSAGES = {
 /// exempt everyone trading through it.
 export function isWalletCode(code: string | undefined | null): boolean {
   if (!code || code === "0x") return true;
-  return /^0xef0100[0-9a-fA-F]{40}$/.test(code);
+  return /^0xef0100[0-9a-f]{40}$/.test(code.toLowerCase());
 }
 
 /** The ticker the factory accepts: 1 to 12 ASCII letters or digits (LaunchFactoryV2._tickerHash). */

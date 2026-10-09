@@ -276,7 +276,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
       try {
         await client.simulateContract(request);
       } catch (e) {
-        setLaunchError(factoryErrorMessage(e, now) ?? (e as { shortMessage?: string })?.shortMessage ?? "The launch could not be simulated.");
+        setLaunchError(factoryErrorMessage(e) ?? (e as { shortMessage?: string })?.shortMessage ?? "The launch could not be simulated.");
         return;
       }
 
@@ -312,16 +312,20 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
         try {
           await client.simulateContract({ ...request, blockNumber: e.blockNumber - 1n });
         } catch (replay) {
-          reason = factoryErrorMessage(replay, now);
+          reason = factoryErrorMessage(replay);
         }
         setNotice({ message: reason ?? "The launch transaction reverted on chain.", hash: e.hash });
       } else if (sentHash) {
         // Sent but not confirmed (a dropped connection while waiting, say): it may still land, so stay locked.
         setNotice({ message: "The launch was sent, but its confirmation could not be read. Check the transaction:", hash: sentHash });
       } else {
-        setLaunchError(factoryErrorMessage(e, now) ?? (e as { shortMessage?: string })?.shortMessage ?? (e as Error)?.message?.split("\n")[0] ?? "Transaction failed.");
+        setLaunchError(factoryErrorMessage(e) ?? (e as { shortMessage?: string })?.shortMessage ?? (e as Error)?.message?.split("\n")[0] ?? "Transaction failed.");
       }
     } finally {
+      // tx.send sets its step label and only tx.run or tx.reset clears it, and this flow calls send directly, so
+      // a rejected prompt or a revert would leave tx.isPending (and with it the lock and the button) stuck until a
+      // reload. After a successful send the lock is held by submittedHash, so clearing the label is always safe.
+      tx.reset();
       setLaunching(false);
     }
   }
@@ -451,7 +455,11 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                 pairs={enabledPairs}
                 loading={pairsLoading}
                 selected={pair?.address}
-                onChange={(p) => setPairAddress(p.address)}
+                onChange={(p) => {
+                  setPairAddress(p.address);
+                  // The default depends on the pair (1% for ETH, 3% for ERC-20), so a pick made for another pair is dropped.
+                  setSlippageChoice(null);
+                }}
                 disabled={locked}
               />
             </FormSection>

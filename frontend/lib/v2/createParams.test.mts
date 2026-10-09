@@ -201,6 +201,7 @@ check("default slippage is 1% for ETH and 3% for an ERC-20 pair", defaultSlippag
   const del = "0xef0100" + "ab".repeat(20);
   check("isWalletCode: no code is a wallet", isWalletCode("0x") && isWalletCode(undefined) && isWalletCode(null));
   check("isWalletCode: an EIP-7702 delegation (0xef0100 + 20 bytes, 23 bytes in all) is a wallet", isWalletCode(del) && isWalletCode("0xef0100" + "AB".repeat(20)));
+  check("isWalletCode: an upper-case prefix is normalised", isWalletCode("0XEF0100" + "ab".repeat(20)) && isWalletCode("0xEF0100" + "ab".repeat(20)));
   check("isWalletCode: any other code is a contract", !isWalletCode("0x6080604052") && !isWalletCode(del + "00") && !isWalletCode("0xef0100" + "ab".repeat(19)) && !isWalletCode("0xef0101" + "ab".repeat(20)));
 }
 
