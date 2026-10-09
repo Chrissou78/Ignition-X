@@ -60,14 +60,60 @@ export function createLimitedFetch(opts: LimiterOptions): Fetch {
     await takeSlot();
     const res = await doFetch(input, init);
     if (res.status === 403 || res.status === 429) {
-      const until = Date.now() + opts.cooldownMs;
+      // The RPC's own wait when it gives one, else the configured cooldown.
+      const pauseMs = retryAfterMs(res.headers.get("retry-after")) ?? opts.cooldownMs;
+      const until = Date.now() + pauseMs;
       if (until > pausedUntil) {
         pausedUntil = until;
-        log(`[rpc] ${res.status} from the RPC; pausing all RPC requests for ${Math.round(opts.cooldownMs / 1000)}s`);
+        log(
+          `[rpc] ${res.status} from the RPC on ${rpcMethods(init?.body)}; pausing all RPC requests for ${Math.round(pauseMs / 1000)}s | ` +
+            `${refusalHeaders(res.headers)} | body: ${await bodySnippet(res)}`,
+        );
       }
     }
     return res;
   }) as Fetch;
+}
+
+/** Retry-After in ms (seconds or an HTTP date), bounded to 1 s – 1 h; null when absent or unreadable. */
+export function retryAfterMs(value: string | null, now = Date.now()): number | null {
+  if (!value) return null;
+  const secs = Number(value);
+  const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(value) - now;
+  if (!Number.isFinite(ms)) return null;
+  return Math.min(3_600_000, Math.max(1000, ms));
+}
+
+/** "eth_getLogs" or "batch[eth_call×3]" from a JSON-RPC request body; never the params. */
+export function rpcMethods(body: unknown): string {
+  try {
+    const parsed = JSON.parse(String(body));
+    if (!Array.isArray(parsed)) return String(parsed?.method ?? "?");
+    const counts = new Map<string, number>();
+    for (const r of parsed) counts.set(r?.method ?? "?", (counts.get(r?.method ?? "?") ?? 0) + 1);
+    return `batch[${[...counts].map(([m, n]) => `${m}×${n}`).join(" ")}]`;
+  } catch {
+    return "?";
+  }
+}
+
+// The response headers that explain a refusal; nothing else (no cookies).
+const REFUSAL_HEADERS = /^(retry-after|x-ratelimit-.*|ratelimit.*|server|cf-ray|cf-mitigated|content-type)$/i;
+
+function refusalHeaders(headers: Headers): string {
+  const parts: string[] = [];
+  headers.forEach((v, k) => {
+    if (REFUSAL_HEADERS.test(k)) parts.push(`${k}=${v}`);
+  });
+  return parts.join(" ") || "no headers";
+}
+
+async function bodySnippet(res: Response): Promise<string> {
+  try {
+    return (await res.clone().text()).replace(/\s+/g, " ").slice(0, 200);
+  } catch {
+    return "(unreadable)";
+  }
 }
 
 const envMs = (name: string, fallback: number) => {
