@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createPublicClient, http, getAddress, zeroAddress, formatEther } from "viem";
+import { createPublicClient, getAddress, zeroAddress, formatEther } from "viem";
 import { chains } from "./config/chains.js";
 import {
   factoryEventsAbi,
@@ -34,6 +34,7 @@ import { factoryChain, resolveFeeMode } from "./feeMode.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
 import { BASE_POLL_MS, isRpcRefusal, nextPollDelay } from "./lib/pollBackoff.js";
+import { rpcTransport } from "./lib/rpcTransport.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -106,7 +107,7 @@ const feeModeFailures = new Map<string, { fromBlock: bigint; count: number }>();
 const v2PassFailures: V2PassFailures = new Map();
 
 async function indexChain(cfg: (typeof chains)[number]) {
-  const client = createPublicClient({ transport: http(cfg.rpcUrl) });
+  const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
   const chainRow = await ensureChainRow(cfg);
 
   const latest = await client.getBlockNumber();

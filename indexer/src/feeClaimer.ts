@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { createPublicClient, createWalletClient, http, parseAbi, formatEther } from "viem";
+import { createPublicClient, createWalletClient, parseAbi, formatEther } from "viem";
+import { rpcTransport } from "./lib/rpcTransport.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { chains, type ChainConfig } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
@@ -232,8 +233,8 @@ async function claimLaunchPositions(
 }
 
 async function claimForChain(cfg: ChainConfig, account: ReturnType<typeof privateKeyToAccount>) {
-  const publicClient = createPublicClient({ transport: http(cfg.rpcUrl) });
-  const walletClient = createWalletClient({ account, transport: http(cfg.rpcUrl) });
+  const publicClient = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
+  const walletClient = createWalletClient({ account, transport: rpcTransport(cfg.rpcUrl) });
 
   const chainRowId = await getChainRowId(cfg.slug);
   const launches = chainRowId !== null ? await getLaunches(chainRowId) : [];

@@ -17,7 +17,8 @@
 // equivalent, see the token page's own comment on the same point) —
 // Supabase upsert only ever SETs the columns passed here, never clobbering
 // columns it doesn't mention on an existing row.
-import { createPublicClient, http, getAddress } from "viem";
+import { createPublicClient, getAddress } from "viem";
+import { rpcTransport } from "./lib/rpcTransport.js";
 import { chains } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
 
@@ -88,7 +89,7 @@ export async function backfillMissingLogos() {
     const broken = launches.filter((l) => !(l as any).cto_at && !(l as any).launch_metadata?.logo_url);
     if (broken.length === 0) continue;
 
-    const client = createPublicClient({ transport: http(cfg.rpcUrl) });
+    const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl) });
 
     for (const launch of broken) {
       let info;
