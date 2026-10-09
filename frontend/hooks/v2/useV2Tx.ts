@@ -31,11 +31,14 @@ export function useV2Tx(chainId: number) {
   /** Sends one write on the V2 chain and resolves once it is mined, throwing if it reverted. */
   const send = useCallback(
     async (stepLabel: string, w: V2Write): Promise<Hex> => {
+      // Checked before anything is sent: a flow that cannot wait for a receipt must not start, or the next
+      // step would go out before the previous one is mined.
+      if (!publicClient) throw new Error("No connection to the chain.");
       await ensureChain();
       setLabel(stepLabel);
       const hash = await writeContractAsync({ ...w, chainId } as Parameters<typeof writeContractAsync>[0]);
-      const receipt = await publicClient?.waitForTransactionReceipt({ hash });
-      if (receipt && receipt.status !== "success") throw new Error(`${stepLabel} reverted`);
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") throw new Error(`${stepLabel} reverted`);
       return hash;
     },
     [ensureChain, writeContractAsync, chainId, publicClient],

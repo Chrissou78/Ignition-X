@@ -9,6 +9,8 @@ export type { PoolKey };
 // Every Ignition X launch token is minted with 18 decimals and a fixed supply of one billion
 // (LaunchFactoryV2.TOTAL_SUPPLY); the pair token's own decimals come from the launch row.
 export const TOKEN_DECIMALS = 18;
+// The generated ABI exposes TOTAL_SUPPLY() but not its value, so this is a copy; math.test.mts asserts it equals
+// the constant in the contract source.
 export const TOTAL_SUPPLY = 1_000_000_000;
 
 const BPS = 10_000n;
@@ -97,4 +99,61 @@ export function feeBreakdown(grossPair: bigint, creatorTaxBps: number): FeeBreak
 export function zeroForOneFor(key: PoolKey, tokenAddress: string, side: "buy" | "sell"): boolean {
   const tokenIsCurrency0 = key.currency0.toLowerCase() === tokenAddress.toLowerCase();
   return side === "buy" ? !tokenIsCurrency0 : tokenIsCurrency0;
+}
+
+const WETH_DECIMALS = 18;
+const MAX_UINT160 = (1n << 160n) - 1n;
+
+/// ETH per whole unit of the pair token, from the `meanTick` that `factory.previewRange` (and the launch event)
+/// reports: the reference Uniswap V3 pool's 30-minute mean tick of {pair, WETH}, in that pool's own token
+/// order, and 0 for native ETH. A V3 tick is token1-per-token0 in raw units, and the pool sorts its tokens by
+/// address, so the pair is token0 exactly when its address sorts below WETH's. With the pair as token0 the
+/// tick is raw WETH per raw pair (1.0001^tick); as token1 it is the inverse. The decimals factor turns
+/// raw-per-raw into ETH per whole pair token. Native ETH is its own unit: 1. This is the conversion the
+/// indexer applies (indexer/src/v2/pricing.ts priceFromTick), kept identical so the site and the stored
+/// prices agree.
+export function ethPerPairFromMeanTick(meanTick: number, pair: string, weth: string, pairDecimals: number): number {
+  if (/^0x0{40}$/i.test(pair)) return 1;
+  const pairIsToken0 = pair.toLowerCase() < weth.toLowerCase();
+  return Math.pow(1.0001, pairIsToken0 ? meanTick : -meanTick) * Math.pow(10, pairDecimals - WETH_DECIMALS);
+}
+
+/// The fully diluted market cap a launch against a pair would start at, from the factory's `previewRange`
+/// (which is for a token that sorts after its pair, so the pool starts at `tickUpper`; a token that sorts
+/// first gets the mirrored range and the same price). `pair` is in whole pair-token units and `eth` is the
+/// same value in ETH, which is the unit every pair's launch is priced to (about 1.045 ETH).
+export function startMarketCap(
+  range: { tickUpper: number; meanTick: number },
+  pair: string,
+  weth: string,
+  pairDecimals: number,
+): { pair: number; eth: number } {
+  const inPair = pairPerTokenFromTick(range.tickUpper, false, pairDecimals) * TOTAL_SUPPLY;
+  return { pair: inPair, eth: inPair * ethPerPairFromMeanTick(range.meanTick, pair, weth, pairDecimals) };
+}
+
+/// The minimum output to sign: a quote less a slippage tolerance in basis points. The tolerance is clamped to
+/// 0-10000 so a bad input (negative, over 100%, not a number) can only make the floor stricter or zero, never
+/// a negative or oversized one; a non-finite tolerance is treated as none, the strictest floor.
+export function slippageMinOut(amountOut: bigint, slippageBps: number): bigint {
+  const bps = Number.isFinite(slippageBps) ? Math.min(10_000, Math.max(0, Math.floor(slippageBps))) : 0;
+  return (amountOut * BigInt(10_000 - bps)) / 10_000n;
+}
+
+/// Refuses a swap that must not be sent: no amount, or no minimum output. A zero `minOut` would accept any
+/// output (a sandwich could take everything), so it means "no quote yet" and must never reach a wallet.
+export function assertSwapParams({ amountIn, minOut }: { amountIn: bigint; minOut: bigint }): void {
+  if (amountIn <= 0n || amountIn > MAX_UINT160) throw new Error("Enter an amount first.");
+  if (minOut <= 0n) throw new Error("No quote yet.");
+}
+
+/// Whether Permit2's allowance of the router for this token must be (re)approved before a swap: the amount
+/// falls short, or it expires before the swap's own deadline (so it cannot lapse while the swap is pending).
+export function permit2NeedsApproval(
+  current: { amount: bigint; expiration: number },
+  amountIn: bigint,
+  nowSeconds: number,
+  swapDeadlineSeconds: number,
+): boolean {
+  return current.amount < amountIn || current.expiration < nowSeconds + swapDeadlineSeconds;
 }

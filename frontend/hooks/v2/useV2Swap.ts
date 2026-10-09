@@ -6,14 +6,13 @@ import type { LaunchRow } from "@/lib/api";
 import { erc20Abi, permit2Abi } from "@/config/abis";
 import { getV2Chain } from "@/config/v2";
 import { encodeV4SwapExactInSingle, universalRouterAbi } from "@/lib/v2/encode";
-import { poolKeyFor, zeroForOneFor } from "@/lib/v2/math";
+import { assertSwapParams, permit2NeedsApproval, poolKeyFor, zeroForOneFor } from "@/lib/v2/math";
 import { useV2Tx } from "./useV2Tx";
 
 // How long a Permit2 allowance and a swap's deadline stay valid. Short on purpose: the Permit2 allowance is
 // for the exact amount being swapped, so it should not outlive the trade the user just signed.
 const PERMIT2_EXPIRY_SECONDS = 30 * 60;
 const SWAP_DEADLINE_SECONDS = 20 * 60;
-const MAX_UINT160 = (1n << 160n) - 1n;
 
 // Buy and sell through the Universal Router. A native-ETH input is paid from the call's value. Any ERC-20
 // input (the launch token on a sell, USDG or cbBTC on a buy) goes through Permit2: the token is approved to
@@ -29,7 +28,8 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
       tx.run(async () => {
         if (!chain || !row || !key) throw new Error("Ignition X is not available for this token.");
         if (!tx.account) throw new Error("Wallet not connected.");
-        if (amountIn <= 0n || amountIn > MAX_UINT160) throw new Error("Enter an amount first.");
+        // Before any approval or send: a zero minimum output would accept any price.
+        assertSwapParams({ amountIn, minOut });
 
         const input = (side === "buy" ? row.pair_currency : row.token_address) as Address;
         const isNative = input.toLowerCase() === zeroAddress;
@@ -47,7 +47,8 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
             address: chain.permit2, abi: permit2Abi, functionName: "allowance", args: [tx.account, input, chain.universalRouter],
           })) as readonly [bigint, number, number];
           const now = Math.floor(Date.now() / 1000);
-          if (permitAmount < amountIn || permitExpiry <= now + 60) {
+          // Re-approve when the allowance would lapse before the swap's own deadline, not only when it is short.
+          if (permit2NeedsApproval({ amount: permitAmount, expiration: permitExpiry }, amountIn, now, SWAP_DEADLINE_SECONDS)) {
             await tx.send("Approve router in Permit2", {
               address: chain.permit2, abi: permit2Abi, functionName: "approve",
               args: [input, chain.universalRouter, amountIn, now + PERMIT2_EXPIRY_SECONDS],

@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
-import { poolIdOf, poolKeyFor, pairPerTokenFromTick, bondingPercent, snipeBpsAt, feeBreakdown, TOTAL_SUPPLY } from "./math.js";
+import {
+  poolIdOf, poolKeyFor, pairPerTokenFromTick, bondingPercent, snipeBpsAt, feeBreakdown, TOTAL_SUPPLY,
+  zeroForOneFor, ethPerPairFromMeanTick, startMarketCap, slippageMinOut, assertSwapParams, permit2NeedsApproval,
+} from "./math.js";
 
 let failures = 0;
 function check(name: string, cond: boolean, detail?: string) {
@@ -78,6 +81,86 @@ for (let i = 0; i < 1000; i++) {
   }
 }
 check("1000 random inputs: platform + base + tax = fee and net = gross - fee", sumsOk, detail);
+
+// --- Start market cap in ETH, from previewRange and the reference pool's mean tick ----------------------------
+// The rehearsal's facts (v2/scripts/pairs.ts: every pair's launch starts at about 1.045 ETH fully diluted,
+// within one tick spacing, 2%): ETH range start tick 206800; USDG range [243800, 404600] with meanTick
+// -197821; cbBTC range [311000, 471800] with meanTick -265014. WETH sorts below both USDG and cbBTC, so the
+// pair is the oracle pool's token1 and the ETH-per-pair exponent is -meanTick.
+const WETH = "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73";
+const pairs = fixture.pairs as Record<string, { symbol: string; decimals: number }>;
+const addrOf = (symbol: string) => Object.keys(pairs).find((a) => pairs[a].symbol === symbol) as Hex;
+const rehearsal = [
+  { symbol: "ETH", tickUpper: 206800, meanTick: 0 },
+  { symbol: "USDG", tickUpper: 404600, meanTick: -197821 },
+  { symbol: "cbBTC", tickUpper: 471800, meanTick: -265014 },
+];
+for (const r of rehearsal) {
+  const a = addrOf(r.symbol);
+  const cap = startMarketCap(r, a, WETH, pairs[a].decimals);
+  check(`${r.symbol} launch starts at about 1.045 ETH fully diluted`, Math.abs(cap.eth - 1.045) < 0.03, String(cap.eth));
+}
+check("ETH is its own unit: 1 ETH per pair unit", ethPerPairFromMeanTick(0, addrOf("ETH"), WETH, 18) === 1);
+const ethCap = startMarketCap(rehearsal[0], addrOf("ETH"), WETH, 18);
+check("the ETH pair's cap in pair units equals its ETH value", ethCap.pair === ethCap.eth);
+// A pair that sorts below WETH is the oracle's token0: the tick is raw WETH per raw pair, no inversion.
+const lowPair = "0x0000000000000000000000000000000000000001";
+check("pair as token0 uses +meanTick", Math.abs(ethPerPairFromMeanTick(1000, lowPair, WETH, 18) / Math.pow(1.0001, 1000) - 1) < 1e-12);
+check("pair as token1 uses -meanTick", Math.abs(ethPerPairFromMeanTick(1000, addrOf("USDG"), WETH, 18) / Math.pow(1.0001, -1000) - 1) < 1e-12);
+const usdgEth = ethPerPairFromMeanTick(-197821, addrOf("USDG"), WETH, 6);
+check("USDG is about 1/2560 ETH at the rehearsal's mean tick", Math.abs(1 / usdgEth - 2560) < 50, String(1 / usdgEth));
+// The mirrored range of a token that sorts before its pair (cbBTC in the fork run) starts at -tickUpper with
+// the token as currency0, and prices the same.
+const cbBtc = fixture.launches.find((l: { pair: string }) => l.pair === addrOf("cbBTC"));
+check("fork launch C's token sorts before cbBTC (currency0)", cbBtc.token.toLowerCase() < cbBtc.pair.toLowerCase());
+check("a mirrored range prices the same as the currency1 one", Math.abs(pairPerTokenFromTick(-471800, true, 8) / pairPerTokenFromTick(471800, false, 8) - 1) < 1e-9);
+
+// --- zeroForOneFor: side x orientation -------------------------------------------------------------------------
+const tok = "0x24668f1f78ee4500834e4AFFe2767F2376356b4F" as Hex;
+const eth = "0x0000000000000000000000000000000000000000" as Hex;
+const tokenIsC1 = { currency0: eth, currency1: tok, fee: 0, tickSpacing: 200, hooks: hook };
+const tokenIsC0 = { currency0: tok, currency1: eth, fee: 0, tickSpacing: 200, hooks: hook };
+check("buy, token is currency1: pair in is currency0 -> true", zeroForOneFor(tokenIsC1, tok, "buy") === true);
+check("sell, token is currency1: token in is currency1 -> false", zeroForOneFor(tokenIsC1, tok, "sell") === false);
+check("buy, token is currency0: pair in is currency1 -> false", zeroForOneFor(tokenIsC0, tok, "buy") === false);
+check("sell, token is currency0: token in is currency0 -> true", zeroForOneFor(tokenIsC0, tok, "sell") === true);
+check("zeroForOneFor ignores address case", zeroForOneFor(tokenIsC1, tok.toLowerCase(), "buy") === true);
+
+// --- slippage floor ----------------------------------------------------------------------------------------------
+check("5% slippage", slippageMinOut(1000n, 500) === 950n);
+check("0 slippage is the quote", slippageMinOut(1000n, 0) === 1000n);
+check("slippage over 100% clamps to 0", slippageMinOut(1000n, 20_000) === 0n);
+check("negative slippage clamps to the quote", slippageMinOut(1000n, -500) === 1000n);
+check("NaN slippage is treated as none", slippageMinOut(1000n, Number.NaN) === 1000n);
+check("fractional bps floors", slippageMinOut(10_000n, 99.9) === 9901n);
+
+// --- swap guard and Permit2 --------------------------------------------------------------------------------------
+const thrown = (f: () => void) => {
+  try {
+    f();
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+check("a zero minOut is refused with 'No quote yet.'", thrown(() => assertSwapParams({ amountIn: 1n, minOut: 0n })) === "No quote yet.");
+check("a negative minOut is refused", thrown(() => assertSwapParams({ amountIn: 1n, minOut: -1n })) === "No quote yet.");
+check("a zero amount is refused", thrown(() => assertSwapParams({ amountIn: 0n, minOut: 1n })) === "Enter an amount first.");
+check("an amount over uint160 is refused", thrown(() => assertSwapParams({ amountIn: 1n << 160n, minOut: 1n })) === "Enter an amount first.");
+check("a normal swap passes", thrown(() => assertSwapParams({ amountIn: 1n, minOut: 1n })) === null);
+const NOW = 1_000_000;
+const DEADLINE = 1200;
+check("Permit2: enough and long-lived needs nothing", permit2NeedsApproval({ amount: 100n, expiration: NOW + DEADLINE }, 100n, NOW, DEADLINE) === false);
+check("Permit2: short amount re-approves", permit2NeedsApproval({ amount: 99n, expiration: NOW + 10_000 }, 100n, NOW, DEADLINE) === true);
+check("Permit2: expiring before the swap deadline re-approves", permit2NeedsApproval({ amount: 100n, expiration: NOW + DEADLINE - 1 }, 100n, NOW, DEADLINE) === true);
+check("Permit2: an expired allowance re-approves", permit2NeedsApproval({ amount: 100n, expiration: 0 }, 100n, NOW, DEADLINE) === true);
+
+// --- TOTAL_SUPPLY is the contracts' constant, not a copy that can drift ----------------------------------------
+for (const f of ["LaunchToken.sol", "LaunchFactoryV2.sol"]) {
+  const src = readFileSync(new URL(`../../../v2/contracts/${f}`, import.meta.url), "utf8");
+  const m = src.match(/TOTAL_SUPPLY\s*=\s*([\d_]+)\s*ether/);
+  check(`TOTAL_SUPPLY equals ${f}'s constant`, m !== null && Number(m[1].replace(/_/g, "")) === TOTAL_SUPPLY, m?.[0]);
+}
 
 console.log(failures === 0 ? "\nAll V2 math checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

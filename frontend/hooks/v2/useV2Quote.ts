@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useReadContract } from "wagmi";
 import type { LaunchRow } from "@/lib/api";
 import { getV2Chain } from "@/config/v2";
-import { poolKeyFor, zeroForOneFor } from "@/lib/v2/math";
+import { poolKeyFor, slippageMinOut, zeroForOneFor } from "@/lib/v2/math";
 import { v4QuoterAbi } from "@/lib/v2/encode";
 
 // Same as V1's panel: the quote trails the typed amount so the RPC is not hit on every keystroke.
@@ -47,8 +47,11 @@ export function useV2Quote(row: LaunchRow | null | undefined, chainId: number | 
     gasEstimate,
     isFetching: isFetching || isStale,
     error: debounced > 0n ? error : null,
-    /** The quote less a slippage tolerance in basis points: the `minOut` to sign. */
+    /**
+     * The quote less a slippage tolerance in basis points (clamped to 0-10000): the `minOut` to sign. Undefined
+     * while the quote is stale, so a floor derived from an older amount is never signed for a new one.
+     */
     minOut: (slippageBps: number): bigint | undefined =>
-      amountOut === undefined ? undefined : (amountOut * BigInt(10_000 - slippageBps)) / 10_000n,
+      amountOut === undefined || isStale ? undefined : slippageMinOut(amountOut, slippageBps),
   };
 }

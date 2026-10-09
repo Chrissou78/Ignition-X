@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useReadContracts } from "wagmi";
 import type { Address } from "viem";
 import { v2Abis, getV2Chain } from "@/config/v2";
-import { pairPerTokenFromTick, TOTAL_SUPPLY } from "@/lib/v2/math";
+import { startMarketCap } from "@/lib/v2/math";
 
 export interface V2PairInfo {
   symbol: string;
@@ -21,11 +21,14 @@ export interface V2PairInfo {
     tickUpper: number;
     meanTick: number;
     /**
-     * The launch's starting fully diluted market cap in the pair's own token (whole units): the range's
-     * upper tick is the cheap edge for a token that sorts after its pair, and the whole 1e9 supply is priced
-     * there. A token that sorts before its pair gets the mirrored range, which prices identically.
+     * The launch's starting fully diluted market cap in ETH, the unit every pair's launch is priced to (about
+     * 1.045). The range's upper tick is the cheap edge for a token that sorts after its pair; the whole 1e9
+     * supply is priced there in the pair token and converted with the reference pool's mean tick (a token that
+     * sorts before its pair gets the mirrored range and the same price).
      */
-    startMarketCap: number;
+    startMarketCapEth: number;
+    /** The same value in whole units of the pair token (USDG, cbBTC, ETH). */
+    startMarketCapPair: number;
   } | null;
 }
 
@@ -56,12 +59,8 @@ export function useV2Pairs(chainId: number | undefined) {
       let previewRange: V2PairInfo["previewRange"] = null;
       if (range?.status === "success") {
         const [tickLower, tickUpper, meanTick] = range.result as readonly [number, number, number];
-        previewRange = {
-          tickLower,
-          tickUpper,
-          meanTick,
-          startMarketCap: pairPerTokenFromTick(tickUpper, false, p.decimals) * TOTAL_SUPPLY,
-        };
+        const cap = startMarketCap({ tickUpper, meanTick }, p.address, chain.weth, p.decimals);
+        previewRange = { tickLower, tickUpper, meanTick, startMarketCapEth: cap.eth, startMarketCapPair: cap.pair };
       }
       return { symbol: p.symbol, address: p.address, decimals: p.decimals, enabled, previewRange };
     });

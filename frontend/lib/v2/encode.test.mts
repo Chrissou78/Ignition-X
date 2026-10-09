@@ -1,9 +1,10 @@
 // Expected bytes come from the v2 helper the fork tests and the rehearsal run against the live routers
-// (v2/scripts/lib/universalRouter.ts, v4SwapCommand). They were produced once with a throwaway script, run as
-//   cd v2 && npx tsx scripts/_tmp_gen_vectors.mts <out.json>
-// which imported { ethers } and called v4SwapCommand(ethers, key, zeroForOne, amountIn, minOut) for the three
-// cases below, with the fork fixture's hook (0x42c7...) and its launch A (ETH pair) and launch B (USDG pair)
-// tokens. The script was deleted afterwards; the three inputs are listed in `cases`.
+// (v2/scripts/lib/universalRouter.ts, v4SwapCommand). Reproduce them (prints name and input hex per case) with:
+//
+//   cd v2 && npx tsx -e 'import { ethers } from "ethers"; import { v4SwapCommand } from "./scripts/lib/universalRouter.ts"; const H = "0x42c73c4378c2f34320e6dE9E59E1866e6AcFAaCc", Z = ethers.ZeroAddress, A = "0x24668f1f78ee4500834e4AFFe2767F2376356b4F", U = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", B = "0xe36115BBDD03AbbC03F4A1B63BB8b13230E37902"; const k = (c0, c1) => ({ currency0: c0, currency1: c1, fee: 0, tickSpacing: 200, hooks: H }); for (const [n, key, zfo, amt, min] of [["ethBuy", k(Z, A), true, 10n ** 16n, 123456789012345678901234n], ["tokenSell", k(Z, A), false, 5n * 10n ** 21n, 4000000000000000n], ["usdgBuy", k(U, B), true, 25000000n, 777000000000000000000n]]) console.log(n, v4SwapCommand(ethers, key, zfo, amt, min).inputs[0]);'
+//
+// The cases use the fork fixture's hook (0x42c7...) and its launch A (ETH pair) and launch B (USDG pair) tokens;
+// the same amounts are in `cases` below.
 import { encodeV4SwapExactInSingle, CMD_V4_SWAP, SWAP_EXACT_IN_SINGLE, SETTLE_ALL, TAKE_ALL } from "./encode.js";
 
 let failures = 0;
