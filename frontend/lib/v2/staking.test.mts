@@ -1,6 +1,6 @@
 // Run: cd frontend && npx tsx lib/v2/staking.test.mts
 import { formatEther } from "viem";
-import { burnPayableNow, summarizeV2RewardEvents, v2StakingApy, waitingFees, type RewardEventRow } from "./staking.js";
+import { burnPayableNow, distributeBlockReason, summarizeV2RewardEvents, usedNearlyAllGas, v2StakingApy, waitingFees, type RewardEventRow } from "./staking.js";
 import { DEST } from "./createParams.js";
 
 let failures = 0;
@@ -84,6 +84,26 @@ console.log("\nburnPayableNow");
   check("from second 3 on the buy-back may run", burnPayableNow(100n, 500n, launch, launch + 3) === 100n);
   check("capped at the per-call maximum", burnPayableNow(1000n, 500n, launch, launch + 60) === 500n);
   check("a pool with no in-range liquidity (cap 0) pays nothing", burnPayableNow(1000n, 0n, launch, launch + 60) === 0n);
+}
+
+console.log("\ndistributeBlockReason");
+{
+  const w = (stakers: bigint, creator: bigint, burn: bigint) => ({ stakers, creator, burn, total: stakers + creator + burn });
+  check("nothing waiting -> blocked with a reason", /Nothing is waiting/.test(distributeBlockReason(w(0n, 0n, 0n), 0n) ?? ""));
+  check("only Burn waiting and nothing can be bought back now -> blocked, with the reason", /buy-back cannot spend any/.test(distributeBlockReason(w(0n, 0n, 900n), 0n) ?? ""));
+  check("only Burn waiting and part can be bought back -> allowed", distributeBlockReason(w(0n, 0n, 900n), 400n) === null);
+  check("Burn plus a Stakers share waiting -> allowed even when the buy-back cannot run (the other payout still moves)", distributeBlockReason(w(5n, 0n, 900n), 0n) === null && distributeBlockReason(w(0n, 5n, 900n), 0n) === null);
+  check("buy-back capacity not known yet -> never blocks on it", distributeBlockReason(w(0n, 0n, 900n), undefined) === null);
+  check("Stakers only -> allowed", distributeBlockReason(w(5n, 0n, 0n), 0n) === null);
+}
+
+console.log("\nusedNearlyAllGas");
+{
+  check("95% of the limit counts", usedNearlyAllGas(950_000n, 1_000_000n));
+  check("all of the limit counts", usedNearlyAllGas(1_000_000n, 1_000_000n));
+  check("94.9% does not", !usedNearlyAllGas(949_999n, 1_000_000n));
+  check("a revert that used a fraction of the limit does not", !usedNearlyAllGas(120_000n, 1_000_000n));
+  check("an unknown (zero) limit never counts", !usedNearlyAllGas(1n, 0n));
 }
 
 if (failures > 0) {

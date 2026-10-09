@@ -123,7 +123,7 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
         <h2 className="font-display font-black text-xl mt-10 mb-3">3. Staking, creator claim and Distribute (fixture data)</h2>
         <p className="text-xs text-muted mb-3">
           Left: a USDG launch with a staker (6-decimal reward, APY in USDG), then the same panel while a stake is mining and after a refused stake.
-          Right: the creator vault panel and the Distribute box in three states. The actions here do nothing.
+          Right: the creator vault panel (also as shown after a community takeover) and the Distribute box in four states. The actions here do nothing.
         </p>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div>
@@ -152,6 +152,14 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
               row={usdgStakeRow}
               waiting={{ stakers: 3_100_000n, creator: 1_550_000n, burn: 900_000n, total: 5_550_000n }}
               maxBuyback={400_000n}
+              tx={{ busy: false, error: null }}
+              onDistribute={async () => true}
+            />
+            <V2ClaimPanelView row={usdgStakeRow} claimable={2_000_000n} takenOver tx={{ busy: false, step: null, error: null }} actions={{ claim: async () => true, handOver: async () => true }} />
+            <V2DistributeBoxView
+              row={usdgStakeRow}
+              waiting={{ stakers: 0n, creator: 0n, burn: 900_000n, total: 900_000n }}
+              maxBuyback={0n}
               tx={{ busy: false, error: null }}
               onDistribute={async () => true}
             />

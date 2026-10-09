@@ -101,3 +101,24 @@ export function burnPayableNow(waitingBurn: bigint, maxPerCall: bigint, launchTi
   if (nowSec < launchTimestampSec + BUYBACK_WAIT_SECONDS) return 0n;
   return waitingBurn < maxPerCall ? waitingBurn : maxPerCall;
 }
+
+/// Why a Distribute call would do nothing right now, or null when it would pay something. Nothing waiting is one
+/// reason. The other is that only the buy-back share is waiting and the buy-back cannot spend any of it yet (the
+/// launch's first seconds, or a pool with no in-range liquidity): the call would succeed and move nothing, so the
+/// button is held back with the reason instead of costing gas. `burnNow` is undefined while it is not known, which
+/// never blocks.
+export function distributeBlockReason(w: WaitingFees, burnNow: bigint | undefined): string | null {
+  if (w.total === 0n) return "Nothing is waiting to be paid out.";
+  if (w.stakers === 0n && w.creator === 0n && burnNow === 0n) {
+    return "Only the buy-back share is waiting, and the buy-back cannot spend any of it right now (it waits three seconds after launch and is capped by the pool's liquidity). Try again shortly.";
+  }
+  return null;
+}
+
+/// True when a mined transaction that reverted used nearly all the gas it was given. The escrow reverts with
+/// PayoutOutOfGas when a payout fails having used up the gas, and a wallet's estimate can be too low to cover it, so
+/// when a replay at the block before no longer reproduces the revert but the gas was all used, the gas limit was the
+/// cause and the advice is to raise it, not a generic "reverted".
+export function usedNearlyAllGas(gasUsed: bigint, gasLimit: bigint): boolean {
+  return gasLimit > 0n && gasUsed * 100n >= gasLimit * 95n;
+}

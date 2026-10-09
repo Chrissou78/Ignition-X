@@ -59,14 +59,17 @@ export const isV2Row = (row: { version?: 1 | 2 | null } | null | undefined) => r
 
 /** Which V2 reward panels a launch gets, in display order. Empty for a V1 row. `vaultCreator` is the vault's
  *  on-chain creator when known: the creator can hand the vault to another wallet, after which the indexed
- *  `creator` is no longer the one who can claim. */
-export function chooseV2RewardPanels(opts: { row: V2RoutingRow; wallet?: string | null; vaultCreator?: string | null }): V2RewardPanel[] {
-  const { row, wallet, vaultCreator } = opts;
+ *  `creator` is no longer the one who can claim. `creatorFunds` says the vault holds a claimable balance or the
+ *  escrow has fees booked for the Creator: after a community takeover the destinations no longer name the Creator,
+ *  but fees booked to it before the takeover are still its to claim, so the holder keeps the claim panel while
+ *  there is anything to claim (the same idea as V1's LegacyVaultNote). */
+export function chooseV2RewardPanels(opts: { row: V2RoutingRow; wallet?: string | null; vaultCreator?: string | null; creatorFunds?: boolean }): V2RewardPanel[] {
+  const { row, wallet, vaultCreator, creatorFunds } = opts;
   if (!isV2Row(row)) return [];
   const panels: V2RewardPanel[] = [];
   const dests = [row.base_dest ?? DEST.Stakers, row.tax_dest ?? DEST.Creator];
   if (dests.includes(DEST.Stakers) && hasAddress(row.staking_pool_address)) panels.push("v2-staking");
-  if (dests.includes(DEST.Creator) && hasAddress(row.creator_vault_address) && wallet) {
+  if ((dests.includes(DEST.Creator) || creatorFunds) && hasAddress(row.creator_vault_address) && wallet) {
     const holder = vaultCreator ?? row.creator;
     if (holder.toLowerCase() === wallet.toLowerCase()) panels.push("v2-creator");
   }

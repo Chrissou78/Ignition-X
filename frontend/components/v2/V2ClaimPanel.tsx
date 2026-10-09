@@ -23,6 +23,7 @@ export function V2ClaimPanel({ row, chain }: { row: LaunchRow; chain: ChainUiCon
   return (
     <V2ClaimPanelView
       row={row}
+      takenOver={!!row.cto_at || vault.ctoDone === true}
       claimable={vault.vaultClaimable ?? 0n}
       tx={{ busy: vault.isPending, step: vault.step, error: vault.error }}
       actions={{
@@ -37,11 +38,14 @@ export function V2ClaimPanel({ row, chain }: { row: LaunchRow; chain: ChainUiCon
 export function V2ClaimPanelView({
   row,
   claimable,
+  takenOver = false,
   tx,
   actions,
 }: {
   row: LaunchRow;
   claimable: bigint;
+  /** The launch was taken over by the community: its fees no longer go to the creator, but what was booked to it before is still its to claim. */
+  takenOver?: boolean;
   tx: { busy: boolean; step: string | null; error: string | null };
   actions: { claim: () => Promise<boolean>; handOver: (to: Address) => Promise<boolean> };
 }) {
@@ -77,6 +81,11 @@ export function V2ClaimPanelView({
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-4 mt-4 space-y-4">
       <h3 className="text-sm font-bold text-muted">Creator fees</h3>
+      {takenOver && (
+        <p className="text-[11px] text-cream/90 leading-relaxed rounded-lg border border-gold/40 bg-gold/[0.06] px-3 py-2">
+          This launch was taken over by the community; fees booked to you before the takeover are still yours to claim. New fees no longer go to the vault.
+        </p>
+      )}
 
       <div className="text-xs">
         <div className="text-muted">Claimable in the vault</div>

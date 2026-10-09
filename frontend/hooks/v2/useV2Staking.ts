@@ -7,8 +7,9 @@ import type { LaunchRow } from "@/lib/api";
 import { erc20Abi } from "@/config/abis";
 import { getV2Chain, v2Abis } from "@/config/v2";
 import { poolKeyFor } from "@/lib/v2/math";
-import { waitingFees, type WaitingFees } from "@/lib/v2/staking";
-import { stakingErrorMessage, v2CreatorVaultAbi, v2EscrowAbi, v2StakingPoolAbi, type StakingErrorContext } from "@/lib/v2/stakingErrors";
+import { usedNearlyAllGas, waitingFees, type WaitingFees } from "@/lib/v2/staking";
+import { decodeRevert } from "@/lib/v2/factoryErrors";
+import { describeStakingError, stakingErrorMessage, v2CreatorVaultAbi, v2EscrowAbi, v2StakingPoolAbi, type StakingErrorContext } from "@/lib/v2/stakingErrors";
 import { useV2Tx, V2TxRevertedError, type V2Write } from "./useV2Tx";
 
 const POLL_MS = 15000;
@@ -21,8 +22,9 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 // Every write is simulated before the wallet is asked to sign it, so a call the contracts would refuse
 // (StakersPayoutPending on a stake, a vault claim by someone who is not the creator) is explained in a sentence
 // instead of costing gas; a call that still reverts once mined is replayed against the block before it for the
-// same sentence, as the create and swap flows do. A stake's token approval is for the exact amount and is
-// mined before the stake is simulated, since the pool pulls the tokens in the same call.
+// same sentence, as the create and swap flows do. A stake is simulated before anything is approved; only if the
+// simulation fails for a short allowance is the token approved (for the exact amount, mined first) and the stake
+// simulated again.
 export function useV2Staking(row: LaunchRow | null | undefined, chainId: number | undefined) {
   const chain = chainId !== undefined ? getV2Chain(chainId) : undefined;
   const { address: account } = useAccount();
@@ -70,7 +72,9 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
   });
 
   // What a `distribute` called now would pay: the escrow's booked ledger per destination, the hook's two
-  // unbooked ledgers, and the most one buy-back may spend. Read for any V2 launch, since anyone can distribute.
+  // unbooked ledgers, the destinations they will be booked to, and the most one buy-back may spend. Read for any V2
+  // launch, since anyone can distribute. The destinations come from the hook's own config, not the indexed row: a
+  // community takeover flips them on chain at once and the indexer follows a little later.
   const { data: feeData, refetch: refetchFees } = useReadContracts({
     contracts:
       chain && poolId
@@ -81,6 +85,7 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
             { address: chain.hook, abi: v2Abis.hook, functionName: "owed" as const, args: [poolId, 0] as const, chainId: chain.chainId },
             { address: chain.hook, abi: v2Abis.hook, functionName: "owed" as const, args: [poolId, 1] as const, chainId: chain.chainId },
             { address: chain.escrow, abi: v2Abis.escrow, functionName: "maxBuybackPerCall" as const, args: [poolId] as const, chainId: chain.chainId },
+            { address: chain.hook, abi: v2Abis.hook, functionName: "config" as const, args: [poolId] as const, chainId: chain.chainId },
           ]
         : [],
     query: { enabled: !!chain && !!poolId, refetchInterval: POLL_MS },
@@ -93,12 +98,14 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
   const vaultClaimable = vaultData?.[0]?.status === "success" ? (vaultData[0].result as bigint) : undefined;
   const vaultCreator = vaultData?.[1]?.status === "success" ? (vaultData[1].result as Address) : undefined;
 
+  const config = feeData?.[6]?.status === "success" ? (feeData[6].result as { baseDest: number; taxDest: number; ctoDone: boolean }) : undefined;
   const waiting = useMemo<WaitingFees | undefined>(() => {
-    if (!row || !feeData || feeData.slice(0, 5).some((r) => r.status !== "success")) return undefined;
+    if (!feeData || !config || feeData.slice(0, 5).some((r) => r.status !== "success")) return undefined;
     const n = (i: number) => feeData[i].result as bigint;
-    return waitingFees(row, { pending: [n(0), n(1), n(2)], owedBase: n(3), owedTax: n(4) });
-  }, [row, feeData]);
+    return waitingFees({ base_dest: Number(config.baseDest), tax_dest: Number(config.taxDest) }, { pending: [n(0), n(1), n(2)], owedBase: n(3), owedTax: n(4) });
+  }, [feeData, config]);
   const maxBuyback = feeData?.[5]?.status === "success" ? (feeData[5].result as bigint) : undefined;
+  const ctoDone = config?.ctoDone;
 
   const refetch = useCallback(() => {
     refetchPool();
@@ -111,16 +118,25 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
     [ctx],
   );
 
-  // Simulates a write, sends it, and waits for it. A failure at any point is a readable Error; a send that is
-  // mined but reverted is replayed one block earlier for the contract's own reason.
-  const checked = useCallback(
-    async (label: string, write: V2Write, what: string): Promise<string> => {
+  // Builds the simulation of a write, for the account on this page; `blockNumber` replays it at an earlier block.
+  const simulator = useCallback(
+    (write: V2Write) => {
       const client = tx.publicClient;
       if (!client || !account) throw new Error("Wallet not connected.");
-      const simulate = (blockNumber?: bigint) =>
+      return (blockNumber?: bigint) =>
         client.simulateContract({ ...write, account, ...(blockNumber === undefined ? {} : { blockNumber }) } as Parameters<typeof client.simulateContract>[0]);
+    },
+    [tx.publicClient, account],
+  );
+
+  // Sends an already-simulated write and waits for it. A failure is a readable Error; a send that is mined but
+  // reverted is replayed one block earlier for the contract's own reason. If the replay passes (so the revert did
+  // not come from the state) and the transaction used nearly all its gas, the escrow's out-of-gas rule is what
+  // fired (a wallet's estimate was too low for the payout inside), so the advice is the gas sentence.
+  const sendChecked = useCallback(
+    async (label: string, write: V2Write, what: string, simulate: (blockNumber?: bigint) => Promise<unknown>): Promise<string> => {
+      const client = tx.publicClient;
       try {
-        await simulate();
         return await tx.send(label, write);
       } catch (e) {
         if (e instanceof V2TxRevertedError) {
@@ -130,12 +146,34 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
             const reason = stakingErrorMessage(replay, ctx);
             if (reason) throw new Error(reason);
           }
+          let outOfGas = false;
+          try {
+            const [receipt, mined] = await Promise.all([client!.getTransactionReceipt({ hash: e.hash }), client!.getTransaction({ hash: e.hash })]);
+            outOfGas = usedNearlyAllGas(receipt.gasUsed, mined.gas);
+          } catch {
+            // The gas figures are a refinement; without them the generic sentence below stands.
+          }
+          if (outOfGas) throw new Error(describeStakingError("PayoutOutOfGas", [], ctx));
           throw new Error(`The ${what} reverted on chain (${e.hash.slice(0, 10)}…).`);
         }
         throw readable(e);
       }
     },
-    [tx, account, ctx, readable],
+    [tx, ctx, readable],
+  );
+
+  // Simulates a write before the wallet prompt, then sends it.
+  const checked = useCallback(
+    async (label: string, write: V2Write, what: string): Promise<string> => {
+      const simulate = simulator(write);
+      try {
+        await simulate();
+      } catch (e) {
+        throw readable(e);
+      }
+      return sendChecked(label, write, what, simulate);
+    },
+    [simulator, sendChecked, readable],
   );
 
   const stake = useCallback(
@@ -144,22 +182,34 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
         if (!chain || !hasPool || !row || !account) throw new Error("Wallet not connected.");
         if (amount <= 0n) throw new Error("Enter an amount first.");
         const tokenAddress = row.token_address as Address;
+        const write: V2Write = { address: pool!, abi: v2StakingPoolAbi, functionName: "stake", args: [amount] };
+        const simulate = simulator(write);
+        // Simulated before any approval. The pool harvests and checks that no stakers' payout is left owed before
+        // it pulls the tokens, so a blocked payout (StakersPayoutPending) fails here and the user is never asked
+        // to approve for a stake that cannot happen. Only a short allowance is fixed by approving.
         try {
+          await simulate();
+        } catch (e) {
+          const r = decodeRevert(e);
+          const allowanceShort = r.errorName === "ERC20InsufficientAllowance" || r.errorName === "SafeERC20FailedOperation";
+          if (!allowanceShort) throw readable(e);
           const allowance = (await tx.publicClient?.readContract({
             address: tokenAddress, abi: erc20Abi, functionName: "allowance", args: [account, pool!],
           })) as bigint | undefined;
-          // Exact amount, receipt before the stake: the pool pulls the tokens inside the stake call.
-          if (allowance === undefined || allowance < amount) {
+          if (allowance !== undefined && allowance >= amount) throw readable(e);
+          try {
+            // Exact amount, receipt before the stake: the pool pulls the tokens inside the stake call.
             await tx.send("Approve token for staking", { address: tokenAddress, abi: erc20Abi, functionName: "approve", args: [pool!, amount] });
+            await simulate();
+          } catch (e2) {
+            throw readable(e2);
           }
-        } catch (e) {
-          throw readable(e);
         }
-        const hash = await checked("Stake", { address: pool!, abi: v2StakingPoolAbi, functionName: "stake", args: [amount] }, "stake");
+        const hash = await sendChecked("Stake", write, "stake", simulate);
         refetch();
         return hash;
       }),
-    [chain, hasPool, row, account, pool, tx, checked, readable, refetch],
+    [chain, hasPool, row, account, pool, tx, simulator, sendChecked, readable, refetch],
   );
 
   const unstake = useCallback(
@@ -222,7 +272,7 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
 
   return {
     stake, unstake, claim, distribute, claimVault, setVaultCreator,
-    earned, balance, totalStaked, walletBalance, vaultClaimable, vaultCreator, waiting, maxBuyback,
+    earned, balance, totalStaked, walletBalance, vaultClaimable, vaultCreator, waiting, maxBuyback, ctoDone,
     step: tx.step, isPending: tx.isPending, error: tx.error, reset: tx.reset, refetch,
   };
 }

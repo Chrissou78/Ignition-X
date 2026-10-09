@@ -18,11 +18,15 @@ const NOBODY = "0x0000000000000000000000000000000000000000";
 /// V1's reward components or hooks run for it.
 export function V2RewardPanels({ row, chain, onChange }: { row: LaunchRow; chain: ChainUiConfig; onChange?: () => void }) {
   const { address } = useAccount();
-  const { vaultCreator } = useV2Staking(row, chain.chainId);
+  const { vaultCreator, vaultClaimable, waiting } = useV2Staking(row, chain.chainId);
   // The creator can hand the vault on, so the on-chain holder decides, not the indexed creator. Until that read
   // lands nobody is the holder, so the original creator does not see a claim panel for a moment and lose it.
   const hasVault = !!row.creator_vault_address && row.creator_vault_address.toLowerCase() !== NOBODY;
-  const panels = chooseV2RewardPanels({ row, wallet: address, vaultCreator: vaultCreator ?? (hasVault ? NOBODY : undefined) });
+  // After a community takeover no destination names the Creator any more, but fees booked to it before the takeover
+  // sit in the vault or in the escrow's ledger and are still the holder's to claim, so the holder keeps the claim
+  // panel for as long as there is anything there (V1 does the same with LegacyVaultNote).
+  const creatorFunds = (vaultClaimable ?? 0n) > 0n || (waiting?.creator ?? 0n) > 0n;
+  const panels = chooseV2RewardPanels({ row, wallet: address, vaultCreator: vaultCreator ?? (hasVault ? NOBODY : undefined), creatorFunds });
 
   return (
     <>

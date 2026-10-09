@@ -7,7 +7,7 @@ import type { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
 import { formatTokenAmount } from "@/lib/format";
 import { useV2Staking } from "@/hooks/v2/useV2Staking";
-import { burnPayableNow, type WaitingFees } from "@/lib/v2/staking";
+import { burnPayableNow, distributeBlockReason, type WaitingFees } from "@/lib/v2/staking";
 
 /// The permissionless "Distribute fees" action. Trading fees accrue in the Ignition X hook and escrow, and nothing
 /// moves until someone calls `distribute` on the escrow: it pays the launch's stakers, its creator vault and its
@@ -53,6 +53,9 @@ export function V2DistributeBoxView({
     ? burnPayableNow(w.burn, maxBuyback, Math.floor(new Date(row.timestamp).getTime() / 1000), Math.floor(Date.now() / 1000))
     : undefined;
 
+  // A call that would move nothing is held back with its reason instead of costing gas.
+  const blocked = w ? distributeBlockReason(w, burnNow) : null;
+
   const distribute = async () => {
     setDone(false);
     if (await onDistribute()) setDone(true);
@@ -85,9 +88,10 @@ export function V2DistributeBoxView({
       <p className="text-[11px] text-muted leading-relaxed">
         Anyone can press this. It pays each share to where this launch already sends it; you choose nothing, and you pay the gas.
       </p>
-      <Button variant="ignite" onClick={distribute} disabled={busy || !w || w.total === 0n}>
+      <Button variant="ignite" onClick={distribute} disabled={busy || !w || blocked !== null}>
         {busy ? "Distributing…" : "Distribute fees"}
       </Button>
+      {blocked && w && w.total > 0n && <p className="text-[11px] text-muted leading-relaxed">{blocked}</p>}
       {tx.error && <p className="text-red-400 text-xs" role="alert">{tx.error}</p>}
       {done && !tx.error && (
         <p className="text-green-lite text-xs inline-flex items-center gap-1">
