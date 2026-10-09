@@ -33,6 +33,7 @@ import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
+import { BASE_POLL_MS, isRpcRefusal, nextPollDelay } from "./lib/pollBackoff.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -42,7 +43,7 @@ import { reportSkippedV2Range } from "./v2/skipped.js";
 // token_burns upsert).
 const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
 
-const POLL_INTERVAL_MS = 8000;
+const POLL_INTERVAL_MS = BASE_POLL_MS;
 const MAX_BLOCK_RANGE = 5000n;
 // Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD
 // exactly — used here only to detect the sticky "graduated" crossing (see
@@ -62,6 +63,10 @@ const HOURLY_STATS_INTERVAL_MS = 3 * 60 * 1000;
 // failed save-metadata call self-heals within a few minutes instead of
 // sitting broken on the main page indefinitely.
 const LOGO_BACKFILL_INTERVAL_MS = 5 * 60 * 1000;
+// First runs of the RPC-heavy jobs after a (re)start, spaced out so a restart
+// is not a burst on the RPC: the fee claimer reads every launch's position.
+const LOGO_BACKFILL_BOOT_DELAY_MS = 60 * 1000;
+const FEE_CLAIM_BOOT_DELAY_MS = 2 * 60 * 1000;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
   const { data: existing, error: selectError } = await supabase
@@ -1402,7 +1407,9 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
 function scheduleFeeClaimer() {
   const tick = () => runFeeClaimer().catch((err) => console.error("[feeClaimer] run failed:", err));
-  tick(); // catch up immediately on boot rather than waiting up to 4h after a deploy
+  // Catch up soon after boot rather than waiting up to 4h after a deploy, but
+  // not in the same second as the first indexing pass.
+  setTimeout(tick, FEE_CLAIM_BOOT_DELAY_MS);
   setInterval(tick, FEE_CLAIM_INTERVAL_MS);
 }
 
@@ -1420,7 +1427,7 @@ function scheduleHourlyStats() {
 
 function scheduleLogoBackfill() {
   const tick = () => backfillMissingLogos().catch((err) => console.error("[backfillMissingLogos] run failed:", err));
-  tick();
+  setTimeout(tick, LOGO_BACKFILL_BOOT_DELAY_MS);
   setInterval(tick, LOGO_BACKFILL_INTERVAL_MS);
 }
 
@@ -1451,11 +1458,31 @@ async function main() {
   scheduleDailyStats();
   scheduleHourlyStats();
   scheduleLogoBackfill();
+  // Per chain: consecutive failed passes and when the next attempt is due.
+  // A failing chain backs off (see lib/pollBackoff.ts) instead of re-hitting
+  // the RPC every POLL_INTERVAL_MS; one good pass resets it.
+  const backoff = new Map<string, { failures: number; nextAt: number }>();
   while (true) {
     await Promise.all(
-      enabledChains.map((cfg) =>
-        indexChain(cfg).catch((err) => console.error(`[${cfg.slug}] indexing error:`, err))
-      )
+      enabledChains.map(async (cfg) => {
+        const state = backoff.get(cfg.slug) ?? { failures: 0, nextAt: 0 };
+        if (Date.now() < state.nextAt) return;
+        try {
+          await indexChain(cfg);
+          if (state.failures > 0) console.log(`[${cfg.slug}] RPC recovered after ${state.failures} failed pass(es)`);
+          backoff.set(cfg.slug, { failures: 0, nextAt: 0 });
+        } catch (err) {
+          const failures = state.failures + 1;
+          const refused = isRpcRefusal(err);
+          const delay = nextPollDelay(failures, refused);
+          // The full error once; after that one line per retry, so a Cloudflare
+          // challenge page is not dumped into the log every pass.
+          if (failures === 1) console.error(`[${cfg.slug}] indexing error:`, err);
+          else console.error(`[${cfg.slug}] indexing error (${failures} in a row): ${(err as any)?.shortMessage ?? (err as Error)?.message ?? err}`);
+          console.error(`[${cfg.slug}] ${refused ? "RPC refused the request (403/429)" : "pass failed"}; next attempt in ${Math.round(delay / 1000)}s`);
+          backoff.set(cfg.slug, { failures, nextAt: Date.now() + delay });
+        }
+      })
     );
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
   }

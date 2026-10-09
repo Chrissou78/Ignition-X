@@ -8,7 +8,7 @@
     "bot": "tsx src/telegramBot.ts",
     "bot:dev": "tsx watch src/telegramBot.ts",
     "probets": "tsx src/probets/worker.ts",
-    "test:launch": "tsx src/launchCto.sql.test.ts && tsx src/feeMode.test.ts",
+    "test:launch": "tsx src/launchCto.sql.test.ts && tsx src/feeMode.test.ts && tsx src/lib/pollBackoff.test.ts",
     "backfill:fee-mode": "tsx scripts/backfill-fee-mode.ts",
     "backfill:v2": "tsx scripts/backfill-v2.ts",
     "test:probets": "cd ../frontend && tsx lib/probets/odds.test.mts && tsx lib/probets/rules.test.mts && tsx lib/probets/schedule.test.mts && tsx lib/probets/espn.test.mts && tsx lib/probets/lifecycle.test.mts && tsx lib/probets/resolve.test.mts && tsx lib/probets/proof.test.mts && cd ../indexer && tsx src/probets/shared.smoke.ts && tsx src/probets/sql.test.ts",
