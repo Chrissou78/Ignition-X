@@ -23,6 +23,7 @@ import { ExtraSocialsEditor, cleanExtraSocials } from "@/components/ExtraSocials
 import { parseExtraSocials, ExtraSocial } from "@/lib/socialPlatforms";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { normalizeUrl } from "@/lib/url-safety";
 
 interface ExistingMetadata {
   description: string | null;
@@ -120,10 +121,10 @@ export function EditMetadataPanel({
         description: description || undefined,
         logoUrl,
         bannerUrl,
-        websiteUrl: website || undefined,
-        twitterUrl: twitter || undefined,
-        telegramUrl: telegram || undefined,
-        discordUrl: discord || undefined,
+        websiteUrl: normalizeUrl(website) || undefined,
+        twitterUrl: normalizeUrl(twitter) || undefined,
+        telegramUrl: normalizeUrl(telegram) || undefined,
+        discordUrl: normalizeUrl(discord) || undefined,
         // /api/save-metadata replaces the whole array on every call, so this
         // must always send the full intended set — omitting it wipes them.
         extraSocials: cleanExtraSocials(extraSocials),

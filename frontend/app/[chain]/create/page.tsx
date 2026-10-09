@@ -27,6 +27,7 @@ import { TokenPreviewCard } from "@/components/create/TokenPreviewCard";
 import { LaunchSummary } from "@/components/create/LaunchSummary";
 import { LaunchedModal } from "@/components/create/LaunchedModal";
 import { V2CreateForm } from "@/components/v2/V2CreateForm";
+import { normalizeUrl } from "@/lib/url-safety";
 
 function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | undefined) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -198,7 +199,7 @@ function V1CreateTokenPage() {
           description,
           logoUrl: preparedLogoUrl ?? undefined,
           bannerUrl,
-          websiteUrl: website,
+          websiteUrl: normalizeUrl(website),
           twitterUrl: twitter,
           telegramUrl: telegram,
           discordUrl: discord,
@@ -250,7 +251,7 @@ function V1CreateTokenPage() {
         telegram: telegram.trim(),
         twitter: twitter.trim(),
         discord: discord.trim(),
-        website: website.trim(),
+        website: normalizeUrl(website),
         farcaster: "",
       },
     };

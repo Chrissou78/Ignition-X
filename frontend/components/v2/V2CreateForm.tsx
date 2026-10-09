@@ -40,6 +40,7 @@ import { PairChoice, PairLogo } from "@/components/v2/PairChoice";
 import { DestinationChoice, destLabel } from "@/components/v2/DestinationChoice";
 import { WhitelistEditor } from "@/components/v2/WhitelistEditor";
 import { StealthChoice } from "@/components/v2/StealthChoice";
+import { normalizeUrl } from "@/lib/url-safety";
 
 const SLIPPAGE_CHOICES = [50, 100, 200, 300, 500];
 
@@ -266,7 +267,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
         deployer: sender,
         logo: logoUrl,
         description: description.trim(),
-        socials: { telegram: telegram.trim(), twitter: twitter.trim(), discord: discord.trim(), website: website.trim(), farcaster: "" },
+        socials: { telegram: telegram.trim(), twitter: twitter.trim(), discord: discord.trim(), website: normalizeUrl(website), farcaster: "" },
       };
       const params = buildLaunchParams(formState, info);
       request = { account: sender, address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue };
@@ -353,7 +354,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           description: snap.description,
           logoUrl: snap.logoUrl,
           bannerUrl,
-          websiteUrl: snap.website,
+          websiteUrl: normalizeUrl(snap.website),
           twitterUrl: snap.twitter,
           telegramUrl: snap.telegram,
           discordUrl: snap.discord,
