@@ -38,8 +38,16 @@ function LinkChip({ children }: { children: React.ReactNode }) {
   );
 }
 
+function V2Pill({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center text-[11px] font-bold uppercase tracking-wide border rounded-full px-2.5 py-1 text-ignite border-ignite/45 bg-ignite/[0.08]">
+      {children}
+    </span>
+  );
+}
+
 export function TokenPreviewCard({
-  name, symbol, description, logoFile, bannerFile, socials, extraSocials, creatorFees,
+  name, symbol, description, logoFile, bannerFile, socials, extraSocials, creatorFees, v2,
 }: {
   name: string;
   symbol: string;
@@ -49,6 +57,8 @@ export function TokenPreviewCard({
   socials: MainSocials;
   extraSocials: ExtraSocial[];
   creatorFees: boolean;
+  /** Set on the V2 create page: the pills describe the V2 terms instead of V1's fee mode. */
+  v2?: { pairSymbol: string; baseDestLabel: string; taxBps: number; stealthMinutes: number };
 }) {
   const logo = useObjectUrl(logoFile);
   const banner = useObjectUrl(bannerFile);
@@ -87,10 +97,22 @@ export function TokenPreviewCard({
             <div className={`font-display font-black text-xl leading-tight truncate min-w-0 ${name.trim() ? "" : "text-muted"}`}>
               {name.trim() || "Your token"}
             </div>
-            <span className="shrink-0">
-              <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} size="md" />
-            </span>
+            {!v2 && (
+              <span className="shrink-0">
+                <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} size="md" />
+              </span>
+            )}
           </div>
+          {v2 && (
+            // V2 terms as pills in the brand blue: the pair, where the base fee share goes, the creator tax
+            // when there is one, and the stealth window when set.
+            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+              <V2Pill>{v2.pairSymbol}</V2Pill>
+              <V2Pill>{v2.baseDestLabel}</V2Pill>
+              {v2.taxBps > 0 && <V2Pill>{v2.taxBps / 100}% tax</V2Pill>}
+              {v2.stealthMinutes > 0 && <V2Pill>Stealth {v2.stealthMinutes}m</V2Pill>}
+            </div>
+          )}
           <div className={`text-[13px] font-mono font-bold mt-0.5 ${ticker ? "text-ignite" : "text-muted"}`}>
             ${ticker || "TICKER"}
           </div>

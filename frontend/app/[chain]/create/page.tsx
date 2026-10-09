@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { parseEther, decodeEventLog } from "viem";
 import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
+import { getV2Chain } from "@/config/v2";
 import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { formatNumber } from "@/lib/format";
@@ -25,6 +26,7 @@ import { FeeModeChoice } from "@/components/create/FeeModeChoice";
 import { TokenPreviewCard } from "@/components/create/TokenPreviewCard";
 import { LaunchSummary } from "@/components/create/LaunchSummary";
 import { LaunchedModal } from "@/components/create/LaunchedModal";
+import { V2CreateForm } from "@/components/v2/V2CreateForm";
 
 function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | undefined) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -38,7 +40,16 @@ function useCooldownLabel(lastLaunchAt: bigint | undefined, cooldown: bigint | u
   return { active: true, label: `${Math.floor(remaining / 60)}m ${remaining % 60}s` };
 }
 
+// V2 replaces the page only on a chain where it is enabled (getV2Chain is undefined unless
+// NEXT_PUBLIC_V2_ENABLED is exactly "true"); everywhere else the V1 page below is rendered unchanged.
 export default function CreateTokenPage() {
+  const params = useParams<{ chain: string }>();
+  const chainConfig = getChainConfig(params.chain);
+  const v2 = chainConfig ? getV2Chain(chainConfig.chainId) : undefined;
+  return chainConfig && v2 ? <V2CreateForm chainConfig={chainConfig} v2={v2} /> : <V1CreateTokenPage />;
+}
+
+function V1CreateTokenPage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
   const subdomain = useSubdomain();
