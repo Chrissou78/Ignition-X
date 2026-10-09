@@ -12,7 +12,7 @@ import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Lock as LockIcon, Clock, CheckCircle2 } from "lucide-react";
 import { formatUnits, parseUnits } from "viem";
-import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, tokenLockerAbi } from "@/config/abis";
 import { getLaunches } from "@/lib/api";
@@ -80,6 +80,9 @@ export default function LockPage() {
   const [unlockAt, setUnlockAt] = useState(() => nowLocalDatetimeString(24 * 30)); // default suggestion: 30 days out
   const [createError, setCreateError] = useState<string | null>(null);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
+  // Where the approve and lock flows are, so the button says what is actually happening.
+  const [approveStage, setApproveStage] = useState<"idle" | "wallet" | "mining">("idle");
+  const [lockStage, setLockStage] = useState<"idle" | "checking" | "wallet" | "mining">("idle");
 
   // Vesting: off = one cliff lock (the original behaviour), on = N equal
   // tranches maturing `intervalDays` apart, created in a single tx for one
@@ -143,58 +146,77 @@ export default function LockPage() {
   const canSubmit =
     Boolean(sender) && Boolean(lockerAddress) && lockFeeQuery.isSuccess && tokenIsValidErc20 && amount > 0n && !exceedsBalance && !unlockInPast && !submittedHash;
 
-  const { writeContractAsync: writeApprove, isPending: isApproving } = useWriteContract();
-  const { writeContractAsync: writeLock, isPending: isLocking } = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash: submittedHash, query: { enabled: Boolean(submittedHash) } });
+  const { writeContractAsync: writeApprove } = useWriteContract();
+  const { writeContractAsync: writeLock } = useWriteContract();
+  // Receipts are awaited on THIS chain explicitly, with a time limit, so a transaction the wallet never
+  // broadcast (or one on another network) ends in a message instead of a button that spins forever.
+  const publicClient = usePublicClient({ chainId: chainConfig.chainId });
+  const RECEIPT_TIMEOUT_MS = 3 * 60_000;
+  const txProblem = (err: any, what: string) =>
+    err?.name === "WaitForTransactionReceiptTimeoutError"
+      ? `The ${what} was not seen on chain after 3 minutes. Check your wallet's activity (it may not have been sent), then try again.`
+      : (err?.shortMessage ?? err?.message?.split("\n")[0] ?? `The ${what} failed.`);
 
   async function handleApprove() {
-    if (!normalizedToken || !lockerAddress) return;
+    if (!normalizedToken || !lockerAddress || !publicClient) return;
     setCreateError(null);
+    setApproveStage("wallet");
     try {
       const hash = await writeApprove({ address: normalizedToken, abi: erc20Abi, functionName: "approve", args: [lockerAddress, amount], chainId: chainConfig!.chainId });
+      // Re-reading the allowance before the approval is mined still shows the old one, which kept the Approve
+      // button up and invited a second approval. Wait for it first.
+      setApproveStage("mining");
+      const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+      if (r.status !== "success") throw new Error("The approval reverted on chain.");
       await tokenInfoQuery.refetch();
-      void hash;
     } catch (err: any) {
-      setCreateError(err?.shortMessage ?? "Approval failed");
+      setCreateError(txProblem(err, "approval"));
+    } finally {
+      setApproveStage("idle");
     }
   }
 
   async function handleLock() {
-    if (!normalizedToken || !lockerAddress || !canSubmit) return;
+    if (!normalizedToken || !lockerAddress || !canSubmit || !publicClient || !sender) return;
     setCreateError(null);
+    setLockStage("checking");
     try {
       const pool = (detectedStakingPool as `0x${string}` | null) ?? "0x0000000000000000000000000000000000000000";
-      const hash = vesting
-        ? await writeLock({
+      const request = vesting
+        ? ({
             address: lockerAddress,
             abi: tokenLockerAbi,
             functionName: "lockVesting",
             args: [normalizedToken, amount, BigInt(unlockTimestamp), BigInt(intervalDays * 86400), BigInt(tranches), pool],
             value: lockFee,
             chainId: chainConfig!.chainId,
-          })
-        : await writeLock({
+          } as const)
+        : ({
             address: lockerAddress,
             abi: tokenLockerAbi,
             functionName: "lock",
             args: [normalizedToken, amount, BigInt(unlockTimestamp), pool],
             value: lockFee,
             chainId: chainConfig!.chainId,
-          });
+          } as const);
+      // Simulated before the wallet opens: a lock the locker would refuse is explained here, not after gas.
+      await publicClient.simulateContract({ ...(request as any), account: sender });
+      setLockStage("wallet");
+      const hash = await writeLock(request as any);
       setSubmittedHash(hash);
+      setLockStage("mining");
+      const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+      if (r.status !== "success") throw new Error("The lock reverted on chain.");
+      setAmountStr("");
+      myLocksQuery.refetch();
+      tokenInfoQuery.refetch();
     } catch (err: any) {
-      setCreateError(err?.shortMessage ?? "Lock failed");
+      setCreateError(txProblem(err, "lock"));
+    } finally {
+      setSubmittedHash(undefined);
+      setLockStage("idle");
     }
   }
-
-  useEffect(() => {
-    if (receipt.isSuccess) {
-      setAmountStr("");
-      setSubmittedHash(undefined);
-      myLocksQuery.refetch();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [receipt.isSuccess]);
 
   // --- My locks ---
   const myLocksQuery = useQuery({
@@ -409,13 +431,17 @@ export default function LockPage() {
               </div>
 
               {needsApproval ? (
-                <Button variant="ghost" onClick={handleApprove} disabled={isApproving}>
-                  {isApproving ? "Approving…" : `Approve $${tokenSymbol}`}
+                <Button variant="ghost" onClick={handleApprove} disabled={approveStage !== "idle"}>
+                  {approveStage === "wallet" ? "Confirm in your wallet…" : approveStage === "mining" ? "Approving… (waiting for confirmation)" : `Approve ${tokenSymbol}`}
                 </Button>
               ) : (
-                <Button variant="gold" onClick={handleLock} disabled={!canSubmit || isLocking || receipt.isLoading}>
-                  {isLocking || receipt.isLoading
-                    ? "Locking…"
+                <Button variant="gold" onClick={handleLock} disabled={!canSubmit || lockStage !== "idle"}>
+                  {lockStage === "checking"
+                    ? "Checking…"
+                    : lockStage === "wallet"
+                    ? "Confirm in your wallet…"
+                    : lockStage === "mining"
+                    ? "Locking… (waiting for confirmation)"
                     : `${vesting ? `Create ${tranches}-part vesting lock` : "Create lock"}${
                         lockFeeQuery.isSuccess ? ` (+${formatUnits(lockFee, 18)} ETH fee)` : ""
                       }`}
@@ -672,7 +698,7 @@ function LockRow({
   const isUnlockable = !lock.withdrawn && Date.now() >= unlockDate.getTime();
 
   const { writeContractAsync, isPending, data: hash } = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
+  const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

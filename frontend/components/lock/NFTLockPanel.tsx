@@ -79,7 +79,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
   const needsApproval = Boolean(approvedTo && approvedTo.toLowerCase() !== lockerAddress.toLowerCase());
 
   const { writeContractAsync, isPending, data: hash } = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
+  const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
 
   // --- My LP locks, read on-chain ---
   const countQuery = useReadContract({
@@ -233,7 +233,7 @@ function NFTLockRow({
   const { address: sender } = useAccount();
   const [error, setError] = useState<string | null>(null);
   const { writeContractAsync, isPending, data: hash } = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
+  const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
 
   useEffect(() => {
     if (receipt.isSuccess) onChanged();
