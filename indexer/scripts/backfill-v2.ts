@@ -98,8 +98,12 @@ for (const cfg of chains) {
 
   const publicClient = createPublicClient({ transport: http(cfg.rpcUrl) });
   // Fail before writing anything if the endpoint cannot read state at the oldest block of the range.
+  // BACKFILL_SKIP_ARCHIVE_CHECK=1 skips this for a range whose launches are all ETH-paired (valued without
+  // historical reads) on a pruned RPC; a historical read the run does need still stops it below.
   try {
-    await publicClient.readContract({ address: v2.factory, abi: v2Abis.factory, functionName: "TOTAL_SUPPLY", blockNumber: bounds.from });
+    if (process.env.BACKFILL_SKIP_ARCHIVE_CHECK !== "1") {
+      await publicClient.readContract({ address: v2.factory, abi: v2Abis.factory, functionName: "TOTAL_SUPPLY", blockNumber: bounds.from });
+    }
   } catch (err) {
     if (isPrunedStateError(err)) {
       console.error(`[${cfg.slug}] cannot read block ${bounds.from}: ${ARCHIVE_HINT}`);
