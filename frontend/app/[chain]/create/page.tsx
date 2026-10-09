@@ -81,6 +81,7 @@ function V1CreateTokenPage() {
   const [creatorFees, setCreatorFees] = useState(false);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
+  const [bannerError, setBannerError] = useState<string | null>(null);
   // Set once the launch and its metadata cache write are finished: shows the
   // pop-up with the contract address, which then opens the token page. Token
   // pages only live on the root domain, never on a feature subdomain like
@@ -186,7 +187,7 @@ function V1CreateTokenPage() {
 
       let bannerUrl: string | undefined;
       try { if (bannerFile) bannerUrl = await uploadTokenMedia(bannerFile, launchedToken, "banner"); }
-      catch (e) { console.error("Banner upload failed:", e); }
+      catch (e) { console.error("Banner upload failed:", e); setBannerError((e as Error)?.message ?? "upload failed"); }
 
       try {
         // logo/description/socials are already on-chain now; this call is just an
@@ -441,6 +442,7 @@ function V1CreateTokenPage() {
           name={name.trim()}
           symbol={symbol.trim()}
           metadataFailed={metaStatus === "failed"}
+          bannerError={bannerError}
         />
       )}
     </PageChrome>

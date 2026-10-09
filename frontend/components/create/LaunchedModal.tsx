@@ -16,6 +16,7 @@ export function LaunchedModal({
   name,
   symbol,
   metadataFailed,
+  bannerError = null,
 }: {
   tokenAddress: string;
   tokenPageHref: string;
@@ -24,6 +25,8 @@ export function LaunchedModal({
   /** The banner/metadata cache write failed — the token is live regardless,
    *  but its page may take a moment longer to show everything. */
   metadataFailed: boolean;
+  /** Why the banner upload failed, when it did. The rest of the metadata was saved without it. */
+  bannerError?: string | null;
 }) {
   const [secondsLeft, setSecondsLeft] = useState(LAUNCHED_REDIRECT_SECONDS);
   const [copied, setCopied] = useState(false);
@@ -91,6 +94,12 @@ export function LaunchedModal({
         {metadataFailed && (
           <p className="text-[11px] text-gold-lite mt-3">
             Your token is live. Its banner or links are still syncing and may take a moment to appear.
+          </p>
+        )}
+        {bannerError && (
+          <p className="text-[11px] text-gold-lite mt-3">
+            Your banner did not upload ({bannerError}). Add it on the token page: connect this wallet and use
+            &ldquo;Edit info&rdquo;. Banners must be PNG, JPEG, WebP or GIF, at most 5 MB.
           </p>
         )}
 

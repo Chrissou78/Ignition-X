@@ -25,6 +25,11 @@ async function getImageDimensions(file: File): Promise<{ width: number; height: 
 // (e.g. 4:3 passed off as 3:1) through.
 const ASPECT_RATIO_TOLERANCE = 0.02;
 
+// The same limits /api/upload-media enforces (it checks the file's real bytes). Checked here too so a file it
+// would refuse is caught when picked, not after the launch transaction, when the banner upload runs.
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+
 function matchesAspectRatio(width: number, height: number, aspectRatio: number): boolean {
   return Math.abs(width / height - aspectRatio) / aspectRatio <= ASPECT_RATIO_TOLERANCE;
 }
@@ -63,6 +68,16 @@ export function ImagePicker({
   // it themselves instead.
   const handleFile = async (f: File | null) => {
     if (!f) { onChange(null); setError(null); return; }
+    if (!ALLOWED_IMAGE_TYPES.has(f.type)) {
+      setError(`Must be PNG, JPEG, WebP or GIF${f.type ? ` (this file is ${f.type.replace("image/", "").toUpperCase()})` : ""}.`);
+      onChange(null);
+      return;
+    }
+    if (f.size > MAX_IMAGE_BYTES) {
+      setError(`Must be 5 MB or less — this image is ${(f.size / 1024 / 1024).toFixed(1)} MB. Export it smaller and re-upload.`);
+      onChange(null);
+      return;
+    }
     try {
       const { width, height } = await getImageDimensions(f);
       if (!matchesAspectRatio(width, height, aspectRatio)) {
@@ -81,7 +96,7 @@ export function ImagePicker({
   return (
     <div>
       <label className="text-sm text-muted block mb-1">{label}</label>
-      <p className="text-[11px] text-muted mb-1">Must be exactly {ratioLabel}.</p>
+      <p className="text-[11px] text-muted mb-1">Must be exactly {ratioLabel}, PNG, JPEG, WebP or GIF, 5 MB max.</p>
       <label
         className={`block ${aspect} border border-dashed border-line rounded-lg cursor-pointer bg-bg-2 overflow-hidden flex items-center justify-center hover:border-silver transition-colors`}
       >
@@ -92,7 +107,7 @@ export function ImagePicker({
         )}
         <input
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp,image/gif"
           className="hidden"
           onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
         />

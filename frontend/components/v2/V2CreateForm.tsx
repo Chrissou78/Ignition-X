@@ -111,6 +111,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [launchedToken, setLaunchedToken] = useState<Address | null>(null);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
+  const [bannerError, setBannerError] = useState<string | null>(null);
   const [launchFinished, setLaunchFinished] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
@@ -344,7 +345,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
       }
       let bannerUrl: string | undefined;
       try { if (snap.bannerFile) bannerUrl = await uploadTokenMedia(snap.bannerFile, launchedToken, "banner"); }
-      catch (e) { console.error("Banner upload failed:", e); }
+      catch (e) { console.error("Banner upload failed:", e); setBannerError((e as Error)?.message ?? "upload failed"); }
       try {
         await saveLaunchMetadata({
           chainId: chainRow.id,
@@ -643,6 +644,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           name={snapshot.name}
           symbol={snapshot.symbol}
           metadataFailed={metaStatus === "failed"}
+          bannerError={bannerError}
         />
       )}
     </PageChrome>
