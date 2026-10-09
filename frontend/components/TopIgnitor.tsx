@@ -4,6 +4,8 @@ import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
 import { FeeModePill, CtoTag } from "@/components/FeeModePill";
+import { V2StackBadge } from "@/components/v2/V2Badge";
+import { launchFeeMode } from "@/lib/feeModePill";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TimeAgo } from "@/components/TimeAgo";
 
@@ -43,6 +45,8 @@ export function TopIgnitor({
   const description = launch.launch_metadata?.description;
   const dexPaid = Boolean(launch.launch_metadata?.dex_paid);
   const up = launch.change24h != null && launch.change24h >= 0;
+  // A V2 launch has no V3 pool, so no bonding progress is read for it here (its token page has it, from the V4 pool).
+  const isV2 = launch.version === 2;
   const athUsd = launch.athMcapEth > 0 && wethUsdPrice ? launch.athMcapEth * wethUsdPrice : null;
   const volumeUsd = launch.totalVolumeWeth > 0 && wethUsdPrice ? launch.totalVolumeWeth * wethUsdPrice : null;
 
@@ -73,7 +77,8 @@ export function TopIgnitor({
             <BadgeCheck size={9} /> Dex Paid
           </span>
         )}
-        <FeeModePill feeMode={launch.fee_mode} />
+        {isV2 && <V2StackBadge pairSymbol={launch.pair_symbol ?? "ETH"} />}
+        <FeeModePill feeMode={launchFeeMode(launch)} />
         <CtoTag ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />
       </div>
 
@@ -112,7 +117,7 @@ export function TopIgnitor({
             <span className="text-gold font-bold inline-flex items-center gap-1">
               <Lock size={13} /> LP locked
             </span>
-          ) : (
+          ) : isV2 ? null : (
             <span className="text-gold font-bold">{launch.bondingPct.toFixed(1)}% bonded</span>
           )}
         </div>

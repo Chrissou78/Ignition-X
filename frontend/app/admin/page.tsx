@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { RewardModePanel } from "@/components/admin/RewardModePanel";
 import { CtoPanel } from "@/components/admin/CtoPanel";
+import { V2ProjectPanel } from "@/components/admin/V2ProjectPanel";
 import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
@@ -50,8 +51,14 @@ function fmtUsd(v: number | null | undefined): string | null {
 interface AdminProject {
   id: number;
   token_address: string;
-  position_id: number;
-  pool_address: string;
+  // Null for an Ignition X V2 launch (no FeeLocker position, no V3 pool).
+  position_id: number | null;
+  pool_address: string | null;
+  // Present only when V2 is enabled (the list selects them then): version 2 marks a V2 launch, whose takeover is
+  // run in the Safe, not from this page.
+  version?: 1 | 2;
+  pool_id?: string | null;
+  pair_symbol?: string | null;
   // Needed to deploy a CreatorFeeVault for an existing launch: the vault
   // is constructed with the wallet entitled to claim, and there is nothing
   // on-chain to derive it from after the fact.
@@ -135,6 +142,8 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
     setDiagnostic(null);
     setClaimResult(null);
     setRuggedReason("");
+    // The fee diagnostic reads a FeeLocker position, which a V2 launch does not have.
+    if (project.version === 2) return;
     await loadDiagnostic(project);
   }
 
@@ -266,25 +275,29 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted mb-3">Diagnostic</h2>
         {!selected && <p className="text-xs text-muted">Select a project on the left.</p>}
         {selected && loadingDetail && <p className="text-xs text-muted">Loading…</p>}
-        {selected && diagnostic && (
+        {selected && (diagnostic || selected.version === 2) && (
           <div className="space-y-4 text-sm">
             <div>
               <div className="font-bold text-cream mb-1">{selected.name} (${selected.symbol})</div>
               <div className="text-xs font-mono text-muted break-all">{selected.token_address}</div>
             </div>
 
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+            {selected.version === 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+              <V2ProjectPanel chain={getChainConfig(selected.chains.slug)!} project={selected} />
+            )}
+
+            {selected.version !== 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
               <RewardModePanel
                 chain={getChainConfig(selected.chains.slug)!}
                 tokenAddress={selected.token_address as `0x${string}`}
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
-                positionId={selected.position_id}
+                positionId={selected.position_id ?? undefined}
                 creator={selected.creator as `0x${string}` | undefined}
                 ctoAt={selected.cto_at}
               />
             )}
 
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+            {selected.version !== 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
               <CtoPanel
                 // Keyed by token so the form never carries one project's draft
                 // reason or links over to the next project selected.
@@ -292,7 +305,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 chain={getChainConfig(selected.chains.slug)!}
                 tokenAddress={selected.token_address as `0x${string}`}
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
-                positionId={selected.position_id}
+                positionId={selected.position_id ?? undefined}
                 ctoAt={selected.cto_at}
                 onDone={(ctoAt) => {
                   setSelected({ ...selected, cto_at: ctoAt, fee_mode: "stakers" });
@@ -301,13 +314,14 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
               />
             )}
 
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+            {selected.version !== 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
               <RewardSettingsPanel
                 chain={getChainConfig(selected.chains.slug)!}
                 tokenAddress={selected.token_address as `0x${string}`}
               />
             )}
 
+            {diagnostic && selected.version !== 2 && (<>
             <div className="flex gap-4 text-xs">
               <span className={diagnostic.verification.token ? "text-green-lite" : "text-red-400"}>
                 Token: {diagnostic.verification.token ? "verified" : "NOT verified"}
@@ -377,6 +391,8 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 })()}
               </div>
             )}
+
+            </>)}
 
             <div className="border-t border-line pt-3 space-y-2">
               <div className="text-xs uppercase tracking-wide text-muted font-bold">Rug flag — shown publicly on the leaderboard</div>

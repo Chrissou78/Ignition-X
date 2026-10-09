@@ -3,6 +3,27 @@ import { PairLogo } from "@/components/v2/PairChoice";
 
 // Marks an Ignition X V2 launch (a Uniswap V4 pool) and names the currency it trades against, so a USDG or
 // cbBTC pair is never mistaken for an ETH one. Brand blue, as every V2 badge is.
+// The same two facts stacked full-width for the narrow column under a card's logo, in the style of the Dex Paid
+// and fee-mode tags that sit there.
+export function V2StackBadge({ pairSymbol }: { pairSymbol: string }) {
+  return (
+    <>
+      <span
+        className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-ignite border-ignite/45 bg-ignite/[0.08]"
+        title={`Ignition X V2 launch on Uniswap V4`}
+      >
+        <Zap size={9} /> V2
+      </span>
+      <span
+        className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold tracking-wide border rounded-md px-1 py-[1px] w-full text-cream/90 border-line bg-white/[0.04]"
+        title={`Trades against ${pairSymbol}`}
+      >
+        <PairLogo symbol={pairSymbol} size={9} /> {pairSymbol} pair
+      </span>
+    </>
+  );
+}
+
 export function V2Badge({ pairSymbol, size = "md" }: { pairSymbol: string; size?: "sm" | "md" }) {
   const pad = size === "sm" ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]";
   return (

@@ -2,6 +2,8 @@ import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { ExtraSocial } from "@/lib/socialPlatforms";
+import { isV2Enabled } from "@/config/v2";
+import { listFilter, withMigrationFallback } from "@/lib/v2/listing";
 
 export interface LaunchRow {
   id: number;
@@ -252,16 +254,28 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
   // being deleted or losing its indexed history. The admin's own project
   // list (/api/admin/projects) is a separate query that intentionally
   // shows everything, hidden or not, so it can be un-hidden.
-  const { data: rawLaunches, error } = await supabase
-    .from("launches")
-    .select("*, fee_locker_positions ( staking_pool_address ), hidden_launches ( launch_id )")
-    .eq("chain_id", chainId)
-    // Newest first by chain order. launches has no log_index (one row per
-    // launch transaction), so the row id is the tiebreaker — see
-    // lib/chainOrder.ts.
-    .order("block_number", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit);
+  //
+  // The table also holds Ignition X V2 rows, which the V2 indexer writes whether or not the site's V2 switch is
+  // on, so every list query goes through listFilter (lib/v2/listing.ts): with the switch off a V2 row is left
+  // out, with it on a launch still in its stealth window is. It sits before the limit so a page is never short
+  // of the rows the filter removed.
+  const query = (v2Enabled: boolean) =>
+    listFilter(
+      supabase
+        .from("launches")
+        .select("*, fee_locker_positions ( staking_pool_address ), hidden_launches ( launch_id )")
+        .eq("chain_id", chainId),
+      v2Enabled,
+      Date.now(),
+    )
+      // Newest first by chain order. launches has no log_index (one row per
+      // launch transaction), so the row id is the tiebreaker — see
+      // lib/chainOrder.ts.
+      .order("block_number", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit);
+
+  const { data: rawLaunches, error } = await withMigrationFallback(query, isV2Enabled(chain.chainId));
 
   if (error) throw error;
   const launches = (rawLaunches ?? []).filter((l) => !l.hidden_launches);
@@ -283,4 +297,24 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
     ...l,
     launch_metadata: metaByAddress.get(l.token_address) ?? null,
   }));
+}
+// Whether a token address is an Ignition X V2 launch, and its name for display. The swap page asks this (only
+// when the V2 switch is on) so a V2 token, which trades through Uniswap V4 on its own token page, is not
+// quoted through the V3 router that cannot see it. By address rather than from a list, because a launch in its
+// stealth window is left out of every list but is still reachable here, as on its token page.
+export async function getV2LaunchByToken(
+  chain: ChainUiConfig,
+  tokenAddress: string,
+): Promise<{ token_address: string; symbol: string; name: string } | null> {
+  const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
+  if (!chainRow) return null;
+  const { data, error } = await supabase
+    .from("launches")
+    .select("token_address, symbol, name")
+    .eq("chain_id", chainRow.id)
+    .eq("version", 2)
+    .ilike("token_address", tokenAddress)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
 }

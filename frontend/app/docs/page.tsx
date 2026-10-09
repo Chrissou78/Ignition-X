@@ -20,6 +20,7 @@ const SECTIONS = [
   { id: "leaderboard", label: "Top Ignitor & leaderboard" },
   { id: "rugged", label: "Rugged projects & CTOs" },
   { id: "fees", label: "Where fees go" },
+  { id: "v2", label: "Ignition X V2" },
   { id: "calculator", label: "Profit calculator" },
   { id: "nft", label: "NFT Launchpad" },
   { id: "rwa", label: "RWA" },
@@ -304,6 +305,87 @@ export default function DocsPage() {
                 Fee distribution isn&rsquo;t manual — anyone can trigger it early via the &ldquo;Claim fees now&rdquo; button on a
                 token&rsquo;s page (it&rsquo;s permissionless on-chain), or it happens automatically on a scheduled interval
                 either way.
+              </p>
+            </Section>
+
+            <Section id="v2" title="Ignition X V2">
+              <p>
+                Ignition X V2 is the second kind of launch, built on Uniswap V4. A V2 token is marked with a blue
+                <strong className="text-cream"> V2</strong> badge and the currency it trades against, wherever it is listed. V2
+                launches only show up on the site once V2 is switched on; this section is here so you can read how
+                they work before you launch or buy one. The sections above describe the original launches, which are unchanged.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Pairs and pricing</p>
+              <p>
+                A V2 token is paired with ETH, USDG or cbBTC, chosen at launch. Amounts of the pair are always shown in
+                that currency&rsquo;s own symbol and decimals — a USDG pair is quoted in USDG, never in ETH. A pair other
+                than ETH is priced from a 30-minute on-chain average of its price against ETH, read when the launch is
+                created, so the token starts at the same value in ETH terms whichever pair is picked. The full supply
+                (1,000,000,000 tokens) starts in a single-sided position, and the launch graduates at 4.2 ETH of value.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Cost of launching</p>
+              <p>
+                A launch costs a 0.0005 ETH creation fee plus gas, and a wallet can launch once an hour. The creator can add a
+                first buy in the same transaction as the launch.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Fees and where they go</p>
+              <ul className="list-disc list-inside space-y-1 text-muted">
+                <li>
+                  <strong className="text-cream">1% on every trade</strong> — half of it (0.5%) goes to the platform and the other
+                  half (0.5%) to the destination the creator chose at launch: the token&rsquo;s stakers, the creator, or a
+                  buy-back that burns the token.
+                </li>
+                <li>
+                  <strong className="text-cream">Creator tax, 0–3%</strong> — an optional extra fee on every trade, set at launch,
+                  paid to a destination the creator chooses (stakers, the creator or burn). It is shown on the token&rsquo;s page.
+                </li>
+                <li>
+                  Fees wait in escrow until someone pays them out: anyone can press <strong className="text-cream">Distribute fees</strong> on
+                  a token&rsquo;s page, and it only ever pays what is owed to where it is owed. A buy-back burn can spend only a capped
+                  amount per call, so a large balance is burned over several calls.
+                </li>
+                <li>
+                  A community takeover (CTO) moves a V2 launch&rsquo;s fees to its stakers for good. The V2 contracts are owned
+                  by a multisig, so a takeover is executed there, not from the website. Fees already booked to the creator
+                  before the takeover stay claimable by them.
+                </li>
+              </ul>
+
+              <p className="pt-1 text-cream font-bold">Snipe tax</p>
+              <p>
+                To blunt bots that buy in the first block, a buy during the first 3 seconds after launch pays a stepped tax,
+                taken in the launched token and sent to the platform: <strong className="text-cream">99%</strong> in the first second,{" "}
+                <strong className="text-cream">66%</strong> in the second, <strong className="text-cream">33%</strong> in the third,
+                and <strong className="text-cream">0%</strong> after that. It applies to buys only — selling is never taxed this way.
+                The token page warns you while the window is open and lets you set a floor for what you will accept.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Whitelist</p>
+              <p>
+                A creator can whitelist up to 10 wallets that skip the snipe tax. The list is public — it is shown on the
+                token&rsquo;s page and recorded on-chain — because it is a real advantage and holders should be able to see who
+                has it. A whitelisted wallet can buy on behalf of other wallets, so check the list before you rely on a
+                launch&rsquo;s opening trades being evenly spread.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Stealth launch</p>
+              <p>
+                A creator can keep a launch in stealth for up to 60 minutes. While it lasts the token is hidden from every list —
+                the main page, the leaderboard and the token pickers — but it is live and tradeable, and its direct link works
+                from the first second, so a creator can share it with chosen people first. When the window ends it appears
+                in the lists like any other launch.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Staking a V2 token</p>
+              <p>
+                Stake, unstake and claim all work like the original staking pools with one rule worth knowing: every one of
+                them pays out the fees already waiting <em>before</em> it changes anything (harvest first), so a new staker
+                cannot take a share of fees earned before they arrived. That is why the first stake into a pool with a
+                backlog costs more gas. If a payout to the pool is blocked, staking pauses with a clear message until it
+                clears, while unstake and claim keep working so you can always get out.
               </p>
             </Section>
 

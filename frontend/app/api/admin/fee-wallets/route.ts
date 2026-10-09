@@ -7,6 +7,7 @@ import { chains } from "@/config/chains";
 import { erc20Abi, poolAbi } from "@/config/abis";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { verifyAdmin } from "@/lib/adminAuth";
+import { adminListFilter } from "@/lib/v2/listing";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
@@ -213,10 +214,14 @@ async function getMultisigTokenHoldings(
   const { data: chainRow } = await supabaseAdmin.from("chains").select("id").eq("slug", chain.slug).single();
   if (!chainRow) return { weth, tokens: [] };
 
-  const { data: launches } = await supabaseAdmin
-    .from("launches")
-    .select("token_address, symbol, name, pool_address")
-    .eq("chain_id", chainRow.id)
+  // adminListFilter: with V2 off the list is V1 only, as before (lib/v2/listing.ts). A V2 token has no pool
+  // contract, so it is listed by balance without a USD value.
+  const { data: launches } = await adminListFilter(
+    supabaseAdmin
+      .from("launches")
+      .select("token_address, symbol, name, pool_address")
+      .eq("chain_id", chainRow.id),
+  )
     .order("block_number", { ascending: false })
     .limit(MAX_TOKENS_CHECKED);
 

@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { Lock, Flame, MessageCircle, Trophy, Droplet, BadgeCheck } from "lucide-react";
 import { FeeModePill, CtoTag } from "@/components/FeeModePill";
+import { V2StackBadge } from "@/components/v2/V2Badge";
+import { launchFeeMode } from "@/lib/feeModePill";
 import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, formatCompactNumber, withProtocol } from "@/lib/format";
@@ -69,6 +71,10 @@ export function TokenCard({
   const description = launch.launch_metadata?.description;
   const dexPaid = Boolean(launch.launch_metadata?.dex_paid);
   const up = launch.change24h != null && launch.change24h >= 0;
+  // An Ignition X V2 launch has no V3 pool to read, so its market cap and bonding progress are not on this card
+  // (the token page has them, from the V4 pool): a dash, not a loading ellipsis that never resolves, and no
+  // empty progress bar.
+  const isV2 = launch.version === 2;
   // athMcapEth is already a market-cap figure (see migrations/2026-08-05-
   // launch-trending-stats.sql) — just needs a live ETH/USD rate, not a
   // further multiply by supply.
@@ -112,7 +118,8 @@ export function TokenCard({
             <BadgeCheck size={9} /> Dex Paid
           </span>
         )}
-        <FeeModePill feeMode={launch.fee_mode} />
+        {isV2 && <V2StackBadge pairSymbol={launch.pair_symbol ?? "ETH"} />}
+        <FeeModePill feeMode={launchFeeMode(launch)} />
         <CtoTag ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />
       </div>
 
@@ -126,7 +133,7 @@ export function TokenCard({
         {description && <p className="text-[11.5px] text-cream/80 leading-tight line-clamp-2 mt-0.5">{description}</p>}
 
         <div className="mt-auto pt-2 flex items-center gap-2.5 text-[11.5px]">
-          <span className="text-ignite font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : "…"}</span>
+          <span className="text-ignite font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : isV2 ? "—" : "…"}</span>
           <span className="text-muted inline-flex items-center gap-1">
             <MessageCircle size={12} /> {launch.swapCount24h}
           </span>
@@ -170,7 +177,7 @@ export function TokenCard({
           </div>
         )}
 
-        {launch.status !== "graduated" && (
+        {launch.status !== "graduated" && !isV2 && (
           <div className="mt-1.5 h-1 rounded-full bg-bg/70 border border-line/60 overflow-hidden">
             <div className="h-full bg-grad-gold transition-[width] duration-700 ease-out" style={{ width: `${launch.bondingPct}%` }} />
           </div>

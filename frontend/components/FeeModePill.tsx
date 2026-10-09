@@ -1,7 +1,7 @@
 // The fee-mode pill and the CTO tag, styled like the Dex Paid badge so the
 // three read as one set of facts about the token: on the main-page cards they
 // stack under the logo; in the token header they sit side by side.
-import { Coins, Users, Flag } from "lucide-react";
+import { Coins, Users, Flag, Flame } from "lucide-react";
 import { feeModePill, ctoTag, type FeeMode } from "@/lib/feeModePill";
 
 const TONE = {
@@ -25,7 +25,7 @@ function Tag({ tone, title, size, icon: Icon, label }: { tone: keyof typeof TONE
 export function FeeModePill({ feeMode, size = "sm" }: { feeMode: FeeMode | null | undefined; size?: "sm" | "md" }) {
   const pill = feeModePill(feeMode);
   if (!pill) return null;
-  return <Tag tone={pill.tone} title={pill.title} size={size} icon={pill.label === "Stakers" ? Users : Coins} label={pill.label} />;
+  return <Tag tone={pill.tone} title={pill.title} size={size} icon={pill.label === "Stakers" ? Users : pill.label === "Burn" ? Flame : Coins} label={pill.label} />;
 }
 
 export function CtoTag({ ctoAt, ctoReason, size = "sm" }: { ctoAt: string | null | undefined; ctoReason: string | null | undefined; size?: "sm" | "md" }) {

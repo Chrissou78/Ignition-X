@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Trophy, Medal, Flame, Droplet, Users, LineChart, AlertTriangle } from "lucide-react";
 import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
+import { V2Badge } from "@/components/v2/V2Badge";
 import { formatUsd } from "@/lib/format";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
@@ -182,6 +183,11 @@ export default function LeaderboardPage() {
                               <span className="font-bold text-cream">{l.name}</span>{" "}
                               <span className="font-mono text-xs text-muted">${l.symbol}</span>
                             </a>
+                            {l.version === 2 && (
+                              <span className="ml-2 align-middle">
+                                <V2Badge pairSymbol={l.pair_symbol ?? "ETH"} size="sm" />
+                              </span>
+                            )}
                             {ruggedIds.has(l.id) && (
                               <span
                                 title={ruggedIds.get(l.id) ?? "Flagged as rugged"}

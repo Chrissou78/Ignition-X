@@ -22,6 +22,12 @@ import { V2StakingPanelView } from "@/components/v2/V2StakingPanel";
 import { V2ClaimPanelView } from "@/components/v2/V2ClaimPanel";
 import { V2DistributeBoxView } from "@/components/v2/V2DistributeBox";
 import { describeStakingError } from "@/lib/v2/stakingErrors";
+import { isListedLaunch } from "@/lib/v2/listing";
+import { buildCtoInstruction } from "@/lib/v2/adminCto";
+import { V2CtoInstructionView } from "@/components/admin/V2ProjectPanel";
+import { TokenCard } from "@/components/TokenCard";
+import { TopIgnitor } from "@/components/TopIgnitor";
+import type { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 
 // Dev-only preview of the V2 token page, for checking layout, states and copy before a real V2 launch exists.
 // It renders the page's components with a synthetic launch (lib/v2/previewFixture.ts, launch A of the fork
@@ -67,6 +73,30 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
   // A USDG launch whose base share goes to Stakers and whose creator tax goes to the Creator.
   const usdgStakeRow = { ...row, pair_symbol: "USDG", pair_decimals: 6, base_dest: 0, tax_dest: 1 };
   const noop3 = { stake: async () => true, unstake: async () => true, claim: async () => true };
+
+  // Part 4: list rows. A V1 row, the fixture launch in a stealth window (ends in 9 minutes), a USDG launch burning
+  // its base fee, and one whose window already ended. The buttons move the clock the list rule reads.
+  const enrich = (l: typeof row): EnrichedLaunch => ({
+    ...l, launch_metadata: null, fee_locker_positions: null,
+    marketCapUsd: null, bondingPct: 0, ethCollected: null, lastActivityAt: l.timestamp, change24h: null, swapCount24h: 3,
+    status: "new", isHot: false, isFlashing: false, totalVolumeWeth: 0, totalTrades: 0, athMcapEth: 0, holderCount: 0,
+    totalBurned: 0, totalVolume7dWeth: 0, totalTrades7d: 0, trendingScore: 0,
+  });
+  const v1Row: typeof row = {
+    ...row, id: -10, version: 1, name: "Old Style", symbol: "OLD", pool_address: "0x0000000000000000000000000000000000000001",
+    position_id: "1", pool_id: null, pair_symbol: null, pair_decimals: null, base_dest: null, tax_dest: null, stealth_until: null,
+    fee_mode: "creator", token_address: "0x00000000000000000000000000000000000000a1",
+  };
+  const listRows: (typeof row)[] = [
+    v1Row,
+    { ...row, id: -11, name: "Stealth Fixture", symbol: "STL", stealth_until: new Date(now + 9 * 60_000).toISOString(), token_address: "0x00000000000000000000000000000000000000b1" },
+    { ...usdgRow, id: -12, name: "Burn Fixture", symbol: "BRN", stealth_until: null, token_address: "0x00000000000000000000000000000000000000c1" },
+    { ...row, id: -13, name: "Ended Fixture", symbol: "END", pair_symbol: "cbBTC", pair_decimals: 8, base_dest: 1, stealth_until: new Date(now - 60_000).toISOString(), token_address: "0x00000000000000000000000000000000000000d1" },
+  ];
+  const clocks = { now: { label: "Now (V2 on)", at: now, v2: true }, later: { label: "10 minutes later (V2 on)", at: now + 10 * 60_000, v2: true }, off: { label: "V2 off", at: now, v2: false } } as const;
+  const [clock, setClock] = useState<keyof typeof clocks>("now");
+  const shown = listRows.filter((r) => isListedLaunch(r, clocks[clock].v2, clocks[clock].at));
+  const adminInstruction = buildCtoInstruction("0x2201b9402093d631A4bD5178204571616b0DaACC", row.pool_id);
 
   return (
     <PageChrome>
@@ -172,6 +202,35 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
               onDistribute={async () => false}
             />
           </div>
+        </div>
+
+        <h2 className="font-display font-black text-xl mt-10 mb-3">4. Lists: badges and stealth, and the admin takeover instruction</h2>
+        <div className="mb-3 flex gap-2 flex-wrap">
+          {(Object.keys(clocks) as (keyof typeof clocks)[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setClock(k)}
+              className={`text-xs font-bold px-3 py-1.5 rounded-full border ${clock === k ? "border-ignite text-ignite bg-ignite/10" : "border-line text-muted"}`}
+            >
+              {clocks[k].label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted mb-3" data-testid="listed-symbols">Listed: {shown.map((r) => r.symbol).join(", ") || "none"}</p>
+        {shown.length > 0 && <div className="mb-4"><TopIgnitor chain={chain} launch={enrich(shown[shown.length - 1])} wethUsdPrice={wethUsd} /></div>}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+          {shown.map((r) => (
+            <TokenCard key={r.id} chain={chain} launch={enrich(r)} wethUsdPrice={wethUsd} />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          <V2CtoInstructionView
+            instruction={adminInstruction}
+            owner="0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
+            ctoAt={null}
+          />
+          <V2CtoInstructionView instruction={adminInstruction} ctoAt="2026-10-09T10:00:00.000Z" />
         </div>
       </main>
     </PageChrome>

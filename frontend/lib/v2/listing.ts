@@ -1,0 +1,64 @@
+import { isV2Enabled, V2_CHAINS } from "../../config/v2";
+import type { LaunchRow } from "../api";
+import { isHiddenByStealth, stealthListFilter } from "./stealth";
+
+// Which launches reach a list. The V2 indexer writes its rows into the same `launches` table as V1, and its
+// backfill runs before the site flag is turned on, so a list that does nothing would show V2 rows to a site
+// whose V2 switch is off. Two rules, one per state of the switch:
+//   - switch off: a V2 row never appears (V1 behaves exactly as before the table held any V2 rows);
+//   - switch on: V2 rows appear, except while their stealth window is open.
+// The token page itself never goes through these: a direct link works in both states.
+
+// A V2 row is recognised by `version`, and also by the missing pool contract (a V4 pool is only an id inside
+// the PoolManager), because `version` does not exist as a column until the V2 migration has been applied and a
+// query written for the switch-off state cannot select it.
+export function isV2Row(row: Pick<LaunchRow, "version" | "pool_address">): boolean {
+  return row.version === 2 || row.pool_address === null;
+}
+
+// The client-side twin of listFilter, for rows that arrive without going through a list query: a realtime
+// insert, a cached list, a list built from another query's rows.
+export function isListedLaunch(
+  row: Pick<LaunchRow, "version" | "pool_address" | "stealth_until">,
+  v2Enabled: boolean,
+  now: number,
+): boolean {
+  if (!isV2Row(row)) return true;
+  if (!v2Enabled) return false;
+  return !isHiddenByStealth({ version: 2, stealth_until: row.stealth_until }, now);
+}
+
+// Applies the same rules to a launches query (before .limit(), so a page is never short of the rows a filter
+// would have removed). `not pool_address is null` works before and after the migration, which is why it is
+// the switch-off filter rather than `version = 1`. The builder's own type is dropped here on purpose: the two
+// calls exist on every PostgREST filter builder, and generic typing for them is more noise than it prevents.
+export function listFilter<Q>(query: Q, v2Enabled: boolean, now: number): Q {
+  const q = query as unknown as { not: (c: string, op: string, v: unknown) => unknown; or: (f: string) => unknown };
+  return (v2Enabled ? q.or(stealthListFilter(now)) : q.not("pool_address", "is", null)) as Q;
+}
+
+// The same rule for the server-side admin routes, which list across every chain: on if V2 is enabled on any.
+export function isV2EnabledAnywhere(): boolean {
+  return Object.keys(V2_CHAINS).some((id) => isV2Enabled(Number(id)));
+}
+
+// Runs a list query built by `run(v2Enabled)`. If the V2 switch is on but the V2 migration has not been applied to
+// this database, the stealth filter names a column that does not exist and Postgres answers 42703; there can be no V2
+// row or stealth window in that database either, so the query is run again as if the switch were off, rather than
+// leaving a V1 list empty because of a V2 setting.
+export async function withMigrationFallback<R extends { error: { code?: string } | null }>(
+  run: (v2Enabled: boolean) => PromiseLike<R>,
+  v2Enabled: boolean,
+): Promise<R> {
+  const first = await run(v2Enabled);
+  if (v2Enabled && first.error?.code === "42703") return run(false);
+  return first;
+}
+
+// The rule for the operator's own tools (admin lists, market builders): with the V2 switch off they see what
+// they always saw, V1 rows only; with it on they see every row, a stealth launch included, because hiding a
+// launch from the people who run the site would only get in the way of running it.
+export function adminListFilter<Q>(query: Q): Q {
+  if (isV2EnabledAnywhere()) return query;
+  return (query as unknown as { not: (c: string, op: string, v: unknown) => unknown }).not("pool_address", "is", null) as Q;
+}

@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
+import { isV2Enabled } from "@/config/v2";
+import { listFilter, withMigrationFallback } from "@/lib/v2/listing";
 
 export interface CreatedLaunch {
   id: string;
@@ -30,13 +32,33 @@ export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: strin
       if (chainErr) throw chainErr;
       if (!chainRow) return { created: [], invested: [] };
 
-      const { data: created } = await supabase
-        .from("launches").select("*").eq("chain_id", chainRow.id).ilike("creator", wallet!);
+      // Both lists below go through listFilter (lib/v2/listing.ts): with the V2 switch off a V2 launch is left
+      // out, with it on one still in its stealth window is (the token page, by direct link, is where a
+      // stealth launch can be reached early).
+      const v2Enabled = isV2Enabled(chain!.chainId);
+      const { data: created } = await withMigrationFallback(
+        (on) => listFilter(supabase.from("launches").select("*").eq("chain_id", chainRow.id).ilike("creator", wallet!), on, Date.now()),
+        v2Enabled,
+      );
 
       const { data: invested, error } = await supabase.rpc("get_wallet_holdings", {
         p_chain_id: chainRow.id, p_wallet: wallet,
       });
       if (error) throw error;
+
+      // get_wallet_holdings is not told about V2, so it also returns a V2 token the wallet holds. Keep only the
+      // holdings whose launch the list rule lets through.
+      const holdings = (invested ?? []) as InvestedHolding[];
+      let listed = holdings;
+      if (holdings.length > 0) {
+        const { data: visible } = await withMigrationFallback(
+          (on) =>
+            listFilter(supabase.from("launches").select("id").eq("chain_id", chainRow.id).in("id", holdings.map((h) => h.launch_id)), on, Date.now()),
+          v2Enabled,
+        );
+        const visibleIds = new Set((visible ?? []).map((r: { id: number | string }) => String(r.id)));
+        listed = holdings.filter((h) => visibleIds.has(String(h.launch_id)));
+      }
 
       // The RPC returns raw on-chain amounts (18 decimals, e.g.
       // 8.258672179239505e+26) — divide down to human-readable token counts
@@ -44,7 +66,7 @@ export function useWalletProfile(chain: ChainUiConfig | undefined, wallet: strin
       // useTokenHolders.ts's percentage calc. `staked` is a wallet's own
       // StakingPool.userInfo().staked amount (see get_wallet_holdings) — a
       // holding can be staked-only (wallet balance 0) and still belongs here.
-      const investedScaled = ((invested ?? []) as InvestedHolding[]).map((h) => ({
+      const investedScaled = listed.map((h) => ({
         ...h,
         balance: h.balance / 1e18,
         staked: (h.staked ?? 0) / 1e18,

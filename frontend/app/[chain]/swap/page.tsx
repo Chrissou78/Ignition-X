@@ -18,6 +18,9 @@ import { getChainConfig } from "@/config/chains";
 import { erc20Abi, factoryAbi, poolAbi, platformFeeRouterV2Abi, wethAbi } from "@/config/abis";
 import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
+import { useV2LaunchByToken } from "@/hooks/v2/useV2LaunchByToken";
+import { tokenHref } from "@/lib/routes";
+import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useLifiQuote } from "@/hooks/useLifiQuote";
 import { useLifiTokenList, balanceKey } from "@/hooks/useLifiTokenList";
@@ -68,6 +71,7 @@ export default function SwapPage() {
   const { disconnect: disconnectEvm } = useDisconnect();
   const { slippage, setSlippage } = useSlippage();
   const { tokens: tokenList } = useTokenList(chainConfig);
+  const subdomain = useSubdomain();
 
   const nativeEntry = tokenList.find((t) => t.isNative) ?? null;
   const wethEntry = tokenList.find((t) => t.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase()) ?? null;
@@ -545,10 +549,17 @@ export default function SwapPage() {
   const tokenInAddr = poolLookupAddress(tokenIn);
   const tokenOutAddr = poolLookupAddress(tokenOut);
 
+  // An Ignition X V2 launch lives in a Uniswap V4 pool that this page's V3 router cannot route through, so when
+  // either side is one the page points to its token page instead of quoting (nothing here changes for a V1
+  // launch or any other token, and with the V2 switch off the lookups are never sent).
+  const { data: v2LaunchOut } = useV2LaunchByToken(chainConfig, tokenOut && !tokenOut.isNative ? tokenOut.address : undefined);
+  const { data: v2LaunchIn } = useV2LaunchByToken(chainConfig, tokenIn && !tokenIn.isNative ? tokenIn.address : undefined);
+  const v2Launch = !useLifi ? (v2LaunchOut ?? v2LaunchIn ?? null) : null;
+
   const { data: route, isFetching: isRouting } = useQuery({
     queryKey: ["swapRoute", chainConfig?.slug, tokenInAddr, tokenOutAddr, parsedAmountIn.toString()],
     queryFn: () => findRoute(chainConfig!, tokenInAddr!, tokenOutAddr!, parsedAmountIn, HUB_TOKENS[chainConfig!.slug] ?? []),
-    enabled: !!chainConfig && !!tokenInAddr && !!tokenOutAddr && !isWrapPair,
+    enabled: !!chainConfig && !!tokenInAddr && !!tokenOutAddr && !isWrapPair && !v2Launch,
     staleTime: 10_000,
   });
 
@@ -1405,7 +1416,14 @@ export default function SwapPage() {
             </div>
           )}
 
-          {!useLifi && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && (
+          {v2Launch && chainConfig && (
+            <div className="rounded-xl border border-ignite/40 bg-ignite/[0.06] p-3 mb-4 text-sm text-cream/90 leading-relaxed">
+              <b className="text-ignite">{v2Launch.symbol}</b> is an Ignition X V2 launch on Uniswap V4, so it trades on its own token
+              page, where its fees, snipe window and whitelist are shown before you buy. This page does not quote it.
+            </div>
+          )}
+
+          {!useLifi && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && !v2Launch && (
             <p className="text-sm text-red-400 mb-4">No route found for this pair — no direct pool and no multi-hop path via WETH/USDG.</p>
           )}
 
@@ -1471,6 +1489,10 @@ export default function SwapPage() {
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
+          ) : v2Launch && chainConfig ? (
+            <Button variant="ignite" href={tokenHref(chainConfig.slug, v2Launch.token_address, subdomain)}>
+              Trade on its token page
+            </Button>
           ) : wrongNetwork ? (
             <div>
               <Button onClick={handleSwitchNetwork} disabled={isSwitchingChain}>
