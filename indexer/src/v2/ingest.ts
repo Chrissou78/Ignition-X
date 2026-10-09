@@ -18,6 +18,7 @@ import { v2Deployments } from "./generated.js";
 import { pairToEth, pairToEthTwap, type PricingClient } from "./pricing.js";
 import { burnRow, launchRow, stakingRewardRow, swapRow, whitelistRows, type LaunchV2Row, type StakingRewardRow, type SwapV2Row, type WhitelistRow } from "./rows.js";
 import { supabaseV2Store, type SpontaneousBurnRow, type V2LaunchRef, type V2Store } from "./store.js";
+import { healCommand, type SkippedRange } from "./skipped.js";
 
 /** The RPC methods ingestion uses; viem's PublicClient satisfies it. */
 export type V2Client = PricingClient & {
@@ -71,21 +72,30 @@ function totalSupply(client: V2Client, factory: Address): Promise<bigint> {
 }
 
 /**
- * How many consecutive failed V2 passes on the same range the live indexer retries before it gives up on
- * V2 for that range and lets the cursor advance. The same cap and reasoning as V1's fee-mode resolve
- * (FEE_MODE_MAX_ATTEMPTS in indexer.ts): V1 and V2 share one cursor, so a V2 failure that never clears (V2
- * enabled before its migration, a write the database keeps rejecting, a node without the state a read
- * needs) would otherwise stop V1 indexing on that chain for good.
+ * When the live indexer gives up on V2 for a range and lets the cursor advance. V1 and V2 share one cursor,
+ * so a V2 failure that never clears (V2 enabled before its migration, a write the database keeps
+ * rejecting, a node without the state a read needs) would otherwise stop V1 indexing on that chain for
+ * good, as V1's fee-mode resolve is capped for the same reason (FEE_MODE_MAX_ATTEMPTS in indexer.ts).
+ *
+ * Both conditions must hold, so only a failure that PERSISTS is given up on: at least V2_MAX_ATTEMPTS
+ * consecutive failed passes on the same fromBlock, AND at least V2_GIVE_UP_AFTER_MS since the first of
+ * them. The count alone would give up after three 8-second polls, and a routine blip near the head (a
+ * load-balanced RPC whose lagging backend answers "header not found" for a block another backend just
+ * reported) would then drop that range's swaps, candles and sticky graduation. Ten minutes of retries
+ * outlasts such blips; V1 waits for that long at most, then carries on.
  */
 export const V2_MAX_ATTEMPTS = 3;
-export type V2PassFailures = Map<string, { fromBlock: bigint; count: number }>;
+export const V2_GIVE_UP_AFTER_MS = 10 * 60 * 1000;
+export type V2PassFailures = Map<string, { fromBlock: bigint; count: number; firstFailedAt: number }>;
 
 /**
- * Runs one V2 pass for the live indexer under the retry cap. A failure is rethrown (so the pass, every
- * write of which is idempotent, is retried from the same cursor) until it has failed V2_MAX_ATTEMPTS times
- * in a row on the same fromBlock; then it is logged loudly with the range and the error and swallowed, so
- * V1 checkpoints and carries on. Nothing is lost for good: `backfill:v2` over that range heals it.
- * In memory only, like the fee-mode count: a restart starts the count again.
+ * Runs one V2 pass for the live indexer under that rule. A failure is rethrown (so the pass, every write
+ * of which is idempotent, is retried from the same cursor) until it has persisted; then it is logged
+ * loudly with the range, the error and the exact backfill command, handed to `onGiveUp` (the indexer
+ * records it in public.indexer_skipped_ranges and alerts the operator; see skipped.ts), and swallowed, so
+ * V1 checkpoints and carries on. Nothing is lost for good: `backfill:v2` over that range heals it. A
+ * failing `onGiveUp` is logged and ignored. The count is in memory only, like the fee-mode count: a
+ * restart starts it again.
  */
 export async function guardV2Pass<T>(
   failures: V2PassFailures,
@@ -93,26 +103,39 @@ export async function guardV2Pass<T>(
   fromBlock: bigint,
   toBlock: bigint,
   pass: () => Promise<T>,
+  opts: { now?: () => number; onGiveUp?: (skip: SkippedRange) => Promise<void> } = {},
 ): Promise<T | null> {
+  const now = opts.now ?? Date.now;
   try {
     const result = await pass();
     failures.delete(slug);
     return result;
   } catch (err) {
+    const t = now();
     const prev = failures.get(slug);
-    const count = prev && prev.fromBlock === fromBlock ? prev.count + 1 : 1;
-    failures.set(slug, { fromBlock, count });
-    if (count < V2_MAX_ATTEMPTS) {
-      console.error(`[${slug}] V2 pass failed on blocks ${fromBlock}–${toBlock} (attempt ${count}/${V2_MAX_ATTEMPTS}); retrying the pass:`, err);
+    const entry = prev && prev.fromBlock === fromBlock ? { ...prev, count: prev.count + 1 } : { fromBlock, count: 1, firstFailedAt: t };
+    failures.set(slug, entry);
+    const failingFor = t - entry.firstFailedAt;
+    if (entry.count < V2_MAX_ATTEMPTS || failingFor < V2_GIVE_UP_AFTER_MS) {
+      console.error(
+        `[${slug}] V2 pass failed on blocks ${fromBlock}–${toBlock} (attempt ${entry.count}, failing for ${Math.round(failingFor / 1000)} s; ` +
+          `V2 is given up on for this range after ${V2_MAX_ATTEMPTS} attempts and ${V2_GIVE_UP_AFTER_MS / 60_000} minutes); retrying the pass:`,
+        err,
+      );
       throw err;
     }
     failures.delete(slug);
     console.error(
-      `[${slug}] V2: GIVING UP on blocks ${fromBlock}–${toBlock} after ${V2_MAX_ATTEMPTS} attempts; the cursor advances so V1 keeps indexing, ` +
-        `and V2 rows for this range may be missing. Every V2 write is idempotent: heal it with ` +
-        `"V2_ENABLED=true BACKFILL_FROM_BLOCK=${fromBlock} BACKFILL_TO_BLOCK=${toBlock} npm run backfill:v2 -- --apply" once the cause is fixed. Last error:`,
+      `[${slug}] V2: GIVING UP on blocks ${fromBlock}–${toBlock} after ${entry.count} attempts over ${Math.round(failingFor / 60_000)} minutes; ` +
+        `the cursor advances so V1 keeps indexing, and V2 rows for this range may be missing. Every V2 write is idempotent: heal it with ` +
+        `"${healCommand(fromBlock, toBlock)}" once the cause is fixed. Last error:`,
       err,
     );
+    try {
+      await opts.onGiveUp?.({ fromBlock, toBlock, error: err });
+    } catch (hookErr) {
+      console.error(`[${slug}] V2: recording the skipped range failed (ignored):`, hookErr);
+    }
     return null;
   }
 }

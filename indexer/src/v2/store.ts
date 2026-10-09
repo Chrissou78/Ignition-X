@@ -79,11 +79,16 @@ const PAGE = 1000;
  * a thrown error makes the indexer retry the whole pass; the other writes log and carry on, as every V1
  * write in indexer.ts does, since each is idempotent and a later pass or the backfill heals it.
  */
-export function supabaseV2Store(supabase: SupabaseClient): V2Store {
+export function supabaseV2Store(supabase: SupabaseClient): V2Store & { writeErrors(): number } {
+  // Counted so the backfill can tell a clean --apply from one that logged and carried on.
+  let writeErrors = 0;
   const logError = (what: string, error: unknown) => {
-    if (error) console.error(`[v2] ${what} error:`, error);
+    if (!error) return;
+    writeErrors++;
+    console.error(`[v2] ${what} error:`, error);
   };
   return {
+    writeErrors: () => writeErrors,
     async loadLaunches(chainDbId) {
       const out: V2LaunchRef[] = [];
       for (let from = 0; ; from += PAGE) {

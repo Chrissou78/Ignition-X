@@ -10,9 +10,10 @@ import { getAddress, toEventSelector, type Abi, type AbiEvent, type Address, typ
 import { PROJECT_SUPPLY } from "../candles.js";
 import { v2Abis } from "./config.js";
 import { blockTime, loadFixture, makeLog } from "./fixture.js";
-import { backfillV2, guardV2Pass, ID_BATCH, indexV2Range, runV2Pass, V2_MAX_ATTEMPTS, type V2Client, type V2PassFailures } from "./ingest.js";
+import { backfillV2, guardV2Pass, ID_BATCH, indexV2Range, runV2Pass, V2_GIVE_UP_AFTER_MS, V2_MAX_ATTEMPTS, type V2Client, type V2PassFailures } from "./ingest.js";
+import { healSkippedRanges, reportSkippedV2Range, type SkippedRange } from "./skipped.js";
 import { resetPairPriceCache } from "./pricing.js";
-import { GRADUATION_ETH_THRESHOLD, memoryV2Store, type V2LaunchRef, type V2Store } from "./store.js";
+import { GRADUATION_ETH_THRESHOLD, memoryV2Store, supabaseV2Store, type V2LaunchRef, type V2Store } from "./store.js";
 
 let failures = 0;
 const check = (n: string, c: boolean, detail = "") => { console.log(`${c ? "ok  " : "FAIL"} ${n}${!c && detail ? ` (${detail})` : ""}`); if (!c) failures++; };
@@ -370,9 +371,16 @@ check("each block's time is read once", new Set(calls.filter((c) => c.method ===
 // ===================================================================================================
 // indexChain's tail, in order: the V1 sections' writes (idempotent), then the guarded V2 pass, then the
 // checkpoint. A throw anywhere skips the checkpoint and the next poll re-runs the same range.
-async function simulatePolls(polls: number, v2: () => Promise<unknown>) {
+// The poll interval is POLL_INTERVAL_MS (8 s) in indexer.ts; the fake clock moves `stepMs` per poll.
+async function simulatePolls(
+  polls: number,
+  v2: () => Promise<unknown>,
+  stepMs = 5 * 60_000,
+  onGiveUp: (skip: SkippedRange) => Promise<void> = async () => {},
+) {
   const failures: V2PassFailures = new Map();
   let cursor = 1000n;
+  let clock = 1_800_000_000_000;
   const v1Writes = new Map<string, string>();
   const advanced: boolean[] = [];
   const errors: string[] = [];
@@ -383,12 +391,13 @@ async function simulatePolls(polls: number, v2: () => Promise<unknown>) {
     const to = cursor + 100n;
     try {
       v1Writes.set(`swaps ${from}-${to}`, "the V1 rows of this range"); // upserts on (tx_hash, log_index)
-      await guardV2Pass(failures, "robinhood", from, to, v2);
+      await guardV2Pass(failures, "robinhood", from, to, v2, { now: () => clock, onGiveUp });
       cursor = to;
       advanced.push(true);
     } catch {
       advanced.push(false);
     }
+    clock += stepMs;
   }
   console.error = err;
   return { cursor, v1Writes, advanced, errors };
@@ -418,7 +427,7 @@ const triggers: [string, () => Promise<unknown>, string][] = [
 for (const [name, pass, cause] of triggers) {
   const r = await simulatePolls(V2_MAX_ATTEMPTS + 1, pass);
   const expected = [...Array(V2_MAX_ATTEMPTS - 1).fill(false), true, false].join();
-  check(`${name}: the pass is retried ${V2_MAX_ATTEMPTS - 1} times, then V1 checkpoints; a new range starts counting again`, r.advanced.join() === expected, r.advanced.join());
+  check(`${name}: with 5-minute polls the pass is retried until ${V2_MAX_ATTEMPTS} attempts over 10 minutes, then V1 checkpoints; a new range starts counting again`, r.advanced.join() === expected, r.advanced.join());
   check(`${name}: V1's writes are the same on every retry and the cursor moved exactly one range`, r.v1Writes.size === 2 && r.cursor === 1100n);
   const giveUp = r.errors.find((e) => e.includes("GIVING UP"));
   check(`${name}: the give-up is logged with the chain, the range, the backfill command and the error`,
@@ -439,6 +448,90 @@ for (const [name, pass, cause] of triggers) {
     indexV2Range({ client: fakeClient({ oracleAt: () => ZERO }).client, store: memoryV2Store(), chain: f.chain, chainDbId: CHAIN_DB_ID }, FROM, TO));
   console.warn = warn;
   check("a disabled pair never trips the cap (its swaps are just unpriced)", r.advanced.join() === "true" && r.errors.length === 0);
+}
+
+// ---- The give-up needs persistence: attempts AND time ----
+{
+  const failing = async () => { throw new Error("header not found"); };
+  const quick = await simulatePolls(20, failing, 8_000);
+  check("transient errors at 8-second polls do not give up within 20 polls (2.5 minutes)", quick.advanced.every((a) => !a) && !quick.errors.some((e) => e.includes("GIVING UP")));
+  const given: SkippedRange[] = [];
+  const persistent = await simulatePolls(80, failing, 8_000, async (s) => { given.push(s); });
+  const firstAdvance = persistent.advanced.indexOf(true);
+  check(`a failure persisting at 8-second polls gives up at the first poll ${V2_GIVE_UP_AFTER_MS / 60_000} minutes after the first failure (poll 76)`,
+    V2_GIVE_UP_AFTER_MS === 600_000 && firstAdvance === 75 && persistent.advanced.filter((a) => a).length === 1, String(firstAdvance));
+  check("the give-up hook gets the range and the error, once", given.length === 1 && given[0].fromBlock === 1001n && given[0].toBlock === 1100n && String(given[0].error).includes("header not found"));
+  const slow = await simulatePolls(3, failing, 11 * 60_000);
+  check(`time alone is not enough: two failures 11 minutes apart do not give up, the third (${V2_MAX_ATTEMPTS} attempts) does`, slow.advanced.join() === "false,false,true", slow.advanced.join());
+  const hookFails = await simulatePolls(3, failing, 5 * 60_000, async () => { throw new Error("db down"); });
+  check("a give-up hook that throws is logged and ignored: V1 still checkpoints", hookFails.advanced.join() === "false,false,true" && hookFails.errors.some((e) => e.includes("recording the skipped range failed")));
+}
+
+// ---- Recording a skipped range: the row, the alert, and never a throw ----
+function recordingDb(insertResult: () => Promise<{ error: unknown }>) {
+  const inserts: { table: string; row: any }[] = [];
+  return { inserts, db: { from: (table: string) => ({ insert: (row: any) => { inserts.push({ table, row }); return insertResult(); } }) } };
+}
+function recordingFetch() {
+  const posts: { url: string; body: any }[] = [];
+  const post = (async (url: string, init: any) => { posts.push({ url, body: JSON.parse(init.body) }); return { ok: true, status: 200 }; }) as unknown as typeof fetch;
+  return { posts, post };
+}
+{
+  const skip: SkippedRange = { fromBlock: 1001n, toBlock: 1100n, error: new Error("missing trie node") };
+  const env = { TELEGRAM_BOT_TOKEN: "TOKEN", PROBETS_ALERT_CHAT_ID: "-100123" };
+  const { inserts, db } = recordingDb(async () => ({ error: null }));
+  const { posts, post } = recordingFetch();
+  await reportSkippedV2Range(db, "robinhood", 7, skip, env, post);
+  const row = inserts[0]?.row;
+  check("a give-up inserts one indexer_skipped_ranges row: chain, range, component v2, the error", inserts.length === 1 && inserts[0].table === "indexer_skipped_ranges" &&
+    row.chain_id === 7 && row.from_block === "1001" && row.to_block === "1100" && row.component === "v2" && row.error.includes("missing trie node") && !("healed_at" in row));
+  check("and alerts the operator chat (the PROBETS alert path: TELEGRAM_BOT_TOKEN, PROBETS_ALERT_CHAT_ID) with the range and the heal command",
+    posts.length === 1 && posts[0].url === "https://api.telegram.org/botTOKEN/sendMessage" && posts[0].body.chat_id === "-100123" &&
+    posts[0].body.text.includes("1001–1100") && posts[0].body.text.includes("BACKFILL_FROM_BLOCK=1001 BACKFILL_TO_BLOCK=1100 npm run backfill:v2 -- --apply"));
+
+  const quiet = recordingFetch();
+  await reportSkippedV2Range(recordingDb(async () => ({ error: null })).db, "robinhood", 7, skip, {}, quiet.post);
+  check("with no alert chat configured nothing is sent (the row is still written)", quiet.posts.length === 0);
+
+  const errs: string[] = [];
+  const e0 = console.error;
+  console.error = (...a: unknown[]) => { errs.push(a.map(String).join(" ")); };
+  const failing = recordingFetch();
+  let threw = false;
+  try {
+    await reportSkippedV2Range(recordingDb(async () => ({ error: { code: "42P01", message: "relation indexer_skipped_ranges does not exist" } })).db, "robinhood", 7, skip, env, failing.post);
+    await reportSkippedV2Range({ from: () => { throw new Error("client broken"); } }, "robinhood", 7, skip, env, (async () => { throw new Error("network"); }) as unknown as typeof fetch);
+  } catch { threw = true; }
+  console.error = e0;
+  check("a failed insert or alert is logged and never thrown (the alert still goes out when only the insert failed)", !threw && failing.posts.length === 1 && errs.some((x) => x.includes("could not record skipped blocks 1001–1100")) && errs.some((x) => x.includes("Telegram unreachable")));
+}
+
+// ---- Healing: the backfill's update ----
+{
+  const ops: [string, ...unknown[]][] = [];
+  const builder: any = new Proxy({}, {
+    get: (_, k: string) => (k === "then" ? (resolve: any) => resolve({ data: [{ id: 1 }, { id: 2 }], error: null }) : (...args: unknown[]) => { ops.push([k, ...args]); return builder; }),
+  });
+  const healed = await healSkippedRanges({ from: (t: string) => { ops.push(["from", t]); return builder; } }, 7, 1000n, 5000n, new Date("2026-10-09T12:00:00Z"));
+  const has = (...op: unknown[]) => ops.some((o) => JSON.stringify(o) === JSON.stringify(op));
+  check("healing marks healed_at on this chain's unhealed V2 ranges lying wholly inside the backfilled range",
+    healed === 2 && has("from", "indexer_skipped_ranges") && has("update", { healed_at: "2026-10-09T12:00:00.000Z" }) && has("eq", "chain_id", 7) && has("eq", "component", "v2") &&
+    has("is", "healed_at", null) && has("gte", "from_block", "1000") && has("lte", "to_block", "5000"), JSON.stringify(ops));
+}
+
+// ---- A clean --apply is told apart from one that logged and carried on ----
+{
+  const builder = (error: unknown): any => new Proxy({}, { get: (_, k: string) => (k === "then" ? (resolve: any) => resolve({ data: null, error }) : () => builder(error)) });
+  const e0 = console.error;
+  console.error = () => {};
+  const bad = supabaseV2Store({ from: () => builder({ message: "boom" }) } as any);
+  await bad.insertSwaps([{} as any]);
+  await bad.insertBurns([{} as any]);
+  const good = supabaseV2Store({ from: () => builder(null) } as any);
+  await good.insertSwaps([{} as any]);
+  console.error = e0;
+  check("the production store counts the writes it logged and carried on past (the backfill only heals after none)", bad.writeErrors() === 2 && good.writeErrors() === 0);
 }
 console.log(failures === 0 ? "\ningest: all checks passed" : `\ningest: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

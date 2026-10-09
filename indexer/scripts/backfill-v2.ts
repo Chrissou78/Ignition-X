@@ -2,7 +2,8 @@
 // burn, stake, takeover and launched-token Transfer from the chain's V2 start block up to the indexer's
 // current cursor. Run it once when V2 is first enabled (the live indexer only ever indexes forward from
 // the cursor, which is already past the V2 start block), and to heal a range the live indexer gave up on
-// (it logs the exact command). Safe to re-run: every write is idempotent on (tx_hash, log_index) or the
+// (it logs the exact command and records the range in indexer_skipped_ranges; a clean --apply over a
+// range marks the skipped ranges inside it healed). Safe to re-run: every write is idempotent on (tx_hash, log_index) or the
 // row's natural key, so it can overlap the live indexer freely.
 //
 //   cd indexer && V2_ENABLED=true npx tsx scripts/backfill-v2.ts           # dry run: counts what it would write
@@ -28,6 +29,7 @@ import { isV2Enabled, V2_CHAINS, v2Abis } from "../src/v2/config.js";
 import { backfillV2, type V2Client } from "../src/v2/ingest.js";
 import { isPrunedStateError } from "../src/v2/pricing.js";
 import { memoryV2Store, supabaseV2Store } from "../src/v2/store.js";
+import { healSkippedRanges } from "../src/v2/skipped.js";
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(`Usage: V2_ENABLED=true npx tsx scripts/backfill-v2.ts [--apply]
@@ -108,5 +110,20 @@ for (const cfg of chains) {
       `${total.stakingRewards} staking reward rows, ${total.burns} burns, ${total.stakeDeltas} stake changes, ` +
       `${total.transfers} token transfers, ${total.cto} takeovers`,
   );
+
+  // Ranges the live indexer gave up on (indexer_skipped_ranges) that this run covered are now healed, but
+  // only after a clean --apply: a write the store logged and carried on past leaves them open.
+  if (apply) {
+    const errors = live.writeErrors();
+    if (errors > 0) {
+      console.warn(`[${cfg.slug}] ${errors} write(s) failed (logged above); skipped ranges in ${bounds.from}–${bounds.to} are left unhealed. Fix and run again.`);
+    } else {
+      // Blocks before the V2 start block hold nothing V2, so a skipped range that begins before it (the
+      // live indexer covers V1 ranges that straddle the start) is covered once its V2 part is.
+      const healFrom = bounds.from <= v2.startBlock ? 0n : bounds.from;
+      const healed = await healSkippedRanges(supabase, chainRow.id, healFrom, bounds.to);
+      if (healed !== null) console.log(`[${cfg.slug}] marked ${healed} skipped range(s) inside ${bounds.from}–${bounds.to} as healed.`);
+    }
+  }
 }
 if (ran === 0) console.log("V2 is not enabled for any configured chain (set V2_ENABLED=true); nothing to do.");

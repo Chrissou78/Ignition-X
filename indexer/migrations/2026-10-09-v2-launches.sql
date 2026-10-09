@@ -16,6 +16,8 @@
 -- the PoolManager (which custodies every V4 pool's tokens) and the launch's
 -- own staking pool instead; a V1 launch behaves exactly as before.
 -- swaps.pool_address also becomes nullable: a V2 swap is identified by pool_id.
+-- indexer_skipped_ranges records any block range the live indexer gave up on
+-- for V2 (so V1 kept going), until the V2 backfill heals it.
 -- get_wallet_holdings, get_24h_baseline_ticks and apply_graduation_tracking
 -- need no change: they only read launch_id, tick and caller-supplied deltas.
 -- Run it twice and nothing happens the second time. It sets a 5 second lock
@@ -24,6 +26,7 @@
 --
 -- To roll back (only once no V2 rows exist, or after deleting them):
 --   begin;
+--   drop table if exists public.indexer_skipped_ranges;
 --   drop table if exists public.launch_whitelist;
 --   drop index if exists public.launches_chain_pool_id_key;
 --   alter table public.launches drop constraint if exists launches_v2_has_pool_id;
@@ -146,6 +149,26 @@ as $$
   order by tb.balance desc
   limit p_limit;
 $$;
+
+-- Block ranges the live indexer gave up on for one component (today only 'v2') after its failures
+-- persisted, so V1 could keep indexing. One row per give-up; scripts/backfill-v2.ts --apply sets healed_at
+-- on every row its range covers. Operator-only: the indexer writes it with the service role, and nobody
+-- else may read or write it (row level security on, no policy, no grants to anon or authenticated).
+create table if not exists public.indexer_skipped_ranges (
+  id bigserial primary key,
+  chain_id bigint not null,
+  from_block bigint not null,
+  to_block bigint not null,
+  component text not null,
+  error text not null,
+  created_at timestamptz not null default now(),
+  healed_at timestamptz
+);
+alter table public.indexer_skipped_ranges enable row level security;
+revoke all on public.indexer_skipped_ranges from anon, authenticated;
+revoke all on sequence public.indexer_skipped_ranges_id_seq from anon, authenticated;
+grant all on public.indexer_skipped_ranges to service_role;
+grant usage, select on sequence public.indexer_skipped_ranges_id_seq to service_role;
 
 notify pgrst, 'reload schema';
 

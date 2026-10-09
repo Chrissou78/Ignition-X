@@ -222,6 +222,25 @@ check("anon and authenticated cannot write the whitelist", g.c === false && g.d 
 check("service_role can write the whitelist", g.e === true && g.f === true);
 check("row level security is on for the whitelist", (await db.query<any>(`select relrowsecurity from pg_class where oid = 'public.launch_whitelist'::regclass`)).rows[0].relrowsecurity === true);
 
+// ---- indexer_skipped_ranges: operator-only ----
+const skipCols = (await db.query<any>(`select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name = 'indexer_skipped_ranges' order by ordinal_position`)).rows;
+check("indexer_skipped_ranges has exactly its eight columns", skipCols.map((c: any) => c.column_name).join() === "id,chain_id,from_block,to_block,component,error,created_at,healed_at", skipCols.map((c: any) => c.column_name).join());
+check("only healed_at is nullable", skipCols.filter((c: any) => c.is_nullable === "YES").map((c: any) => c.column_name).join() === "healed_at");
+check("created_at defaults to now()", /now\(\)/.test(skipCols.find((c: any) => c.column_name === "created_at").column_default ?? ""));
+await db.exec(`insert into public.indexer_skipped_ranges (chain_id, from_block, to_block, component, error) values (1, 100, 199, 'v2', 'boom')`);
+const skipRow = (await db.query<any>(`select id, healed_at, created_at from public.indexer_skipped_ranges`)).rows[0];
+check("a skipped range gets an id and a created_at, and starts unhealed", Number(skipRow.id) > 0 && skipRow.created_at !== null && skipRow.healed_at === null);
+check("a skipped range needs its error text", await raises(db, `insert into public.indexer_skipped_ranges (chain_id, from_block, to_block, component) values (1, 1, 2, 'v2')`, /null value|not-null/));
+const sp = (await db.query<any>(`select
+  has_table_privilege('anon', 'public.indexer_skipped_ranges', 'select') as a_sel, has_table_privilege('anon', 'public.indexer_skipped_ranges', 'insert') as a_ins,
+  has_table_privilege('authenticated', 'public.indexer_skipped_ranges', 'select') as u_sel, has_table_privilege('authenticated', 'public.indexer_skipped_ranges', 'update') as u_upd,
+  has_table_privilege('service_role', 'public.indexer_skipped_ranges', 'insert') as s_ins, has_table_privilege('service_role', 'public.indexer_skipped_ranges', 'update') as s_upd,
+  has_sequence_privilege('anon', 'public.indexer_skipped_ranges_id_seq', 'usage') as a_seq, has_sequence_privilege('service_role', 'public.indexer_skipped_ranges_id_seq', 'usage') as s_seq`)).rows[0];
+check("anon and authenticated cannot read or write skipped ranges, even with Supabase's default grants", !sp.a_sel && !sp.a_ins && !sp.u_sel && !sp.u_upd && !sp.a_seq);
+check("service_role can insert and update skipped ranges and use their sequence", sp.s_ins && sp.s_upd && sp.s_seq);
+check("row level security is on for skipped ranges, with no policy", (await db.query<any>(`select relrowsecurity from pg_class where oid = 'public.indexer_skipped_ranges'::regclass`)).rows[0].relrowsecurity === true
+  && (await db.query<any>(`select count(*)::int n from pg_policies where tablename = 'indexer_skipped_ranges'`)).rows[0].n === 0);
+
 console.log("\nget_token_holders");
 await db.exec(`
   insert into public.token_balances (chain_id, launch_id, token_address, wallet_address, balance) values
