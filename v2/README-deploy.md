@@ -331,3 +331,18 @@ network and a chain descriptor in `hardhat.config.js` (the offline tests check t
 agree), then this runbook from step 1. The hook's constructor allowlists the two Robinhood Chain
 routers; on another chain the deploy disables them automatically if they are not in that chain's
 config.
+
+## TokenLocker V2
+
+One locker for every new lock (V1 and V2 tokens, plain and vesting, V3 and V4 LP positions). Spec:
+`docs/superpowers/specs/2026-10-10-token-locker-v2-design.md`. The current locker
+(`0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF`) is not touched.
+
+1. Fund the deployer (`MAINNET_PRIVATE_KEY`) with 0.01 ETH.
+2. Rehearse on a fork: `RH_FORK_BLOCK=<recent block> npx hardhat test test/fork/tokenLockerV2.fork.test.ts --network rhfork`.
+3. Deploy (operator's go-ahead only): `CONFIRM_MAINNET=yes npx hardhat run --build-profile production scripts/deployLocker.ts --network robinhood`.
+   It deploys, offers ownership to the Safe, checks the immutables and writes `scripts/deployed-locker.robinhood.json`.
+4. The Safe accepts in its Transaction Builder: `TokenLockerV2.acceptOwnership()` at the recorded address.
+5. Verify with the printed command (Etherscan), then the same with `verify blockscout` and `verify sourcify`.
+6. Run `node scripts/gen-v2-abis.mjs` from the repo root and set `tokenLockerV2Address` in
+   `indexer/src/config/chains.ts` and `frontend/config/chains.ts` to the recorded address.

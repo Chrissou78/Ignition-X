@@ -1,0 +1,74 @@
+// TokenLockerV2's constructor arguments per chain and the checks a deployment must pass.
+export type LockerArgs = {
+  feeRecipient: string;
+  v1Factory: string;
+  v2Factory: string;
+  v2StakingImpl: string;
+  weth: string;
+  v3PositionManager: string;
+  v4PositionManager: string;
+  ownerSafe: string;
+};
+
+export type LockerRecord = {
+  chainId: number;
+  address: string;
+  deployer: string;
+  ownerSafe: string;
+  args: LockerArgs;
+  block: number;
+  txHash: string;
+  writtenAt: string;
+  buildProfile: string;
+};
+
+const SAFE_4663 = "0x72388d2b7ABaC743107a3251C6652B9d49C215C4";
+
+export const LOCKER_ARGS: Record<number, LockerArgs> = {
+  4663: {
+    feeRecipient: SAFE_4663,
+    v1Factory: "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
+    v2Factory: "0xd3D4ba9673Dea4c871361a305455EE128486Da7e",
+    v2StakingImpl: "0xfdf045aeC907f04E181890042C671af5781314a0",
+    weth: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+    v3PositionManager: "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3",
+    v4PositionManager: "0x58daec3116aae6D93017bAAea7749052E8a04fA7",
+    ownerSafe: SAFE_4663,
+  },
+};
+
+export function lockerArgs(chainId: number): LockerArgs {
+  const a = LOCKER_ARGS[chainId];
+  if (!a) throw new Error(`no TokenLockerV2 arguments for chain ${chainId}`);
+  return a;
+}
+
+/// The constructor's argument list, in order (the deployer is the initial owner; the Safe takes over).
+export function constructorArgs(deployer: string, a: LockerArgs): string[] {
+  return [deployer, a.feeRecipient, a.v1Factory, a.v2Factory, a.v2StakingImpl, a.weth, a.v3PositionManager, a.v4PositionManager];
+}
+
+/// Problems with a deployed locker (empty when everything matches the record).
+export async function checkLocker(ethers: any, r: LockerRecord): Promise<string[]> {
+  const problems: string[] = [];
+  const code = await ethers.provider.getCode(r.address);
+  if (code === "0x") return [`no code at ${r.address}`];
+  const l = await ethers.getContractAt("TokenLockerV2", r.address);
+  const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const pairs: [string, string, string][] = [
+    ["feeRecipient", await l.feeRecipient(), r.args.feeRecipient],
+    ["v1Factory", await l.v1Factory(), r.args.v1Factory],
+    ["v2Factory", await l.v2Factory(), r.args.v2Factory],
+    ["v2StakingImpl", await l.v2StakingImpl(), r.args.v2StakingImpl],
+    ["weth", await l.weth(), r.args.weth],
+    ["v3PositionManager", await l.v3PositionManager(), r.args.v3PositionManager],
+    ["v4PositionManager", await l.v4PositionManager(), r.args.v4PositionManager],
+  ];
+  for (const [name, got, want] of pairs) if (!eq(got, want)) problems.push(`${name} is ${got}, expected ${want}`);
+  const owner: string = await l.owner();
+  const pending: string = await l.pendingOwner();
+  if (!eq(owner, r.ownerSafe) && !eq(pending, r.ownerSafe)) problems.push(`neither owner (${owner}) nor pendingOwner (${pending}) is the Safe ${r.ownerSafe}`);
+  if ((await l.LOCK_FEE()) !== 10n ** 15n) problems.push("LOCK_FEE is not 0.001 ETH");
+  if ((await l.FEE_BPS()) !== 1000n) problems.push("FEE_BPS is not 1000");
+  return problems;
+}
