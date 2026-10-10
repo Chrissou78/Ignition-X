@@ -126,6 +126,11 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
     mapping(address token => TokenPool) private _pools;
     Lock[] public locks; // index 0 unused
     mapping(uint256 lockId => mapping(uint256 currencyIndex => uint256)) private _paidPerUnit;
+    /// @notice Reward fees (10%) whose transfer to the fee recipient failed, per currency; see withdrawOwedFees.
+    mapping(address currency => uint256) public feesOwed;
+    /// @dev Reward payouts to a lock's owner whose transfer failed (a paused token, a frozen owner), per
+    ///      lock and currency index; see withdrawOwed.
+    mapping(uint256 lockId => mapping(uint256 currencyIndex => uint256)) private _owed;
 
     uint256 public nextScheduleId = 1;
     mapping(uint256 lockId => uint256) public lockScheduleId;
@@ -146,6 +151,9 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
     event PositionUnlocked(uint256 indexed positionLockId);
     event PositionFeesCollected(uint256 indexed positionLockId, address indexed recipient);
     event FeeRecipientUpdated(address indexed newRecipient);
+    event RewardOwed(uint256 indexed lockId, address currency, uint256 amount);
+    event FeeOwed(address currency, uint256 amount);
+    event OwedPaid(uint256 indexed lockId, address currency, uint256 amount);
 
     error ZeroAmount();
     error ZeroAddress();
@@ -164,6 +172,7 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
     error UnknownPositionManager();
     error UnexpectedEth();
     error CannotRenounce();
+    error ScheduleNotFound();
 
     constructor(
         address admin,
@@ -287,7 +296,7 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
             _exitPoolCall();
         }
 
-        (uint256[] memory net, uint256[] memory fees) = _payRewards(p.currencies, earned, l.owner);
+        (uint256[] memory net, uint256[] memory fees) = _payRewards(lockId, p.currencies, earned, l.owner);
         IERC20(l.token).safeTransfer(l.owner, l.amount);
         emit Unlocked(lockId, l.amount, p.currencies, net, fees);
     }
@@ -304,8 +313,36 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         }
         if (!any) revert NothingToClaim();
         _settlePaid(lockId, p);
-        (uint256[] memory net, uint256[] memory fees) = _payRewards(p.currencies, earned, l.owner);
+        (uint256[] memory net, uint256[] memory fees) = _payRewards(lockId, p.currencies, earned, l.owner);
         emit RewardsClaimed(lockId, p.currencies, net, fees);
+    }
+
+    /// @notice Pays a lock's owner what an earlier unlock or claim could not send (a paused reward token,
+    ///         a frozen owner). Works after the lock is withdrawn; never touches principal.
+    function withdrawOwed(uint256 lockId) external nonReentrant {
+        if (lockId == 0 || lockId >= locks.length) revert LockNotFound();
+        Lock storage l = locks[lockId];
+        if (l.owner != msg.sender) revert NotLockOwner();
+        address[] storage currencies = _pools[l.token].currencies;
+        bool any;
+        for (uint256 i = 0; i < currencies.length; i++) {
+            uint256 amount = _owed[lockId][i];
+            if (amount == 0) continue;
+            any = true;
+            _owed[lockId][i] = 0;
+            _send(currencies[i], msg.sender, amount);
+            emit OwedPaid(lockId, currencies[i], amount);
+        }
+        if (!any) revert NothingToClaim();
+    }
+
+    /// @notice Anyone may push the fees that could not be sent to the fee recipient (a frozen fee wallet)
+    ///         to whoever the fee recipient is now.
+    function withdrawOwedFees(address currency) external nonReentrant {
+        uint256 amount = feesOwed[currency];
+        if (amount == 0) revert NothingToClaim();
+        feesOwed[currency] = 0;
+        _send(currency, feeRecipient, amount);
     }
 
     // ------------------------------------------------------------------
@@ -393,26 +430,64 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         Lock storage l = locks[lockId];
         TokenPool storage p = _pools[l.token];
         currencies = p.currencies;
-        uint256 n = currencies.length;
-        net = new uint256[](n);
-        if (l.withdrawn || n == 0) return (currencies, net);
-        uint256[] memory poolSide = new uint256[](n);
-        if (p.totalLocked > 0) {
-            if (p.kind == PoolKind.V1) {
-                try IV1StakingPoolLike(p.pool).pendingRewards(address(this)) returns (uint256 w, uint256 t) {
-                    poolSide[0] = w;
-                    poolSide[1] = t;
-                } catch {}
-            } else if (p.kind == PoolKind.V2) {
-                try IV2StakingPoolLike(p.pool).earned(address(this)) returns (uint256 e) {
-                    poolSide[0] = e;
-                } catch {}
-            }
+        uint256[] memory gross = _grossRewards(lockId, l, p);
+        net = new uint256[](gross.length);
+        for (uint256 i = 0; i < gross.length; i++) {
+            net[i] = gross[i] - (gross[i] * FEE_BPS) / BPS;
         }
-        for (uint256 i = 0; i < n; i++) {
-            uint256 rpu = p.rewardPerUnit[i] + (p.totalLocked > 0 ? (poolSide[i] * PRECISION) / p.totalLocked : 0);
-            uint256 gross = ((rpu - _paidPerUnit[lockId][i]) * l.amount) / PRECISION;
-            net[i] = gross - (gross * FEE_BPS) / BPS;
+    }
+
+    /// @notice What unlock() would pay right now: the principal and, per currency, the yield net of the
+    ///         10% fee and the fee itself (same pool-side inclusion as pendingRewards). Zeros once withdrawn.
+    function previewUnlock(uint256 lockId)
+        external
+        view
+        returns (uint256 principal, address[] memory currencies, uint256[] memory net, uint256[] memory fees)
+    {
+        if (lockId == 0 || lockId >= locks.length) revert LockNotFound();
+        Lock storage l = locks[lockId];
+        TokenPool storage p = _pools[l.token];
+        principal = l.withdrawn ? 0 : l.amount;
+        currencies = p.currencies;
+        uint256[] memory gross = _grossRewards(lockId, l, p);
+        net = new uint256[](gross.length);
+        fees = new uint256[](gross.length);
+        for (uint256 i = 0; i < gross.length; i++) {
+            fees[i] = (gross[i] * FEE_BPS) / BPS;
+            net[i] = gross[i] - fees[i];
+        }
+    }
+
+    /// @notice What a lock is owed from payouts that failed (see withdrawOwed), per currency.
+    function owedOf(uint256 lockId) external view returns (address[] memory currencies, uint256[] memory amounts) {
+        if (lockId == 0 || lockId >= locks.length) revert LockNotFound();
+        TokenPool storage p = _pools[locks[lockId].token];
+        currencies = p.currencies;
+        amounts = new uint256[](currencies.length);
+        for (uint256 i = 0; i < amounts.length; i++) {
+            amounts[i] = _owed[lockId][i];
+        }
+    }
+
+    /// @notice A vesting schedule's progress: what is still locked, what is withdrawn, and when the next
+    ///         tranche matures (0 once every tranche is withdrawn). Same shape as the V1 locker's.
+    function getScheduleSummary(uint256 scheduleId)
+        external
+        view
+        returns (address token, address owner, uint256 totalAmount, uint256 withdrawnAmount, uint256 tranches, uint256 nextUnlockTime)
+    {
+        if (scheduleId == 0 || scheduleId >= nextScheduleId) revert ScheduleNotFound();
+        uint256[] storage ids = _scheduleLockIds[scheduleId];
+        tranches = ids.length;
+        for (uint256 i = 0; i < ids.length; i++) {
+            Lock storage l = locks[ids[i]];
+            if (i == 0) {
+                token = l.token;
+                owner = l.owner;
+            }
+            totalAmount += l.amount;
+            if (l.withdrawn) withdrawnAmount += l.amount;
+            else if (nextUnlockTime == 0 || l.unlockTime < nextUnlockTime) nextUnlockTime = l.unlockTime;
         }
     }
 
@@ -542,13 +617,40 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         }
     }
 
+    /// @dev A lock's yield per currency before the fee: what is booked plus its pro rata share of what the
+    ///      pool holds for this contract but has not paid yet. Zeros for a withdrawn lock.
+    function _grossRewards(uint256 lockId, Lock storage l, TokenPool storage p) private view returns (uint256[] memory gross) {
+        uint256 n = p.currencies.length;
+        gross = new uint256[](n);
+        if (l.withdrawn || n == 0) return gross;
+        uint256[] memory poolSide = new uint256[](n);
+        if (p.totalLocked > 0) {
+            if (p.kind == PoolKind.V1) {
+                try IV1StakingPoolLike(p.pool).pendingRewards(address(this)) returns (uint256 w, uint256 t) {
+                    poolSide[0] = w;
+                    poolSide[1] = t;
+                } catch {}
+            } else if (p.kind == PoolKind.V2) {
+                try IV2StakingPoolLike(p.pool).earned(address(this)) returns (uint256 e) {
+                    poolSide[0] = e;
+                } catch {}
+            }
+        }
+        for (uint256 i = 0; i < n; i++) {
+            uint256 rpu = p.rewardPerUnit[i] + (p.totalLocked > 0 ? (poolSide[i] * PRECISION) / p.totalLocked : 0);
+            gross[i] = ((rpu - _paidPerUnit[lockId][i]) * l.amount) / PRECISION;
+        }
+    }
+
     function _settlePaid(uint256 lockId, TokenPool storage p) private {
         for (uint256 i = 0; i < p.rewardPerUnit.length; i++) {
             _paidPerUnit[lockId][i] = p.rewardPerUnit[i];
         }
     }
 
-    function _payRewards(address[] storage currencies, uint256[] memory amounts, address to)
+    /// @dev Pays the owner and the fee recipient. A leg that cannot be sent (a paused token, a frozen
+    ///      address) is booked as owed instead of reverting, so a payout can never block an unlock.
+    function _payRewards(uint256 lockId, address[] storage currencies, uint256[] memory amounts, address to)
         private
         returns (uint256[] memory net, uint256[] memory fees)
     {
@@ -557,15 +659,40 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         fees = new uint256[](n);
         for (uint256 i = 0; i < n; i++) {
             if (amounts[i] == 0) continue;
+            address currency = currencies[i];
             fees[i] = (amounts[i] * FEE_BPS) / BPS;
             net[i] = amounts[i] - fees[i];
-            if (fees[i] > 0) _send(currencies[i], feeRecipient, fees[i]);
-            if (net[i] > 0) _send(currencies[i], to, net[i]);
+            if (fees[i] > 0 && !_trySend(currency, feeRecipient, fees[i])) {
+                feesOwed[currency] += fees[i];
+                emit FeeOwed(currency, fees[i]);
+            }
+            if (net[i] > 0 && !_trySend(currency, to, net[i])) {
+                _owed[lockId][i] += net[i];
+                emit RewardOwed(lockId, currency, net[i]);
+            }
         }
     }
 
+    /// @dev Native ETH goes by call; a recipient that refuses it gets WETH instead. An ERC-20 goes by a
+    ///      low-level transfer that reports failure (call failed, or returned false) instead of reverting.
+    function _trySend(address currency, address to, uint256 amount) private returns (bool ok) {
+        if (currency == NATIVE) {
+            _send(currency, to, amount);
+            return true;
+        }
+        bytes memory data = abi.encodeCall(IERC20.transfer, (to, amount));
+        uint256 retSize;
+        uint256 retVal;
+        assembly ("memory-safe") {
+            ok := call(gas(), currency, 0, add(data, 0x20), mload(data), 0, 0x20)
+            retSize := returndatasize()
+            retVal := mload(0)
+        }
+        if (ok) ok = retSize == 0 ? currency.code.length > 0 : (retSize >= 32 && retVal == 1);
+    }
+
     /// @dev Native ETH goes by call; a recipient that refuses it gets WETH instead, so a payout never
-    ///      blocks an unlock or a claim.
+    ///      blocks an unlock or a claim. An ERC-20 uses SafeERC20 (reverting): only for the owed withdrawals.
     function _send(address currency, address to, uint256 amount) private {
         if (currency == NATIVE) {
             (bool ok,) = to.call{value: amount}("");
