@@ -47,8 +47,10 @@ LP-position locks, staking into genuine V1 or V2 pools only.
 
 ### Pool selection (enforced on-chain)
 
-The pool is fixed per token by the token's first lock in this contract, as in V1, but only a genuine pool can
-ever be fixed:
+A token's pool is fixed the first time a genuine one is found for it, and never changes after that. Locks made
+while the token had no known pool (held plain) join the pool when it is wired: their principal is staked then,
+so no one can block staking for a token by locking a few units with no pool first. Only a genuine pool can ever
+be fixed:
 
 - **V1 token:** the locker calls `ILaunchFactory(v1Factory).stakingPoolOf(token)` itself. A non-zero answer
   whose `stakingToken()` is the token is the pool (kind V1); a creator-fee launch answers zero and is a plain
