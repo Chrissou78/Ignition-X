@@ -144,3 +144,42 @@ describe("TokenLockerV2 — a hostile reward currency never blocks principal", (
     expect(await reward.balanceOf(feeWallet.address)).to.equal(10n * E18);
   });
 });
+
+describe("TokenLockerV2 — a native-ETH owner that burns gas", () => {
+  it("is paid WETH on claim and on unlock, and the unlock still returns the principal within a bounded gas use", async () => {
+    const ctx = await loadFixture(deployLocker);
+    const { token, cloner, stakingImpl, escrow, locker, lockerAddress, weth, feeWallet } = ctx;
+    const ZERO = ethers.ZeroAddress;
+    const initData = stakingImpl.interface.encodeFunctionData("initialize", [await token.getAddress(), ZERO, POOL_ID]);
+    const cloned = (await (await cloner.clone(await stakingImpl.getAddress(), initData)).wait())!.logs
+      .map((l: any) => cloner.interface.parseLog(l)).find((e: any) => e?.name === "Cloned");
+    const poolAddress: string = cloned!.args.clone;
+
+    const owner = await ethers.deployContract("GasBurnOwner");
+    const ownerAddress = await owner.getAddress();
+    await token.mint(ownerAddress, 10n * E18);
+    await owner.approve(await token.getAddress(), lockerAddress, ethers.MaxUint256);
+    const unlockAt = (await now()) + DAY;
+    await owner.exec(lockerAddress, locker.interface.encodeFunctionData("lock", [await token.getAddress(), 2n * E18, unlockAt, poolAddress]), { value: LOCK_FEE });
+
+    // claim: 1 ETH of yield, 0.9 to the owner, whose receive() burns the whole 300k allowance, so it arrives as WETH
+    await escrow.pay(poolAddress, ZERO, E18, { value: E18 });
+    await expect(owner.exec(lockerAddress, locker.interface.encodeFunctionData("claimRewards", [1])))
+      .to.emit(locker, "PaidAsWeth").withArgs(ownerAddress, (E18 * 9n) / 10n);
+    expect(await weth.balanceOf(ownerAddress)).to.equal((E18 * 9n) / 10n);
+    expect(await ethers.provider.getBalance(ownerAddress)).to.equal(0n);
+
+    // unlock: another 1 ETH of yield, the principal comes back and the second payout is WETH too
+    await escrow.pay(poolAddress, ZERO, E18, { value: E18 });
+    await time.increaseTo(unlockAt);
+    const tx = await owner.exec(lockerAddress, locker.interface.encodeFunctionData("unlock", [1]));
+    const receipt = await tx.wait();
+    await expect(tx).to.emit(locker, "PaidAsWeth").withArgs(ownerAddress, (E18 * 9n) / 10n).and.to.emit(locker, "Unlocked");
+    expect(await token.balanceOf(ownerAddress)).to.equal(10n * E18);
+    expect(await weth.balanceOf(ownerAddress)).to.equal((E18 * 18n) / 10n);
+    expect(await ethers.provider.getBalance(ownerAddress)).to.equal(0n);
+    expect(receipt!.gasUsed).to.be.lessThan(1_000_000n); // the burn is capped at 300k, not the whole block
+    expect(await ethers.provider.getBalance(feeWallet.address)).to.be.greaterThan(0n); // the fee leg was still paid
+  });
+});
+
