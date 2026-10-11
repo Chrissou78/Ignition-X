@@ -1435,7 +1435,11 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
       const meta = { txHash: log.transactionHash!, blockNumber: log.blockNumber!, timestamp: block.timestamp };
       if (log.eventName === "Locked") {
         const { error } = await supabase.from("token_locks").upsert(lockedRow(chainRow.id, lockerV2, log.args, meta), { onConflict: "chain_id,locker,lock_id" });
-        if (error) console.error(`[${cfg.slug}] token_locks V2 upsert error:`, error);
+        // Not just logged: the cursor would move past this block and the lock's row would be missing for good (the
+        // Unlocked / RewardsClaimed updates below match no row). Throw so the pass fails and is retried; the upsert is idempotent.
+        if (error) {
+          throw new Error(`[${cfg.slug}] token_locks V2 Locked upsert for lock ${log.args.lockId.toString()} failed: ${error.message}`);
+        }
       } else if (log.eventName === "VestingScheduleCreated") {
         // A failed read here is not swallowed: the schedule's tranches would stay untagged for good once the cursor
         // moves on, so the error propagates and the pass is retried (the tagging below is idempotent).

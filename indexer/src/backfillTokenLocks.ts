@@ -16,8 +16,11 @@
 // per range. If the count is non-zero here but the live table stays empty,
 // the live section is at fault rather than the history.
 //
-// Safe to re-run: upserts on (chain_id, lock_id), the same key the indexer
-// uses, so an overlapping range changes nothing.
+// Safe to re-run: upserts on (chain_id, locker, lock_id), the same key the indexer
+// uses, so an overlapping range changes nothing. V1 locker only (cfg.tokenLockerAddress);
+// the TokenLocker V2 is indexed live by indexer.ts section 9b. It writes the `locker`
+// column, so it must NOT be run against a database that has not had
+// migrations/2026-10-10-token-locker-v2.sql applied (every write would fail).
 //
 //   npx tsx src/backfillTokenLocks.ts [chainSlug]
 import "dotenv/config";
@@ -34,6 +37,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   }
 
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
+  const locker = getAddress(cfg.tokenLockerAddress);
 
   const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", cfg.slug).maybeSingle();
   if (!chainRow) {
@@ -84,6 +88,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
         const { error } = await supabase.from("token_locks").upsert(
           {
             chain_id: chainRow.id,
+            locker,
             lock_id: (lockId as bigint).toString(),
             token_address: getAddress(token),
             owner: getAddress(owner),
@@ -94,7 +99,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
             lock_block_number: Number(log.blockNumber!),
             lock_timestamp: await timestampOf(log.blockNumber!),
           },
-          { onConflict: "chain_id,lock_id" }
+          { onConflict: "chain_id,locker,lock_id" }
         );
         if (error) console.error(`[${cfg.slug}] token_locks upsert error:`, error);
         else {
@@ -112,6 +117,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
           .from("token_locks")
           .update({ withdrawn: true })
           .eq("chain_id", chainRow.id)
+          .eq("locker", locker)
           .eq("lock_id", (lockId as bigint).toString());
         if (error) console.error(`[${cfg.slug}] token_locks unlock update error:`, error);
         else unlocked++;
