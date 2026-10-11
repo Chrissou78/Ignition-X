@@ -89,8 +89,15 @@ flag set around every `stake`, `unstake` and `claim` it makes); any other plain 
 ### Paying out
 
 On `claimRewards(lockId)` and `unlock(lockId)`, the lock owner receives, per currency, its share minus 10%,
-and the fee wallet the 10%. ERC-20s are sent with SafeERC20. Native ETH is sent by call; if the owner refuses
-it, the locker wraps that amount into WETH and transfers WETH instead, so a payout can never block an unlock.
+and the fee wallet the 10%. Each payout leg is a call capped at `PAYOUT_GAS` (300,000 gas). An ERC-20 leg that
+reverts, returns false or runs out of the cap is credited as owed (`RewardOwed`/`FeeOwed`) and withdrawn later
+with `withdrawOwed`/`withdrawOwedFees`, which use uncapped SafeERC20 transfers. Native ETH is sent by a capped
+call; if the recipient refuses it or needs more gas, the locker wraps that amount into WETH and transfers WETH
+instead. A payout can never block an unlock.
+
+Reward-currency balances are read with a capped `balanceOf` staticcall. If the read before the pool claim fails,
+the harvest is skipped (`HarvestSkipped`) and the pool is not claimed. If the read after the claim fails, that
+round's rewards stay in the locker unbooked (accepted residual; principal unaffected).
 
 ### Stake bookkeeping
 

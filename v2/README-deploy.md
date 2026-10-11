@@ -367,6 +367,9 @@ watched by the indexer (7) before the site offers it (8).
 7. **Wire the indexer to the new locker.** Regenerate the ABIs (`node scripts/gen-v2-abis.mjs` from the repo
    root), set `tokenLockerV2Address` in `indexer/src/config/chains.ts` ONLY, deploy and restart the indexer.
    Confirm the new locker's `getLockCount()` is 0 at that moment: no lock may be made before the indexer watches it.
+   If it is not 0, stop: the V2 section starts from the shared chain cursor, so earlier V2 locker events would never
+   be indexed. Move the chain's cursor back to the locker's deploy block (from the deployment record) and let the
+   indexer re-read that range before continuing (the upserts are idempotent).
 8. **Only then** set `tokenLockerV2Address` in `frontend/config/chains.ts`, rebuild and restart the site.
 9. **Wallet smoke test before announcing**: a plain lock, a vesting lock, a claim, an unlock (short lock), and a V3
    and a V4 position lock with fee collection. Check that the `token_locks` rows carry the right `locker` and
