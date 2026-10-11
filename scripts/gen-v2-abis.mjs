@@ -32,6 +32,7 @@ const erc20 = [
 const abis = {
   factory: art("LaunchFactoryV2"), hook: art("IgnitionXHook"), escrow: art("FeeEscrowV2"),
   stakingPool: art("StakingPoolV2"), creatorVault: art("CreatorVaultV2"),
+  tokenLockerV2: art("TokenLockerV2"),
   poolManagerSwapEvent: swapEvent, erc20,
 };
 

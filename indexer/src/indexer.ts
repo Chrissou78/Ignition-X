@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { createPublicClient, getAddress, zeroAddress, formatEther } from "viem";
+import { createPublicClient, getAddress, zeroAddress, formatEther, type Abi } from "viem";
 import { chains } from "./config/chains.js";
 import {
   factoryEventsAbi,
@@ -31,6 +31,8 @@ import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
+import { isApplied, lockedRow, mergeRewards, subtractRewards } from "./v2/lockerRows.js";
+import { v2Abis } from "./v2/generated.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
 import { isRpcRefusal, nextBlockSpan, nextPollDelay } from "./lib/pollBackoff.js";
@@ -1358,6 +1360,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
             .from("token_locks")
             .update({ schedule_id: (scheduleId as bigint).toString(), schedule_index: i })
             .eq("chain_id", chainRow.id)
+            .eq("locker", getAddress(cfg.tokenLockerAddress))
             .eq("lock_id", lockIds[i].toString());
           if (error) console.error(`[${cfg.slug}] token_locks schedule tag error:`, error);
         }
@@ -1374,6 +1377,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
         const { error } = await supabase.from("token_locks").upsert(
           {
             chain_id: chainRow.id,
+            locker: getAddress(cfg.tokenLockerAddress),
             lock_id: (lockId as bigint).toString(),
             token_address: getAddress(token),
             owner: getAddress(owner),
@@ -1384,7 +1388,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
             lock_block_number: Number(log.blockNumber!),
             lock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
           },
-          { onConflict: "chain_id,lock_id" }
+          { onConflict: "chain_id,locker,lock_id" }
         );
         if (error) console.error(`[${cfg.slug}] token_locks upsert error:`, error);
       }
@@ -1404,8 +1408,75 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
             unlock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
           })
           .eq("chain_id", chainRow.id)
+          .eq("locker", getAddress(cfg.tokenLockerAddress))
           .eq("lock_id", (lockId as bigint).toString());
         if (error) console.error(`[${cfg.slug}] token_locks unlock update error:`, error);
+      }
+    }
+  }
+
+  // --- 9b. TokenLocker V2 (same table, its own locker address) ---
+  // rewards_claimed is what the owner actually received, per currency: the Unlocked / RewardsClaimed amounts,
+  // minus RewardOwed (a reward leg that failed to transfer; those events still report it in `rewards`), plus
+  // OwedPaid (that leg withdrawn later). Logs arrive in (block, logIndex) order, and the stored `__last` marker
+  // ("<block>:<logIndex>") makes re-running a block range a no-op for every event that already landed.
+  if (cfg.tokenLockerV2Address) {
+    const lockerV2 = getAddress(cfg.tokenLockerV2Address);
+    const logs = await client.getLogs({
+      address: lockerV2,
+      events: (v2Abis.tokenLockerV2 as unknown as Abi).filter(
+        (x: any) => x.type === "event" && ["Locked", "Unlocked", "RewardsClaimed", "RewardOwed", "OwedPaid", "VestingScheduleCreated"].includes(x.name),
+      ) as any,
+      fromBlock,
+      toBlock,
+    });
+    for (const log of logs as any[]) {
+      const block = await getBlock(log.blockNumber!);
+      const meta = { txHash: log.transactionHash!, blockNumber: log.blockNumber!, timestamp: block.timestamp };
+      if (log.eventName === "Locked") {
+        const { error } = await supabase.from("token_locks").upsert(lockedRow(chainRow.id, lockerV2, log.args, meta), { onConflict: "chain_id,locker,lock_id" });
+        if (error) console.error(`[${cfg.slug}] token_locks V2 upsert error:`, error);
+      } else if (log.eventName === "VestingScheduleCreated") {
+        try {
+          const ids = (await client.readContract({
+            address: lockerV2,
+            abi: v2Abis.tokenLockerV2 as unknown as Abi,
+            functionName: "getScheduleLockIds",
+            args: [log.args.scheduleId],
+          })) as bigint[];
+          for (let i = 0; i < ids.length; i++) {
+            const { error } = await supabase.from("token_locks")
+              .update({ schedule_id: log.args.scheduleId.toString(), schedule_index: i })
+              .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", ids[i].toString());
+            if (error) console.error(`[${cfg.slug}] token_locks V2 schedule tag error:`, error);
+          }
+        } catch (err) {
+          console.error(`[${cfg.slug}] failed to resolve V2 vesting schedule ${log.args.scheduleId}:`, err);
+        }
+      } else if (["Unlocked", "RewardsClaimed", "RewardOwed", "OwedPaid"].includes(log.eventName)) {
+        const lockIdStr = log.args.lockId.toString();
+        const { data: prev } = await supabase.from("token_locks").select("rewards_claimed")
+          .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", lockIdStr).maybeSingle();
+        const stored = (prev?.rewards_claimed as Record<string, string>) ?? {};
+        // A re-run of the same block range must not apply the same event twice.
+        if (isApplied(stored.__last, log.blockNumber, log.logIndex)) continue;
+        let rewards_claimed: Record<string, string>;
+        if (log.eventName === "RewardOwed") rewards_claimed = subtractRewards(stored, log.args.currency, log.args.amount);
+        else if (log.eventName === "OwedPaid") rewards_claimed = mergeRewards(stored, [log.args.currency], [log.args.amount]);
+        else rewards_claimed = mergeRewards(stored, log.args.currencies, log.args.rewards);
+        rewards_claimed.__last = `${log.blockNumber}:${log.logIndex}`;
+        const patch: Record<string, unknown> = { rewards_claimed };
+        if (log.eventName === "Unlocked") {
+          Object.assign(patch, {
+            withdrawn: true,
+            unlock_tx_hash: meta.txHash,
+            unlock_block_number: Number(meta.blockNumber),
+            unlock_timestamp: new Date(Number(meta.timestamp) * 1000).toISOString(),
+          });
+        }
+        const { error } = await supabase.from("token_locks").update(patch)
+          .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", lockIdStr);
+        if (error) console.error(`[${cfg.slug}] token_locks V2 ${log.eventName} error:`, error);
       }
     }
   }

@@ -32,6 +32,7 @@ export interface ChainConfig {
   // ignition/modules/DeployTokenLocker.ts. One fixed contract per chain,
   // never redeployed per lock, same pattern as nftMarketplaceAddress.
   tokenLockerAddress?: `0x${string}`;
+  tokenLockerV2Address?: `0x${string}`;
 }
 
 const CHAIN_DEFS: ChainConfig[] = [
