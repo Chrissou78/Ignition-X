@@ -57,9 +57,23 @@ if (ON_FORK) describe("TokenLockerV2 on a mainnet fork", function () {
     const unlockAt = (await time.latest()) + 3600;
     await expect(locker.connect(tester).lock(BRACKETS, 10n ** 20n, unlockAt, ethers.ZeroAddress, { value: FEE }))
       .to.emit(locker, "PoolSet").withArgs(BRACKETS, 1, BRACKETS_POOL);
+    // The locker staked exactly what is locked for this token into the V1 pool, and holds nothing itself.
+    const lockerAddr = await locker.getAddress();
+    const v1Pool = new ethers.Contract(BRACKETS_POOL, ["function userInfo(address) view returns (uint256 staked, uint256 wethPerTokenPaid, uint256 tokenPerTokenPaid, uint256 pendingWeth, uint256 pendingToken)"], ethers.provider);
+    const [, , totalLocked] = await locker.poolOf(BRACKETS);
+    expect(totalLocked).to.equal(10n ** 20n);
+    expect((await v1Pool.userInfo(lockerAddr)).staked).to.equal(totalLocked);
+    expect(await new ethers.Contract(BRACKETS, ERC20, ethers.provider).balanceOf(lockerAddr)).to.equal(0n);
+    const balanceBefore = await new ethers.Contract(BRACKETS, ERC20, tester).balanceOf(tester.address); // after the lock took the principal
     await time.increaseTo(unlockAt);
-    await locker.connect(tester).unlock(1);
-    expect(await new ethers.Contract(BRACKETS, ERC20, tester).balanceOf(tester.address)).to.be.gte(10n ** 20n);
+    const receipt = await (await locker.connect(tester).unlock(1)).wait();
+    // The V1 pool also pays yield in BRACKETS itself, so the owner's balance is principal plus the net token-leg reward.
+    const ev = receipt.logs.map((l: any) => { try { return locker.interface.parseLog(l); } catch { return null; } }).find((e: any) => e?.name === "Unlocked");
+    expect(ev.args.principal).to.equal(10n ** 20n);
+    let tokenReward = 0n;
+    ev.args.currencies.forEach((c: string, i: number) => { if (c.toLowerCase() === BRACKETS.toLowerCase()) tokenReward += ev.args.rewards[i]; });
+    expect(await new ethers.Contract(BRACKETS, ERC20, tester).balanceOf(tester.address)).to.equal(balanceBefore + 10n ** 20n + tokenReward);
+    expect((await v1Pool.userInfo(lockerAddr)).staked).to.equal(0n);
   });
 
   it("holds MSIMP plain (creator-fee launch)", async () => {
@@ -81,8 +95,14 @@ if (ON_FORK) describe("TokenLockerV2 on a mainnet fork", function () {
     const unlockAt = (await time.latest()) + 60;
     await expect(locker.connect(holder).lock(V2_TOKEN, bal, unlockAt, V2_POOL, { value: FEE }))
       .to.emit(locker, "PoolSet").withArgs(V2_TOKEN, 2, V2_POOL);
+    // The pool's stake for the locker equals everything locked for this token.
+    const v2Pool = new ethers.Contract(V2_POOL, ["function balanceOf(address) view returns (uint256)"], ethers.provider);
+    const [, , totalLocked] = await locker.poolOf(V2_TOKEN);
+    expect(totalLocked).to.equal(bal);
+    expect(await v2Pool.balanceOf(await locker.getAddress())).to.equal(totalLocked);
     await time.increaseTo(unlockAt);
     await locker.connect(holder).unlock(1);
+    expect(await v2Pool.balanceOf(await locker.getAddress())).to.equal(0n);
     expect(await new ethers.Contract(V2_TOKEN, ERC20, holder).balanceOf(V2_HOLDER)).to.equal(bal);
   });
 
