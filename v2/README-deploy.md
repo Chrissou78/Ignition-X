@@ -338,14 +338,42 @@ One locker for every new lock (V1 and V2 tokens, plain and vesting, V3 and V4 LP
 `docs/superpowers/specs/2026-10-10-token-locker-v2-design.md`. The current locker
 (`0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF`) is not touched.
 
-1. Fund the deployer (`MAINNET_PRIVATE_KEY`) with 0.01 ETH.
-2. Rehearse on a fork: `RH_FORK_BLOCK=<recent block> npx hardhat test test/fork/tokenLockerV2.fork.test.ts --network rhfork`.
-3. Deploy (operator's go-ahead only): `CONFIRM_MAINNET=yes npx hardhat run --build-profile production scripts/deployLocker.ts --network robinhood`.
+Before step 1, fund the deployer (`MAINNET_PRIVATE_KEY`) with 0.01 ETH. Do the steps in this order and do not
+skip ahead: the database change (5) must land before any new indexer code runs, and the new locker must be
+watched by the indexer (7) before the site offers it (8).
+
+1. **Fork rehearsal on a recent block**:
+   `RH_FORK_BLOCK=<recent block> npx hardhat test test/fork/tokenLockerV2.fork.test.ts --network rhfork`.
+2. **Deploy** (operator's go-ahead only; `CONFIRM_MAINNET=yes`, production profile):
+   `CONFIRM_MAINNET=yes npx hardhat run --build-profile production scripts/deployLocker.ts --network robinhood`.
    It deploys, offers ownership to the Safe, checks the immutables and writes `scripts/deployed-locker.robinhood.json`.
-4. The Safe accepts in its Transaction Builder: `TokenLockerV2.acceptOwnership()` at the recorded address.
-5. Verify with the printed command (Etherscan), then the same with `verify blockscout` and `verify sourcify`.
-6. Run `node scripts/gen-v2-abis.mjs` from the repo root and set `tokenLockerV2Address` in
-   `indexer/src/config/chains.ts` and `frontend/config/chains.ts` to the recorded address.
+3. **The Safe accepts** in its Transaction Builder: `TokenLockerV2.acceptOwnership()` at the recorded address.
+4. **Verify** on Etherscan (with the printed command), Blockscout and Sourcify: the same with `verify blockscout`
+   and `verify sourcify`, all with the production profile.
+5. **Database migration.**
+   - STOP every indexer that writes to the shared database: the server process on branch `hoodx-green` and any
+     local or dev indexer pointed at production. The old indexer code cannot write `token_locks` once the key changes.
+   - Run the migration's pre-check query (it is in the header of `indexer/migrations/2026-10-10-token-locker-v2.sql`).
+   - Run `indexer/migrations/2026-10-10-token-locker-v2.sql`.
+   - Run the post-check:
+     ```sql
+     select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.token_locks'::regclass;
+     select indexrelid::regclass, pg_get_indexdef(indexrelid) from pg_index where indrelid = 'public.token_locks'::regclass and indisunique;
+     ```
+     Expect `token_locks_chain_locker_lock_key` and NO unique constraint, unique index or primary key on exactly
+     `(chain_id, lock_id)`.
+6. **Deploy the new indexer code** to the branch the server runs and restart it. Confirm V1 locks still index
+   (a new or existing V1 lock appears with the right `locker`).
+7. **Wire the indexer to the new locker.** Regenerate the ABIs (`node scripts/gen-v2-abis.mjs` from the repo
+   root), set `tokenLockerV2Address` in `indexer/src/config/chains.ts` ONLY, deploy and restart the indexer.
+   Confirm the new locker's `getLockCount()` is 0 at that moment: no lock may be made before the indexer watches it.
+8. **Only then** set `tokenLockerV2Address` in `frontend/config/chains.ts`, rebuild and restart the site.
+9. **Wallet smoke test before announcing**: a plain lock, a vesting lock, a claim, an unlock (short lock), and a V3
+   and a V4 position lock with fee collection. Check that the `token_locks` rows carry the right `locker` and
+   `rewards_claimed`.
+
+Do not run `indexer/src/backfillTokenLocks.ts` against a database that has not been migrated (step 5): it writes
+the `locker` column and keys on `(chain_id, locker, lock_id)`, so every write would fail. It is V1-only.
 
 ### If the script stops after deploying
 
@@ -355,10 +383,10 @@ record's `status`:
 
 - `deployed`: the contract is live but the handover was not confirmed. From the deployer, call
   `transferOwnership(<Safe>)` on the recorded address (check `owner()` and `pendingOwner()` first: the
-  transaction may have gone through), then continue at step 4.
+  transaction may have gone through), then continue at step 3.
 - `ownership-offered`: the handover is made (`ownershipTxHash`); only the checks did not finish. Read
   `owner()`, `pendingOwner()` and the wiring views at the address by hand (a public RPC can serve a stale
-  read right after a block), then continue at step 4.
+  read right after a block), then continue at step 3.
 - `checks-failed`: `problems` lists what did not match. Do not use the locker until each is explained.
 - `verified`: nothing to do.
 
