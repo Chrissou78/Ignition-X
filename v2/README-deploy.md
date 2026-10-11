@@ -346,3 +346,21 @@ One locker for every new lock (V1 and V2 tokens, plain and vesting, V3 and V4 LP
 5. Verify with the printed command (Etherscan), then the same with `verify blockscout` and `verify sourcify`.
 6. Run `node scripts/gen-v2-abis.mjs` from the repo root and set `tokenLockerV2Address` in
    `indexer/src/config/chains.ts` and `frontend/config/chains.ts` to the recorded address.
+
+### If the script stops after deploying
+
+The script writes `scripts/deployed-locker.<network>.json` the moment the contract exists and rewrites it
+after each step; its error message names the address, the deploy transaction and the record. Read the
+record's `status`:
+
+- `deployed`: the contract is live but the handover was not confirmed. From the deployer, call
+  `transferOwnership(<Safe>)` on the recorded address (check `owner()` and `pendingOwner()` first: the
+  transaction may have gone through), then continue at step 4.
+- `ownership-offered`: the handover is made (`ownershipTxHash`); only the checks did not finish. Read
+  `owner()`, `pendingOwner()` and the wiring views at the address by hand (a public RPC can serve a stale
+  read right after a block), then continue at step 4.
+- `checks-failed`: `problems` lists what did not match. Do not use the locker until each is explained.
+- `verified`: nothing to do.
+
+A live network with a record is refused on the next run; move the record aside only if the operator has
+decided to deploy a second locker.

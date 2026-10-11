@@ -1,4 +1,7 @@
 // TokenLockerV2's constructor arguments per chain and the checks a deployment must pass.
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 export type LockerArgs = {
   feeRecipient: string;
   v1Factory: string;
@@ -10,6 +13,11 @@ export type LockerArgs = {
   ownerSafe: string;
 };
 
+/// How far a deployment got: "deployed" (the contract exists, ownership still with the deployer),
+/// "ownership-offered" (transferOwnership(Safe) confirmed; the Safe must acceptOwnership),
+/// "checks-failed" (see `problems`), "verified" (the checks passed).
+export type LockerStatus = "deployed" | "ownership-offered" | "checks-failed" | "verified";
+
 export type LockerRecord = {
   chainId: number;
   address: string;
@@ -20,6 +28,9 @@ export type LockerRecord = {
   txHash: string;
   writtenAt: string;
   buildProfile: string;
+  status: LockerStatus;
+  ownershipTxHash?: string;
+  problems?: string[];
 };
 
 const SAFE_4663 = "0x72388d2b7ABaC743107a3251C6652B9d49C215C4";
@@ -70,5 +81,43 @@ export async function checkLocker(ethers: any, r: LockerRecord): Promise<string[
   if (!eq(owner, r.ownerSafe) && !eq(pending, r.ownerSafe)) problems.push(`neither owner (${owner}) nor pendingOwner (${pending}) is the Safe ${r.ownerSafe}`);
   if ((await l.LOCK_FEE()) !== 10n ** 15n) problems.push("LOCK_FEE is not 0.001 ETH");
   if ((await l.FEE_BPS()) !== 1000n) problems.push("FEE_BPS is not 1000");
+  return problems;
+}
+
+export function lockerRecordPath(root: string, networkName: string): string {
+  return path.join(root, "scripts", `deployed-locker.${networkName}.json`);
+}
+
+/// The locker records under scripts/ made for `chainId`, by file name (an unreadable record counts: it may be one).
+export function lockerRecordsForChain(root: string, chainId: number | bigint): string[] {
+  const dir = path.join(root, "scripts");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => /^deployed-locker\..+\.json$/.test(f))
+    .filter((f) => {
+      try {
+        return BigInt(JSON.parse(readFileSync(path.join(dir, f), "utf8")).chainId) === BigInt(chainId);
+      } catch {
+        return true;
+      }
+    });
+}
+
+/// Writes the record through a temporary file, so a process killed mid-write leaves the previous version.
+export function writeLockerRecord(file: string, record: LockerRecord): void {
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n");
+  renameSync(tmp, file);
+}
+
+/// checkLocker, retried: a load-balanced public RPC can serve a read from a node that has not yet seen the
+/// block just mined, so a mismatch right after a transaction is only believed after `attempts` tries.
+export async function checkLockerWithRetry(ethers: any, r: LockerRecord, attempts = 3, delayMs = 5000): Promise<string[]> {
+  let problems: string[] = [];
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) await new Promise((res) => setTimeout(res, delayMs));
+    problems = await checkLocker(ethers, r);
+    if (problems.length === 0) return [];
+  }
   return problems;
 }
