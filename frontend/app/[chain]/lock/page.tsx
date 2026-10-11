@@ -37,6 +37,10 @@ import { V2LockActions } from "@/components/lock/V2LockActions";
 // control looked right and the dropdown flashed white. Chrome only takes the
 // option colours from the <option> elements themselves, never inherited from
 // the select, which is why they are set on both.
+// An amount for display. Never guesses the decimals: a 6-decimal token (USDG) would show 1e12x too big until its
+// metadata loads, so it shows a neutral placeholder instead (same as V2LockActions).
+const showAmount = (raw: bigint, decimals: number | undefined) => (decimals === undefined ? "…" : formatTokenAmount(raw, decimals));
+
 const FIELD_CLASS =
   "w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors";
 const SELECT_CLASS = `${FIELD_CLASS} mb-2 [&>option]:bg-panel [&>option]:text-cream`;
@@ -119,7 +123,8 @@ export default function LockPage() {
     query: { enabled: Boolean(normalizedToken) },
   });
   const tokenSymbol = (tokenInfoQuery.data?.[0]?.result as string | undefined) ?? "";
-  const tokenDecimals = (tokenInfoQuery.data?.[1]?.result as number | undefined) ?? 18;
+  // Undefined until the token's decimals are read: never guessed, since the amount typed is parsed with them.
+  const tokenDecimals = tokenInfoQuery.data?.[1]?.result as number | undefined;
   const walletBalance = (tokenInfoQuery.data?.[2]?.result as bigint | undefined) ?? 0n;
   const allowance = (tokenInfoQuery.data?.[3]?.result as bigint | undefined) ?? 0n;
   const tokenIsValidErc20 = tokenInfoQuery.isSuccess && tokenInfoQuery.data?.[0]?.status === "success";
@@ -139,7 +144,7 @@ export default function LockPage() {
 
   const amount = useMemo(() => {
     try {
-      return amountStr.trim() ? parseUnits(amountStr.trim(), tokenDecimals) : 0n;
+      return amountStr.trim() && tokenDecimals !== undefined ? parseUnits(amountStr.trim(), tokenDecimals) : 0n;
     } catch {
       return 0n;
     }
@@ -155,7 +160,7 @@ export default function LockPage() {
   const needsApproval = amount > 0n && !exceedsBalance && allowance < amount;
 
   const canSubmit =
-    Boolean(sender) && Boolean(lockerAddress) && lockFeeQuery.isSuccess && tokenIsValidErc20 && amount > 0n && !exceedsBalance && !unlockInPast && !submittedHash;
+    Boolean(sender) && Boolean(lockerAddress) && lockFeeQuery.isSuccess && tokenIsValidErc20 && tokenDecimals !== undefined && amount > 0n && !exceedsBalance && !unlockInPast && !submittedHash;
 
   const { writeContractAsync: writeApprove } = useWriteContract();
   const { writeContractAsync: writeLock } = useWriteContract();
@@ -339,7 +344,7 @@ export default function LockPage() {
                 )}
                 {tokenIsValidErc20 && (
                   <p className="text-xs text-muted mt-1">
-                    ${tokenSymbol} — balance {formatTokenAmount(walletBalance, tokenDecimals)}.{" "}
+                    ${tokenSymbol} — balance {showAmount(walletBalance, tokenDecimals)}.{" "}
                     {poolKind === "v2" && lockerV2 ? (
                       <span className="text-green-lite">Ignition X V2 token: staked into its pool while locked — earns its pair currency (ETH, USDG, …).</span>
                     ) : poolKind !== "v2" && detectedStakingPool ? (
@@ -360,7 +365,7 @@ export default function LockPage() {
                   <div className="flex justify-between items-baseline mb-1">
                     <label className="text-xs text-muted">Amount</label>
                     {tokenIsValidErc20 && (
-                      <button type="button" className="text-gold-lite hover:text-gold text-xs" onClick={() => setAmountStr(formatUnits(walletBalance, tokenDecimals))}>
+                      <button type="button" className="text-gold-lite hover:text-gold text-xs" disabled={tokenDecimals === undefined} onClick={() => tokenDecimals !== undefined && setAmountStr(formatUnits(walletBalance, tokenDecimals))}>
                         Max
                       </button>
                     )}
@@ -425,7 +430,7 @@ export default function LockPage() {
                       {tranches > 0 && amount > 0n ? (
                         <>
                           <span className="text-ignite-lite">
-                            {(100 / tranches).toFixed(tranches > 20 ? 2 : 1)}% ({formatTokenAmount(amount / BigInt(tranches), tokenDecimals)}{" "}
+                            {(100 / tranches).toFixed(tranches > 20 ? 2 : 1)}% ({showAmount(amount / BigInt(tranches), tokenDecimals)}{" "}
                             {tokenSymbol ? `$${tokenSymbol}` : "tokens"})
                           </span>{" "}
                           unlocks every {intervalDays} day{intervalDays > 1 ? "s" : ""}, first on{" "}
@@ -454,7 +459,9 @@ export default function LockPage() {
                 </Button>
               ) : (
                 <Button variant="gold" onClick={handleLock} disabled={!canSubmit || lockStage !== "idle"}>
-                  {lockStage === "checking"
+                  {tokenIsValidErc20 && tokenDecimals === undefined
+                    ? "Loading token…"
+                    : lockStage === "checking"
                     ? "Checking…"
                     : lockStage === "wallet"
                     ? "Confirm in your wallet…"
@@ -596,7 +603,7 @@ function ScheduleGroup({
     ],
   });
   const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
-  const decimals = (tokenInfo.data?.[1]?.result as number | undefined) ?? 18;
+  const decimals = tokenInfo.data?.[1]?.result as number | undefined;
 
   const total = locks.reduce((sum, l) => sum + BigInt(l.amount), 0n);
   const released = locks.filter((l) => l.withdrawn).reduce((sum, l) => sum + BigInt(l.amount), 0n);
@@ -607,13 +614,13 @@ function ScheduleGroup({
     <Panel className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="font-bold">
-          {formatTokenAmount(total, decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
+          {showAmount(total, decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
           <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-gold border border-gold/40 bg-gold/10 rounded-full px-2 py-0.5 align-middle">
             Vesting · {locks.length} parts
           </span>
         </span>
         <span className="text-xs text-muted">
-          {formatTokenAmount(released, decimals)} released ({releasedPct.toFixed(releasedPct % 1 === 0 ? 0 : 1)}%)
+          {showAmount(released, decimals)} released ({releasedPct.toFixed(releasedPct % 1 === 0 ? 0 : 1)}%)
         </span>
       </div>
 
@@ -623,7 +630,7 @@ function ScheduleGroup({
 
       {nextDue && (
         <p className="text-xs text-muted">
-          Next part ({formatTokenAmount(BigInt(nextDue.amount), decimals)} ${symbol}){" "}
+          Next part ({showAmount(BigInt(nextDue.amount), decimals)} ${symbol}){" "}
           {Date.now() >= new Date(nextDue.unlock_time).getTime()
             ? "is unlockable now."
             : `unlocks ${new Date(nextDue.unlock_time).toLocaleString()}.`}
@@ -653,7 +660,7 @@ function PublicLockRow({ chain, lock }: { chain: NonNullable<ReturnType<typeof g
     ],
   });
   const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
-  const decimals = (tokenInfo.data?.[1]?.result as number | undefined) ?? 18;
+  const decimals = tokenInfo.data?.[1]?.result as number | undefined;
   const unlockDate = new Date(lock.unlock_time);
   const isUnlockable = !lock.withdrawn && Date.now() >= unlockDate.getTime();
 
@@ -661,7 +668,7 @@ function PublicLockRow({ chain, lock }: { chain: NonNullable<ReturnType<typeof g
     <Panel className="space-y-1">
       <div className="flex items-center justify-between">
         <span className="font-bold">
-          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
+          {showAmount(BigInt(lock.amount), decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
         </span>
         {lock.withdrawn ? (
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">
@@ -698,7 +705,7 @@ function LockRow({
     ],
   });
   const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
-  const decimals = (tokenInfo.data?.[1]?.result as number | undefined) ?? 18;
+  const decimals = tokenInfo.data?.[1]?.result as number | undefined;
 
   // Which locker holds this lock: V2 when its `locker` is the configured V2 address, otherwise the original one.
   const lockerV2 = chain.tokenLockerV2Address;
@@ -758,7 +765,7 @@ function LockRow({
       <div className="flex items-center justify-between gap-2">
         <span className={partLabel ? "text-xs" : "font-bold"}>
           {partLabel && <span className="text-muted mr-2">{partLabel}</span>}
-          {formatTokenAmount(BigInt(lock.amount), decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
+          {showAmount(BigInt(lock.amount), decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
         </span>
         {lock.withdrawn ? (
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">
@@ -773,12 +780,12 @@ function LockRow({
       {isV2 && <V2LockActions chain={chain} locker={lockerAddress} lock={lock} isUnlockable={isUnlockable} onChanged={onChanged} />}
       {!isV2 && !lock.withdrawn && lock.staking_pool_address && (
         <p className="text-xs text-muted">
-          Pending: {formatTokenAmount(wethNet, 18)} WETH + {formatTokenAmount(tokenNet, decimals)} ${symbol} (after the 10% fee)
+          Pending: {formatTokenAmount(wethNet, 18)} WETH + {showAmount(tokenNet, decimals)} ${symbol} (after the 10% fee)
         </p>
       )}
       {!isV2 && lock.withdrawn && (
         <p className="text-xs text-muted">
-          Received {formatTokenAmount(BigInt(lock.weth_reward), 18)} WETH + {formatTokenAmount(BigInt(lock.token_reward), decimals)} ${symbol} in rewards.
+          Received {formatTokenAmount(BigInt(lock.weth_reward), 18)} WETH + {showAmount(BigInt(lock.token_reward), decimals)} ${symbol} in rewards.
         </p>
       )}
       {!isV2 && !lock.withdrawn && (
