@@ -1437,26 +1437,31 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
         const { error } = await supabase.from("token_locks").upsert(lockedRow(chainRow.id, lockerV2, log.args, meta), { onConflict: "chain_id,locker,lock_id" });
         if (error) console.error(`[${cfg.slug}] token_locks V2 upsert error:`, error);
       } else if (log.eventName === "VestingScheduleCreated") {
-        try {
-          const ids = (await client.readContract({
-            address: lockerV2,
-            abi: v2Abis.tokenLockerV2 as unknown as Abi,
-            functionName: "getScheduleLockIds",
-            args: [log.args.scheduleId],
-          })) as bigint[];
-          for (let i = 0; i < ids.length; i++) {
-            const { error } = await supabase.from("token_locks")
-              .update({ schedule_id: log.args.scheduleId.toString(), schedule_index: i })
-              .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", ids[i].toString());
-            if (error) console.error(`[${cfg.slug}] token_locks V2 schedule tag error:`, error);
-          }
-        } catch (err) {
-          console.error(`[${cfg.slug}] failed to resolve V2 vesting schedule ${log.args.scheduleId}:`, err);
+        // A failed read here is not swallowed: the schedule's tranches would stay untagged for good once the cursor
+        // moves on, so the error propagates and the pass is retried (the tagging below is idempotent).
+        const ids = (await client.readContract({
+          address: lockerV2,
+          abi: v2Abis.tokenLockerV2 as unknown as Abi,
+          functionName: "getScheduleLockIds",
+          args: [log.args.scheduleId],
+        })) as bigint[];
+        for (let i = 0; i < ids.length; i++) {
+          const { error } = await supabase.from("token_locks")
+            .update({ schedule_id: log.args.scheduleId.toString(), schedule_index: i })
+            .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", ids[i].toString());
+          if (error) console.error(`[${cfg.slug}] token_locks V2 schedule tag error:`, error);
         }
       } else if (["Unlocked", "RewardsClaimed", "RewardOwed", "OwedPaid"].includes(log.eventName)) {
         const lockIdStr = log.args.lockId.toString();
-        const { data: prev } = await supabase.from("token_locks").select("rewards_claimed")
+        const { data: prev, error: readError } = await supabase.from("token_locks").select("rewards_claimed")
           .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", lockIdStr).maybeSingle();
+        // supabase-js returns a failed read as { error } rather than throwing. Carrying on would treat the lock as
+        // having no balance and overwrite the accumulated rewards_claimed with just this event's amount, and the
+        // cursor would then move past it for good. Throw so the pass fails and is retried (every merge is idempotent
+        // through __last).
+        if (readError) {
+          throw new Error(`[${cfg.slug}] token_locks V2 ${log.eventName} for lock ${lockIdStr}: could not read rewards_claimed: ${readError.message}`);
+        }
         const stored = (prev?.rewards_claimed as Record<string, string>) ?? {};
         // A re-run of the same block range must not apply the same event twice.
         if (isApplied(stored.__last, log.blockNumber, log.logIndex)) continue;
