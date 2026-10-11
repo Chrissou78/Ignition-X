@@ -161,6 +161,8 @@ export const chains: ChainUiConfig[] = [
     // the 10%-on-any-reward-withdrawal rule included. See the testnet entry
     // below for the version history.
     tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
+    // TokenLockerV2: every new lock goes here (v2/scripts/deployed-locker.robinhood.json).
+    tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
   },
 
   {
