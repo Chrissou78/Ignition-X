@@ -76,6 +76,9 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
     uint256 private constant PRECISION = 1e36;
     uint256 public constant MAX_TRANCHES = 60;
     address private constant NATIVE = address(0);
+    /// @dev Gas forwarded to a reward currency (transfer, balanceOf) or to a native-ETH recipient: enough for any
+    ///      honest token or wallet, too little for one that tries to burn the caller's gas.
+    uint256 private constant PAYOUT_GAS = 300_000;
     // v4-periphery Actions.sol
     uint8 private constant V4_DECREASE_LIQUIDITY = 0x01;
     uint8 private constant V4_TAKE_PAIR = 0x11;
@@ -584,14 +587,24 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         emit Locked(lockId, token, msg.sender, amount, unlockTime, p.pool);
     }
 
-    /// @dev Claims from the pool and credits what actually arrived, per currency, per locked unit. Any
-    ///      failure (pool paused, a payout pending, nothing to claim) skips this round only.
+    /// @dev Claims from the pool and credits what actually arrived, per currency, per locked unit. Never
+    ///      reverts and never blocks a claim or an unlock: any failure (pool paused, a payout pending,
+    ///      nothing to claim, or a reward currency whose `balanceOf` reverts, returns garbage or burns more
+    ///      than PAYOUT_GAS) skips this round only and emits HarvestSkipped. The pool's `claim` is only
+    ///      called once every "before" balance has been read, so a claim never lands unaccounted for that
+    ///      reason. (If a currency's balance is readable before the claim but not after, what arrived stays
+    ///      in this contract unbooked; the principal is unaffected.)
     function _harvest(address token, TokenPool storage p) private {
         if (p.kind == PoolKind.None || p.totalLocked == 0) return;
         uint256 n = p.currencies.length;
         uint256[] memory before = new uint256[](n);
         for (uint256 i = 0; i < n; i++) {
-            before[i] = _balanceOf(p.currencies[i]);
+            (bool readable, uint256 bal) = _tryBalanceOf(p.currencies[i]);
+            if (!readable) {
+                emit HarvestSkipped(token, p.pool);
+                return;
+            }
+            before[i] = bal;
         }
         bool ok;
         _enterPoolCall();
@@ -604,7 +617,11 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
             return;
         }
         for (uint256 i = 0; i < n; i++) {
-            uint256 nowBal = _balanceOf(p.currencies[i]);
+            (bool readable, uint256 nowBal) = _tryBalanceOf(p.currencies[i]);
+            if (!readable) {
+                emit HarvestSkipped(token, p.pool);
+                return;
+            }
             if (nowBal > before[i]) p.rewardPerUnit[i] += ((nowBal - before[i]) * PRECISION) / p.totalLocked;
         }
     }
@@ -674,7 +691,10 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
     }
 
     /// @dev Native ETH goes by call; a recipient that refuses it gets WETH instead. An ERC-20 goes by a
-    ///      low-level transfer that reports failure (call failed, or returned false) instead of reverting.
+    ///      low-level transfer that reports failure (call failed, ran out of PAYOUT_GAS, or returned false)
+    ///      instead of reverting. A token call is capped at PAYOUT_GAS, so a reward currency that burns gas
+    ///      or reverts only fails its own leg: the caller books it as owed (RewardOwed / FeeOwed), it is
+    ///      never lost and never blocks principal.
     function _trySend(address currency, address to, uint256 amount) private returns (bool ok) {
         if (currency == NATIVE) {
             _send(currency, to, amount);
@@ -683,19 +703,21 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         bytes memory data = abi.encodeCall(IERC20.transfer, (to, amount));
         uint256 retSize;
         uint256 retVal;
+        uint256 gasCap = PAYOUT_GAS;
         assembly ("memory-safe") {
-            ok := call(gas(), currency, 0, add(data, 0x20), mload(data), 0, 0x20)
+            ok := call(gasCap, currency, 0, add(data, 0x20), mload(data), 0, 0x20)
             retSize := returndatasize()
             retVal := mload(0)
         }
         if (ok) ok = retSize == 0 ? currency.code.length > 0 : (retSize >= 32 && retVal == 1);
     }
 
-    /// @dev Native ETH goes by call; a recipient that refuses it gets WETH instead, so a payout never
-    ///      blocks an unlock or a claim. An ERC-20 uses SafeERC20 (reverting): only for the owed withdrawals.
+    /// @dev Native ETH goes by call (capped at PAYOUT_GAS, so a recipient that burns gas cannot starve the
+    ///      fallback); a recipient that refuses it gets WETH instead, so a payout never blocks an unlock or a
+    ///      claim. An ERC-20 uses SafeERC20 (reverting): only for the owed withdrawals.
     function _send(address currency, address to, uint256 amount) private {
         if (currency == NATIVE) {
-            (bool ok,) = to.call{value: amount}("");
+            (bool ok,) = to.call{value: amount, gas: PAYOUT_GAS}("");
             if (!ok) {
                 IWETH9Like(weth).deposit{value: amount}();
                 IERC20(weth).safeTransfer(to, amount);
@@ -706,8 +728,20 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         }
     }
 
-    function _balanceOf(address currency) private view returns (uint256) {
-        return currency == NATIVE ? address(this).balance : IERC20(currency).balanceOf(address(this));
+    /// @dev This contract's balance of a reward currency, or ok = false when it cannot be read: a capped
+    ///      staticcall (PAYOUT_GAS) for an ERC-20, so a token whose `balanceOf` reverts, burns gas or returns
+    ///      nothing never blocks the caller. Native ETH is `address(this).balance`.
+    function _tryBalanceOf(address currency) private view returns (bool ok, uint256 bal) {
+        if (currency == NATIVE) return (true, address(this).balance);
+        bytes memory data = abi.encodeCall(IERC20.balanceOf, (address(this)));
+        uint256 retSize;
+        uint256 gasCap = PAYOUT_GAS;
+        assembly ("memory-safe") {
+            ok := staticcall(gasCap, currency, add(data, 0x20), mload(data), 0, 0x20)
+            retSize := returndatasize()
+            bal := mload(0)
+        }
+        ok = ok && retSize >= 32;
     }
 
     function _ownedLock(uint256 lockId) private view returns (Lock storage l) {
