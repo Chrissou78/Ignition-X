@@ -478,7 +478,7 @@ export default function LockPage() {
                 {groupLocks(myLocksQuery.data ?? []).map((group) =>
                   group.scheduleId ? (
                     <ScheduleGroup
-                      key={`s${group.scheduleId}`}
+                      key={`s${group.key}`}
                       chain={chainConfig!}
                       locks={group.locks}
                       onChanged={() => myLocksQuery.refetch()}
@@ -551,21 +551,24 @@ export default function LockPage() {
 /// ordinary single-cliff lock stays its own group of one. Preserves the
 /// incoming order — the query already sorts newest-first — so a schedule
 /// appears where its first-seen tranche was.
-function groupLocks(locks: TokenLockRow[]): Array<{ scheduleId: string | null; locks: TokenLockRow[] }> {
-  const groups: Array<{ scheduleId: string | null; locks: TokenLockRow[] }> = [];
-  const byScheduleId = new Map<string, { scheduleId: string | null; locks: TokenLockRow[] }>();
+type LockGroup = { key: string; scheduleId: string | null; locks: TokenLockRow[] };
+function groupLocks(locks: TokenLockRow[]): LockGroup[] {
+  const groups: LockGroup[] = [];
+  const byKey = new Map<string, LockGroup>();
 
   for (const l of locks) {
     if (!l.schedule_id) {
-      groups.push({ scheduleId: null, locks: [l] });
+      groups.push({ key: `l${l.id}`, scheduleId: null, locks: [l] });
       continue;
     }
-    const existing = byScheduleId.get(l.schedule_id);
+    // Each locker numbers its own schedules from 1, so a schedule is identified by locker AND id.
+    const key = `${(l.locker ?? "").toLowerCase()}:${l.schedule_id}`;
+    const existing = byKey.get(key);
     if (existing) {
       existing.locks.push(l);
     } else {
-      const group = { scheduleId: l.schedule_id, locks: [l] };
-      byScheduleId.set(l.schedule_id, group);
+      const group = { key, scheduleId: l.schedule_id, locks: [l] };
+      byKey.set(key, group);
       groups.push(group);
     }
   }
