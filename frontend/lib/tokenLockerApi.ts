@@ -26,6 +26,10 @@ export interface TokenLockRow {
   // single-cliff lock. schedule_index is 0-based ("part 3 of 10" = index 2).
   schedule_id: string | null;
   schedule_index: number | null;
+  // Checksummed address of the locker contract that holds this lock (V1 or V2).
+  locker: string;
+  // V2 only: signed decimal strings per lowercased currency address; a missing key means 0. Null on V1 rows.
+  rewards_claimed: Record<string, string> | null;
 }
 
 async function resolveChainId(chainSlug: string): Promise<number | null> {
@@ -104,17 +108,18 @@ export async function getStakingPoolForToken(chain: ChainUiConfig, tokenAddress:
   if (chainId === null) return { pool: null, kind: "unknown" };
   const { data, error } = await supabase
     .from("launches")
-    .select("version, fee_mode, fee_locker_positions(staking_pool_address)")
+    .select("version, fee_mode, staking_pool_address, fee_locker_positions(staking_pool_address)")
     .eq("chain_id", chainId)
     .ilike("token_address", tokenAddress)
     .maybeSingle();
   if (error) throw error;
   // Only a V1 staking launch has a pool the locker can stake into. For a creator-fee launch the same column holds
   // its CreatorFeeVault, which has no stakingToken(): passing it made every lock of that token revert (MSIMP).
-  // A V2 launch is left out too: its StakingPoolV2 is not the pool interface TokenLocker was written against.
-  const row = data as { version?: number | null; fee_mode?: string | null; fee_locker_positions?: { staking_pool_address?: string | null } | null } | null;
+  // A V2 launch is reported as kind "v2" with its StakingPoolV2: the original TokenLocker cannot stake into it, but
+  // TokenLockerV2 can (the page decides which, from whether V2 is configured).
+  const row = data as { version?: number | null; fee_mode?: string | null; staking_pool_address?: string | null; fee_locker_positions?: { staking_pool_address?: string | null } | null } | null;
   if (!row) return { pool: null, kind: "unknown" };
-  if (row.version === 2) return { pool: null, kind: "v2" };
+  if (row.version === 2) return { pool: row.staking_pool_address ?? null, kind: "v2" };
   if (row.fee_mode === "creator") return { pool: null, kind: "creator" };
   const pool = row.fee_locker_positions?.staking_pool_address ?? null;
   return { pool, kind: pool ? "staking" : "unknown" };

@@ -5,17 +5,23 @@
 // this since V2 (lockNFT/unlockNFT/collectNFTFees) but there was no UI for
 // it, so the page only ever offered ERC-20 locks.
 //
+// Two lockers are handled. When chain.tokenLockerV2Address is set, new positions are locked through
+// TokenLockerV2.lockPosition (Uniswap V3 or V4 positions); locks already held by the original TokenLocker
+// (lockNFT) are still listed and managed there. With V2 unset only the original locker is used.
+//
 // Reads locks straight off the contract rather than the indexer: no
 // nft_locks table exists, and at this feature's scale (one shared contract,
 // few locks) getNFTLockCount + a batched nftLocks() read is cheaper than a
 // migration plus an indexing section. Same call it as I see it as the NFT
 // rewards panel.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Clock, CheckCircle2, Image as ImageIcon } from "lucide-react";
 import { formatUnits } from "viem";
-import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useReadContracts, useWriteContract } from "wagmi";
 import { ChainUiConfig } from "@/config/chains";
 import { tokenLockerAbi } from "@/config/abis";
+import { v2Abis } from "@/config/v2.generated";
+import { lockerTxProblem, RECEIPT_TIMEOUT_MS } from "@/lib/lockerErrors";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 
@@ -27,6 +33,8 @@ const erc721Abi = [
   { type: "function", name: "ownerOf", stateMutability: "view", inputs: [{ name: "tokenId", type: "uint256" }], outputs: [{ type: "address" }] },
 ] as const;
 
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
 type NFTLockTuple = readonly [positionManager: `0x${string}`, tokenId: bigint, owner: `0x${string}`, unlockTime: bigint, withdrawn: boolean];
 
 function localDatetime(hoursAhead: number): string {
@@ -37,14 +45,21 @@ function localDatetime(hoursAhead: number): string {
 
 export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUiConfig; lockerAddress: `0x${string}`; lockFee: bigint }) {
   const { address: sender } = useAccount();
+  const publicClient = usePublicClient({ chainId: chain.chainId });
 
-  // Defaults to this chain's canonical Uniswap V3 position manager, which is
-  // what essentially every LP NFT here comes from — but stays editable, since
-  // lockNFT accepts any ERC-721 position manager.
+  const lockerV1 = chain.tokenLockerAddress;
+  const lockerV2 = chain.tokenLockerV2Address;
+  // The V4 option is offered only where the chain has a V4 position manager.
+  const v4Manager = chain.v4PositionManager && chain.v4PositionManager.toLowerCase() !== ZERO_ADDRESS ? chain.v4PositionManager : undefined;
+
+  // V1 defaults to this chain's canonical Uniswap V3 position manager but stays editable (lockNFT accepts any
+  // ERC-721 position manager). V2 accepts only the V3 and V4 managers, so there it is a two-option choice.
   const [pmAddress, setPmAddress] = useState<string>(chain.positionManagerAddress);
   const [tokenIdStr, setTokenIdStr] = useState("");
   const [unlockAt, setUnlockAt] = useState(() => localDatetime(24 * 30));
   const [error, setError] = useState<string | null>(null);
+  const [stage, setStage] = useState<"idle" | "checking" | "wallet" | "mining">("idle");
+  const busy = stage !== "idle";
 
   const pmValid = /^0x[a-fA-F0-9]{40}$/.test(pmAddress.trim());
   const tokenId = useMemo(() => {
@@ -78,62 +93,102 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
   const ownsPosition = Boolean(sender && posOwner && posOwner.toLowerCase() === sender.toLowerCase());
   const needsApproval = Boolean(approvedTo && approvedTo.toLowerCase() !== lockerAddress.toLowerCase());
 
-  const { writeContractAsync, isPending, data: hash } = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
+  const { writeContractAsync } = useWriteContract();
 
-  // --- My LP locks, read on-chain ---
-  const countQuery = useReadContract({
-    address: lockerAddress, abi: tokenLockerAbi, functionName: "getNFTLockCount", chainId: chain.chainId,
+  // --- My LP locks, read on-chain, from each locker that has any ---
+  const countV1 = useReadContract({
+    address: lockerV1, abi: tokenLockerAbi, functionName: "getNFTLockCount", chainId: chain.chainId,
+    query: { enabled: Boolean(lockerV1) },
   });
-  const count = Number((countQuery.data as bigint | undefined) ?? 0n);
-  const ids = useMemo(() => Array.from({ length: count }, (_, i) => i + 1), [count]); // ids are 1-indexed
-  const locksQuery = useReadContracts({
-    contracts: ids.map((id) => ({ address: lockerAddress, abi: tokenLockerAbi, functionName: "nftLocks" as const, args: [BigInt(id)], chainId: chain.chainId })),
-    query: { enabled: count > 0 },
+  const countV2 = useReadContract({
+    address: lockerV2, abi: v2Abis.tokenLockerV2, functionName: "getPositionLockCount", chainId: chain.chainId,
+    query: { enabled: Boolean(lockerV2) },
+  });
+  const nV1 = lockerV1 ? Number((countV1.data as bigint | undefined) ?? 0n) : 0;
+  const nV2 = lockerV2 ? Number((countV2.data as bigint | undefined) ?? 0n) : 0;
+  // ids are 1-indexed on both lockers
+  const idsV1 = useMemo(() => Array.from({ length: nV1 }, (_, i) => i + 1), [nV1]);
+  const idsV2 = useMemo(() => Array.from({ length: nV2 }, (_, i) => i + 1), [nV2]);
+  const locksV1 = useReadContracts({
+    contracts: idsV1.map((id) => ({ address: lockerV1!, abi: tokenLockerAbi, functionName: "nftLocks" as const, args: [BigInt(id)], chainId: chain.chainId })),
+    query: { enabled: nV1 > 0 },
+  });
+  const locksV2 = useReadContracts({
+    contracts: idsV2.map((id) => ({ address: lockerV2!, abi: v2Abis.tokenLockerV2, functionName: "positionLocks" as const, args: [BigInt(id)], chainId: chain.chainId })),
+    query: { enabled: nV2 > 0 },
   });
 
   const myLocks = useMemo(() => {
-    if (!locksQuery.data || !sender) return [];
-    return locksQuery.data
-      .map((r, i) => ({ id: ids[i], t: r.result as NFTLockTuple | undefined }))
-      .filter((x) => x.t && x.t[2].toLowerCase() === sender.toLowerCase())
-      .map((x) => ({ id: x.id, positionManager: x.t![0], tokenId: x.t![1], unlockTime: x.t![3], withdrawn: x.t![4] }));
-  }, [locksQuery.data, ids, sender]);
+    if (!sender) return [];
+    const collect = (locker: `0x${string}` | undefined, ids: number[], data: readonly { result?: unknown }[] | undefined) =>
+      !locker || !data
+        ? []
+        : data
+            .map((r, i) => ({ id: ids[i], t: r.result as NFTLockTuple | undefined }))
+            .filter((x) => x.t && x.t[2].toLowerCase() === sender.toLowerCase())
+            .map((x) => ({ locker, id: x.id, positionManager: x.t![0], tokenId: x.t![1], unlockTime: x.t![3], withdrawn: x.t![4] }));
+    return [...collect(lockerV2, idsV2, locksV2.data), ...collect(lockerV1, idsV1, locksV1.data)];
+  }, [locksV1.data, locksV2.data, idsV1, idsV2, lockerV1, lockerV2, sender]);
 
-  useEffect(() => {
-    if (!receipt.isSuccess) return;
-    setTokenIdStr("");
-    posQuery.refetch();
-    countQuery.refetch();
-    locksQuery.refetch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [receipt.isSuccess]);
+  const refreshLocks = () => {
+    countV1.refetch();
+    countV2.refetch();
+    locksV1.refetch();
+    locksV2.refetch();
+  };
 
   async function handleApprove() {
-    if (!pmValid || tokenId === null) return;
+    if (!pmValid || tokenId === null || !publicClient || !sender) return;
     setError(null);
+    setStage("checking");
     try {
-      await writeContractAsync({
+      const request = {
         address: pmAddress.trim() as `0x${string}`, abi: erc721Abi, functionName: "approve",
         args: [lockerAddress, tokenId], chainId: chain.chainId,
-      });
+      } as const;
+      await publicClient.simulateContract({ ...request, account: sender });
+      setStage("wallet");
+      const hash = await writeContractAsync(request);
+      setStage("mining");
+      const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+      if (r.status !== "success") throw new Error("The approval reverted on chain.");
       await posQuery.refetch();
     } catch (err: any) {
-      setError(err?.shortMessage ?? "Approval failed");
+      setError(lockerTxProblem(err, "approval"));
+    } finally {
+      setStage("idle");
     }
   }
 
   async function handleLock() {
-    if (!pmValid || tokenId === null) return;
+    if (!pmValid || tokenId === null || !publicClient || !sender) return;
     setError(null);
+    setStage("checking");
     try {
-      await writeContractAsync({
-        address: lockerAddress, abi: tokenLockerAbi, functionName: "lockNFT",
-        args: [pmAddress.trim() as `0x${string}`, tokenId, BigInt(unlockTs)],
-        value: lockFee, chainId: chain.chainId,
-      });
+      const pm = pmAddress.trim() as `0x${string}`;
+      const request = lockerV2
+        ? ({
+            address: lockerV2, abi: v2Abis.tokenLockerV2, functionName: "lockPosition",
+            args: [pm, tokenId, BigInt(unlockTs)], value: lockFee, chainId: chain.chainId,
+          } as const)
+        : ({
+            address: lockerAddress, abi: tokenLockerAbi, functionName: "lockNFT",
+            args: [pm, tokenId, BigInt(unlockTs)], value: lockFee, chainId: chain.chainId,
+          } as const);
+      // Simulated before the wallet opens: a lock the locker would refuse is explained here, not after gas.
+      await publicClient.simulateContract({ ...(request as any), account: sender });
+      setStage("wallet");
+      const hash = await writeContractAsync(request as any);
+      setStage("mining");
+      const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+      if (r.status !== "success") throw new Error("The lock reverted on chain.");
+      setTokenIdStr("");
+      posQuery.refetch();
+      refreshLocks();
     } catch (err: any) {
-      setError(err?.shortMessage ?? "Lock failed");
+      setError(lockerTxProblem(err, "lock"));
+    } finally {
+      setStage("idle");
     }
   }
 
@@ -144,10 +199,24 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
           <ImageIcon size={14} className="text-gold" /> Lock an LP position
         </h3>
         <p className="text-xs text-muted">
-          Locks a Uniswap V3 liquidity position NFT for a chosen duration. The position keeps earning trading fees the
+          Locks a Uniswap {lockerV2 ? "V3 or V4" : "V3"} liquidity position NFT for a chosen duration. The position keeps earning trading fees the
           whole time and you can take them out whenever you like — the position itself just can&rsquo;t move until its
           unlock date.
         </p>
+
+        {lockerV2 && (
+          <div>
+            <label className="text-xs text-muted block mb-1">Position type</label>
+            <select
+              value={pmAddress.toLowerCase() === v4Manager?.toLowerCase() ? "v4" : "v3"}
+              onChange={(e) => setPmAddress(e.target.value === "v4" && v4Manager ? v4Manager : chain.positionManagerAddress)}
+              className="w-full bg-bg/70 border border-line rounded-lg px-2 py-1.5 text-sm text-cream outline-none focus:border-silver transition-colors [&>option]:bg-panel [&>option]:text-cream"
+            >
+              <option value="v3" className="bg-panel text-cream">Uniswap V3</option>
+              {v4Manager && <option value="v4" className="bg-panel text-cream">Uniswap V4</option>}
+            </select>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -179,6 +248,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
           </div>
         </div>
 
+        {!lockerV2 && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer hover:text-cream">Position manager (advanced)</summary>
           <input
@@ -191,18 +261,19 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
             different contract.
           </p>
         </details>
+        )}
 
         {needsApproval && ownsPosition ? (
-          <Button variant="ghost" onClick={handleApprove} disabled={isPending || receipt.isLoading}>
-            {isPending || receipt.isLoading ? "Approving…" : "Approve position"}
+          <Button variant="ghost" onClick={handleApprove} disabled={busy}>
+            {stage === "checking" ? "Checking…" : stage === "wallet" ? "Confirm in your wallet…" : stage === "mining" ? "Approving… (waiting for confirmation)" : "Approve position"}
           </Button>
         ) : (
           <Button
             variant="gold"
             onClick={handleLock}
-            disabled={!sender || !ownsPosition || unlockInPast || isPending || receipt.isLoading}
+            disabled={!sender || !ownsPosition || unlockInPast || busy}
           >
-            {isPending || receipt.isLoading ? "Locking…" : `Lock position (+${formatUnits(lockFee, 18)} ETH fee)`}
+            {stage === "checking" ? "Checking…" : stage === "wallet" ? "Confirm in your wallet…" : stage === "mining" ? "Locking… (waiting for confirmation)" : `Lock position (+${formatUnits(lockFee, 18)} ETH fee)`}
           </Button>
         )}
         {error && <p className="text-xs text-red-400">{error}</p>}
@@ -213,7 +284,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
           <h3 className="font-display font-bold uppercase text-sm mb-2">My locked positions</h3>
           <div className="space-y-3">
             {myLocks.map((l) => (
-              <NFTLockRow key={l.id} chain={chain} lockerAddress={lockerAddress} lock={l} onChanged={() => locksQuery.refetch()} />
+              <NFTLockRow key={`${l.locker}-${l.id}`} chain={chain} lock={l} isV2={l.locker === lockerV2} v4Manager={v4Manager} onChanged={refreshLocks} />
             ))}
           </div>
         </div>
@@ -223,44 +294,55 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
 }
 
 function NFTLockRow({
-  chain, lockerAddress, lock, onChanged,
+  chain, lock, isV2, v4Manager, onChanged,
 }: {
   chain: ChainUiConfig;
-  lockerAddress: `0x${string}`;
-  lock: { id: number; positionManager: `0x${string}`; tokenId: bigint; unlockTime: bigint; withdrawn: boolean };
+  lock: { locker: `0x${string}`; id: number; positionManager: `0x${string}`; tokenId: bigint; unlockTime: bigint; withdrawn: boolean };
+  isV2: boolean;
+  v4Manager: `0x${string}` | undefined;
   onChanged: () => void;
 }) {
   const { address: sender } = useAccount();
+  const publicClient = usePublicClient({ chainId: chain.chainId });
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending, data: hash } = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
-
-  useEffect(() => {
-    if (receipt.isSuccess) onChanged();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [receipt.isSuccess]);
+  const [busy, setBusy] = useState<"checking" | "wallet" | "mining" | null>(null);
+  const { writeContractAsync } = useWriteContract();
 
   const unlockDate = new Date(Number(lock.unlockTime) * 1000);
   const isUnlockable = !lock.withdrawn && Date.now() >= unlockDate.getTime();
+  const isV4 = Boolean(v4Manager) && lock.positionManager.toLowerCase() === v4Manager!.toLowerCase();
 
-  async function call(fn: "unlockNFT" | "collectNFTFees") {
+  // Sent to the locker that holds this lock: V2 has unlockPosition / collectPositionFees, the original unlockNFT /
+  // collectNFTFees. Simulated first and awaited on this chain with a time limit, like the other lock actions.
+  async function call(kind: "unlock" | "collect") {
+    if (!publicClient || !sender) return;
     setError(null);
+    setBusy("checking");
     try {
-      await writeContractAsync({
-        address: lockerAddress, abi: tokenLockerAbi, functionName: fn,
-        args: fn === "collectNFTFees" ? [BigInt(lock.id), sender!] : [BigInt(lock.id)],
-        chainId: chain.chainId,
-      } as any);
+      const request = (isV2
+        ? { address: lock.locker, abi: v2Abis.tokenLockerV2, functionName: kind === "collect" ? "collectPositionFees" : "unlockPosition", args: kind === "collect" ? [BigInt(lock.id), sender] : [BigInt(lock.id)], chainId: chain.chainId }
+        : { address: lock.locker, abi: tokenLockerAbi, functionName: kind === "collect" ? "collectNFTFees" : "unlockNFT", args: kind === "collect" ? [BigInt(lock.id), sender] : [BigInt(lock.id)], chainId: chain.chainId }) as any;
+      await publicClient.simulateContract({ ...request, account: sender });
+      setBusy("wallet");
+      const hash = await writeContractAsync(request);
+      setBusy("mining");
+      const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+      if (r.status !== "success") throw new Error("The transaction reverted on chain.");
+      onChanged();
     } catch (err: any) {
-      setError(err?.shortMessage ?? "Transaction failed");
+      setError(lockerTxProblem(err, kind === "collect" ? "fee collection" : "unlock"));
+    } finally {
+      setBusy(null);
     }
   }
+  const working = busy === "checking" ? "Checking…" : busy === "wallet" ? "Confirm in your wallet…" : "Working…";
 
   return (
     <Panel className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="font-bold">
           LP position <span className="text-ignite font-mono text-sm">#{lock.tokenId.toString()}</span>
+          {isV2 && <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-muted">{isV4 ? "Uniswap V4" : "Uniswap V3"}</span>}
         </span>
         {lock.withdrawn ? (
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-muted border border-line rounded-full px-2 py-0.5">
@@ -280,11 +362,11 @@ function NFTLockRow({
             other reward withdrawal here.
           </p>
           <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => call("unlockNFT")} disabled={!isUnlockable || isPending || receipt.isLoading}>
-              {isPending || receipt.isLoading ? "Working…" : "Unlock"}
+            <Button variant="ghost" onClick={() => call("unlock")} disabled={!isUnlockable || busy !== null}>
+              {busy !== null ? working : "Unlock"}
             </Button>
-            <Button variant="ghost" onClick={() => call("collectNFTFees")} disabled={!sender || isPending || receipt.isLoading}>
-              {isPending || receipt.isLoading ? "Working…" : "Collect fees"}
+            <Button variant="ghost" onClick={() => call("collect")} disabled={!sender || busy !== null}>
+              {busy !== null ? working : "Collect fees"}
             </Button>
           </div>
         </>

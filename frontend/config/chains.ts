@@ -71,6 +71,9 @@ export interface ChainUiConfig {
   musicCampaignFactoryAddress?: `0x${string}`;
   // Token Locker (lock.ignition-x.com) — one fixed contract per chain.
   tokenLockerAddress?: `0x${string}`;
+  // TokenLockerV2 (v2/contracts/TokenLockerV2.sol). Unset until deployed; once set, new locks go here and the
+  // original locker stays managed for the locks it already holds.
+  tokenLockerV2Address?: `0x${string}`;
 }
 
 

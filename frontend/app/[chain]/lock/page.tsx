@@ -15,15 +15,18 @@ import { formatUnits, parseUnits } from "viem";
 import { useAccount, usePublicClient, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, tokenLockerAbi } from "@/config/abis";
+import { v2Abis } from "@/config/v2.generated";
 import { getLaunches } from "@/lib/api";
 import { getLocksForOwner, getLocksForToken, getRecentLocks, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
 import { formatTokenAmount } from "@/lib/format";
+import { lockerTxProblem, RECEIPT_TIMEOUT_MS } from "@/lib/lockerErrors";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 import { NFTLockPanel } from "@/components/lock/NFTLockPanel";
+import { V2LockActions } from "@/components/lock/V2LockActions";
 
 // Form-control styling, shared by every field on this page so the picker and
 // the address box next to it read as one control rather than two.
@@ -52,11 +55,16 @@ export default function LockPage() {
   if (!chainConfig) return notFound();
 
   const { address: sender } = useAccount();
-  const lockerAddress = chainConfig.tokenLockerAddress;
+  const lockerV1 = chainConfig.tokenLockerAddress;
+  const lockerV2 = chainConfig.tokenLockerV2Address;
+  // New locks go to V2 once it is configured; until then the page keeps using V1 exactly as today. Existing locks
+  // are managed on whichever locker holds them (see LockRow).
+  const lockerAddress = lockerV2 ?? lockerV1;
+  const lockerAbi = (lockerV2 ? v2Abis.tokenLockerV2 : tokenLockerAbi) as typeof tokenLockerAbi;
 
   const lockFeeQuery = useReadContract({
     address: lockerAddress,
-    abi: tokenLockerAbi,
+    abi: lockerAbi,
     functionName: "LOCK_FEE",
     chainId: chainConfig.chainId,
     query: { enabled: Boolean(lockerAddress) },
@@ -126,6 +134,8 @@ export default function LockPage() {
   });
   const detectedStakingPool = stakingPoolQuery.data?.pool ?? null;
   const poolKind = stakingPoolQuery.data?.kind ?? "unknown";
+  // Whether a lock made now would earn yield: a V1 token's pool on either locker, a V2 token's pool only on V2.
+  const earnsYield = Boolean(detectedStakingPool) && (poolKind !== "v2" || Boolean(lockerV2));
 
   const amount = useMemo(() => {
     try {
@@ -152,26 +162,8 @@ export default function LockPage() {
   // Receipts are awaited on THIS chain explicitly, with a time limit, so a transaction the wallet never
   // broadcast (or one on another network) ends in a message instead of a button that spins forever.
   const publicClient = usePublicClient({ chainId: chainConfig.chainId });
-  const RECEIPT_TIMEOUT_MS = 3 * 60_000;
-  // The locker's own refusals, in words (viem names the custom error when the ABI declares it).
-  const LOCKER_ERRORS: Record<string, string> = {
-    ZeroAmount: "Enter an amount above zero.",
-    ZeroAddress: "Choose a token first.",
-    UnlockInPast: "The unlock date must be in the future.",
-    StakingPoolTokenMismatch: "The staking pool found for this token does not stake this token, so the lock cannot use it.",
-    IncorrectLockFee: "The lock fee changed; reload the page and try again.",
-    InvalidTrancheCount: "Choose between 1 and 60 parts.",
-    ZeroInterval: "Set the days between parts above zero.",
-    AmountTooSmall: "The amount is too small to split into that many parts.",
-  };
-  const txProblem = (err: any, what: string) => {
-    if (err?.name === "WaitForTransactionReceiptTimeoutError") {
-      return `The ${what} was not seen on chain after 3 minutes. Check your wallet's activity (it may not have been sent), then try again.`;
-    }
-    const errorName = err?.walk?.((e: any) => e?.data?.errorName)?.data?.errorName as string | undefined;
-    if (errorName && LOCKER_ERRORS[errorName]) return LOCKER_ERRORS[errorName];
-    return err?.shortMessage ?? err?.message?.split("\n")[0] ?? `The ${what} failed.`;
-  };
+  // Both the receipt limit and the locker error wording live in lib/lockerErrors.ts, shared with the V2 rows.
+  const txProblem = lockerTxProblem;
 
   async function handleApprove() {
     if (!normalizedToken || !lockerAddress || !publicClient) return;
@@ -197,11 +189,15 @@ export default function LockPage() {
     setCreateError(null);
     setLockStage("checking");
     try {
-      const pool = (detectedStakingPool as `0x${string}` | null) ?? "0x0000000000000000000000000000000000000000";
+      const ZERO = "0x0000000000000000000000000000000000000000" as const;
+      // V1 finds nothing by itself and is handed the V1 staking pool; V2 finds a V1 token's pool itself (zero) and is
+      // handed a V2 token's StakingPoolV2. Anything else is a plain hold.
+      const v2Pool = poolKind === "v2" ? (detectedStakingPool as `0x${string}` | null) ?? ZERO : ZERO;
+      const pool = lockerV2 ? v2Pool : poolKind === "v2" ? ZERO : (detectedStakingPool as `0x${string}` | null) ?? ZERO;
       const request = vesting
         ? ({
             address: lockerAddress,
-            abi: tokenLockerAbi,
+            abi: lockerAbi,
             functionName: "lockVesting",
             args: [normalizedToken, amount, BigInt(unlockTimestamp), BigInt(intervalDays * 86400), BigInt(tranches), pool],
             value: lockFee,
@@ -209,7 +205,7 @@ export default function LockPage() {
           } as const)
         : ({
             address: lockerAddress,
-            abi: tokenLockerAbi,
+            abi: lockerAbi,
             functionName: "lock",
             args: [normalizedToken, amount, BigInt(unlockTimestamp), pool],
             value: lockFee,
@@ -344,7 +340,9 @@ export default function LockPage() {
                 {tokenIsValidErc20 && (
                   <p className="text-xs text-muted mt-1">
                     ${tokenSymbol} — balance {formatTokenAmount(walletBalance, tokenDecimals)}.{" "}
-                    {detectedStakingPool ? (
+                    {poolKind === "v2" && lockerV2 ? (
+                      <span className="text-green-lite">Ignition X V2 token: staked into its pool while locked — earns its pair currency (ETH, USDG, …).</span>
+                    ) : poolKind !== "v2" && detectedStakingPool ? (
                       <span className="text-green-lite">Staking pool found — this lock will earn yield.</span>
                     ) : poolKind === "creator" ? (
                       <span>Creator-fee token: its fees go to the creator, not to stakers, so this lock just holds the balance (no yield).</span>
@@ -440,7 +438,7 @@ export default function LockPage() {
                     </p>
                     <p className="text-xs text-muted">
                       One transaction, one {lockFeeQuery.isSuccess ? `${formatUnits(lockFee, 18)} ETH` : ""} fee for the whole schedule
-                      {detectedStakingPool ? " — and each part keeps earning yield until its own unlock date, so later parts earn more." : "."}
+                      {earnsYield ? " — and each part keeps earning yield until its own unlock date, so later parts earn more." : "."}
                     </p>
                   </>
                 ) : (
@@ -482,7 +480,6 @@ export default function LockPage() {
                     <ScheduleGroup
                       key={`s${group.scheduleId}`}
                       chain={chainConfig!}
-                      lockerAddress={lockerAddress}
                       locks={group.locks}
                       onChanged={() => myLocksQuery.refetch()}
                     />
@@ -490,7 +487,6 @@ export default function LockPage() {
                     <LockRow
                       key={group.locks[0].id}
                       chain={chainConfig!}
-                      lockerAddress={lockerAddress}
                       lock={group.locks[0]}
                       onChanged={() => myLocksQuery.refetch()}
                     />
@@ -584,10 +580,9 @@ function groupLocks(locks: TokenLockRow[]): Array<{ scheduleId: string | null; l
 /// bar and its tranches listed underneath — rather than N unrelated-looking
 /// rows in "My locks".
 function ScheduleGroup({
-  chain, lockerAddress, locks, onChanged,
+  chain, locks, onChanged,
 }: {
   chain: NonNullable<ReturnType<typeof getChainConfig>>;
-  lockerAddress: `0x${string}`;
   locks: TokenLockRow[];
   onChanged: () => void;
 }) {
@@ -637,7 +632,6 @@ function ScheduleGroup({
           <LockRow
             key={l.id}
             chain={chain}
-            lockerAddress={lockerAddress}
             lock={l}
             onChanged={onChanged}
             partLabel={`Part ${i + 1} of ${locks.length}`}
@@ -685,10 +679,9 @@ function PublicLockRow({ chain, lock }: { chain: NonNullable<ReturnType<typeof g
 }
 
 function LockRow({
-  chain, lockerAddress, lock, onChanged, partLabel,
+  chain, lock, onChanged, partLabel,
 }: {
   chain: NonNullable<ReturnType<typeof getChainConfig>>;
-  lockerAddress: `0x${string}`;
   lock: TokenLockRow;
   onChanged: () => void;
   // Set when rendered inside a ScheduleGroup ("Part 3 of 10") — the group
@@ -704,13 +697,20 @@ function LockRow({
   const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
   const decimals = (tokenInfo.data?.[1]?.result as number | undefined) ?? 18;
 
+  // Which locker holds this lock: V2 when its `locker` is the configured V2 address, otherwise the original one.
+  const lockerV2 = chain.tokenLockerV2Address;
+  const isV2 = lockerV2 !== undefined && lock.locker?.toLowerCase() === lockerV2.toLowerCase();
+  const lockerAddress = (isV2 ? lockerV2 : chain.tokenLockerAddress)!;
+  const lockerAbi = (isV2 ? v2Abis.tokenLockerV2 : tokenLockerAbi) as typeof tokenLockerAbi;
+
   const previewQuery = useReadContract({
     address: lockerAddress,
     abi: tokenLockerAbi,
     functionName: "previewUnlock",
     args: [BigInt(lock.lock_id)],
     chainId: chain.chainId,
-    query: { enabled: !lock.withdrawn && Boolean(lock.staking_pool_address) },
+    // V1 only: V2 rows read their own per-currency figures in V2LockActions.
+    query: { enabled: !isV2 && !lock.withdrawn && Boolean(lock.staking_pool_address) },
   });
   const [wethNet, tokenNet] = (previewQuery.data as readonly [bigint, bigint, bigint, bigint] | undefined) ?? [0n, 0n, 0n, 0n];
 
@@ -729,7 +729,7 @@ function LockRow({
   async function handleClaim() {
     setError(null);
     try {
-      await writeContractAsync({ address: lockerAddress, abi: tokenLockerAbi, functionName: "claimRewards", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
+      await writeContractAsync({ address: lockerAddress, abi: lockerAbi, functionName: "claimRewards", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
     } catch (err: any) {
       setError(err?.shortMessage ?? "Claim failed");
     }
@@ -738,7 +738,7 @@ function LockRow({
   async function handleUnlock() {
     setError(null);
     try {
-      await writeContractAsync({ address: lockerAddress, abi: tokenLockerAbi, functionName: "unlock", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
+      await writeContractAsync({ address: lockerAddress, abi: lockerAbi, functionName: "unlock", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
     } catch (err: any) {
       setError(err?.shortMessage ?? "Unlock failed");
     }
@@ -767,17 +767,18 @@ function LockRow({
           </span>
         )}
       </div>
-      {!lock.withdrawn && lock.staking_pool_address && (
+      {isV2 && <V2LockActions chain={chain} locker={lockerAddress} lock={lock} isUnlockable={isUnlockable} onChanged={onChanged} />}
+      {!isV2 && !lock.withdrawn && lock.staking_pool_address && (
         <p className="text-xs text-muted">
           Pending: {formatTokenAmount(wethNet, 18)} WETH + {formatTokenAmount(tokenNet, decimals)} ${symbol} (after the 10% fee)
         </p>
       )}
-      {lock.withdrawn && (
+      {!isV2 && lock.withdrawn && (
         <p className="text-xs text-muted">
           Received {formatTokenAmount(BigInt(lock.weth_reward), 18)} WETH + {formatTokenAmount(BigInt(lock.token_reward), decimals)} ${symbol} in rewards.
         </p>
       )}
-      {!lock.withdrawn && (
+      {!isV2 && !lock.withdrawn && (
         <div className="flex gap-2">
           <Button variant="ghost" onClick={handleUnlock} disabled={!isUnlockable || isPending || receipt.isLoading}>
             {isPending || receipt.isLoading ? "Unlocking…" : "Unlock"}
@@ -792,7 +793,7 @@ function LockRow({
           )}
         </div>
       )}
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {!isV2 && error && <p className="text-xs text-red-400">{error}</p>}
     </Wrapper>
   );
 }
