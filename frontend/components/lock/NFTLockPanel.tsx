@@ -358,8 +358,9 @@ function NFTLockRow({
       {!lock.withdrawn && (
         <>
           <p className="text-xs text-muted">
-            Trading fees can be collected any time, without unlocking — 10% of them goes to the platform, same as any
-            other reward withdrawal here.
+            {isV2
+              ? "Trading fees can be collected any time, without unlocking — all of them go to the wallet you choose; the platform takes no cut of LP fees."
+              : "Trading fees can be collected any time, without unlocking — 10% of them goes to the platform, same as any other reward withdrawal here."}
           </p>
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => call("unlock")} disabled={!isUnlockable || busy !== null}>

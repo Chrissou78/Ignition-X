@@ -84,7 +84,9 @@ export function V2LockActions({
     if (currency.toLowerCase() === zeroAddress) return `${formatTokenAmount(amount, 18)} ETH`;
     const i = erc20Currencies.indexOf(currency.toLowerCase() as `0x${string}`);
     const symbol = (metaQuery.data?.[i * 2]?.result as string | undefined) ?? `${currency.slice(0, 6)}…`;
-    const decimals = (metaQuery.data?.[i * 2 + 1]?.result as number | undefined) ?? 18;
+    const decimals = metaQuery.data?.[i * 2 + 1]?.result as number | undefined;
+    // Never guess the decimals: a 6-decimal token (USDG) would show 1e12x too small until its metadata loads.
+    if (decimals === undefined) return `… ${symbol}`;
     return `${formatTokenAmount(amount, decimals)} ${symbol}`;
   };
   const list = (xs: Array<{ currency: `0x${string}`; amount: bigint }>) => xs.map((x) => describe(x.currency, x.amount)).join(" + ");
