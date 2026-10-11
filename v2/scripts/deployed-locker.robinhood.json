@@ -1,0 +1,22 @@
+{
+  "chainId": 4663,
+  "address": "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
+  "deployer": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+  "ownerSafe": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
+  "args": {
+    "feeRecipient": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
+    "v1Factory": "0x29cdeC8A83cD4017eC1Ec94e71CaC200eFE4d38a",
+    "v2Factory": "0xd3D4ba9673Dea4c871361a305455EE128486Da7e",
+    "v2StakingImpl": "0xfdf045aeC907f04E181890042C671af5781314a0",
+    "weth": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+    "v3PositionManager": "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3",
+    "v4PositionManager": "0x58daec3116aae6D93017bAAea7749052E8a04fA7",
+    "ownerSafe": "0x72388d2b7ABaC743107a3251C6652B9d49C215C4"
+  },
+  "block": 85782999,
+  "txHash": "0xc8332c5f2bb1d170d4811da030578b648800f1f76fd77aa6733907bc60aa8335",
+  "writtenAt": "2026-10-11T11:02:08.691Z",
+  "buildProfile": "production",
+  "status": "verified",
+  "ownershipTxHash": "0xbeb8bf13b503c4d7577b3404b5fb1d2260e76cbc9c6b2704dc9aabddbb2b7e88"
+}

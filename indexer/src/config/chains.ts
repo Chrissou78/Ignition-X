@@ -96,6 +96,8 @@ const CHAIN_DEFS: ChainConfig[] = [
     // TokenLocker (lock.ignition-x.com) V3 — see frontend/config/chains.ts's
     // comment on the same field. Mainnet's first and only deployment.
     tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
+    // TokenLockerV2 (v2/scripts/deployed-locker.robinhood.json), deployed at block 85782999.
+    tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
   },
   {
     slug: "robinhood-testnet",
