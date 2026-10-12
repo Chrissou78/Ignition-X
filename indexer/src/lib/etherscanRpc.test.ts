@@ -58,6 +58,16 @@ await es.getLogs({ address: "0xAAA", fromBlock: "0x1", toBlock: "0x20", topics: 
 assert.equal(calls.filter((c) => c.get("module") === "logs").length, 1);
 assert.equal(calls[0].get("topic0"), null);
 
+// The indexer's per-pass prefetch (logCache.ts): a long address list with `topics: []` (what viem sends without
+// an event). One logs call per address, no topic params, every log kept, merged in chain order.
+calls.length = 0;
+const watched = ["0xAAA", "0xBBB", ...Array.from({ length: 198 }, (_, i) => "0x" + (0x1000 + i).toString(16))];
+const all = await es.getLogs({ address: watched, fromBlock: "0x1", toBlock: "0x20", topics: [] });
+const logCalls = calls.filter((c) => c.get("module") === "logs");
+assert.equal(logCalls.length, 200, "one Etherscan call per address");
+assert.ok(logCalls.every((c) => c.get("topic0") === null));
+assert.deepEqual(all.map((l) => l.blockNumber), ["0xa", "0xb", "0xc"], "every topic kept, chain order");
+
 // No address: not answerable (the logs API is per address).
 await assert.rejects(es.getLogs({ fromBlock: "0x1", toBlock: "0x2" }), EtherscanUnsupported);
 await assert.rejects(es.request("eth_sendRawTransaction", ["0x"]), EtherscanUnsupported);
