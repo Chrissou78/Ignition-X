@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Lock as LockIcon, Clock, CheckCircle2 } from "lucide-react";
+import { Lock as LockIcon, Clock, CheckCircle2, ChevronDown } from "lucide-react";
 import { formatUnits, parseUnits } from "viem";
 import { useAccount, usePublicClient, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
@@ -242,6 +242,14 @@ export default function LockPage() {
     enabled: Boolean(sender),
     refetchInterval: 15000,
   });
+  // Locks unlocked from this page: shown as withdrawn the moment the receipt confirms. The rows come from the
+  // indexer, which runs a minute or two behind the chain, so without this an unlocked lock would linger.
+  const [unlockedHere, setUnlockedHere] = useState<Set<string>>(() => new Set());
+  const markUnlocked = (l: TokenLockRow) => setUnlockedHere((prev) => new Set(prev).add(lockKey(l)));
+  const myLocks = useMemo(
+    () => (myLocksQuery.data ?? []).map((l) => (unlockedHere.has(lockKey(l)) ? { ...l, withdrawn: true } : l)),
+    [myLocksQuery.data, unlockedHere],
+  );
 
   // --- Public "All locks" browse — no wallet needed. Lets anyone verify a
   // project's tokens are actually locked, same transparency role the
@@ -254,6 +262,11 @@ export default function LockPage() {
       browseTokenLooksValid ? getLocksForToken(chainConfig, browseTokenAddress.trim()) : getRecentLocks(chainConfig),
     refetchInterval: 30000,
   });
+  // The connected wallet's own locks are already under "My locks", so they are not repeated here.
+  const publicLocks = useMemo(
+    () => (allLocksQuery.data ?? []).filter((l) => !sender || l.owner.toLowerCase() !== sender.toLowerCase()),
+    [allLocksQuery.data, sender],
+  );
 
   if (!lockerAddress) {
     return (
@@ -478,17 +491,18 @@ export default function LockPage() {
             <div>
               <h2 className="font-display font-bold uppercase text-lg mb-3">My locks</h2>
               {myLocksQuery.isLoading && <p className="text-muted text-sm">Loading…</p>}
-              {!myLocksQuery.isLoading && (myLocksQuery.data?.length ?? 0) === 0 && (
+              {!myLocksQuery.isLoading && myLocks.length === 0 && (
                 <p className="text-muted text-sm">No locks yet.</p>
               )}
               <div className="space-y-3">
-                {groupLocks(myLocksQuery.data ?? []).map((group) =>
+                {groupLocks(myLocks).map((group) =>
                   group.scheduleId ? (
                     <ScheduleGroup
                       key={`s${group.key}`}
                       chain={chainConfig!}
                       locks={group.locks}
                       onChanged={() => myLocksQuery.refetch()}
+                      onUnlocked={markUnlocked}
                     />
                   ) : (
                     <LockRow
@@ -496,6 +510,7 @@ export default function LockPage() {
                       chain={chainConfig!}
                       lock={group.locks[0]}
                       onChanged={() => myLocksQuery.refetch()}
+                      onUnlocked={markUnlocked}
                     />
                   )
                 )}
@@ -539,13 +554,17 @@ export default function LockPage() {
             <p className="text-xs text-red-400 mb-3">Not a valid address — showing recent locks across all tokens instead.</p>
           )}
           {allLocksQuery.isLoading && <p className="text-muted text-sm">Loading…</p>}
-          {!allLocksQuery.isLoading && (allLocksQuery.data?.length ?? 0) === 0 && (
-            <p className="text-muted text-sm">No locks found.</p>
+          {!allLocksQuery.isLoading && publicLocks.length === 0 && (
+            <p className="text-muted text-sm">{sender ? "No locks by other wallets found." : "No locks found."}</p>
           )}
           <div className="space-y-3">
-            {(allLocksQuery.data ?? []).map((l) => (
-              <PublicLockRow key={l.id} chain={chainConfig!} lock={l} />
-            ))}
+            {groupLocks(publicLocks).map((group) =>
+              group.scheduleId ? (
+                <PublicScheduleGroup key={`s${group.key}`} chain={chainConfig!} locks={group.locks} />
+              ) : (
+                <PublicLockRow key={group.locks[0].id} chain={chainConfig!} lock={group.locks[0]} />
+              )
+            )}
           </div>
         </div>
       </main>
@@ -559,6 +578,8 @@ export default function LockPage() {
 /// incoming order — the query already sorts newest-first — so a schedule
 /// appears where its first-seen tranche was.
 type LockGroup = { key: string; scheduleId: string | null; locks: TokenLockRow[] };
+// Each locker numbers its own locks from 1, so a lock is identified by locker AND id.
+const lockKey = (l: TokenLockRow) => `${(l.locker ?? "").toLowerCase()}:${l.lock_id}`;
 function groupLocks(locks: TokenLockRow[]): LockGroup[] {
   const groups: LockGroup[] = [];
   const byKey = new Map<string, LockGroup>();
@@ -590,12 +611,14 @@ function groupLocks(locks: TokenLockRow[]): LockGroup[] {
 /// bar and its tranches listed underneath — rather than N unrelated-looking
 /// rows in "My locks".
 function ScheduleGroup({
-  chain, locks, onChanged,
+  chain, locks, onChanged, onUnlocked,
 }: {
   chain: NonNullable<ReturnType<typeof getChainConfig>>;
   locks: TokenLockRow[];
   onChanged: () => void;
+  onUnlocked: (lock: TokenLockRow) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const tokenInfo = useReadContracts({
     contracts: [
       { address: locks[0].token_address as `0x${string}`, abi: erc20Abi, functionName: "symbol", chainId: chain.chainId },
@@ -637,17 +660,91 @@ function ScheduleGroup({
         </p>
       )}
 
-      <div className="border-t border-line pt-2 space-y-2">
-        {locks.map((l, i) => (
-          <LockRow
-            key={l.id}
-            chain={chain}
-            lock={l}
-            onChanged={onChanged}
-            partLabel={`Part ${i + 1} of ${locks.length}`}
-          />
-        ))}
+      <PartsToggle open={open} count={locks.length} onToggle={() => setOpen((o) => !o)} />
+      {/* Collapsed, the card still lists any part that can be unlocked now, so its Unlock button is one click away. */}
+      {(open || locks.some(isUnlockableNow)) && (
+        <div className="border-t border-line pt-2 space-y-2">
+          {locks.map((l, i) =>
+            open || isUnlockableNow(l) ? (
+              <LockRow
+                key={l.id}
+                chain={chain}
+                lock={l}
+                onChanged={onChanged}
+                onUnlocked={onUnlocked}
+                partLabel={`Part ${i + 1} of ${locks.length}`}
+              />
+            ) : null
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+const isUnlockableNow = (l: TokenLockRow) => !l.withdrawn && Date.now() >= new Date(l.unlock_time).getTime();
+
+function PartsToggle({ open, count, onToggle }: { open: boolean; count: number; onToggle: () => void }) {
+  return (
+    <button type="button" onClick={onToggle} className="inline-flex items-center gap-1 text-xs text-gold-lite hover:text-gold">
+      {open ? "Hide parts" : `Show all ${count} parts`}
+      <ChevronDown size={12} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+    </button>
+  );
+}
+
+/// A vesting schedule in "All locks": one card with its total and release progress, parts on demand.
+function PublicScheduleGroup({ chain, locks }: { chain: NonNullable<ReturnType<typeof getChainConfig>>; locks: TokenLockRow[] }) {
+  const [open, setOpen] = useState(false);
+  const tokenInfo = useReadContracts({
+    contracts: [
+      { address: locks[0].token_address as `0x${string}`, abi: erc20Abi, functionName: "symbol", chainId: chain.chainId },
+      { address: locks[0].token_address as `0x${string}`, abi: erc20Abi, functionName: "decimals", chainId: chain.chainId },
+    ],
+  });
+  const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
+  const decimals = tokenInfo.data?.[1]?.result as number | undefined;
+  const total = locks.reduce((sum, l) => sum + BigInt(l.amount), 0n);
+  const released = locks.filter((l) => l.withdrawn).reduce((sum, l) => sum + BigInt(l.amount), 0n);
+  const nextDue = locks.find((l) => !l.withdrawn);
+  const owner = locks[0].owner;
+
+  return (
+    <Panel className="space-y-1">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="font-bold">
+          {showAmount(total, decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
+          <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-gold border border-gold/40 bg-gold/10 rounded-full px-2 py-0.5 align-middle">
+            Vesting · {locks.length} parts
+          </span>
+        </span>
+        <span className="text-xs text-muted">{showAmount(released, decimals)} released</span>
       </div>
+      <p className="text-xs text-muted font-mono">
+        {locks[0].token_address.slice(0, 6)}…{locks[0].token_address.slice(-4)} · locked by {owner.slice(0, 6)}…{owner.slice(-4)}
+        {locks[0].staking_pool_address && " · staked for yield"}
+      </p>
+      {nextDue && (
+        <p className="text-xs text-muted">
+          Next part {isUnlockableNow(nextDue) ? "is unlockable now" : `unlocks ${new Date(nextDue.unlock_time).toLocaleString()}`}.
+        </p>
+      )}
+      <PartsToggle open={open} count={locks.length} onToggle={() => setOpen((o) => !o)} />
+      {open && (
+        <div className="border-t border-line pt-2 space-y-1">
+          {locks.map((l, i) => (
+            <div key={l.id} className="flex items-center justify-between gap-2 text-xs">
+              <span>
+                <span className="text-muted mr-2">Part {i + 1} of {locks.length}</span>
+                {showAmount(BigInt(l.amount), decimals)} ${symbol}
+              </span>
+              <span className="text-muted">
+                {l.withdrawn ? "Withdrawn" : isUnlockableNow(l) ? "Unlockable now" : `Unlocks ${new Date(l.unlock_time).toLocaleString()}`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </Panel>
   );
 }
@@ -689,11 +786,12 @@ function PublicLockRow({ chain, lock }: { chain: NonNullable<ReturnType<typeof g
 }
 
 function LockRow({
-  chain, lock, onChanged, partLabel,
+  chain, lock, onChanged, onUnlocked, partLabel,
 }: {
   chain: NonNullable<ReturnType<typeof getChainConfig>>;
   lock: TokenLockRow;
   onChanged: () => void;
+  onUnlocked: (lock: TokenLockRow) => void;
   // Set when rendered inside a ScheduleGroup ("Part 3 of 10") — the group
   // already shows the token/total, so the row stays compact and unpanelled.
   partLabel?: string;
@@ -730,14 +828,17 @@ function LockRow({
   const { writeContractAsync, isPending, data: hash } = useWriteContract();
   const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
   const [error, setError] = useState<string | null>(null);
+  const [lastAction, setLastAction] = useState<"unlock" | "claim" | null>(null);
 
   useEffect(() => {
+    if (receipt.isSuccess && lastAction === "unlock") onUnlocked(lock);
     if (receipt.isSuccess) onChanged();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receipt.isSuccess]);
 
   async function handleClaim() {
     setError(null);
+    setLastAction("claim");
     try {
       await writeContractAsync({ address: lockerAddress, abi: lockerAbi, functionName: "claimRewards", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
     } catch (err: any) {
@@ -747,6 +848,7 @@ function LockRow({
 
   async function handleUnlock() {
     setError(null);
+    setLastAction("unlock");
     try {
       await writeContractAsync({ address: lockerAddress, abi: lockerAbi, functionName: "unlock", args: [BigInt(lock.lock_id)], chainId: chain.chainId });
     } catch (err: any) {
@@ -777,7 +879,18 @@ function LockRow({
           </span>
         )}
       </div>
-      {isV2 && <V2LockActions chain={chain} locker={lockerAddress} lock={lock} isUnlockable={isUnlockable} onChanged={onChanged} />}
+      {isV2 && (
+        <V2LockActions
+          chain={chain}
+          locker={lockerAddress}
+          lock={lock}
+          isUnlockable={isUnlockable}
+          onChanged={(action) => {
+            if (action === "unlock") onUnlocked(lock);
+            onChanged();
+          }}
+        />
+      )}
       {!isV2 && !lock.withdrawn && lock.staking_pool_address && (
         <p className="text-xs text-muted">
           Pending: {formatTokenAmount(wethNet, 18)} WETH + {showAmount(tokenNet, decimals)} ${symbol} (after the 10% fee)

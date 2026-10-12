@@ -15,7 +15,7 @@ import { lockerTxProblem, RECEIPT_TIMEOUT_MS } from "@/lib/lockerErrors";
 import { Button } from "@/components/ui/Button";
 
 type CurrencyAmounts = readonly [currencies: readonly `0x${string}`[], amounts: readonly bigint[]];
-type Action = "unlock" | "claimRewards" | "withdrawOwed";
+export type Action = "unlock" | "claimRewards" | "withdrawOwed";
 const ACTION_WORDS: Record<Action, { doing: string; failed: string }> = {
   unlock: { doing: "Unlocking…", failed: "unlock" },
   claimRewards: { doing: "Claiming…", failed: "claim" },
@@ -29,7 +29,8 @@ export function V2LockActions({
   locker: `0x${string}`;
   lock: TokenLockRow;
   isUnlockable: boolean;
-  onChanged: () => void;
+  // Told which action just confirmed, so the page can show an unlock at once instead of waiting for the indexer.
+  onChanged: (action: Action) => void;
 }) {
   const { address: sender } = useAccount();
   const publicClient = usePublicClient({ chainId: chain.chainId });
@@ -109,7 +110,7 @@ export function V2LockActions({
       if (r.status !== "success") throw new Error(`The ${ACTION_WORDS[action].failed} reverted on chain.`);
       pendingQuery.refetch();
       owedQuery.refetch();
-      onChanged();
+      onChanged(action);
     } catch (err: any) {
       setError(lockerTxProblem(err, ACTION_WORDS[action].failed));
     } finally {
