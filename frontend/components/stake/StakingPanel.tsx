@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from "react";
 import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useQueryClient } from "@tanstack/react-query";
 import { parseUnits, formatUnits, zeroAddress } from "viem";
 import { Check } from "lucide-react";
 import { erc20Abi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
@@ -18,6 +19,7 @@ import { usePoolAccruedFees } from "@/hooks/usePoolAccruedFees";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
+import { setOwnStakePosition } from "@/hooks/useOwnActivity";
 
 export function StakingPanel({
   chain,
@@ -41,6 +43,7 @@ export function StakingPanel({
   onChange?: () => void;
 }) {
   const { address } = useAccount();
+  const queryClient = useQueryClient();
 
   const { data: poolAddress, isLoading: isPoolLoading } = useReadContract({
     address: chain.factoryAddress,
@@ -371,10 +374,23 @@ export function StakingPanel({
   };
 
   const refetchAll = () => {
-    refetchInfo();
+    // The re-read stake and wallet balance also stand in for the stake page's indexed summary row until the
+    // indexer has them (hooks/useOwnActivity.ts, lib/ownStake.ts).
+    Promise.all([refetchInfo(), refetchWalletBalance()])
+      .then(([i, b]) => {
+        const stakedNow = (i.data as readonly bigint[] | undefined)?.[0];
+        const walletNow = b.data as bigint | undefined;
+        if (!address || stakedNow === undefined || walletNow === undefined) return;
+        setOwnStakePosition(queryClient, tokenAddress, {
+          wallet: address,
+          balance: Number(formatUnits(walletNow, decimals)),
+          staked: Number(formatUnits(stakedNow, decimals)),
+          at: Date.now(),
+        });
+      })
+      .catch(() => {});
     refetchPending();
     refetchFree();
-    refetchWalletBalance();
     refetchAllowance();
     scheduleParentRefresh();
   };

@@ -1,7 +1,8 @@
 "use client";
 
-// hooks/useOwnActivity.ts — what the connected wallet just did on a token page (its trades, and its balance read
-// right after), kept for this browser session so the page can show it before the indexer catches up.
+// hooks/useOwnActivity.ts — what the connected wallet just did (its trades and the balance read right after, its
+// staking position after a stake or unstake), kept for this browser session so the pages can show it before the
+// indexer catches up.
 //
 // The store is the app's react-query cache under client-only keys (nothing is fetched and nothing is ever written
 // to the database): the buy/sell panel adds to it once a receipt confirms, and the trades and holders lists read it
@@ -15,6 +16,7 @@ import type { TradeRow } from "@/hooks/useTradesHistory";
 import type { HolderRow } from "@/hooks/useTokenHolders";
 import { mergeOwnTrades, patchOwnHolding, type OwnHolding } from "@/lib/ownTrades";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
+import { patchOwnStakePositions, type OwnStakePosition } from "@/lib/ownStake";
 
 const tradesKey = (token: string | undefined) => ["ownActivity", "trades", token?.toLowerCase() ?? null] as const;
 const holdingKey = (token: string | undefined) => ["ownActivity", "holding", token?.toLowerCase() ?? null] as const;
@@ -73,6 +75,26 @@ export function useRecordOwnTrade() {
     },
     [queryClient],
   );
+}
+
+// The wallet's staking positions read after its own stake/unstake, by lower-cased token address (lib/ownStake.ts).
+const stakeKey = ["ownActivity", "stakePositions"] as const;
+
+export function useOwnStakePositions(): Record<string, OwnStakePosition> {
+  const { data } = useQuery<Record<string, OwnStakePosition>>({ queryKey: stakeKey, queryFn: () => ({}), initialData: {}, ...LOCAL });
+  return data;
+}
+
+export function setOwnStakePosition(queryClient: QueryClient, tokenAddress: string, position: OwnStakePosition) {
+  keepForSession(queryClient);
+  queryClient.setQueryData<Record<string, OwnStakePosition>>(stakeKey, (old) => ({ ...(old ?? {}), [tokenAddress.toLowerCase()]: position }));
+}
+
+/** The stake page's holdings with the connected wallet's own just-changed positions (see lib/ownStake.ts). */
+export function useHoldingsWithOwnStake<T extends { token_address: string; balance: number; staked: number }>(rows: T[]): T[] {
+  const own = useOwnStakePositions();
+  const { address } = useAccount();
+  return useMemo(() => patchOwnStakePositions(rows, own, address), [rows, own, address]);
 }
 
 /** The indexed trades plus the connected wallet's own trades not indexed yet (undefined while loading with nothing pending). */

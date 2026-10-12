@@ -1,0 +1,37 @@
+// Run: npx tsx lib/ownStake.test.mts
+// No frontend test framework in this repo, so this is a standalone script.
+import { patchOwnStakePositions, OWN_STAKE_TTL_MS } from "./ownStake.js";
+
+let failures = 0;
+function check(name: string, cond: boolean, extra = "") {
+  if (cond) console.log(`  ok   ${name}`);
+  else { console.log(`  FAIL ${name} ${extra}`); failures++; }
+}
+
+const ME = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const OTHER = "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc";
+const TOKEN = "0x58756a412fDa97A5E099A636a4a27C658a28a88D";
+const row = (balance: number, staked: number) => ({ launch_id: "7", token_address: TOKEN, name: "T", symbol: "T", balance, staked });
+const now = 5_000_000;
+const own = { [TOKEN.toLowerCase()]: { wallet: ME, balance: 400, staked: 600, at: now } };
+
+console.log("\npatchOwnStakePositions");
+{
+  const rows = [row(1000, 0), { ...row(5, 0), token_address: "0x0000000000000000000000000000000000000001" }];
+  const p = patchOwnStakePositions(rows, own, ME, now);
+  check("just staked 600: row shows 400 + 600 staked", p[0].balance === 400 && p[0].staked === 600);
+  check("other projects untouched", p[1] === rows[1]);
+  check("other fields kept", p[0].launch_id === "7" && p[0].symbol === "T");
+  check("not for another wallet", patchOwnStakePositions(rows, own, OTHER, now) === rows);
+  check("not without a wallet", patchOwnStakePositions(rows, own, undefined, now) === rows);
+  check("wallet match ignores case", patchOwnStakePositions(rows, own, ME.toLowerCase(), now)[0].staked === 600);
+  check("token match ignores case", patchOwnStakePositions([{ ...rows[0], token_address: TOKEN.toLowerCase() }], own, ME, now)[0].staked === 600);
+  const caughtUp = [row(400, 600)];
+  check("indexed row agrees: indexed row returned as is", patchOwnStakePositions(caughtUp, own, ME, now) === caughtUp);
+  check("float noise from the /1e18 division still counts as agreeing", patchOwnStakePositions([row(400.0000000001, 600)], own, ME, now)[0].balance === 400.0000000001);
+  check("half indexed (balance moved, stake not yet): overlay still applies", patchOwnStakePositions([row(400, 0)], own, ME, now)[0].staked === 600);
+  check("expired after the TTL", patchOwnStakePositions(rows, own, ME, now + OWN_STAKE_TTL_MS + 1) === rows);
+}
+
+console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILED`);
+process.exit(failures === 0 ? 0 : 1);

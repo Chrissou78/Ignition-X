@@ -8,6 +8,7 @@ import { useAccount } from "wagmi";
 import { notFound, useParams } from "next/navigation";
 import { getChainConfig, ChainUiConfig } from "@/config/chains";
 import { useWalletProfile } from "@/hooks/useWalletProfile";
+import { useHoldingsWithOwnStake } from "@/hooks/useOwnActivity";
 import { useToggleSet } from "@/hooks/useToggleSet";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
@@ -32,7 +33,10 @@ export default function StakePage() {
   const params = useParams<{ chain: string }>();
   const chainConfig = getChainConfig(params.chain);
   const { address, isConnected } = useAccount();
-  const { created, invested, isLoading, refetch } = useWalletProfile(chainConfig as ChainUiConfig, address);
+  const { created, invested: indexedInvested, isLoading, refetch } = useWalletProfile(chainConfig as ChainUiConfig, address);
+  // A stake or unstake made in a panel below shows on its row at once (balance, "Staked", "+N staked"), from the
+  // position the panel read on chain after the receipt, until the indexed row agrees (lib/ownStake.ts).
+  const invested = useHoldingsWithOwnStake(indexedInvested);
   const { isOpen, toggle } = useToggleSet();
 
   if (!chainConfig) return notFound();
