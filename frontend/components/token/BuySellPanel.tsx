@@ -9,12 +9,15 @@ import {
   useReadContract,
   useWriteContract,
   useWaitForTransactionReceipt,
+  usePublicClient,
 } from "wagmi";
 import { parseEther, formatEther } from "viem";
 import { Check, Pencil } from "lucide-react";
 import { erc20Abi, swapRouter02Abi, quoterAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
+import { useRecordOwnTrade } from "@/hooks/useOwnActivity";
+import { v1TradeFromReceipt } from "@/lib/ownTrades";
 
 const POOL_FEE = 10000;
 const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
@@ -180,10 +183,12 @@ export function BuySellPanel({
     error: swapError,
     reset: resetSwap,
   } = useWriteContract();
-  const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({
+  const { isLoading: isSwapConfirming, isSuccess: swapSucceeded, data: swapReceipt } = useWaitForTransactionReceipt({
     hash: swapHash,
     query: { enabled: !!swapHash },
   });
+  const publicClient = usePublicClient({ chainId: chain.chainId });
+  const recordOwnTrade = useRecordOwnTrade();
 
   useEffect(() => {
     if (approveError) setErrorMsg(approveError.message.split("\n")[0]);
@@ -207,6 +212,18 @@ export function BuySellPanel({
 
   useEffect(() => {
     if (swapSucceeded) {
+      // The trade just confirmed goes into this session's own-activity store from its receipt, so the trades list
+      // shows it and the holders list shows the wallet's new balance now rather than when the indexer has them
+      // (see hooks/useOwnActivity.ts). Best effort: if anything here fails the trade appears when indexed.
+      if (swapReceipt && swapReceipt.status === "success" && address) {
+        const trade = v1TradeFromReceipt(swapReceipt, { token: tokenAddress, weth: chain.wethAddress, side, wallet: address });
+        const readBalance = publicClient
+          ? (publicClient.readContract({ address: tokenAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] }) as Promise<bigint>)
+          : Promise.reject(new Error("no client"));
+        readBalance
+          .then((bal) => recordOwnTrade(tokenAddress, trade, { wallet: address, amount: Number(formatEther(bal)), at: Date.now() }))
+          .catch(() => recordOwnTrade(tokenAddress, trade, null));
+      }
       refetchAllowance();
       refetchTokenBalance();
       nativeBalance.refetch();

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, ArrowUp, ArrowDown } from "lucide-react";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
+import { useHoldersWithOwn } from "@/hooks/useOwnActivity";
 import { ChainUiConfig } from "@/config/chains";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { CopyIconButton } from "@/components/CopyableAddress";
@@ -47,12 +48,16 @@ export function HoldersList({
   chain,
   launchId,
   projectTokenIsToken0,
+  tokenAddress,
 }: {
   chain: ChainUiConfig;
   launchId: number | undefined;
   projectTokenIsToken0: boolean;
+  // The connected wallet's balance on this token, read after its own trade, stands in until the indexer has it.
+  tokenAddress?: string;
 }) {
-  const { data: holders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, HOLDER_FETCH_LIMIT);
+  const { data: indexedHolders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, HOLDER_FETCH_LIMIT);
+  const holders = useHoldersWithOwn(indexedHolders, tokenAddress, HOLDER_FETCH_LIMIT);
   const [walletFilter, setWalletFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("percentage");
   const [sortDir, setSortDir] = useState<SortDir>("desc");

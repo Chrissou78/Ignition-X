@@ -1,6 +1,7 @@
 // TopHoldersMini.tsx
 "use client";
 import { useTokenHolders } from "@/hooks/useTokenHolders";
+import { useHoldersWithOwn } from "@/hooks/useOwnActivity";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
@@ -8,11 +9,15 @@ function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0,
 export function TopHoldersMini({
   launchId,
   projectTokenIsToken0,
+  tokenAddress,
 }: {
   launchId: number | undefined;
   projectTokenIsToken0: boolean;
+  // The connected wallet's balance on this token, read after its own trade, stands in until the indexer has it.
+  tokenAddress?: string;
 }) {
-  const { data: holders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, 5);
+  const { data: indexedHolders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, 5);
+  const holders = useHoldersWithOwn(indexedHolders, tokenAddress, 5);
   return (
     <div className="border border-line rounded-panel bg-grad-panel p-4 mt-4">
       <h3 className="text-sm font-bold text-muted mb-3">Top Holders</h3>

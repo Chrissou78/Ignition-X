@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useAccount, useBalance, useCapabilities, useReadContract } from "wagmi";
+import { useAccount, useBalance, useCapabilities, usePublicClient, useReadContract } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatUnits, parseUnits, zeroAddress, type Address } from "viem";
+import { formatUnits, parseUnits, zeroAddress, type Address, type Hex } from "viem";
 import { AlertTriangle, Check, Pencil } from "lucide-react";
 import type { LaunchRow } from "@/lib/api";
 import { ChainUiConfig } from "@/config/chains";
@@ -17,6 +17,8 @@ import { destLabel } from "@/components/v2/DestinationChoice";
 import { useV2Quote } from "@/hooks/v2/useV2Quote";
 import { useV2Swap } from "@/hooks/v2/useV2Swap";
 import { useSnipeClock } from "@/hooks/v2/useSnipeClock";
+import { useRecordOwnTrade } from "@/hooks/useOwnActivity";
+import { v2TradeFromReceipt } from "@/lib/ownTrades";
 import { Button } from "@/components/ui/Button";
 
 const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
@@ -151,6 +153,44 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
   }, [snipe, quote.snipeBps]);
   const swap = useV2Swap(row, chain.chainId);
   const queryClient = useQueryClient();
+  const publicClient = usePublicClient({ chainId: chain.chainId });
+  const recordOwnTrade = useRecordOwnTrade();
+
+  // The trade just confirmed, from its receipt, into this session's own-activity store: the trades list shows it
+  // and the holders list shows the wallet's new balance now, not when the indexer gets to it (see
+  // hooks/useOwnActivity.ts). Every balance on the page is re-read either way. Best effort: a failed read here
+  // only means the trade appears when it is indexed, as before.
+  async function recordTrade(hash: Hex) {
+    if (!publicClient || !address || !v2) return recordOwnTrade(row.token_address, null, null);
+    let trade: ReturnType<typeof v2TradeFromReceipt> = null;
+    let holding: { wallet: string; amount: number; at: number } | null = null;
+    try {
+      // Already mined (useV2Swap waited for it); waiting rather than a plain get covers an RPC node a block behind.
+      const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
+      trade = row.pool_id
+        ? v2TradeFromReceipt(receipt, {
+            poolId: row.pool_id,
+            tokenIsCurrency0: !!row.token_is_currency0,
+            pairCurrency: pair,
+            pairDecimals,
+            poolManager: v2.poolManager,
+            hook: v2.hook,
+            escrow: v2.escrow,
+            weth: v2.weth,
+            wallet: address,
+            swapAbi: v2Abis.poolManagerSwapEvent,
+            hookAbi: v2Abis.hook,
+          })
+        : null;
+    } catch {}
+    try {
+      const balance = (await publicClient.readContract({
+        address: row.token_address as Address, abi: erc20Abi, functionName: "balanceOf", args: [address],
+      })) as bigint;
+      holding = { wallet: address, amount: Number(formatUnits(balance, TOKEN_DECIMALS)), at: Date.now() };
+    } catch {}
+    recordOwnTrade(row.token_address, trade, holding);
+  }
   const fees = useMemo(() => tradeFeePreview(side, amountIn, quote.amountOut, taxBps), [side, amountIn, quote.amountOut, taxBps]);
 
   // Whether this trade will ask for approvals first (any ERC-20 input): the token's allowance to Permit2, then
@@ -225,6 +265,7 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
       // The graduation bar reads eth_collected_running from the token query: re-read it now rather than at the
       // next poll. Same key as hooks/useToken.ts.
       queryClient.invalidateQueries({ queryKey: ["token", chain.slug, row.token_address.toLowerCase()] });
+      void recordTrade(hash);
     }
   };
 

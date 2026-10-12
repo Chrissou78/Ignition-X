@@ -412,7 +412,7 @@ function V1TokenDetailPage() {
                   tokenInPool={tokenTvl?.tokenInPool ?? null}
                   nativeLabel={chainConfig.nativeCurrencyLabel}
                 />
-                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} />
+                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} tokenAddress={tokenAddress} />
                 {/* Fee claiming is permissionless under the current
                     FeeLocker.sol — anyone can trigger collectAndDistribute,
                     which routes fees to staking/burn per protocol-level

@@ -51,9 +51,9 @@ export function TokenTabs({
       </div>
 
       {tab === "trades" && launchId !== undefined && (
-        <TradesTable chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} symbol={symbol} wethUsdPrice={wethUsdPrice} v2={v2} />
+        <TradesTable chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} symbol={symbol} wethUsdPrice={wethUsdPrice} v2={v2} tokenAddress={tokenAddress} />
       )}
-      {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} />}
+      {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} tokenAddress={tokenAddress} />}
       {tab === "chat" && <ChatPanel chain={chain} tokenAddress={tokenAddress} />}
       {tab === "burns" && <BurnHistoryList chain={chain} launchId={launchId} />}
     </div>

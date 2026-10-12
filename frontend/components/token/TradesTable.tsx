@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ListFilter, X } from "lucide-react";
 import { useTradesHistory, TradeRow } from "@/hooks/useTradesHistory";
+import { useTradesWithOwn } from "@/hooks/useOwnActivity";
 import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
@@ -144,6 +145,7 @@ export function TradesTable({
   symbol,
   wethUsdPrice,
   v2,
+  tokenAddress,
 }: {
   chain: ChainUiConfig;
   launchId: number;
@@ -157,12 +159,16 @@ export function TradesTable({
   // token (with its decimals, never "ETH" for a USDG or cbBTC pair), and a snipe-tax column is added. The PnL
   // summary stays in ETH value, which every V2 swap row carries.
   v2?: { pairSymbol: string; pairDecimals: number; tokenIsCurrency0: boolean };
+  // The launched token: the connected wallet's own trades on it are listed from their receipts until indexed.
+  tokenAddress?: string;
 }) {
-  const { data: trades, isLoading } = useTradesHistory(
+  const { data: indexedTrades, isLoading: indexedLoading } = useTradesHistory(
     launchId,
     projectTokenIsToken0,
     v2 ? { tokenIsCurrency0: v2.tokenIsCurrency0, pairDecimals: v2.pairDecimals } : undefined
   );
+  const trades = useTradesWithOwn(indexedTrades, tokenAddress);
+  const isLoading = indexedLoading && trades === undefined;
   const [hideMicro, setHideMicro] = useState(true);
   const [walletFilter, setWalletFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("timestamp");
