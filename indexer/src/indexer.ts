@@ -37,6 +37,8 @@ import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
 import { isRpcRefusal, nextBlockSpan, nextPollDelay } from "./lib/pollBackoff.js";
 import { rpcTransport } from "./lib/rpcTransport.js";
+import { createLogCache } from "./lib/logCache.js";
+import { passLogSources } from "./passLogSources.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -144,8 +146,20 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   const span = blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE;
   const toBlock = fromBlock + span < safeBlock ? fromBlock + span : safeBlock;
 
+  // --- 0. Every log this pass reads, fetched up front (lib/logCache.ts) ---
+  // Two eth_getLogs instead of ~15, each 2 s apart under the limiter. Every section below asks `getLogs`
+  // exactly as it asked client.getLogs; addresses the prefetch did not cover (a pool launched in this range,
+  // say) are fetched from the node there. A failed prefetch fails the pass like a failed getLogs always has.
+  const logCache = createLogCache(client);
+  await logCache.prefetch(
+    fromBlock,
+    toBlock,
+    await passLogSources(cfg, chainRow.id, supabase, { feeLockerAddress: feeLockerCache.get(cfg.slug), toBlock })
+  );
+  const getLogs = logCache.getLogs as typeof client.getLogs;
+
   // --- 1. New launches from the factory ---
-  const launchLogs = await client.getLogs({
+  const launchLogs = await getLogs({
     address: cfg.factoryAddress,
     events: factoryEventsAbi,
     fromBlock,
@@ -299,7 +313,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     feeModeFailures.delete(cfg.slug);
   }
 
-  const feeLockerLogs = await client.getLogs({
+  const feeLockerLogs = await getLogs({
     address: feeLockerAddress,
     events: feeLockerEventsAbi,
     fromBlock,
@@ -407,7 +421,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
       knownLaunches.map((l) => [l.id, BigInt(getAddress(l.token_address)) < BigInt(cfg.wethAddress)])
     );
 
-    const swapLogs = await client.getLogs({
+    const swapLogs = await getLogs({
       address: poolAddresses,
       events: poolEventsAbi,
       fromBlock,
@@ -422,7 +436,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     // in the same tx when the router also liquidates its in-kind fee cut for
     // WETH — that second event isn't a trade at all and gets flagged via
     // is_fee_liquidation rather than attributed to any wallet.
-    const swapExecutedLogs = await client.getLogs({
+    const swapExecutedLogs = await getLogs({
       address: cfg.platformFeeRouterV2Address,
       events: platformFeeRouterEventsAbi,
       fromBlock,
@@ -556,7 +570,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
       (feeLockerPositionRows ?? []).map((r) => [r.launch_id, r.id])
     );
 
-    const transferLogs = await client.getLogs({
+    const transferLogs = await getLogs({
       address: tokenAddresses,
       events: erc20TransferEventAbi,
       fromBlock,
@@ -642,7 +656,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     const stakingPoolAddresses = Array.from(stakingPoolToLaunchId.keys()) as `0x${string}`[];
 
     if (stakingPoolAddresses.length > 0) {
-      const stakingLogs = await client.getLogs({
+      const stakingLogs = await getLogs({
         address: stakingPoolAddresses,
         events: stakingPoolEventsAbi,
         fromBlock,
@@ -711,7 +725,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   // Skipped entirely for a chain with no NFT contracts deployed yet
   // (nftFactoryAddress undefined) — see config/chains.ts.
   if (cfg.nftFactoryAddress) {
-    const collectionLaunchLogs = await client.getLogs({
+    const collectionLaunchLogs = await getLogs({
       address: cfg.nftFactoryAddress,
       events: nftFactoryEventsAbi,
       fromBlock,
@@ -816,7 +830,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
       const collectionAddresses = knownCollections.map((c) => getAddress(c.collection_address) as `0x${string}`);
       const collectionAddressToId = new Map(knownCollections.map((c) => [getAddress(c.collection_address), c.id]));
 
-      const nftLogs = await client.getLogs({
+      const nftLogs = await getLogs({
         address: collectionAddresses,
         events: nftCollectionEventsAbi,
         fromBlock,
@@ -920,7 +934,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
 
       // --- Marketplace: listings/sales/offers, one fixed contract per chain ---
       if (cfg.nftMarketplaceAddress) {
-        const marketLogs = await client.getLogs({
+        const marketLogs = await getLogs({
           address: cfg.nftMarketplaceAddress,
           events: nftMarketplaceEventsAbi,
           fromBlock,
@@ -1094,7 +1108,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   // Skipped entirely for a chain with no MusicCampaignFactory deployed yet
   // (musicCampaignFactoryAddress undefined) — see config/chains.ts.
   if (cfg.musicCampaignFactoryAddress) {
-    const campaignCreatedLogs = await client.getLogs({
+    const campaignCreatedLogs = await getLogs({
       address: cfg.musicCampaignFactoryAddress,
       events: musicCampaignFactoryEventsAbi,
       fromBlock,
@@ -1164,7 +1178,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
 
       // --- Sale events: invest/close/claim/refund/withdraw ---
       const saleAddresses = knownCampaigns.map((c) => getAddress(c.sale_address) as `0x${string}`);
-      const saleLogs = await client.getLogs({
+      const saleLogs = await getLogs({
         address: saleAddresses,
         events: musicRevenueSaleEventsAbi,
         fromBlock,
@@ -1246,7 +1260,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
 
       // --- Distributor events: earnings deposits + pro-rata claims ---
       const distributorAddresses = knownCampaigns.map((c) => getAddress(c.distributor_address) as `0x${string}`);
-      const distributorLogs = await client.getLogs({
+      const distributorLogs = await getLogs({
         address: distributorAddresses,
         events: dividendDistributorEventsAbi,
         fromBlock,
@@ -1323,7 +1337,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   // (tokenLockerAddress undefined) — same not-yet-deployed-on-this-chain
   // pattern as the NFT/Music RWA sections above.
   if (cfg.tokenLockerAddress) {
-    const lockerLogs = await client.getLogs({
+    const lockerLogs = await getLogs({
       address: cfg.tokenLockerAddress,
       events: tokenLockerEventsAbi,
       fromBlock,
@@ -1336,7 +1350,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     // those same rows, so whichever lands first, the other fills in its own
     // columns. Resolved via the contract's own getScheduleLockIds rather than
     // inferring tranche ids from log ordering.
-    const vestingLogs = await client.getLogs({
+    const vestingLogs = await getLogs({
       address: cfg.tokenLockerAddress,
       events: tokenLockerVestingEventsAbi,
       fromBlock,
@@ -1422,7 +1436,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   // ("<block>:<logIndex>") makes re-running a block range a no-op for every event that already landed.
   if (cfg.tokenLockerV2Address) {
     const lockerV2 = getAddress(cfg.tokenLockerV2Address);
-    const logs = await client.getLogs({
+    const logs = await getLogs({
       address: lockerV2,
       events: (v2Abis.tokenLockerV2 as unknown as Abi).filter(
         (x: any) => x.type === "event" && ["Locked", "Unlocked", "RewardsClaimed", "RewardOwed", "OwedPaid", "VestingScheduleCreated"].includes(x.name),
@@ -1505,14 +1519,18 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     cfg.slug,
     fromBlock,
     toBlock,
-    () => runV2Pass(cfg.chainId, { client, supabase, chainDbId: chainRow.id }, fromBlock, toBlock),
+    // The V2 pass reads its logs through the same per-pass cache; every other call goes to the client as before.
+    () => runV2Pass(cfg.chainId, { client: { ...client, getLogs }, supabase, chainDbId: chainRow.id }, fromBlock, toBlock),
     { onGiveUp: (skip) => reportSkippedV2Range(supabase, cfg.slug, chainRow.id, skip) }
   );
 
   // --- 11. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
-  console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
+  const ls = logCache.stats;
+  console.log(
+    `[${cfg.slug}] indexed up to block ${toBlock} (getLogs: ${ls.prefetchRequests} prefetched, ${ls.served} answered from them, ${ls.direct} direct)`
+  );
   return toBlock < safeBlock;
 }
 
