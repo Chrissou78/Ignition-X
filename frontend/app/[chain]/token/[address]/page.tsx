@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useReadContract, useReadContracts } from "wagmi";
 import { formatEther } from "viem";
@@ -36,6 +36,8 @@ import { Nav } from "@/components/Nav";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { getV2Chain } from "@/config/v2";
 import { V2TokenView } from "@/components/v2/V2TokenView";
+import { JustLaunchedV2 } from "@/components/v2/JustLaunchedV2";
+import { launchedTxFromSearch } from "@/lib/v2/justLaunched";
 import type { TokenDetailRow } from "@/lib/api";
 
 // Mirrors the loaded page's shape (header, market cap bar, chart + side
@@ -82,9 +84,44 @@ export default function TokenDetailPage() {
   const params = useParams<{ chain: string; address: string }>();
   const chainConfig = getChainConfig(params.chain);
   if (!chainConfig) return notFound();
-  const { data: token, refetch } = useToken(chainConfig, params.address);
+  // Set when the launched pop-up sent the creator here (?launched=<tx hash>): until the indexer has the launch,
+  // the page is rebuilt from that receipt and the token query is polled so the full view takes over by itself.
+  // Read from window.location once mounted rather than useSearchParams, which needs a Suspense boundary.
+  const [launchedTx, setLaunchedTx] = useState<`0x${string}` | null>(null);
+  useEffect(() => setLaunchedTx(launchedTxFromSearch(window.location.search)), []);
+  const { data: token, refetch } = useToken(chainConfig, params.address, { pollWhileMissing: launchedTx !== null });
   if (token?.version === 2) return <V2TokenDetailPage chainConfig={chainConfig} token={token} onSaved={() => refetch()} />;
+  if (token === null && launchedTx && getV2Chain(chainConfig.chainId)) {
+    return <JustLaunchedV2Page chainConfig={chainConfig} tokenAddress={params.address} txHash={launchedTx} />;
+  }
   return <V1TokenDetailPage />;
+}
+
+// A V2 launch the indexer has not written yet, for the creator who just launched it (see JustLaunchedV2).
+function JustLaunchedV2Page({
+  chainConfig,
+  tokenAddress,
+  txHash,
+}: {
+  chainConfig: NonNullable<ReturnType<typeof getChainConfig>>;
+  tokenAddress: string;
+  txHash: `0x${string}`;
+}) {
+  const subdomain = useSubdomain();
+  return (
+    <PageChrome>
+      <Nav activeChainSlug={chainConfig.slug} />
+      <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
+        <a
+          href={homeHref(chainConfig.slug, subdomain)}
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-chrome transition-colors mb-4"
+        >
+          <ArrowLeft size={15} /> Back
+        </a>
+        <JustLaunchedV2 chain={chainConfig} tokenAddress={tokenAddress} txHash={txHash} />
+      </main>
+    </PageChrome>
+  );
 }
 
 function V2TokenDetailPage({

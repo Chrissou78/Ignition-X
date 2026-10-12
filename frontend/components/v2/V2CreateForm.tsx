@@ -16,6 +16,7 @@ import { ExtraSocial, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
 import { supabase } from "@/lib/supabase";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
+import { withLaunchedTx } from "@/lib/v2/justLaunched";
 import {
   CREATION_FEE, DEST, MAX_CREATOR_TAX_BPS, MAX_WHITELIST, TAX_STEP_BPS, LAUNCH_COOLDOWN_SECONDS, isNativePair, isValidTicker,
   isWalletCode, defaultSlippageBps, msgValueFor, buildLaunchParams, validateV2Form, parseFirstBuy, parseWhitelist, previewFirstBuyTokens, taxPercentToBps,
@@ -682,6 +683,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
         <LaunchedModal
           tokenAddress={launchedToken}
           tokenPageHref={tokenHref(chainConfig.slug, launchedToken, subdomain)}
+          openHref={withLaunchedTx(tokenHref(chainConfig.slug, launchedToken, subdomain), submittedHash)}
           name={snapshot.name}
           symbol={snapshot.symbol}
           metadataFailed={metaStatus === "failed"}

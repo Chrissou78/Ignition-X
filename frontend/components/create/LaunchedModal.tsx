@@ -13,12 +13,16 @@ export const LAUNCHED_REDIRECT_SECONDS = 10;
 export function LaunchedModal({
   tokenAddress,
   tokenPageHref,
+  openHref = tokenPageHref,
   name,
   symbol,
   metadataFailed,
 }: {
   tokenAddress: string;
   tokenPageHref: string;
+  /** Where the link and the automatic move go, when that differs from the shareable page link shown and copied
+   *  (the V2 form adds the launch transaction, so the page can show the token before the indexer has it). */
+  openHref?: string;
   name: string;
   symbol: string;
   /** The banner/metadata cache write failed — the token is live regardless,
@@ -38,8 +42,8 @@ export function LaunchedModal({
   }, []);
 
   useEffect(() => {
-    if (secondsLeft === 0) window.location.href = tokenPageHref;
-  }, [secondsLeft, tokenPageHref]);
+    if (secondsLeft === 0) window.location.href = openHref;
+  }, [secondsLeft, openHref]);
 
   async function copyAddress() {
     try {
@@ -80,7 +84,7 @@ export function LaunchedModal({
 
           <div className="text-[11px] uppercase tracking-wider font-bold text-muted mt-4 mb-1">Token page</div>
           <a
-            href={tokenPageHref}
+            href={openHref}
             className="flex items-center gap-2 rounded-lg border border-line bg-bg/60 px-3 py-2 text-xs text-cream hover:border-silver transition-colors"
           >
             <span className="font-mono break-all flex-1">{absoluteHref}</span>

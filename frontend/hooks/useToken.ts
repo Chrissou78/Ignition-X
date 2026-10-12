@@ -8,7 +8,11 @@ import { v2TokenRefetchInterval } from "@/lib/v2/tokenPage";
 // precomputed candles table via useCandles() instead, see
 // migrations/2026-08-02-candles.sql), so there's nothing left on this
 // query that a new swap would need to patch in place.
-export function useToken(chain: ChainUiConfig | undefined, tokenAddress: string) {
+// `pollWhileMissing`: a token the indexer has not written yet (the creator just launched it) is looked up again
+// every few seconds until its row exists, so its page switches to the full view by itself.
+const MISSING_REFETCH_MS = 4_000;
+
+export function useToken(chain: ChainUiConfig | undefined, tokenAddress: string, opts?: { pollWhileMissing?: boolean }) {
   return useQuery<TokenDetailRow | null>({
     queryKey: ["token", chain?.slug, tokenAddress.toLowerCase()],
     queryFn: () => getToken(chain as ChainUiConfig, tokenAddress),
@@ -18,6 +22,7 @@ export function useToken(chain: ChainUiConfig | undefined, tokenAddress: string)
     staleTime: 30_000,
     // A V2 row's graduation bar follows eth_collected_running, which a trade moves, so a V2 row that has not
     // graduated is re-read every few seconds. Any other row (every V1 row) returns false: no polling.
-    refetchInterval: (query) => v2TokenRefetchInterval(query.state.data),
+    refetchInterval: (query) =>
+      opts?.pollWhileMissing && query.state.data === null ? MISSING_REFETCH_MS : v2TokenRefetchInterval(query.state.data),
   });
 }

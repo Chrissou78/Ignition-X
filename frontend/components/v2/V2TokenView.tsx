@@ -41,10 +41,14 @@ export function V2TokenView({
   row,
   chain,
   onMetadataSaved,
+  indexing = false,
 }: {
   row: TokenDetailRow;
   chain: ChainUiConfig;
   onMetadataSaved?: () => void;
+  // A launch rebuilt from its receipt that the indexer has not written yet (lib/v2/justLaunched.ts): trading and
+  // the on-chain figures work, and an "indexing" note stands where the chart, trades and holders will appear.
+  indexing?: boolean;
 }) {
   const v2 = getV2Chain(chain.chainId);
   const tokenAddress = row.token_address as `0x${string}`;
@@ -222,28 +226,35 @@ export function V2TokenView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
         <div className="lg:col-span-2">
           <ChartStatsRow marketCapUsd={marketCapUsd} change1h={change1h} change24h={change24h} volume24hUsd={volume24hUsd} />
-          {launchId !== undefined ? (
+          {indexing ? (
+            <div role="status" className="rounded-panel border border-line bg-grad-panel p-6 text-sm text-muted">
+              Indexing… Your token is live and can be traded now. Its chart, trades and holders appear here within a
+              minute or two, and this page switches over by itself.
+            </div>
+          ) : launchId !== undefined ? (
             <PriceChart launchId={launchId} wethUsdPrice={wethUsdPrice} graduated={row.graduated} graduationLine={false} />
           ) : (
             <div className="rounded-panel border border-line bg-grad-panel p-6 text-sm text-muted">No chart for this launch yet.</div>
           )}
-          <div className="mt-4">
-            <TokenTabs
-              chain={chain}
-              launchId={launchId}
-              tokenAddress={tokenAddress}
-              symbol={row.symbol}
-              projectTokenIsToken0={tokenIsCurrency0}
-              wethUsdPrice={wethUsdPrice}
-              v2={{ pairSymbol, pairDecimals, tokenIsCurrency0 }}
-            />
-          </div>
+          {!indexing && (
+            <div className="mt-4">
+              <TokenTabs
+                chain={chain}
+                launchId={launchId}
+                tokenAddress={tokenAddress}
+                symbol={row.symbol}
+                projectTokenIsToken0={tokenIsCurrency0}
+                wethUsdPrice={wethUsdPrice}
+                v2={{ pairSymbol, pairDecimals, tokenIsCurrency0 }}
+              />
+            </div>
+          )}
         </div>
         <div>
           <V2BuySellPanel row={row} chain={chain} />
           <V2RewardPanels row={row} chain={chain} />
           <V2SafetyPanel row={row} chain={chain} />
-          <TopHoldersMini launchId={launchId} projectTokenIsToken0={tokenIsCurrency0} tokenAddress={tokenAddress} />
+          {!indexing && <TopHoldersMini launchId={launchId} projectTokenIsToken0={tokenIsCurrency0} tokenAddress={tokenAddress} />}
         </div>
       </div>
     </>
