@@ -3,7 +3,7 @@
 import { useCallback, useMemo } from "react";
 import { useAccount, useReadContracts } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatUnits, type Address } from "viem";
+import { formatUnits, type Address, type Hex } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi } from "@/config/abis";
 import { getV2Chain, v2Abis } from "@/config/v2";
@@ -121,26 +121,36 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
     refetchFees();
   }, [refetchPool, refetchVault, refetchFees]);
 
-  // After the wallet's own stake or unstake: its stake and wallet balance, read from the chain now, also stand in
-  // for the stake page's indexed summary row until the indexer has them (hooks/useOwnActivity.ts, lib/ownStake.ts).
+  // After the wallet's own stake or unstake: its stake and wallet balance, read from the chain at the receipt's
+  // block (never "latest", which a node a block behind would answer from before the transaction), also stand in for
+  // the stake page's indexed summary row until the indexer has them (hooks/useOwnActivity.ts, lib/ownStake.ts).
   // Best effort; a failed read only leaves that row to the indexer, as before.
-  const recordPosition = useCallback(() => {
-    const client = tx.publicClient;
-    if (!client || !account || !hasPool || !token) return;
-    Promise.all([
-      client.readContract({ address: pool!, abi: v2Abis.stakingPool, functionName: "balanceOf", args: [account] }) as Promise<bigint>,
-      client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [account] }) as Promise<bigint>,
-    ])
-      .then(([staked, wallet]) =>
-        setOwnStakePosition(queryClient, token, {
-          wallet: account,
-          balance: Number(formatUnits(wallet, TOKEN_DECIMALS)),
-          staked: Number(formatUnits(staked, TOKEN_DECIMALS)),
-          at: Date.now(),
-        }),
-      )
-      .catch(() => {});
-  }, [tx.publicClient, account, hasPool, pool, token, queryClient]);
+  const recordPosition = useCallback(
+    (hash: Hex) => {
+      const client = tx.publicClient;
+      if (!client || !account || !hasPool || !token || !chain) return;
+      const chainId = chain.chainId;
+      client
+        .getTransactionReceipt({ hash })
+        .then((receipt) =>
+          Promise.all([
+            client.readContract({ address: pool!, abi: v2Abis.stakingPool, functionName: "balanceOf", args: [account], blockNumber: receipt.blockNumber }) as Promise<bigint>,
+            client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [account], blockNumber: receipt.blockNumber }) as Promise<bigint>,
+          ]).then(([staked, wallet]) =>
+            setOwnStakePosition(queryClient, chainId, token, {
+              wallet: account,
+              balance: Number(formatUnits(wallet, TOKEN_DECIMALS)),
+              staked: Number(formatUnits(staked, TOKEN_DECIMALS)),
+              at: Date.now(),
+              txHash: receipt.transactionHash,
+              blockNumber: receipt.blockNumber.toString(),
+            }),
+          ),
+        )
+        .catch(() => {});
+    },
+    [tx.publicClient, account, hasPool, pool, token, chain, queryClient],
+  );
 
   const readable = useCallback(
     (e: unknown) => new Error(stakingErrorMessage(e, ctx) ?? (e as { shortMessage?: string })?.shortMessage ?? (e as Error)?.message?.split("\n")[0] ?? "Transaction failed."),
@@ -236,7 +246,7 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
         }
         const hash = await sendChecked("Stake", write, "stake", simulate);
         refetch();
-        recordPosition();
+        recordPosition(hash as Hex);
         return hash;
       }),
     [chain, hasPool, row, account, pool, tx, simulator, sendChecked, readable, refetch, recordPosition],
@@ -248,7 +258,7 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
         if (!hasPool) throw new Error("This token has no staking pool.");
         const hash = await checked("Unstake", { address: pool!, abi: v2StakingPoolAbi, functionName: "unstake", args: [amount] }, "unstake");
         refetch();
-        recordPosition();
+        recordPosition(hash as Hex);
         return hash;
       }),
     [hasPool, pool, tx, checked, refetch, recordPosition],

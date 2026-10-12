@@ -440,7 +440,7 @@ function V1TokenDetailPage() {
               <div>
                 {/* Buy / Sell / Burn — spontaneous burning is available to
                     any holder, not just the creator. */}
-                <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
+                <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} poolAddress={token.pool_address} />
                 <TokenTvlStats
                   stakingTvlUsd={tokenTvl?.stakingTvlUsd ?? null}
                   poolTvlUsd={tokenTvl?.poolTvlUsd ?? null}
@@ -449,7 +449,7 @@ function V1TokenDetailPage() {
                   tokenInPool={tokenTvl?.tokenInPool ?? null}
                   nativeLabel={chainConfig.nativeCurrencyLabel}
                 />
-                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} tokenAddress={tokenAddress} />
+                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} tokenAddress={tokenAddress} chainId={chainConfig.chainId} />
                 {/* Fee claiming is permissionless under the current
                     FeeLocker.sol — anyone can trigger collectAndDistribute,
                     which routes fees to staking/burn per protocol-level

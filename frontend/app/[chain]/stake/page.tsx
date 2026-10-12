@@ -36,7 +36,7 @@ export default function StakePage() {
   const { created, invested: indexedInvested, isLoading, refetch } = useWalletProfile(chainConfig as ChainUiConfig, address);
   // A stake or unstake made in a panel below shows on its row at once (balance, "Staked", "+N staked"), from the
   // position the panel read on chain after the receipt, until the indexed row agrees (lib/ownStake.ts).
-  const invested = useHoldingsWithOwnStake(indexedInvested);
+  const invested = useHoldingsWithOwnStake(indexedInvested, chainConfig?.chainId);
   const { isOpen, toggle } = useToggleSet();
 
   if (!chainConfig) return notFound();

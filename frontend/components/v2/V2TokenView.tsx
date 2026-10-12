@@ -254,7 +254,7 @@ export function V2TokenView({
           <V2BuySellPanel row={row} chain={chain} />
           <V2RewardPanels row={row} chain={chain} />
           <V2SafetyPanel row={row} chain={chain} />
-          {!indexing && <TopHoldersMini launchId={launchId} projectTokenIsToken0={tokenIsCurrency0} tokenAddress={tokenAddress} />}
+          {!indexing && <TopHoldersMini launchId={launchId} projectTokenIsToken0={tokenIsCurrency0} tokenAddress={tokenAddress} chainId={chain.chainId} />}
         </div>
       </div>
     </>

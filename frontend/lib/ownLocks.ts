@@ -28,7 +28,7 @@ type ReceiptLike = {
  */
 export function locksFromReceipt(
   receipt: ReceiptLike,
-  opts: { locker: `0x${string}`; abi: Abi | readonly unknown[]; now?: Date },
+  opts: { locker: `0x${string}`; abi: Abi | readonly unknown[]; chainDbId?: number | null; now?: Date },
 ): TokenLockRow[] {
   const locker = getAddress(opts.locker);
   const ownLogs = receipt.logs.filter((l) => l.address.toLowerCase() === locker.toLowerCase());
@@ -49,7 +49,8 @@ export function locksFromReceipt(
       const pool = getAddress(a.stakingPool as string);
       const row: TokenLockRow = {
         id: -(Number(receipt.blockNumber % 1_000_000_000n) * 1000 + e.logIndex),
-        chain_id: 0, // the database's chains.id is not known client-side and is not shown anywhere
+        // The database's chains.id (token_locks.chain_id), as the indexed row will carry it; 0 only if it could not be read.
+        chain_id: opts.chainDbId ?? 0,
         lock_id: (a.lockId as bigint).toString(),
         token_address: getAddress(a.token as string),
         owner: getAddress(a.owner as string),

@@ -9,7 +9,7 @@
 // on-chain.
 import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock as LockIcon, Clock, CheckCircle2, ChevronDown } from "lucide-react";
 import { formatUnits, parseUnits } from "viem";
 import { useAccount, usePublicClient, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
@@ -17,7 +17,7 @@ import { getChainConfig } from "@/config/chains";
 import { erc20Abi, tokenLockerAbi } from "@/config/abis";
 import { v2Abis } from "@/config/v2.generated";
 import { getLaunches } from "@/lib/api";
-import { getLocksForOwner, getLocksForToken, getRecentLocks, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
+import { getChainDbId, getLocksForOwner, getLocksForToken, getRecentLocks, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
 import { lockKey, locksFromReceipt, mergeOwnLocks } from "@/lib/ownLocks";
 import { formatTokenAmount } from "@/lib/format";
 import { lockerTxProblem, RECEIPT_TIMEOUT_MS } from "@/lib/lockerErrors";
@@ -168,6 +168,7 @@ export default function LockPage() {
   // Receipts are awaited on THIS chain explicitly, with a time limit, so a transaction the wallet never
   // broadcast (or one on another network) ends in a message instead of a button that spins forever.
   const publicClient = usePublicClient({ chainId: chainConfig.chainId });
+  const queryClient = useQueryClient();
   // Both the receipt limit and the locker error wording live in lib/lockerErrors.ts, shared with the V2 rows.
   const txProblem = lockerTxProblem;
 
@@ -226,8 +227,12 @@ export default function LockPage() {
       const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
       if (r.status !== "success") throw new Error("The lock reverted on chain.");
       // Listed under "My locks" now, from the receipt's own Locked events, rather than when the indexer gets to it.
-      const created = locksFromReceipt(r, { locker: lockerAddress, abi: lockerV2 ? v2Abis.tokenLockerV2 : tokenLockerAbi });
-      if (created.length > 0) setLockedHere((prev) => [...prev, ...created]);
+      // The rows carry the chain's database id, as the indexed ones will (one cached read per chain).
+      const chainDbId = await queryClient
+        .ensureQueryData({ queryKey: ["chainDbId", chainConfig!.slug], queryFn: () => getChainDbId(chainConfig!), staleTime: Infinity })
+        .catch(() => null);
+      const created = locksFromReceipt(r, { locker: lockerAddress, abi: lockerV2 ? v2Abis.tokenLockerV2 : tokenLockerAbi, chainDbId });
+      if (created.length > 0) addLockedHere(created);
       setAmountStr("");
       myLocksQuery.refetch();
       tokenInfoQuery.refetch();
@@ -248,12 +253,22 @@ export default function LockPage() {
   });
   // Locks unlocked from this page: shown as withdrawn the moment the receipt confirms. The rows come from the
   // indexer, which runs a minute or two behind the chain, so without this an unlocked lock would linger.
-  const [unlockedHere, setUnlockedHere] = useState<Set<string>>(() => new Set());
-  const markUnlocked = (l: TokenLockRow) => setUnlockedHere((prev) => new Set(prev).add(lockKey(l)));
+  // Both overlays are kept per chain (the same locker address and lock id can exist on two chains), so switching
+  // chains never shows one chain's locks on another.
+  const chainScope = chainConfig.slug;
+  const [unlockedHereAll, setUnlockedHere] = useState<Set<string>>(() => new Set());
+  const unlockedHere = useMemo(
+    () => new Set([...unlockedHereAll].filter((k) => k.startsWith(`${chainScope}|`)).map((k) => k.slice(chainScope.length + 1))),
+    [unlockedHereAll, chainScope],
+  );
+  const markUnlocked = (l: TokenLockRow) => setUnlockedHere((prev) => new Set(prev).add(`${chainScope}|${lockKey(l)}`));
   // Locks created from this page, built from the lock receipt: listed at once and dropped by mergeOwnLocks as soon
   // as the query returns the same (locker, lock_id), so a lock is never shown twice. Only the wallet that made
   // them sees them (mergeOwnLocks filters by owner).
-  const [lockedHere, setLockedHere] = useState<TokenLockRow[]>([]);
+  const [lockedHereByChain, setLockedHereByChain] = useState<Record<string, TokenLockRow[]>>({});
+  const lockedHere = useMemo(() => lockedHereByChain[chainScope] ?? [], [lockedHereByChain, chainScope]);
+  const addLockedHere = (rows: TokenLockRow[]) =>
+    setLockedHereByChain((prev) => ({ ...prev, [chainScope]: [...(prev[chainScope] ?? []), ...rows] }));
   const myLocks = useMemo(
     () =>
       mergeOwnLocks(myLocksQuery.data ?? [], lockedHere, sender).map((l) =>

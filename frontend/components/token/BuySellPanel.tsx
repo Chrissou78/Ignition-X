@@ -30,11 +30,14 @@ export function BuySellPanel({
   tokenAddress,
   price,
   wethUsdPrice,
+  poolAddress,
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
   price: number | null;
   wethUsdPrice: number | undefined;
+  // The launch's V3 pool (launches.pool_address): only its Swap counts when the own-trade overlay reads a receipt.
+  poolAddress?: string | null;
 }) {
   const { address, isConnected } = useAccount();
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -216,13 +219,35 @@ export function BuySellPanel({
       // shows it and the holders list shows the wallet's new balance now rather than when the indexer has them
       // (see hooks/useOwnActivity.ts). Best effort: if anything here fails the trade appears when indexed.
       if (swapReceipt && swapReceipt.status === "success" && address) {
-        const trade = v1TradeFromReceipt(swapReceipt, { token: tokenAddress, weth: chain.wethAddress, side, wallet: address });
+        const trade = poolAddress
+          ? v1TradeFromReceipt(swapReceipt, {
+              token: tokenAddress,
+              weth: chain.wethAddress,
+              pool: poolAddress,
+              router: chain.platformFeeRouterV2Address,
+              side,
+              wallet: address,
+            })
+          : null;
+        // The balance at the trade's own block, never "latest": a node a block behind would answer with the balance
+        // from before the trade, which the overlay would then hold over the indexed figure.
         const readBalance = publicClient
-          ? (publicClient.readContract({ address: tokenAddress, abi: erc20Abi, functionName: "balanceOf", args: [address] }) as Promise<bigint>)
+          ? (publicClient.readContract({
+              address: tokenAddress, abi: erc20Abi, functionName: "balanceOf", args: [address], blockNumber: swapReceipt.blockNumber,
+            }) as Promise<bigint>)
           : Promise.reject(new Error("no client"));
+        const chainId = chain.chainId;
         readBalance
-          .then((bal) => recordOwnTrade(tokenAddress, trade, { wallet: address, amount: Number(formatEther(bal)), at: Date.now() }))
-          .catch(() => recordOwnTrade(tokenAddress, trade, null));
+          .then((bal) =>
+            recordOwnTrade(chainId, tokenAddress, trade, {
+              wallet: address,
+              amount: Number(formatEther(bal)),
+              at: Date.now(),
+              txHash: swapReceipt.transactionHash,
+              blockNumber: swapReceipt.blockNumber.toString(),
+            }),
+          )
+          .catch(() => recordOwnTrade(chainId, tokenAddress, trade, null));
       }
       refetchAllowance();
       refetchTokenBalance();

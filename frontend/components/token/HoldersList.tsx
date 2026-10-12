@@ -57,7 +57,7 @@ export function HoldersList({
   tokenAddress?: string;
 }) {
   const { data: indexedHolders, isLoading } = useTokenHolders(launchId, projectTokenIsToken0, HOLDER_FETCH_LIMIT);
-  const holders = useHoldersWithOwn(indexedHolders, tokenAddress, HOLDER_FETCH_LIMIT);
+  const holders = useHoldersWithOwn(indexedHolders, chain.chainId, tokenAddress, HOLDER_FETCH_LIMIT);
   const [walletFilter, setWalletFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("percentage");
   const [sortDir, setSortDir] = useState<SortDir>("desc");

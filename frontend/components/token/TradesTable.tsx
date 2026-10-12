@@ -167,7 +167,7 @@ export function TradesTable({
     projectTokenIsToken0,
     v2 ? { tokenIsCurrency0: v2.tokenIsCurrency0, pairDecimals: v2.pairDecimals } : undefined
   );
-  const trades = useTradesWithOwn(indexedTrades, tokenAddress);
+  const trades = useTradesWithOwn(indexedTrades, chain.chainId, tokenAddress);
   const isLoading = indexedLoading && trades === undefined;
   const [hideMicro, setHideMicro] = useState(true);
   const [walletFilter, setWalletFilter] = useState("");

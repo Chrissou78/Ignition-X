@@ -38,6 +38,11 @@ async function resolveChainId(chainSlug: string): Promise<number | null> {
   return data?.id ?? null;
 }
 
+/** The database's chains.id for this chain (what token_locks.chain_id holds), or null if it has no row. */
+export function getChainDbId(chain: ChainUiConfig): Promise<number | null> {
+  return resolveChainId(chain.slug);
+}
+
 export async function getLocksForOwner(chain: ChainUiConfig, owner: string): Promise<TokenLockRow[]> {
   const chainId = await resolveChainId(chain.slug);
   if (chainId === null) return [];

@@ -18,7 +18,7 @@ import { useV2Quote } from "@/hooks/v2/useV2Quote";
 import { useV2Swap } from "@/hooks/v2/useV2Swap";
 import { useSnipeClock } from "@/hooks/v2/useSnipeClock";
 import { useRecordOwnTrade } from "@/hooks/useOwnActivity";
-import { v2TradeFromReceipt } from "@/lib/ownTrades";
+import { v2TradeFromReceipt, type OwnHolding } from "@/lib/ownTrades";
 import { Button } from "@/components/ui/Button";
 
 const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
@@ -161,12 +161,13 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
   // hooks/useOwnActivity.ts). Every balance on the page is re-read either way. Best effort: a failed read here
   // only means the trade appears when it is indexed, as before.
   async function recordTrade(hash: Hex) {
-    if (!publicClient || !address || !v2) return recordOwnTrade(row.token_address, null, null);
+    if (!publicClient || !address || !v2) return recordOwnTrade(chain.chainId, row.token_address, null, null);
     let trade: ReturnType<typeof v2TradeFromReceipt> = null;
-    let holding: { wallet: string; amount: number; at: number } | null = null;
+    let holding: OwnHolding | null = null;
+    let receipt: Awaited<ReturnType<typeof publicClient.waitForTransactionReceipt>> | null = null;
     try {
       // Already mined (useV2Swap waited for it); waiting rather than a plain get covers an RPC node a block behind.
-      const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
+      receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
       trade = row.pool_id
         ? v2TradeFromReceipt(receipt, {
             poolId: row.pool_id,
@@ -183,13 +184,24 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
           })
         : null;
     } catch {}
-    try {
-      const balance = (await publicClient.readContract({
-        address: row.token_address as Address, abi: erc20Abi, functionName: "balanceOf", args: [address],
-      })) as bigint;
-      holding = { wallet: address, amount: Number(formatUnits(balance, TOKEN_DECIMALS)), at: Date.now() };
-    } catch {}
-    recordOwnTrade(row.token_address, trade, holding);
+    // The balance at the trade's own block, never "latest": a node a block behind would answer with the balance
+    // from before the trade, which the overlay would then hold over the indexed figure.
+    if (receipt) {
+      try {
+        const balance = (await publicClient.readContract({
+          address: row.token_address as Address, abi: erc20Abi, functionName: "balanceOf", args: [address],
+          blockNumber: receipt.blockNumber,
+        })) as bigint;
+        holding = {
+          wallet: address,
+          amount: Number(formatUnits(balance, TOKEN_DECIMALS)),
+          at: Date.now(),
+          txHash: receipt.transactionHash,
+          blockNumber: receipt.blockNumber.toString(),
+        };
+      } catch {}
+    }
+    recordOwnTrade(chain.chainId, row.token_address, trade, holding);
   }
   const fees = useMemo(() => tradeFeePreview(side, amountIn, quote.amountOut, taxBps), [side, amountIn, quote.amountOut, taxBps]);
 

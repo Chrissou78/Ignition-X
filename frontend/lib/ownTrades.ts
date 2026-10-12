@@ -3,8 +3,10 @@
 //
 // The trade row is built from the receipt's own events the same way the indexer builds its swaps row (V2:
 // swapRow in indexer/src/v2/rows.ts, then the page's own mapV2Swap; V1: the pool Swap matched to the fee router's
-// SwapExecuted, as in indexer/src/indexer.ts). It is dropped as soon as the trades query returns a swap from the
-// same transaction, so a trade is never listed twice. Pure functions only, so they can be tested with fixtures.
+// SwapExecuted, as in indexer/src/indexer.ts). Every entry carries its tx hash and block, and is retired for good
+// once the indexed data has caught up with it (see "Retirement" below), so a trade is never listed twice and an
+// overlay never stands in for indexed figures that are already right. Pure functions only, so they can be tested
+// with fixtures; hooks/useOwnActivity.ts keeps the entries and writes the retirements.
 import { formatEther, parseAbi, parseEventLogs, zeroAddress, type Abi, type Log } from "viem";
 import type { TradeRow } from "../hooks/useTradesHistory";
 import type { HolderRow } from "../hooks/useTokenHolders";
@@ -93,17 +95,17 @@ export function v2TradeFromReceipt(
  * A V1 (Uniswap V3 through PlatformFeeRouterV2) buy or sell from its receipt: the pool Swap whose output equals
  * the router's SwapExecuted grossOut (the other pool Swap a buy can have is the router liquidating its fee), read
  * like the indexer's swaps row. Without a SwapExecuted it falls back to the first pool Swap that moved the token
- * the right way. Null when no swap of this token is found.
+ * the right way. Null when no swap of this token is found. As in the indexer, a Swap counts only from the launch's
+ * own pool (`pool`, launches.pool_address) and a SwapExecuted only from the chain's PlatformFeeRouterV2 (`router`).
  */
 export function v1TradeFromReceipt(
   receipt: ReceiptLike,
-  opts: { token: string; weth: string; side: "buy" | "sell"; wallet: string; now?: Date },
+  opts: { token: string; weth: string; pool: string; router: string; side: "buy" | "sell"; wallet: string; now?: Date },
 ): TradeRow | null {
-  const events = decode(v1EventsAbi as unknown as Abi, receipt.logs, ["Swap", "SwapExecuted"]);
+  const swaps = decode(v1EventsAbi as unknown as Abi, receipt.logs.filter((l) => lc(l.address) === lc(opts.pool)), ["Swap"]);
+  const executions = decode(v1EventsAbi as unknown as Abi, receipt.logs.filter((l) => lc(l.address) === lc(opts.router)), ["SwapExecuted"]);
   const projectTokenIsToken0 = BigInt(opts.token) < BigInt(opts.weth);
-  const swaps = events.filter((e) => e.eventName === "Swap");
-  const executed = events.find((e) => e.eventName === "SwapExecuted" && lc(String(e.args.user)) === lc(opts.wallet))
-    ?? events.find((e) => e.eventName === "SwapExecuted");
+  const executed = executions.find((e) => lc(String(e.args.user)) === lc(opts.wallet)) ?? executions[0];
   const tokenDelta = (e: Decoded) => (projectTokenIsToken0 ? (e.args.amount0 as bigint) : (e.args.amount1 as bigint));
   const swap =
     (executed && swaps.find((e) => abs(e.args.amount0 as bigint) === executed.args.grossOut || abs(e.args.amount1 as bigint) === executed.args.grossOut)) ??
@@ -123,34 +125,121 @@ export function v1TradeFromReceipt(
   };
 }
 
+// --- Retirement ------------------------------------------------------------------------------------------------
+// An entry stands in for indexed data only until that data has caught up with it, and is then retired for good (the
+// store keeps it with `retired: true`, so a later read can never bring it back). The indexed data has caught up
+// once ANY of these holds:
+//   - the indexed figure agreed with the entry once (holding, stake);
+//   - the entry's transaction is in the indexed trades (trade, holding);
+//   - the indexed trades hold a trade from the entry's block or later: the indexer advances block by block, so it
+//     has been through the entry's block (trade, holding).
+// Entries are only ever replaced by a later action's (a later block), never by an earlier or the same one.
+
+/** What the indexed trades of one token say about how far the indexer has got. */
+export type IndexedProgress = { txs: Set<string>; maxBlock: bigint | null };
+
+export function indexedTradeProgress(indexed: TradeRow[] | undefined): IndexedProgress | undefined {
+  if (!indexed) return undefined;
+  const txs = new Set<string>();
+  let maxBlock: bigint | null = null;
+  for (const t of indexed) {
+    if (t.type === "burn") continue; // a burn in the same tx is not the trade
+    txs.add(lc(t.txHash));
+    if (t.blockNumber == null) continue;
+    try {
+      const b = BigInt(t.blockNumber);
+      if (maxBlock === null || b > maxBlock) maxBlock = b;
+    } catch {}
+  }
+  return { txs, maxBlock };
+}
+
+/** True once the indexed trades have caught up with an action made in `txHash` at `blockNumber`. */
+export function progressCovers(p: IndexedProgress | undefined, txHash: string, blockNumber: string | null | undefined): boolean {
+  if (!p) return false;
+  if (p.txs.has(lc(txHash))) return true;
+  if (blockNumber == null) return false;
+  try {
+    return p.maxBlock !== null && p.maxBlock >= BigInt(blockNumber);
+  } catch {
+    return false;
+  }
+}
+
+/** An own trade as stored: the row (which carries its tx hash and block) and whether it has been retired. */
+export type OwnTrade = TradeRow & { retired?: boolean };
+
+/** The store after recording a trade: a transaction already recorded (retired or not) is never added again. */
+export function addOwnTradeEntry(store: OwnTrade[] | undefined, trade: TradeRow): OwnTrade[] {
+  const old = store ?? [];
+  return old.some((t) => lc(t.txHash) === lc(trade.txHash)) ? old : [...old, trade];
+}
+
+/** The store with every entry the indexed trades have caught up with retired; the same array when none is. */
+export function retireOwnTrades(store: OwnTrade[] | undefined, p: IndexedProgress | undefined): OwnTrade[] {
+  const old = store ?? [];
+  if (!p || !old.some((t) => !t.retired && progressCovers(p, t.txHash, t.blockNumber))) return old;
+  return old.map((t) => (!t.retired && progressCovers(p, t.txHash, t.blockNumber) ? { ...t, retired: true } : t));
+}
+
 /**
  * The trades list with this wallet's own not-yet-indexed trades added. Only the connected wallet's trades are
- * added. A trade is dropped once the indexed list has a swap from the same transaction (the indexer keys swaps on
- * (tx_hash, log_index), and a trade sent from this page is one swap of this token per transaction, so the hash is
- * enough and stays right even if the indexer picked a different log of it). Newest first, in chain order.
+ * added, and only those not retired and not yet caught up with by `indexed` (its tx is listed, or a trade from its
+ * block or later is: see Retirement). The indexer keys swaps on (tx_hash, log_index), and a trade sent from this
+ * page is one swap of this token per transaction, so the hash is enough and stays right even if the indexer picked
+ * a different log of it. Newest first, in chain order.
  */
-export function mergeOwnTrades(indexed: TradeRow[], own: TradeRow[], wallet: string | undefined): TradeRow[] {
+export function mergeOwnTrades(indexed: TradeRow[], own: OwnTrade[], wallet: string | undefined): TradeRow[] {
   if (!wallet || own.length === 0) return indexed;
-  const indexedTx = new Set(indexed.filter((t) => t.type !== "burn").map((t) => lc(t.txHash)));
+  const progress = indexedTradeProgress(indexed);
   const seen = new Set<string>();
   const extra = own.filter((t) => {
     const k = lc(t.txHash);
-    if (lc(t.wallet) !== lc(wallet) || indexedTx.has(k) || seen.has(k)) return false;
+    if (t.retired || lc(t.wallet) !== lc(wallet) || progressCovers(progress, t.txHash, t.blockNumber) || seen.has(k)) return false;
     seen.add(k);
     return true;
   });
   return extra.length === 0 ? indexed : [...extra, ...indexed].sort(compareTradesDesc);
 }
 
-/** The connected wallet's balance read from the chain right after its own trade. */
-export type OwnHolding = { wallet: string; amount: number; at: number };
+/**
+ * The connected wallet's balance read from the chain at the block of its own trade (`blockNumber`, the receipt's,
+ * so a node a block behind cannot hand back the balance from before the trade), with the trade's tx hash.
+ */
+export type OwnHolding = { wallet: string; amount: number; at: number; txHash: string; blockNumber: string; retired?: boolean };
+
+/** The holding to keep: a later action's replaces an earlier one's; an earlier or the same action's never does. */
+export function nextOwnHolding(old: OwnHolding | null | undefined, next: OwnHolding): OwnHolding {
+  if (!old) return next;
+  if (lc(old.txHash) === lc(next.txHash)) return old;
+  try {
+    if (BigInt(next.blockNumber) < BigInt(old.blockNumber)) return old;
+  } catch {}
+  return next;
+}
+
+/** Equal to within a millionth of a token (float amounts from both sides) counts as agreeing. */
+const sameAmount = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+/**
+ * True once the indexed data has caught up with the holding (see Retirement): the indexed holders list agrees with
+ * it (the wallet's indexed amount matches, or it is absent and the read balance is zero), or `progress` covers its
+ * trade. Only meaningful for the wallet that made it.
+ */
+export function holdingCaughtUp(holders: HolderRow[] | undefined, own: OwnHolding, progress?: IndexedProgress): boolean {
+  if (progressCovers(progress, own.txHash, own.blockNumber)) return true;
+  if (!holders) return false;
+  const mine = holders.find((h) => lc(h.address) === lc(own.wallet));
+  return sameAmount(mine ? mine.amount : 0, own.amount);
+}
 /** How long a holding read after a trade may stand in for the indexed one (the indexer is normally ~1–2 min behind). */
 export const OWN_HOLDING_TTL_MS = 10 * 60_000;
 
 /**
  * The holders list with the connected wallet's own balance as read from the chain after its trade, re-ranked and
- * cut to `limit`. Stops applying once the indexed list agrees (the wallet's indexed amount matches, or it is absent
- * and the read balance is zero) or after OWN_HOLDING_TTL_MS, so the indexed figures take over by themselves.
+ * cut to `limit`. Never applies once the holding is retired; stops applying once the indexed list agrees (the
+ * wallet's indexed amount matches, or it is absent and the read balance is zero; the caller then retires it for
+ * good) or after OWN_HOLDING_TTL_MS, so the indexed figures take over by themselves.
  */
 export function patchOwnHolding(
   holders: HolderRow[],
@@ -160,11 +249,10 @@ export function patchOwnHolding(
   totalSupply: number,
   nowMs = Date.now(),
 ): HolderRow[] {
-  if (!own || !wallet || lc(own.wallet) !== lc(wallet) || nowMs - own.at > OWN_HOLDING_TTL_MS) return holders;
+  if (!own || own.retired || !wallet || lc(own.wallet) !== lc(wallet) || nowMs - own.at > OWN_HOLDING_TTL_MS) return holders;
   const i = holders.findIndex((h) => lc(h.address) === lc(wallet));
   const indexedAmount = i >= 0 ? holders[i].amount : 0;
-  // Float amounts from both sides: equal to within a millionth of a token counts as caught up.
-  if (Math.abs(indexedAmount - own.amount) < 1e-6) return holders;
+  if (sameAmount(indexedAmount, own.amount)) return holders;
   const rest = holders.filter((_, j) => j !== i);
   if (own.amount <= 0) return rest;
   const mine: HolderRow = { address: i >= 0 ? holders[i].address : own.wallet, amount: own.amount, percentage: (own.amount / totalSupply) * 100 };

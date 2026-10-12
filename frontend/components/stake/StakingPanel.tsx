@@ -2,7 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { parseUnits, formatUnits, zeroAddress } from "viem";
 import { Check } from "lucide-react";
@@ -44,6 +44,7 @@ export function StakingPanel({
 }) {
   const { address } = useAccount();
   const queryClient = useQueryClient();
+  const publicClient = usePublicClient({ chainId: chain.chainId });
 
   const { data: poolAddress, isLoading: isPoolLoading } = useReadContract({
     address: chain.factoryAddress,
@@ -339,19 +340,19 @@ export function StakingPanel({
   });
 
   const { writeContract: stakeWrite, data: stakeHash, isPending: isStaking, reset: resetStake } = useWriteContract();
-  const { isLoading: isStakeConfirming, isSuccess: stakeSucceeded } = useWaitForTransactionReceipt({
+  const { isLoading: isStakeConfirming, isSuccess: stakeSucceeded, data: stakeReceipt } = useWaitForTransactionReceipt({
     hash: stakeHash,
     query: { enabled: !!stakeHash },
   });
 
   const { writeContract: unstakeWrite, data: unstakeHash, isPending: isUnstaking, reset: resetUnstake } = useWriteContract();
-  const { isLoading: isUnstakeConfirming, isSuccess: unstakeSucceeded } = useWaitForTransactionReceipt({
+  const { isLoading: isUnstakeConfirming, isSuccess: unstakeSucceeded, data: unstakeReceipt } = useWaitForTransactionReceipt({
     hash: unstakeHash,
     query: { enabled: !!unstakeHash },
   });
 
   const { writeContract: claimWrite, data: claimHash, isPending: isClaiming, reset: resetClaim } = useWriteContract();
-  const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({
+  const { isLoading: isClaimConfirming, isSuccess: claimSucceeded, data: claimReceipt } = useWaitForTransactionReceipt({
     hash: claimHash,
     query: { enabled: !!claimHash },
   });
@@ -373,22 +374,36 @@ export function StakingPanel({
     }
   };
 
-  const refetchAll = () => {
-    // The re-read stake and wallet balance also stand in for the stake page's indexed summary row until the
-    // indexer has them (hooks/useOwnActivity.ts, lib/ownStake.ts).
-    Promise.all([refetchInfo(), refetchWalletBalance()])
-      .then(([i, b]) => {
-        const stakedNow = (i.data as readonly bigint[] | undefined)?.[0];
-        const walletNow = b.data as bigint | undefined;
-        if (!address || stakedNow === undefined || walletNow === undefined) return;
-        setOwnStakePosition(queryClient, tokenAddress, {
-          wallet: address,
-          balance: Number(formatUnits(walletNow, decimals)),
-          staked: Number(formatUnits(stakedNow, decimals)),
-          at: Date.now(),
-        });
-      })
-      .catch(() => {});
+  const refetchAll = (receipt?: { transactionHash: `0x${string}`; blockNumber: bigint }) => {
+    refetchInfo();
+    refetchWalletBalance();
+    // The stake and wallet balance at the receipt's block (never "latest", which a node a block behind would answer
+    // from before the transaction) also stand in for the stake page's indexed summary row until the indexer has
+    // them (hooks/useOwnActivity.ts, lib/ownStake.ts). Best effort.
+    if (receipt && address && publicClient && hasPool) {
+      const chainId = chain.chainId;
+      Promise.all([
+        publicClient.readContract({
+          address: poolAddress as `0x${string}`, abi: stakingPoolAbi, functionName: "userInfo", args: [address], blockNumber: receipt.blockNumber,
+        }) as Promise<readonly bigint[]>,
+        publicClient.readContract({
+          address: tokenAddress, abi: erc20Abi, functionName: "balanceOf", args: [address], blockNumber: receipt.blockNumber,
+        }) as Promise<bigint>,
+      ])
+        .then(([info, walletNow]) => {
+          const stakedNow = info?.[0];
+          if (stakedNow === undefined) return;
+          setOwnStakePosition(queryClient, chainId, tokenAddress, {
+            wallet: address,
+            balance: Number(formatUnits(walletNow, decimals)),
+            staked: Number(formatUnits(stakedNow, decimals)),
+            at: Date.now(),
+            txHash: receipt.transactionHash,
+            blockNumber: receipt.blockNumber.toString(),
+          });
+        })
+        .catch(() => {});
+    }
     refetchPending();
     refetchFree();
     refetchAllowance();
@@ -401,9 +416,9 @@ export function StakingPanel({
   // amount look like it "exceeds wallet balance" — a false error shown
   // right after a stake that had already succeeded.
   if (approveSucceeded) refetchAllowance();
-  if (stakeSucceeded) { refetchAll(); resetStake(); setStakeAmountStr(""); }
-  if (unstakeSucceeded) { refetchAll(); resetUnstake(); setUnstakeAmountStr(""); }
-  if (claimSucceeded) { refetchAll(); resetClaim(); }
+  if (stakeSucceeded) { refetchAll(stakeReceipt); resetStake(); setStakeAmountStr(""); }
+  if (unstakeSucceeded) { refetchAll(unstakeReceipt); resetUnstake(); setUnstakeAmountStr(""); }
+  if (claimSucceeded) { refetchAll(claimReceipt); resetClaim(); }
 
   const handleApprove = () => {
     if (!poolAddress || stakeAmount === 0n) return;

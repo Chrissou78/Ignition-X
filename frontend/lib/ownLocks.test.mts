@@ -38,7 +38,8 @@ const transferLog = {
 console.log("\nV1 single lock");
 {
   const r = { transactionHash: TX, blockNumber: 900n, logs: [transferLog, eventLog(tokenLockerAbi as unknown as Abi, V1, "Locked", { lockId: 7n, token: TOKEN, owner: ME, amount: 1000n, unlockTime: 1_900_000_000n, stakingPool: POOL }, 1)] };
-  const rows = locksFromReceipt(r, { locker: V1, abi: tokenLockerAbi as unknown as Abi });
+  const rows = locksFromReceipt(r, { locker: V1, abi: tokenLockerAbi as unknown as Abi, chainDbId: 3 });
+  check("synthetic rows carry the chain's database id", rows.every((x) => x.chain_id === 3));
   check("one row", rows.length === 1, JSON.stringify(rows));
   const x = rows[0];
   check("locker, lock_id, owner, token", x.locker === V1 && x.lock_id === "7" && x.owner === ME && x.token_address === TOKEN);

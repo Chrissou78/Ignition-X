@@ -6,7 +6,19 @@ import { encodeAbiParameters, encodeEventTopics, getAddress, parseAbi, parseEthe
 import { v2Abis } from "../config/v2.generated.js";
 import { PREVIEW_LAUNCH_A, PREVIEW_SWAPS_A } from "./v2/previewFixture.js";
 import { mapV2Swap } from "./v2/tokenPage.js";
-import { mergeOwnTrades, patchOwnHolding, v1TradeFromReceipt, v2TradeFromReceipt, OWN_HOLDING_TTL_MS } from "./ownTrades.js";
+import {
+  addOwnTradeEntry,
+  holdingCaughtUp,
+  indexedTradeProgress,
+  mergeOwnTrades,
+  nextOwnHolding,
+  patchOwnHolding,
+  retireOwnTrades,
+  v1TradeFromReceipt,
+  v2TradeFromReceipt,
+  OWN_HOLDING_TTL_MS,
+  type OwnHolding,
+} from "./ownTrades.js";
 import type { TradeRow } from "../hooks/useTradesHistory.js";
 
 let failures = 0;
@@ -109,11 +121,28 @@ console.log("\nV1 buy: the pool Swap matching SwapExecuted.grossOut, not the fee
     eventLog(v1Abi, POOL, "Swap", { sender: ROUTER, recipient: ROUTER, amount0: fee, amount1: -parseEther("0.004"), sqrtPriceX96: 1n, liquidity: 1n, tick: 0 }, 5, tx),
     eventLog(v1Abi, ROUTER, "SwapExecuted", { user: ME, tokenIn: WETH, tokenOut: TOKEN, amountIn: parseEther("0.5"), grossOut: gross, feeAmount: fee, netOut: gross - fee, multihop: false }, 7, tx),
   ];
-  const t = v1TradeFromReceipt({ transactionHash: tx, blockNumber: 50n, logs }, { token: TOKEN, weth: WETH, side: "buy", wallet: ME })!;
+  const v1opts = { token: TOKEN, weth: WETH, pool: POOL, router: ROUTER, wallet: ME };
+  const t = v1TradeFromReceipt({ transactionHash: tx, blockNumber: 50n, logs }, { ...v1opts, side: "buy" })!;
   check("buy of 1000 tokens for 0.5 ETH", t.type === "buy" && t.tokenAmount === 1000 && t.ethAmount === 0.5);
   check("log index of the trade's Swap", t.logIndex === 3);
-  const noExec = v1TradeFromReceipt({ transactionHash: tx, blockNumber: 50n, logs: logs.slice(0, 2).reverse() }, { token: TOKEN, weth: WETH, side: "sell", wallet: ME })!;
+  const noExec = v1TradeFromReceipt({ transactionHash: tx, blockNumber: 50n, logs: logs.slice(0, 2).reverse() }, { ...v1opts, side: "sell" })!;
   check("without SwapExecuted: first Swap moving the token the right way", noExec.type === "sell" && noExec.logIndex === 5);
+  // Only the launch's own pool and the chain's PlatformFeeRouterV2 count, as in the indexer.
+  const FOREIGN_POOL = getAddress("0x00000000000000000000000000000000000000f3");
+  const FOREIGN_ROUTER = getAddress("0x00000000000000000000000000000000000000f4");
+  const noisy = [
+    eventLog(v1Abi, FOREIGN_POOL, "Swap", { sender: ROUTER, recipient: ROUTER, amount0: -gross, amount1: parseEther("9"), sqrtPriceX96: 1n, liquidity: 1n, tick: 0 }, 1, tx),
+    eventLog(v1Abi, FOREIGN_ROUTER, "SwapExecuted", { user: ME, tokenIn: WETH, tokenOut: TOKEN, amountIn: 1n, grossOut: fee, feeAmount: 0n, netOut: fee, multihop: false }, 2, tx),
+    ...logs,
+  ];
+  const filtered = v1TradeFromReceipt({ transactionHash: tx, blockNumber: 50n, logs: noisy }, { ...v1opts, side: "buy" })!;
+  check("a Swap of another pool is ignored", filtered.logIndex === 3 && filtered.ethAmount === 0.5);
+  const fakeExec = v1TradeFromReceipt(
+    { transactionHash: tx, blockNumber: 50n, logs: [logs[0], logs[1], noisy[1]] },
+    { ...v1opts, side: "sell" },
+  )!;
+  check("a SwapExecuted from another contract is ignored (falls back to direction)", fakeExec.logIndex === 5);
+  check("no Swap of the launch's pool: no trade", v1TradeFromReceipt({ transactionHash: tx, blockNumber: 50n, logs: [noisy[0]] }, { ...v1opts, side: "buy" }) === null);
 }
 
 console.log("\nmergeOwnTrades");
@@ -132,7 +161,31 @@ console.log("\nmergeOwnTrades");
   check("dropped once indexed even if the indexer used another log of the tx", mergeOwnTrades([{ ...indexedMine, logIndex: 9 }, ...indexed], [mine], ME).length === 3);
   check("a burn in the same tx does not count as the trade", mergeOwnTrades([{ ...indexedMine, type: "burn" }, ...indexed], [mine], ME).length === 4);
   check("the same trade recorded twice is listed once", mergeOwnTrades(indexed, [mine, mine], ME).length === 3);
-  check("an older own trade sorts into chain order", mergeOwnTrades(indexed, [t("0xBB", "150", 0)], ME).map((x) => x.txHash).join(",") === "0x02,0xBB,0x01");
+  check("own trades sort into chain order", mergeOwnTrades(indexed, [t("0xBB", "250", 0), mine], ME).map((x) => x.txHash).join(",") === "0xAA,0xBB,0x02,0x01");
+  check("dropped once the indexer has a trade from its block or later", mergeOwnTrades([t("0x03", "300", 9, OTHER), ...indexed], [mine], ME).length === 3);
+  check("an own trade older than the newest indexed one is not listed", mergeOwnTrades(indexed, [t("0xBB", "150", 0)], ME).length === 2);
+  check("a retired trade is never listed", mergeOwnTrades(indexed, [{ ...mine, retired: true }], ME).length === 2);
+}
+
+console.log("\nown trades: retirement");
+{
+  const t = (txHash: string, block: string, wallet = ME): TradeRow =>
+    ({ type: "buy", wallet, tokenAmount: 1, ethAmount: 0.1, txHash, timestamp: "2026-10-12T10:00:00Z", blockNumber: block, logIndex: 1 });
+  const mine = t("0xAA", "300");
+  let store = addOwnTradeEntry(undefined, mine);
+  check("recorded", store.length === 1 && !store[0].retired);
+  check("the same tx recorded again is not added", addOwnTradeEntry(store, { ...mine, txHash: "0xaa" }) === store);
+  const before = [t("0x02", "200", OTHER)];
+  check("nothing to retire before the indexer has it", retireOwnTrades(store, indexedTradeProgress(before)) === store);
+  const withMine = [{ ...mine, txHash: "0xaa", wallet: ME }, ...before];
+  store = retireOwnTrades(store, indexedTradeProgress(withMine));
+  check("retired once its tx is indexed", store[0].retired === true);
+  // The indexed list later stops showing it (paged out, a refetch with a smaller window): it must not come back.
+  check("a retired trade never reappears", mergeOwnTrades(before, store, ME).length === 1);
+  check("a retired trade recorded again stays retired", addOwnTradeEntry(store, mine)[0].retired === true);
+  const byBlock = retireOwnTrades(addOwnTradeEntry(undefined, t("0xCC", "400")), indexedTradeProgress([t("0x05", "400", OTHER)]));
+  check("retired once the indexer has a trade from its block", byBlock[0].retired === true);
+  check("not retired by an indexed trade from an earlier block", !retireOwnTrades(addOwnTradeEntry(undefined, t("0xCC", "400")), indexedTradeProgress([t("0x05", "399", OTHER)]))[0].retired);
 }
 
 console.log("\npatchOwnHolding");
@@ -140,7 +193,7 @@ console.log("\npatchOwnHolding");
   const H = (address: string, amount: number) => ({ address, amount, percentage: amount / 1e7 });
   const list = [H("0xA", 500), H(ME, 300), H("0xC", 100)];
   const now = 1_000_000;
-  const own = { wallet: ME, amount: 700, at: now };
+  const own: OwnHolding = { wallet: ME, amount: 700, at: now, txHash: "0xAA", blockNumber: "300" };
   const p = patchOwnHolding(list, own, ME, 3, 1e9, now);
   check("own balance replaces the indexed one and is re-ranked", p[0].address === ME && p[0].amount === 700 && p.length === 3);
   check("percentage from the supply", Math.abs(p[0].percentage - 0.00007) < 1e-12);
@@ -151,6 +204,36 @@ console.log("\npatchOwnHolding");
   const fresh = patchOwnHolding([H("0xA", 500), H("0xC", 100)], { ...own, amount: 200 }, ME, 2, 1e9, now);
   check("a new holder enters the top list and the last place drops", fresh.map((h) => h.address).join(",") === `0xA,${ME}`);
   check("a small new holder stays out of a full top list", patchOwnHolding([H("0xA", 500), H("0xC", 100)], { ...own, amount: 5 }, ME, 2, 1e9, now).length === 2);
+  check("a retired holding never applies", patchOwnHolding(list, { ...own, retired: true }, ME, 3, 1e9, now) === list);
+}
+
+console.log("\nown holding: stale read, later action, retirement");
+{
+  const H = (address: string, amount: number) => ({ address, amount, percentage: amount / 1e7 });
+  const now = 1_000_000;
+  // The wallet held 300 before its trade. A read that came back stale (from before the trade) equals the old value.
+  const stale: OwnHolding = { wallet: ME, amount: 300, at: now, txHash: "0xAA", blockNumber: "300" };
+  const oldList = [H("0xA", 500), H(ME, 300)];
+  check("a stale read equal to the indexed value counts as caught up", holdingCaughtUp(oldList, stale));
+  const retired = { ...stale, retired: true };
+  // The indexer then writes the real post-trade balance: the retired entry must not overwrite it with the stale 300.
+  const newList = [H(ME, 700), H("0xA", 500)];
+  check("once retired, the correct indexed number stands", patchOwnHolding(newList, retired, ME, 3, 1e9, now) === newList);
+  check("(without retirement the stale read would have overwritten it)", patchOwnHolding(newList, stale, ME, 3, 1e9, now).find((h) => h.address === ME)!.amount === 300);
+  // A later action replaces the entry; an earlier or the same one never does.
+  const first: OwnHolding = { wallet: ME, amount: 700, at: now, txHash: "0xAA", blockNumber: "300" };
+  const second: OwnHolding = { wallet: ME, amount: 900, at: now + 1, txHash: "0xBB", blockNumber: "310" };
+  check("a later action overwrites", nextOwnHolding(first, second) === second);
+  check("an earlier action's late read does not overwrite a later one", nextOwnHolding(second, first) === second);
+  const firstRetired = { ...first, retired: true };
+  check("the same action recorded again keeps the retired entry", nextOwnHolding(firstRetired, { ...first, txHash: "0xaa" }) === firstRetired);
+  check("a later action after a retirement starts live", nextOwnHolding(firstRetired, second).retired !== true);
+  // Retirement by the indexed trades: its tx is indexed, or a trade from its block or later is.
+  const tr = (txHash: string, block: string) =>
+    ({ type: "buy" as const, wallet: OTHER, tokenAmount: 1, ethAmount: 0.1, txHash, timestamp: "2026-10-12T10:00:00Z", blockNumber: block, logIndex: 1 });
+  check("caught up when its tx is in the indexed trades", holdingCaughtUp(undefined, second, indexedTradeProgress([tr("0xbb", "310")])));
+  check("caught up when the indexed trades reach its block", holdingCaughtUp(undefined, second, indexedTradeProgress([tr("0x01", "311")])));
+  check("not caught up by older indexed trades and a disagreeing list", !holdingCaughtUp([H(ME, 700)], second, indexedTradeProgress([tr("0x01", "309")])));
 }
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILED`);

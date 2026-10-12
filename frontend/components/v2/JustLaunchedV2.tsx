@@ -10,7 +10,6 @@ import { usePublicClient } from "wagmi";
 import { parseAbi, type Abi } from "viem";
 import type { ChainUiConfig } from "@/config/chains";
 import { getV2Chain, v2Abis } from "@/config/v2";
-import { RECEIPT_TIMEOUT_MS } from "@/lib/lockerErrors";
 import { findLaunchedEvent, launchRowFromEvent, pairInfo } from "@/lib/v2/justLaunched";
 import { V2TokenView } from "@/components/v2/V2TokenView";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -29,10 +28,14 @@ export function JustLaunchedV2({ chain, tokenAddress, txHash }: { chain: ChainUi
     queryKey: ["justLaunchedV2", chain.slug, tokenAddress.toLowerCase(), txHash],
     enabled: !!v2 && !!client,
     staleTime: Infinity,
-    retry: 2,
+    // A plain receipt read, never a wait: the hash comes from the URL, so it may be anyone's, or no transaction at
+    // all, and must not hold the page open. The creator arrives after the launch was mined; a node a block behind
+    // answers "not found" once, which the retries cover.
+    retry: 3,
+    retryDelay: 2_000,
     queryFn: async () => {
       if (!v2 || !client) return null;
-      const receipt = await client.waitForTransactionReceipt({ hash: txHash, timeout: RECEIPT_TIMEOUT_MS });
+      const receipt = await client.getTransactionReceipt({ hash: txHash });
       if (receipt.status !== "success") return null;
       // The event must be this token's, from this chain's factory: a link with someone else's hash shows nothing.
       const e = findLaunchedEvent(receipt.logs, { factory: v2.factory, factoryAbi: v2Abis.factory, token: tokenAddress });
