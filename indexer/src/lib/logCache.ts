@@ -37,11 +37,12 @@ import {
 /**
  * Addresses per prefetch request. Bounded by the Etherscan fallback, not the node: when the public RPC refuses a
  * request (403/429), etherscanRpc.ts answers it with ONE Etherscan call per address, paced 350 ms apart, all inside
- * the single JSON-RPC request viem waits 120 s for (rpcTransport's timeout). 200 addresses is ~70 s of paced calls,
- * leaving room for pagination of a busy address and Etherscan's own rate-limit retries. The node itself accepted
- * every list tried (mainnet passes watch ~45 addresses today), so for now a pass makes one request here.
+ * the single JSON-RPC request viem waits 120 s for (rpcTransport's timeout). 50 addresses is ~18 s of paced calls,
+ * far from the timeout even with pagination of a busy address and Etherscan's own rate-limit retries (200 was
+ * ~70 s, too close). The node itself accepted every list tried (mainnet passes watch ~45 addresses today), so a
+ * pass makes one request per source here until the watched list grows past 50.
  */
-export const CHUNK_SIZE = 200;
+export const CHUNK_SIZE = 50;
 
 type Topic = Hex | Hex[] | null;
 

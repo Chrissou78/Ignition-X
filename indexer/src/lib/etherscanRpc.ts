@@ -6,7 +6,8 @@
 // takes ONE address per call and no OR-lists of topics, so each address is fetched (all its logs in the
 // range, paginated) and the topic filter is applied here. Everything else goes through Etherscan's proxy
 // module. Calls are paced for the free tier (ETHERSCAN_MIN_INTERVAL_MS, default 350 ms) and retried on
-// Etherscan's own rate-limit answer.
+// Etherscan's own rate-limit answer. A request's abort signal (viem's timeout) is honoured between calls: once
+// the caller has given up, no further Etherscan call is made for it, so it stops taking the shared pacing slots.
 
 export class EtherscanUnsupported extends Error {}
 
@@ -40,13 +41,16 @@ export function createEtherscanRpc(opts: EtherscanOptions) {
   const minInterval = opts.minIntervalMs ?? 350;
   let next = 0;
 
-  async function call(params: Record<string, string>): Promise<any> {
+  async function call(params: Record<string, string>, signal?: AbortSignal | null): Promise<any> {
     for (let attempt = 0; ; attempt++) {
+      // Checked before taking a slot and again after waiting for it: an abandoned request takes no more calls.
+      signal?.throwIfAborted();
       const wait = next - Date.now();
       next = Math.max(Date.now(), next) + minInterval;
       if (wait > 0) await sleep(wait);
+      signal?.throwIfAborted();
       const qs = new URLSearchParams({ chainid: String(opts.chainId), ...params, apikey: opts.apiKey });
-      const res = await doFetch(`${API}?${qs}`);
+      const res = await doFetch(`${API}?${qs}`, signal ? { signal } : undefined);
       const json: any = await res.json();
       const text = typeof json?.result === "string" ? json.result : "";
       if (/rate limit/i.test(text) || /rate limit/i.test(json?.message ?? "")) {
@@ -58,21 +62,27 @@ export function createEtherscanRpc(opts: EtherscanOptions) {
     }
   }
 
-  async function proxy(action: string, params: Record<string, string> = {}): Promise<unknown> {
-    const json = await call({ module: "proxy", action, ...params });
+  async function proxy(action: string, params: Record<string, string> = {}, signal?: AbortSignal | null): Promise<unknown> {
+    const json = await call({ module: "proxy", action, ...params }, signal);
     if (json?.error) throw new Error(`Etherscan ${action}: ${json.error.message ?? JSON.stringify(json.error)}`);
     if (json?.status === "0") throw new Error(`Etherscan ${action}: ${json.result ?? json.message}`);
     return json.result;
   }
 
-  async function logsFor(address: string, fromBlock: string, toBlock: string, topics: Record<string, string> = {}): Promise<RpcLog[]> {
+  async function logsFor(
+    address: string,
+    fromBlock: string,
+    toBlock: string,
+    topics: Record<string, string> = {},
+    signal?: AbortSignal | null,
+  ): Promise<RpcLog[]> {
     const out: RpcLog[] = [];
     for (let page = 1; page <= MAX_PAGES; page++) {
       const json = await call({
         module: "logs", action: "getLogs", address, ...topics,
         fromBlock: String(BigInt(fromBlock)), toBlock: String(BigInt(toBlock)),
         page: String(page), offset: String(PAGE_SIZE),
-      });
+      }, signal);
       if (json?.status !== "1") {
         if (/no records/i.test(json?.message ?? "") || (Array.isArray(json?.result) && json.result.length === 0)) break;
         throw new Error(`Etherscan getLogs: ${json?.result ?? json?.message}`);
@@ -130,7 +140,7 @@ export function createEtherscanRpc(opts: EtherscanOptions) {
     });
   }
 
-  async function getLogs(filter: any): Promise<RpcLog[]> {
+  async function getLogs(filter: any, signal?: AbortSignal | null): Promise<RpcLog[]> {
     if (filter?.blockHash) throw new EtherscanUnsupported("eth_getLogs by blockHash");
     const addresses: string[] = filter?.address == null ? [] : Array.isArray(filter.address) ? filter.address : [filter.address];
     if (addresses.length === 0) throw new EtherscanUnsupported("eth_getLogs without an address");
@@ -142,9 +152,9 @@ export function createEtherscanRpc(opts: EtherscanOptions) {
       // With few topic combinations Etherscan filters (a busy contract such as Uniswap's PoolManager has far
       // more logs than one query returns); otherwise every log of the address is fetched and filtered here.
       if (combos) {
-        for (const c of combos) all.push(...(await logsFor(a, from, to, c)));
+        for (const c of combos) all.push(...(await logsFor(a, from, to, c, signal)));
       } else {
-        for (const l of await logsFor(a, from, to)) if (topicsMatch(filter.topics, l.topics as string[])) all.push(l);
+        for (const l of await logsFor(a, from, to, {}, signal)) if (topicsMatch(filter.topics, l.topics as string[])) all.push(l);
       }
     }
     all.sort((x, y) => {
@@ -155,36 +165,36 @@ export function createEtherscanRpc(opts: EtherscanOptions) {
   }
 
   /** The `result` of one JSON-RPC request, or throws (EtherscanUnsupported for methods it cannot answer). */
-  async function request(method: string, params: any[] = []): Promise<unknown> {
+  async function request(method: string, params: any[] = [], signal?: AbortSignal | null): Promise<unknown> {
     switch (method) {
       case "eth_chainId":
         return "0x" + opts.chainId.toString(16);
       case "eth_blockNumber":
-        return proxy("eth_blockNumber");
+        return proxy("eth_blockNumber", {}, signal);
       case "eth_getBlockByNumber":
-        return proxy("eth_getBlockByNumber", { tag: hex(params[0]), boolean: params[1] ? "true" : "false" });
+        return proxy("eth_getBlockByNumber", { tag: hex(params[0]), boolean: params[1] ? "true" : "false" }, signal);
       case "eth_getTransactionByHash":
-        return proxy("eth_getTransactionByHash", { txhash: params[0] });
+        return proxy("eth_getTransactionByHash", { txhash: params[0] }, signal);
       case "eth_getTransactionReceipt":
-        return proxy("eth_getTransactionReceipt", { txhash: params[0] });
+        return proxy("eth_getTransactionReceipt", { txhash: params[0] }, signal);
       case "eth_call": {
         const [tx, tag] = params;
         if (!tx?.to || !tx?.data) throw new EtherscanUnsupported("eth_call without to/data");
-        return proxy("eth_call", { to: tx.to, data: tx.data, tag: tag ? String(tag) : "latest" });
+        return proxy("eth_call", { to: tx.to, data: tx.data, tag: tag ? String(tag) : "latest" }, signal);
       }
       case "eth_getCode":
-        return proxy("eth_getCode", { address: params[0], tag: params[1] ?? "latest" });
+        return proxy("eth_getCode", { address: params[0], tag: params[1] ?? "latest" }, signal);
       case "eth_getLogs":
-        return getLogs(params[0]);
+        return getLogs(params[0], signal);
       default:
         throw new EtherscanUnsupported(method);
     }
   }
 
-  /** A whole JSON-RPC request body (single or batch) answered as a JSON-RPC response body. */
-  async function answer(body: unknown): Promise<unknown> {
+  /** A whole JSON-RPC request body (single or batch) answered as a JSON-RPC response body; stops once `signal` aborts. */
+  async function answer(body: unknown, signal?: AbortSignal | null): Promise<unknown> {
     const parsed = typeof body === "string" ? JSON.parse(body) : body;
-    const one = async (r: any) => ({ jsonrpc: "2.0", id: r?.id ?? null, result: await request(r?.method, r?.params ?? []) });
+    const one = async (r: any) => ({ jsonrpc: "2.0", id: r?.id ?? null, result: await request(r?.method, r?.params ?? [], signal) });
     return Array.isArray(parsed) ? Promise.all(parsed.map(one)) : one(parsed);
   }
 

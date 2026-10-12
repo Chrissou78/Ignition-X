@@ -22,6 +22,27 @@ export function isRpcRefusal(err: any): boolean {
   return false;
 }
 
+/**
+ * True when a failure looks like the node (or the Etherscan fallback) limiting the size or duration of a request:
+ * "query returned more than 10000 results", "too many results", "response size exceeded", "limit exceeded",
+ * HTTP 413 / 504, or a timeout. A narrower block span is the cure, so the main loop halves it, as for a refusal.
+ */
+export function isRpcLimitError(err: any): boolean {
+  for (let e = err, depth = 0; e && depth < 6; e = e.cause, depth++) {
+    if (e.status === 413 || e.status === 504 || e.name === "TimeoutError") return true;
+    const text = ["shortMessage", "message", "details"]
+      .map((k) => (typeof e[k] === "string" ? e[k] : ""))
+      .join(" ");
+    if (
+      /more than|too many results|response size|limit exceeded|query returned more than|timed? ?out|took too long|status: 413|status: 504/i.test(
+        text,
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
 /** Delay before the next poll after `failures` consecutive failed passes (0 = healthy). */
 export function nextPollDelay(failures: number, refused: boolean): number {
   if (failures <= 0) return BASE_POLL_MS;
@@ -32,7 +53,8 @@ export function nextPollDelay(failures: number, refused: boolean): number {
 // Blocks per pass. The public RPC answers wide eth_getLogs (thousands of
 // blocks over every pool and token, i.e. catching up after downtime) with 429
 // "Too Many Requests" while narrow ones pass. So the span halves after a
-// refusal and grows back by half after each good pass, up to the maximum.
+// refusal or a limit/timeout error (isRpcLimitError) and grows back by half after each good pass, up to the
+// maximum.
 export const MIN_BLOCK_SPAN = 100n;
 
 export function nextBlockSpan(span: bigint, max: bigint, refused: boolean): bigint {

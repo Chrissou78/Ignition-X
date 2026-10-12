@@ -155,9 +155,9 @@ async function passCalls(fromBlock: bigint, toBlock: bigint): Promise<Call[]> {
   return calls;
 }
 
-/** Leave out every other address and every optional source, so the fallback answers part of each call. */
+/** Leave out every other address and every topic-filtered (PoolManager) source, so the fallback answers part of each call. */
 function partial(sources: LogSource[]): LogSource[] {
-  return sources.filter((s) => !s.optional).map((s) => ({ ...s, address: s.address.filter((_, i) => i % 2 === 1) }));
+  return sources.filter((s) => !s.topics?.length).map((s) => ({ ...s, address: s.address.filter((_, i) => i % 2 === 1) }));
 }
 
 // This script makes far more requests than one pass (every call twice, plus the fallback run), and Cloudflare in

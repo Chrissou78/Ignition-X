@@ -104,4 +104,36 @@ const noHelp = createLimitedFetch({
 });
 assert.equal((await noHelp("http://rpc", { body })).status, 429);
 
+// An aborted request (viem's timeout) stops the per-address loop: no further Etherscan call is made for it, so it
+// stops taking the shared pacing slots. Aborted after the first address's call here.
+{
+  const ctl = new AbortController();
+  let hits = 0;
+  const slow = createEtherscanRpc({
+    apiKey: "k", chainId: 4663, minIntervalMs: 0, sleep: async () => {},
+    fetch: (async (_url: string, init?: RequestInit) => {
+      hits++;
+      assert.equal(init?.signal, ctl.signal, "the signal reaches fetch");
+      ctl.abort();
+      return Response.json({ status: "0", message: "No records found", result: [] });
+    }) as unknown as typeof fetch,
+  });
+  const addrs = Array.from({ length: 5 }, (_, i) => "0x" + (0x2000 + i).toString(16));
+  await assert.rejects(slow.getLogs({ address: addrs, fromBlock: "0x1", toBlock: "0x2", topics: [] }, ctl.signal), { name: "AbortError" });
+  assert.equal(hits, 1, "no call after the abort");
+  // Already aborted: nothing is sent at all.
+  await assert.rejects(slow.answer({ id: 1, method: "eth_blockNumber" }, ctl.signal), { name: "AbortError" });
+  assert.equal(hits, 1);
+  // The limiter hands the request's signal to the fallback.
+  let seen: AbortSignal | null | undefined;
+  const passes = createLimitedFetch({
+    minIntervalMs: 0, cooldownMs: 60_000, log: () => {},
+    fetch: (async () => new Response("", { status: 429 })) as unknown as typeof fetch,
+    fallback: async (b, signal) => { seen = signal; return { jsonrpc: "2.0", id: 1, result: "0x1" }; },
+  });
+  const ctl2 = new AbortController();
+  await passes("http://rpc", { body, signal: ctl2.signal });
+  assert.equal(seen, ctl2.signal);
+}
+
 console.log("etherscanRpc: ok");

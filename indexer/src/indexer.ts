@@ -35,7 +35,7 @@ import { isApplied, lockedRow, mergeRewards, subtractRewards } from "./v2/locker
 import { v2Abis } from "./v2/generated.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
 import { reportSkippedV2Range } from "./v2/skipped.js";
-import { isRpcRefusal, nextBlockSpan, nextPollDelay } from "./lib/pollBackoff.js";
+import { isRpcLimitError, isRpcRefusal, nextBlockSpan, nextPollDelay } from "./lib/pollBackoff.js";
 import { rpcTransport } from "./lib/rpcTransport.js";
 import { createLogCache } from "./lib/logCache.js";
 import { passLogSources } from "./passLogSources.js";
@@ -147,9 +147,10 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   const toBlock = fromBlock + span < safeBlock ? fromBlock + span : safeBlock;
 
   // --- 0. Every log this pass reads, fetched up front (lib/logCache.ts) ---
-  // Two eth_getLogs instead of ~15, each 2 s apart under the limiter. Every section below asks `getLogs`
+  // Three eth_getLogs instead of ~15, each 2 s apart under the limiter. Every section below asks `getLogs`
   // exactly as it asked client.getLogs; addresses the prefetch did not cover (a pool launched in this range,
-  // say) are fetched from the node there. A failed prefetch fails the pass like a failed getLogs always has.
+  // say) are fetched from the node there. A failed V1 prefetch fails the pass like a failed getLogs always has;
+  // the V2 sources are optional, so a V2-only failure falls back to direct reads inside guardV2Pass below.
   const logCache = createLogCache(client);
   await logCache.prefetch(
     fromBlock,
@@ -1607,18 +1608,20 @@ async function main() {
         } catch (err) {
           const failures = state.failures + 1;
           const refused = isRpcRefusal(err);
+          // A request too large or too slow for the node (or the Etherscan fallback): narrow the span as for a refusal.
+          const limited = !refused && isRpcLimitError(err);
           const delay = nextPollDelay(failures, refused);
           // The full error once; after that one line per retry, so a Cloudflare
           // challenge page is not dumped into the log every pass.
           if (failures === 1) console.error(`[${cfg.slug}] indexing error:`, err);
           else console.error(`[${cfg.slug}] indexing error (${failures} in a row): ${(err as any)?.shortMessage ?? (err as Error)?.message ?? err}`);
           let spanNote = "";
-          if (refused) {
+          if (refused || limited) {
             const span = nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, true);
             blockSpan.set(cfg.slug, span);
             spanNote = `, next pass over ${span} blocks`;
           }
-          console.error(`[${cfg.slug}] ${refused ? "RPC refused the request (403/429)" : "pass failed"}; next attempt in ${Math.round(delay / 1000)}s${spanNote}`);
+          console.error(`[${cfg.slug}] ${refused ? "RPC refused the request (403/429)" : limited ? "request too large or timed out" : "pass failed"}; next attempt in ${Math.round(delay / 1000)}s${spanNote}`);
           backoff.set(cfg.slug, { failures, nextAt: Date.now() + delay });
         }
       })

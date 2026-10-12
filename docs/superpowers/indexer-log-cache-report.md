@@ -232,3 +232,40 @@ dominates. The next lever after this change is `INDEXER_POLL_MS` (12 s), not RPC
 7. **Deploy.** Not deployed. After deploying, the pass log line shows `getLogs: 2 prefetched, N answered from them,
    0 direct` on a normal pass. A non-zero `direct` should only appear in a pass that sees a new launch, or after
    a gather read failed (a `[logCache]` warning is logged).
+
+## Review fixes (2026-10-12)
+
+- **A1, V2 isolation restored.** `passLogSources` now returns three sources: the V1 watched contracts (required),
+  the V2 contracts (factory, hook, escrow, V2 tokens, staking pools, vaults; `optional: true`), and the V2
+  PoolManager swaps (optional, as before). A V2-only prefetch failure drops the V2 sources with a warning, the V2
+  pass's own `getLogs` then go to the node inside `guardV2Pass`, and a persistent V2 failure is given up on there
+  after 3 attempts and 10 minutes while V1 carries on, as before the cache. An address both passes read stays in the
+  required V1 source only. That is 3 `eth_getLogs` per pass on mainnet (was 2). Test: `src/passLogSources.test.ts`
+  (in `test:launch`) checks the split and runs it through a real cache against a node that refuses every request
+  naming a V2 address: the prefetch resolves, V1 reads are served from memory, and V2 reads go to the node.
+  `verify-log-cache.ts`'s "partial" mode now drops only the topic-filtered (PoolManager) sources and halves the
+  others, so the V2 contracts source is still exercised.
+- **A2, the span shrinks on limit and timeout errors.** New `isRpcLimitError` (`lib/pollBackoff.ts`) matches "more
+  than", "too many results", "response size", "limit exceeded", "query returned more than", HTTP 413/504, viem's
+  `TimeoutError` and "timed out"/"took too long" anywhere in the cause chain. The main loop halves the span on such a
+  failure as on a refusal (floor `MIN_BLOCK_SPAN`, 100), but without the refusal's 1-minute minimum wait. It applies
+  to any failed pass with such an error, not only a failed prefetch: a direct `getLogs` hitting the same limit
+  needs the same cure. Unit tests in `pollBackoff.test.ts`.
+- **A3, Etherscan fallback headroom.** `CHUNK_SIZE` is 50 (about 18 s of paced Etherscan calls per request, against
+  viem's 120 s timeout). The limiter now passes the request's abort signal (viem's timeout) to the fallback, and
+  `etherscanRpc` checks it before taking a pacing slot, after waiting for it, and passes it to `fetch`. A request
+  that has timed out stops making Etherscan calls instead of using up the shared pacing slots for nothing. Tests in
+  `etherscanRpc.test.ts`: no call after the abort, nothing sent when already aborted, and the limiter hands the
+  signal over.
+
+Verification:
+
+```
+npm run -s test:launch   ... passLogSources: ok / pollBackoff: ok / rpcTransport: ok / etherscanRpc: ok / logCache tests passed  (exit 0)
+npm run -s test:v2       ... ingest: all checks passed / lockerRows: ok / lockerMigration.sql: ok                              (exit 0)
+npx tsc --noEmit (same options as above, plus the new test and the touched lib files)                                          (exit 0)
+RPC_MIN_INTERVAL_MS=1000 RPC_LOGS_INTERVAL_MS=4000 npx tsx scripts/verify-log-cache.ts 86591000:86595000 84329979:84333979
+  head range:    14 getLogs -> 3 (full prefetch), 10 (partial); all calls equal; V2 pass identical
+  V2 swap range: 14 getLogs -> 3 (full prefetch), 10 (partial); all calls equal; V2 pass identical (2 swaps)
+  ALL RANGES EQUAL, no refusals
+```

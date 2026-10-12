@@ -33,8 +33,11 @@ export type LimiterOptions = {
   cooldownMs: number;
   fetch?: Fetch;
   log?: (msg: string) => void;
-  /** Answers a JSON-RPC body when the node refuses (403/429) or during the pause after it; throws if it cannot. */
-  fallback?: (body: unknown) => Promise<unknown>;
+  /**
+   * Answers a JSON-RPC body when the node refuses (403/429) or during the pause after it; throws if it cannot.
+   * Gets the request's abort signal (viem's timeout), so it can stop working on a request the caller gave up on.
+   */
+  fallback?: (body: unknown, signal?: AbortSignal | null) => Promise<unknown>;
   fallbackName?: string;
 };
 
@@ -72,10 +75,10 @@ export function createLimitedFetch(opts: LimiterOptions): Fetch {
   }
 
   // The fallback's answer as the HTTP response viem expects, or null when it cannot answer.
-  const viaFallback = async (body: unknown): Promise<Response | null> => {
+  const viaFallback = async (body: unknown, signal?: AbortSignal | null): Promise<Response | null> => {
     if (!opts.fallback) return null;
     try {
-      const answer = await opts.fallback(body);
+      const answer = await opts.fallback(body, signal);
       fallbackAnswered++;
       return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
     } catch (err) {
@@ -88,7 +91,7 @@ export function createLimitedFetch(opts: LimiterOptions): Fetch {
   return (async (input: any, init?: any) => {
     // While paused, the fallback answers instead of the node; without one the request fails at once.
     if (opts.fallback && pausedUntil > Date.now()) {
-      const answered = await viaFallback(init?.body);
+      const answered = await viaFallback(init?.body, init?.signal);
       if (answered) return answered;
     }
     await takeSlot(rpcMethods(init?.body).includes("eth_getLogs"));
@@ -105,7 +108,7 @@ export function createLimitedFetch(opts: LimiterOptions): Fetch {
             `${refusalHeaders(res.headers)} | body: ${await bodySnippet(res)}`,
         );
       }
-      const answered = await viaFallback(init?.body);
+      const answered = await viaFallback(init?.body, init?.signal);
       if (answered) return answered;
     }
     return res;
