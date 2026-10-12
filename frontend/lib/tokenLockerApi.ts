@@ -19,6 +19,7 @@ export interface TokenLockRow {
   weth_fee: string;
   token_fee: string;
   lock_tx_hash: string;
+  lock_block_number?: number | null;
   lock_timestamp: string;
   unlock_tx_hash: string | null;
   unlock_timestamp: string | null;

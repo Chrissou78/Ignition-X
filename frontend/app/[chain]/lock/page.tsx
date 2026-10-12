@@ -18,6 +18,7 @@ import { erc20Abi, tokenLockerAbi } from "@/config/abis";
 import { v2Abis } from "@/config/v2.generated";
 import { getLaunches } from "@/lib/api";
 import { getLocksForOwner, getLocksForToken, getRecentLocks, getStakingPoolForToken, TokenLockRow } from "@/lib/tokenLockerApi";
+import { lockKey, locksFromReceipt, mergeOwnLocks } from "@/lib/ownLocks";
 import { formatTokenAmount } from "@/lib/format";
 import { lockerTxProblem, RECEIPT_TIMEOUT_MS } from "@/lib/lockerErrors";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -224,6 +225,9 @@ export default function LockPage() {
       setLockStage("mining");
       const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
       if (r.status !== "success") throw new Error("The lock reverted on chain.");
+      // Listed under "My locks" now, from the receipt's own Locked events, rather than when the indexer gets to it.
+      const created = locksFromReceipt(r, { locker: lockerAddress, abi: lockerV2 ? v2Abis.tokenLockerV2 : tokenLockerAbi });
+      if (created.length > 0) setLockedHere((prev) => [...prev, ...created]);
       setAmountStr("");
       myLocksQuery.refetch();
       tokenInfoQuery.refetch();
@@ -246,9 +250,16 @@ export default function LockPage() {
   // indexer, which runs a minute or two behind the chain, so without this an unlocked lock would linger.
   const [unlockedHere, setUnlockedHere] = useState<Set<string>>(() => new Set());
   const markUnlocked = (l: TokenLockRow) => setUnlockedHere((prev) => new Set(prev).add(lockKey(l)));
+  // Locks created from this page, built from the lock receipt: listed at once and dropped by mergeOwnLocks as soon
+  // as the query returns the same (locker, lock_id), so a lock is never shown twice. Only the wallet that made
+  // them sees them (mergeOwnLocks filters by owner).
+  const [lockedHere, setLockedHere] = useState<TokenLockRow[]>([]);
   const myLocks = useMemo(
-    () => (myLocksQuery.data ?? []).map((l) => (unlockedHere.has(lockKey(l)) ? { ...l, withdrawn: true } : l)),
-    [myLocksQuery.data, unlockedHere],
+    () =>
+      mergeOwnLocks(myLocksQuery.data ?? [], lockedHere, sender).map((l) =>
+        unlockedHere.has(lockKey(l)) ? { ...l, withdrawn: true } : l,
+      ),
+    [myLocksQuery.data, lockedHere, sender, unlockedHere],
   );
 
   // --- Public "All locks" browse — no wallet needed. Lets anyone verify a
@@ -490,7 +501,7 @@ export default function LockPage() {
 
             <div>
               <h2 className="font-display font-bold uppercase text-lg mb-3">My locks</h2>
-              {myLocksQuery.isLoading && <p className="text-muted text-sm">Loading…</p>}
+              {myLocksQuery.isLoading && myLocks.length === 0 && <p className="text-muted text-sm">Loading…</p>}
               {!myLocksQuery.isLoading && myLocks.length === 0 && (
                 <p className="text-muted text-sm">No locks yet.</p>
               )}
@@ -506,7 +517,7 @@ export default function LockPage() {
                     />
                   ) : (
                     <LockRow
-                      key={group.locks[0].id}
+                      key={lockKey(group.locks[0])}
                       chain={chainConfig!}
                       lock={group.locks[0]}
                       onChanged={() => myLocksQuery.refetch()}
@@ -578,8 +589,6 @@ export default function LockPage() {
 /// incoming order — the query already sorts newest-first — so a schedule
 /// appears where its first-seen tranche was.
 type LockGroup = { key: string; scheduleId: string | null; locks: TokenLockRow[] };
-// Each locker numbers its own locks from 1, so a lock is identified by locker AND id.
-const lockKey = (l: TokenLockRow) => `${(l.locker ?? "").toLowerCase()}:${l.lock_id}`;
 function groupLocks(locks: TokenLockRow[]): LockGroup[] {
   const groups: LockGroup[] = [];
   const byKey = new Map<string, LockGroup>();
@@ -667,7 +676,7 @@ function ScheduleGroup({
           {locks.map((l, i) =>
             open || isUnlockableNow(l) ? (
               <LockRow
-                key={l.id}
+                key={lockKey(l)}
                 chain={chain}
                 lock={l}
                 onChanged={onChanged}
