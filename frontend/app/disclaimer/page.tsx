@@ -11,6 +11,7 @@ import { PageChrome } from "@/components/ui/PageChrome";
 
 export const metadata: Metadata = {
   title: "Disclaimer & Trademark Notice",
+  alternates: { canonical: "https://ignition-x.com/disclaimer" },
   description:
     "Ignition X is an independent project, not affiliated with, endorsed by, or operated by Robinhood Markets, Inc. Ignition X has no user accounts and never requests passwords, credentials or personal identification.",
 };
