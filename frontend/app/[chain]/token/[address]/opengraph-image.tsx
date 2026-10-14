@@ -22,6 +22,8 @@ async function brandLogo(): Promise<string> {
   return `data:image/png;base64,${buf.toString("base64")}`;
 }
 
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
 // The token's share card. An unknown, hidden or in-stealth token gets the plain brand card, so nothing leaks.
 export default async function Image({ params }: Params) {
   const { chain, address } = await params;
@@ -30,7 +32,7 @@ export default async function Image({ params }: Params) {
   const brand = await brandLogo();
   const logo = t?.logoUrl ? await fetchLogoDataUrl(t.logoUrl) : null;
   const fee = t ? feeModeWords(t.feeMode) : null;
-  const facts = t ? [`Pair ${t.pair}`, fee ? fee[0].toUpperCase() + fee.slice(1) : null, t.taxBps > 0 ? `${t.taxBps / 100}% creator tax` : null].filter(Boolean) as string[] : [];
+  const facts = t ? [`Pair ${clip(t.pair, 10)}`, fee ? fee[0].toUpperCase() + fee.slice(1) : null, t.taxBps > 0 ? `${t.taxBps / 100}% creator tax` : null].filter(Boolean) as string[] : [];
 
   return new ImageResponse(
     (
@@ -50,7 +52,7 @@ export default async function Image({ params }: Params) {
             )}
             <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 760 }}>
               <div style={{ fontSize: 68, fontWeight: 900, lineHeight: 1.05 }}>{t.name.length > 28 ? `${t.name.slice(0, 27)}…` : t.name}</div>
-              <div style={{ fontSize: 40, color: C.ignite, fontWeight: 800 }}>{`$${t.symbol}`}</div>
+              <div style={{ fontSize: 40, color: C.ignite, fontWeight: 800 }}>{`$${clip(t.symbol, 14)}`}</div>
             </div>
           </div>
         ) : (
