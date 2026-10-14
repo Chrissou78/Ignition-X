@@ -26,3 +26,9 @@ export function apexMetadata(key: PageKey, pathAfterChain: string) {
     return withTitleTemplate(key, buildPageMetadata(key, c ? apexCanonical(`/${c.routeSlug}${pathAfterChain}`) : null, { noindex: !c || c.isTestnet }));
   };
 }
+
+// For a page that is not open to everyone yet (admin-only): its title and description, noindex, no canonical, and the
+// title template carried on for any layout below it.
+export function noindexMetadata(key: PageKey): Metadata {
+  return withTitleTemplate(key, { ...buildPageMetadata(key, null, { noindex: true }), alternates: { canonical: null } });
+}
