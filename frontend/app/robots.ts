@@ -1,28 +1,11 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
-
-const ROOT_DOMAIN = "ignition-x.com";
+import { robotsFor } from "@/lib/seo/robots";
 
 export const dynamic = "force-dynamic";
 
-// The feature subdomains (swap., create., pool., leaderboard.,
-// stake., disperse.) serve the exact same pages as ignition-x.com/<chain>/
-// <feature> under a path — they exist for the "swap.ignition-x.com" style
-// URLs some users expect, not as separate content. Letting Google crawl
-// both would read as duplicate content and dilute which URL actually ranks.
-// Only the apex domain is meant to be indexed.
+// The apex and the feature subdomains are the canonical URLs (see lib/seo/canonical.ts), so all of them are
+// crawlable; each page names its own canonical, so subdomain and apex-path twins are never duplicates.
 export default async function robots(): Promise<MetadataRoute.Robots> {
-  const headersList = await headers();
-  const host = (headersList.get("host") || "").split(":")[0];
-  const isApex =
-    host === ROOT_DOMAIN || host === `www.${ROOT_DOMAIN}` || host === "localhost" || host.startsWith("127.");
-
-  if (!isApex) {
-    return { rules: { userAgent: "*", disallow: "/" } };
-  }
-
-  return {
-    rules: [{ userAgent: "*", allow: "/", disallow: ["/api/", "/admin"] }],
-    sitemap: `https://${ROOT_DOMAIN}/sitemap.xml`,
-  };
+  return robotsFor((await headers()).get("host") || "");
 }
