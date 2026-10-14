@@ -14,6 +14,8 @@
 // type="password" input anywhere in the app — and it states so where both a
 // user and a scanner will encounter it.
 
+import { X_URL } from "@/lib/seo/jsonLd";
+
 export function SiteDisclaimer() {
   return (
     <footer className="border-t border-line mt-12 px-4 py-6 text-[11px] leading-relaxed text-muted">
@@ -35,6 +37,11 @@ export function SiteDisclaimer() {
         <p>
           <a href="https://ignition-x.com/disclaimer" className="text-gold-lite hover:text-gold underline">
             Full disclaimer and trademark notice
+          </a>
+        </p>
+        <p>
+          <a href={X_URL} target="_blank" rel="me noopener noreferrer" className="text-cream hover:text-gold-lite font-bold">
+            Follow Ignition X on X (@IgnitionXLP)
           </a>
         </p>
       </div>

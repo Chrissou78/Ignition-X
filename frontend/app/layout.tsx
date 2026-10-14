@@ -4,6 +4,7 @@ import { Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { SubdomainProvider } from "@/lib/subdomain-context";
+import { siteJsonLd } from "@/lib/seo/jsonLd";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -84,6 +85,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={spaceGrotesk.variable}>
       <body>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd()) }} />
         <SubdomainProvider subdomain={subdomain}>
           <Providers>{children}</Providers>
         </SubdomainProvider>
