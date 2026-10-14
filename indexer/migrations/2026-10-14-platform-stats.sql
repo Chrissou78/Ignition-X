@@ -4,7 +4,7 @@
 --   volume: a first-generation swap's WETH leg (amount1 when the token sorts before WETH, else amount0, the pool's
 --           own deltas, as frontend/hooks/useTradesHistory.ts reads them), a pair launch's indexer-computed
 --           volume_eth (null, i.e. 0 here, when the pair had no ETH price at that block);
---   traders: distinct non-null wallets; fee-liquidation and buy-back rows have none and are excluded anyway.
+--   traders: distinct non-null wallets, compared case-insensitively; fee-liquidation and buy-back rows have none and are excluded anyway.
 create or replace function public.get_platform_stats(p_chain_id bigint, p_weth text)
 returns table(coins_launched bigint, coins_graduated bigint, volume_eth numeric, traders bigint)
 language sql stable security definer
@@ -32,7 +32,10 @@ as $$
   select (select count(*) from visible)::bigint,
          (select count(*) from visible where graduated)::bigint,
          (select coalesce(sum(eth), 0) from trades)::numeric,
-         (select count(distinct wallet) from trades where wallet is not null)::bigint;
+         (select count(distinct lower(wallet)) from trades where wallet is not null)::bigint;
 $$;
 
 grant execute on function public.get_platform_stats(bigint, text) to anon, authenticated;
+
+-- Serves the home page's recent-trades feed (latest swaps on a chain, newest first).
+create index if not exists swaps_chain_block_log_idx on public.swaps (chain_id, block_number desc, log_index desc);
