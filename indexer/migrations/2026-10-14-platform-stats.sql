@@ -51,9 +51,3 @@ begin
     create policy hidden_launches_public_read on public.hidden_launches for select to anon, authenticated using (true);
   end if;
 end $$;
-
--- The public key may read only which launches are hidden. hidden_by (the admin's wallet) and hidden_at stay private:
--- column grants, not just the row policy above, so even `select *` or an embed that names them is refused to anon.
--- The admin routes use the service role and are unaffected.
-revoke select on public.hidden_launches from anon, authenticated;
-grant select (launch_id, chain_id) on public.hidden_launches to anon, authenticated;

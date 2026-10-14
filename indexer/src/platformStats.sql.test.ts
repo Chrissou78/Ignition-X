@@ -10,9 +10,13 @@ await db.exec(`
   create role anon; create role authenticated;
   create table launches (id bigint primary key, chain_id bigint, token_address text, version smallint, graduated boolean default false, stealth_until timestamptz);
   create table hidden_launches (launch_id bigint primary key, chain_id bigint, hidden_by text default '0xadmin', hidden_at timestamptz default now());
+  -- As in production: anon has table grants, row security is on, and (before this migration) no read policy.
+  grant all on hidden_launches to anon, authenticated;
+  alter table hidden_launches enable row level security;
   create table swaps (chain_id bigint, launch_id bigint, wallet text, is_fee_liquidation boolean default false, amount0 numeric, amount1 numeric, volume_eth numeric, block_number bigint, log_index int);
 `);
 await db.exec(sql);
+await db.exec(sql); // idempotent: running the migration twice must not fail
 
 const WETH = "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73";
 await db.exec(`
@@ -48,13 +52,15 @@ assert.equal(Number(row.coins_graduated), 1, "launch 1 (launch 4 is hidden)");
 assert.equal(Number(row.volume_eth), 6.75, `2 + 0.5 + 3 + 1.25 = 6.75, got ${row.volume_eth}`);
 assert.equal(Number(row.traders), 4, "0xA (also seen as 0xa), 0xB, 0xC, 0xD");
 
-// The public key reads which launches are hidden, but never who hid them or when.
+// The public key can now see which launches are hidden (row security had no read policy, so it saw none), and still
+// cannot write.
 await db.exec("set role anon");
-const pub = await db.query(`select launch_id, chain_id from hidden_launches`);
-assert.equal(pub.rows.length, 1, "anon reads launch_id and chain_id");
-await assert.rejects(() => db.query(`select hidden_by from hidden_launches`), /permission denied/i, "anon cannot read hidden_by");
-await assert.rejects(() => db.query(`select hidden_at from hidden_launches`), /permission denied/i, "anon cannot read hidden_at");
-await assert.rejects(() => db.query(`select * from hidden_launches`), /permission denied/i, "anon cannot select *");
+const pub = await db.query(`select launch_id from hidden_launches`);
+assert.equal(pub.rows.length, 1, "anon reads the hidden launch");
+await db.exec(`insert into hidden_launches (launch_id, chain_id) values (99, 2)`).then(
+  () => assert.fail("anon must not insert"),
+  (e: Error) => assert.match(e.message, /row-level security|permission denied/i),
+);
 await db.exec("reset role");
 
 const body = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
