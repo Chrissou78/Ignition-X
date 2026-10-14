@@ -19,6 +19,7 @@ function ago(iso: string): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
+// launchesByAddress must be keyed by lowercase token address (rows are matched with t.tokenAddress.toLowerCase()).
 export function LiveTrades({ chain, trades, launchesByAddress, ethUsd }: {
   chain: ChainUiConfig; trades: HomeTrade[]; launchesByAddress: Map<string, EnrichedLaunch>; ethUsd: number | undefined;
 }) {

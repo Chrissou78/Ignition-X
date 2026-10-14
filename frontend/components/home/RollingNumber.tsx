@@ -19,7 +19,8 @@ export function RollingNumber({ value, className = "" }: { value: string; classN
   const reduced = useReducedMotion();
   if (reduced) return <span className={className}>{value}</span>;
   return (
-    <span className={`inline-flex tabular-nums ${className}`} aria-label={value}>
+    <span className={`inline-flex tabular-nums ${className}`}>
+      <span className="sr-only">{value}</span>
       {value.split("").map((ch, i) =>
         /\d/.test(ch) ? (
           <span key={i} aria-hidden className="relative inline-block h-[1em] overflow-hidden leading-none">
