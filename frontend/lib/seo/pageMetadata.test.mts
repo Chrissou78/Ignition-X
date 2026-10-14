@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PAGE_COPY, buildPageMetadata, DEFAULT_OG_IMAGE } from "./pageMetadata.js";
+import { PAGE_COPY, buildPageMetadata, noindexMetadata, withTitleTemplate, DEFAULT_OG_IMAGE } from "./pageMetadata.js";
 
 for (const [key, c] of Object.entries(PAGE_COPY)) {
   assert.ok(c.title.length > 0 && c.title.length <= 60, `${key} title length ${c.title.length}`);
@@ -23,4 +23,15 @@ assert.equal(tw.card, "summary_large_image");
 const n = buildPageMetadata("rwa", null, { noindex: true });
 assert.deepEqual(n.robots, { index: false, follow: false });
 assert.equal(n.alternates, undefined);
+
+const t = withTitleTemplate("lock", buildPageMetadata("lock", "https://lock.ignition-x.com"));
+assert.deepEqual(t.title, { absolute: `${PAGE_COPY.lock.title} | Ignition X`, template: "%s | Ignition X" });
+assert.deepEqual(t.alternates, { canonical: "https://lock.ignition-x.com" });
+
+const x = noindexMetadata("bet");
+assert.deepEqual(x.robots, { index: false, follow: false });
+assert.deepEqual(x.alternates, { canonical: null });
+assert.deepEqual(x.title, { absolute: `${PAGE_COPY.bet.title} | Ignition X`, template: "%s | Ignition X" });
+assert.equal(x.description, PAGE_COPY.bet.description);
+assert.equal((x.openGraph as { url?: string }).url, undefined);
 console.log("pageMetadata: all ok");

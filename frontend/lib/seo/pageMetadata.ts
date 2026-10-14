@@ -21,3 +21,16 @@ export function buildPageMetadata(key: PageKey, canonical: string | null, opts: 
     twitter: { card: "summary_large_image", title: full, description, images: [DEFAULT_OG_IMAGE.url] },
   };
 }
+
+// A segment that sets a plain-string title resets the root layout's title template for every segment below it, so a
+// nested layout (/[chain] -> nft -> marketplace) would lose the " | Ignition X" suffix. This returns the title as an
+// absolute one that carries the template on for whatever lies below.
+export function withTitleTemplate(key: PageKey, m: Metadata): Metadata {
+  return { ...m, title: { absolute: `${PAGE_COPY[key].title} | Ignition X`, template: "%s | Ignition X" } };
+}
+
+// A page that must not be indexed and must not point search engines anywhere: noindex, and `canonical: null` clears
+// any canonical a parent layout would otherwise pass down. Used for admin-only pages, unknown chains and testnets.
+export function noindexMetadata(key: PageKey): Metadata {
+  return withTitleTemplate(key, { ...buildPageMetadata(key, null, { noindex: true }), alternates: { canonical: null } });
+}
