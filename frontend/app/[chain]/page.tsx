@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { notFound, useParams, useRouter, useSearchParams } from "next/navigation";
+import { notFound, useParams, useSearchParams } from "next/navigation";
 import { BarChart3, ArrowRight } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { useLaunchesWithStats } from "@/hooks/useLaunchesWithStats";
@@ -41,7 +41,6 @@ export default function ChainListingPage() {
   if (!chainConfig) return notFound();
 
   const subdomain = useSubdomain();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { launches, isLoading, isError } = useLaunchesWithStats(chainConfig);
   const { data: wethPrices } = useTokenPrices([
@@ -57,7 +56,9 @@ export default function ChainListingPage() {
   const board: BoardParams = useMemo(() => parseBoardParams(new URLSearchParams(searchParams?.toString() ?? "")), [searchParams]);
   const setBoard = (p: BoardParams) => {
     const qs = serializeBoardParams(p);
-    router.replace(qs ? `?${qs}#board` : `?#board`, { scroll: false });
+    // history.replaceState updates useSearchParams without a server round trip (Next 14.1+): no request per change,
+    // and the URL is current before the next debounced search fires.
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}#board`);
   };
 
   const filtered = useMemo(() => filterLaunches(launches, board, Date.now()), [launches, board]);

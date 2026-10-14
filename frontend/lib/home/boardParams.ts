@@ -69,5 +69,5 @@ export function clearFilters(p: BoardParams): BoardParams {
 
 export function hasActiveFilters(p: BoardParams): boolean {
   const d = DEFAULT_BOARD_PARAMS;
-  return p.pair !== d.pair || p.fee !== d.fee || p.tax !== d.tax || p.mc !== d.mc || p.age !== d.age || p.q !== d.q;
+  return p.pair !== d.pair || p.fee !== d.fee || p.tax !== d.tax || p.mc !== d.mc || p.age !== d.age || p.q.trim() !== d.q;
 }

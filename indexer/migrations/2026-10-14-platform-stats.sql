@@ -1,6 +1,8 @@
 -- Home page counters: coins launched, coins graduated, all-time volume (ETH value) and unique traders on one chain.
--- Read-only; run by the operator. Same visibility rules as the public lists: admin-hidden launches and launches
--- still inside their stealth window are left out.
+-- Run by the operator. The function only reads; the index at the end (for the recent-trades feed) briefly blocks
+-- writes to swaps while it builds (seconds at today's size), so the indexer just waits.
+-- Same visibility rules as the public lists: admin-hidden launches and launches still inside their stealth window
+-- are left out.
 --   volume: a first-generation swap's WETH leg (amount1 when the token sorts before WETH, else amount0, the pool's
 --           own deltas, as frontend/hooks/useTradesHistory.ts reads them), a pair launch's indexer-computed
 --           volume_eth (null, i.e. 0 here, when the pair had no ETH price at that block);
