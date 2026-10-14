@@ -13,6 +13,7 @@ import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TimeAgo } from "@/components/TimeAgo";
+import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 
 // Mirrors TokenCard's actual shape (70x70 logo, three text lines, footer
 // row, bonding bar) so the board doesn't jump/reflow once real data lands.
@@ -56,7 +57,7 @@ function Badge({ launch }: { launch: EnrichedLaunch }) {
 }
 
 export function TokenCard({
-  chain, launch, wethUsdPrice, tvl,
+  chain, launch, wethUsdPrice, tvl, whitelistCount,
 }: {
   chain: ChainUiConfig;
   launch: EnrichedLaunch;
@@ -64,6 +65,8 @@ export function TokenCard({
   /** This launch's own LP composition. Comes from the page's existing
    *  useTvlStats call, so showing it here costs no extra reads. */
   tvl?: TokenTvlInfo;
+  /** Wallets the creator exempted from the launch snipe tax; the whitelist line only shows when this is above zero. */
+  whitelistCount?: number;
 }) {
   const subdomain = useSubdomain();
   const logoUrl = launch.launch_metadata?.logo_url;
@@ -132,6 +135,16 @@ export function TokenCard({
           {launch.name} <span className="text-muted font-mono text-[11.5px] font-bold">${launch.symbol}</span>
         </div>
         {description && <p className="text-[11.5px] text-cream/80 leading-tight line-clamp-2 mt-0.5">{description}</p>}
+        {launchFeeMode(launch) === "burn" && launch.totalBurned > 0 && (
+          <div className="text-[10.5px] text-gold mt-0.5">
+            {((launch.totalBurned / PROJECT_SUPPLY) * 100).toFixed(launch.totalBurned / PROJECT_SUPPLY >= 0.1 ? 0 : 2)}% burned
+          </div>
+        )}
+        {whitelistCount != null && whitelistCount > 0 && (
+          <div className="text-[10.5px] text-muted mt-0.5 leading-tight">
+            Whitelist used: the creator exempted {whitelistCount} wallet{whitelistCount === 1 ? "" : "s"} from the launch snipe tax.
+          </div>
+        )}
 
         <div className="mt-auto pt-2 flex items-center gap-2.5 text-[11.5px]">
           <span className="text-ignite font-bold font-mono">{launch.marketCapUsd != null ? formatUsd(launch.marketCapUsd) : isV2 ? "—" : "…"}</span>
