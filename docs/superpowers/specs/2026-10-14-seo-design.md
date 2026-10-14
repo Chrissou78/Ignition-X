@@ -95,3 +95,11 @@ nft/marketplace, rwa, docs (existing disclaimer metadata kept, canonical added).
 - Blog or content pages, translations, paid SEO tooling.
 - Changing redirects between apex paths and subdomains.
 - Token-level JSON-LD.
+
+## Changes made during planning
+- The token share image shows logo, name, ticker, pair, where fees go and the creator tax, but **no market cap**:
+  X and Telegram cache a card for days, so a price on it would soon be wrong, and the server has no price source
+  without on-chain reads.
+- RWA (music revenue shares) is still "coming soon" on the home page, so `/[chain]/rwa/**` is `noindex` and RWA
+  campaigns are not in the sitemap; they get metadata again when RWA launches.
+- A token's sitemap `lastModified` is its launch time (no extra query per token).
