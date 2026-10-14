@@ -19,7 +19,9 @@ export function RollingNumber({ value, className = "" }: { value: string; classN
   const reduced = useReducedMotion();
   if (reduced) return <span className={className}>{value}</span>;
   return (
-    <span className={`inline-flex tabular-nums ${className}`}>
+    // relative: contains the absolutely positioned sr-only text, which otherwise escapes a scrolling parent (the
+    // trending strip) and widens the page.
+    <span className={`relative inline-flex tabular-nums ${className}`}>
       <span className="sr-only">{value}</span>
       {value.split("").map((ch, i) =>
         /\d/.test(ch) ? (
