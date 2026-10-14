@@ -6,7 +6,7 @@ import { Reveal } from "@/components/ui/Reveal";
 import { FEE, bpsToPercent, feeSplit } from "@/lib/home/feeRouting";
 
 const DESTS = {
-  stakers: { label: "Stakers", text: "paid to everyone who stakes the coin, in the pair currency" },
+  stakers: { label: "Stakers", text: "paid to everyone who stakes the coin, in the pair currency, while someone is staking" },
   creator: { label: "Creator", text: "paid to the creator's vault, claimable any time" },
   burn: { label: "Burn", text: "used to buy the coin back and burn it" },
 } as const;
@@ -40,12 +40,12 @@ export function FeeRoutingDiagram() {
             </div>
             <div className="p-4 rounded-panel border border-ignite/40 bg-grad-panel">
               <div className="font-display font-black text-2xl text-ignite">{bpsToPercent(s.destinationBps)} <span className="text-sm font-bold uppercase">{DESTS[dest].label}</span></div>
-              <p className="text-xs text-muted">{DESTS[dest].text}. The creator picks this at launch.</p>
+              <p className="text-xs text-muted">{DESTS[dest].text}. The creator chooses this at launch; the platform can hand it to stakers once, in a community takeover.</p>
             </div>
           </div>
         </div>
-        <p className="text-sm text-muted mt-5">Plus an optional creator tax of 0–{bpsToPercent(FEE.MAX_TAX_BPS)} on top, with its own destination, fixed at launch.</p>
-        <p className="text-xs text-muted mt-1">Coins launched before October 2026 keep their original fee split, shown on each token&rsquo;s page.</p>
+        <p className="text-sm text-muted mt-5">Plus an optional creator tax of 0–{bpsToPercent(FEE.MAX_TAX_BPS)} on top, with its own destination, chosen at launch.</p>
+        <p className="text-xs text-muted mt-1">Coins launched before 8 October 2026 keep their original fee split, shown on each token&rsquo;s page.</p>
       </div>
     </section>
   );
