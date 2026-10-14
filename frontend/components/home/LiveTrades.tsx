@@ -32,7 +32,7 @@ export function LiveTrades({ chain, trades, launchesByAddress, ethUsd }: {
         <div className="text-[12px] font-bold uppercase tracking-[0.2em] text-steel inline-flex items-center gap-2"><span className="pulse-dot" />Trading now</div>
         <div className="flex gap-1">
           {SIZES.map((s) => (
-            <button key={s.key} onClick={() => setSize(s.key)}
+            <button key={s.key} aria-pressed={size === s.key} onClick={() => setSize(s.key)}
               className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${size === s.key ? "border-silver text-cream" : "border-line text-muted hover:text-cream"}`}>{s.label}</button>
           ))}
         </div>

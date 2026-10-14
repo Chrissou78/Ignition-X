@@ -30,7 +30,7 @@ import { ToolsGrid } from "@/components/home/ToolsGrid";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
-import { DEFAULT_BOARD_PARAMS, hasActiveFilters, parseBoardParams, serializeBoardParams, type BoardParams } from "@/lib/home/boardParams";
+import { clearFilters, hasActiveFilters, parseBoardParams, serializeBoardParams, type BoardParams } from "@/lib/home/boardParams";
 import { boardPairs, filterLaunches } from "@/lib/home/filterLaunches";
 
 const PAGE_STEP = 30;
@@ -114,7 +114,7 @@ export default function ChainListingPage() {
                 {hasActiveFilters(board) ? (
                   <>
                     <p className="text-muted mb-4">No coins match these filters.</p>
-                    <button onClick={() => setBoard({ ...DEFAULT_BOARD_PARAMS, view: board.view })} className="text-sm text-gold-lite hover:text-gold">Clear filters</button>
+                    <button onClick={() => setBoard(clearFilters(board))} className="text-sm text-gold-lite hover:text-gold">Clear filters</button>
                   </>
                 ) : (
                   <>
@@ -125,7 +125,7 @@ export default function ChainListingPage() {
               </div>
             )}
             {pageItems.length > 0 && (board.view === "table" ? (
-              <TokenTable chain={chainConfig} launches={pageItems} ethUsd={ethUsd} />
+              <TokenTable chain={chainConfig} launches={filtered} limit={shown} ethUsd={ethUsd} />
             ) : (
               <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                 {pageItems.map((l) => (

@@ -55,8 +55,8 @@ function matches(l: BoardLaunch, p: BoardParams, now: number): boolean {
     if (p.mc === "gt100k" && !(mc > 100_000)) return false;
   }
   if (p.age !== "any" && !(now - Date.parse(l.timestamp) <= AGE_MS[p.age])) return false;
-  if (p.q) {
-    const q = p.q.toLowerCase();
+  const q = p.q.trim().toLowerCase();
+  if (q) {
     if (!(l.name.toLowerCase().includes(q) || l.symbol.toLowerCase().includes(q) || l.token_address.toLowerCase().includes(q))) return false;
   }
   return true;

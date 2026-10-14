@@ -40,7 +40,7 @@ export function Spotlight({ chain, launches, whitelistCounts, ethUsd }: {
     <div className="rounded-panel border border-line bg-grad-panel p-4 flex flex-col min-h-[320px]">
       <div className="flex gap-1.5 flex-wrap mb-4">
         {TABS.map((t) => (
-          <button key={t.kind} onClick={() => setKind(t.kind)}
+          <button key={t.kind} aria-pressed={kind === t.kind} onClick={() => setKind(t.kind)}
             className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${kind === t.kind ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-cream"}`}>
             {t.label}
           </button>

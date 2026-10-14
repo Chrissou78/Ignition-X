@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
 import { LaunchListRow } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
+import { chainRowQueryKey, fetchChainRowId } from "@/lib/chainRowId";
 import { useLaunches } from "@/hooks/useLaunches";
 import { useTokenMarketCaps, MarketCapInfo } from "@/hooks/useTokenMarketCap";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
@@ -77,11 +78,8 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   // getLaunches repeating the exact same chains-table lookup on every call
   // with no way for react-query to dedupe it against this cached copy.
   const chainRowQuery = useQuery({
-    queryKey: ["chainRow", chain?.slug],
-    queryFn: async () => {
-      const { data } = await supabase.from("chains").select("id").eq("slug", chain!.slug).single();
-      return data?.id as number | undefined;
-    },
+    queryKey: chainRowQueryKey(chain?.slug),
+    queryFn: () => fetchChainRowId(chain!.slug),
     enabled: !!chain,
     staleTime: Infinity,
   });

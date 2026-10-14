@@ -1,5 +1,6 @@
 // The board's state (tab, sort, filters, view), kept in the page's query string so a filtered view can be shared
-// and survives a reload. Only values that differ from the default are written.
+// and survives a reload. Only values that differ from the default are written. The search text is kept as typed
+// (inner and edge spaces included); it is trimmed only where it is matched.
 export type BoardTab = "trending" | "new" | "graduating" | "graduated" | "all";
 export type BoardSort = "mc" | "age" | "bonding" | "change" | "burned";
 export type FeeFilter = "any" | "stakers" | "creator" | "burn";
@@ -48,7 +49,7 @@ export function parseBoardParams(sp: URLSearchParams): BoardParams {
     tax: pick(sp.get("tax"), TAXES, d.tax),
     mc: pick(sp.get("mc"), MCS, d.mc),
     age: pick(sp.get("age"), AGES, d.age),
-    q: (sp.get("q") ?? "").trim(),
+    q: sp.get("q") ?? "",
     view: pick(sp.get("view"), VIEWS, d.view),
   };
 }
@@ -59,6 +60,11 @@ export function serializeBoardParams(p: BoardParams): string {
     if (p[k] !== DEFAULT_BOARD_PARAMS[k]) out.set(k, String(p[k]));
   });
   return out.toString();
+}
+
+/** Resets the filters and the search, keeping the tab, the sort and the view. */
+export function clearFilters(p: BoardParams): BoardParams {
+  return { ...DEFAULT_BOARD_PARAMS, tab: p.tab, sort: p.sort, view: p.view };
 }
 
 export function hasActiveFilters(p: BoardParams): boolean {

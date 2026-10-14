@@ -55,6 +55,11 @@ check("launched 30d excludes the 40-day coin", !filterLaunches(all, P({ tab: "al
 check("search by name", ids(filterLaunches(all, P({ tab: "all", q: "alp" }), NOW)) === ids([eth1]));
 check("search by address", ids(filterLaunches(all, P({ tab: "all", q: usdg.token_address.slice(-6) }), NOW)) === ids([usdg]));
 
+const troll = L({ name: "TrollCat", symbol: "TROLLCAT" });
+check("search is trimmed where matched", filterLaunches([troll], P({ tab: "all", q: "  tro  " }), NOW).length === 1);
+check("search with an inner space matches only if the text has it", filterLaunches([troll], P({ tab: "all", q: "tro x" }), NOW).length === 0);
+check("blank search matches everything", filterLaunches([troll], P({ tab: "all", q: "   " }), NOW).length === 1);
+
 const sorted = (sort: typeof DEFAULT_BOARD_PARAMS.sort) => ids(filterLaunches([eth1, usdg, cb], P({ tab: "new", sort }), NOW).length ? filterLaunches([eth1, usdg, cb].map((x) => ({ ...x, status: "new" as const })), P({ tab: "new", sort }), NOW) : []);
 check("sort mc", sorted("mc") === ids([usdg, eth1, cb]));
 check("sort bonding", sorted("bonding").startsWith(String(eth1.id)));

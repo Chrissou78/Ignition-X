@@ -37,16 +37,18 @@ function ageText(iso: string): string {
   return h < 24 ? `${Math.max(1, Math.floor(h))}h` : `${Math.floor(h / 24)}d`;
 }
 
-export function TokenTable({ chain, launches, ethUsd }: { chain: ChainUiConfig; launches: EnrichedLaunch[]; ethUsd: number | undefined }) {
+/** `launches` is the whole filtered list: it is sorted in full, then the first `limit` rows are shown. */
+export function TokenTable({ chain, launches, limit, ethUsd }: { chain: ChainUiConfig; launches: EnrichedLaunch[]; limit: number; ethUsd: number | undefined }) {
   const subdomain = useSubdomain();
   const [sort, setSort] = useState<{ col: Col; desc: boolean } | null>(null);
-  const rows = sort
+  const sorted = sort
     ? [...launches].sort((a, b) => {
         const va = value(a, sort.col), vb = value(b, sort.col);
         const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
         return sort.desc ? -cmp : cmp;
       })
     : launches;
+  const rows = sorted.slice(0, limit);
   const th = (c: (typeof COLS)[number]) => (
     <th key={c.key} className={`${c.narrow ? "" : "hidden md:table-cell"} px-3 py-2 text-left font-bold uppercase tracking-wide text-[10px] text-muted cursor-pointer select-none`}
       onClick={() => setSort((s) => ({ col: c.key, desc: s?.col === c.key ? !s.desc : true }))}>

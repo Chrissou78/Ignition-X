@@ -24,7 +24,7 @@ export function FeeRoutingDiagram() {
         </Reveal>
         <div className="flex gap-2 mb-5">
           {(Object.keys(DESTS) as Dest[]).map((d) => (
-            <button key={d} onClick={() => setDest(d)} className={`px-3 py-1 rounded-full text-xs font-bold border ${dest === d ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-cream"}`}>{DESTS[d].label}</button>
+            <button key={d} aria-pressed={dest === d} onClick={() => setDest(d)} className={`px-3 py-1 rounded-full text-xs font-bold border ${dest === d ? "bg-grad-chrome text-[#06110B] border-transparent" : "border-line text-muted hover:text-cream"}`}>{DESTS[d].label}</button>
           ))}
         </div>
         <div className="grid md:grid-cols-[1fr_auto_1fr] gap-4 items-stretch">
@@ -44,7 +44,7 @@ export function FeeRoutingDiagram() {
             </div>
           </div>
         </div>
-        <p className="text-sm text-muted mt-5">Plus an optional creator tax of 0–{bpsToPercent(FEE.MAX_TAX_BPS)} on top, with its own destination, chosen at launch.</p>
+        <p className="text-sm text-muted mt-5">Plus an optional creator tax of 0–{bpsToPercent(FEE.MAX_TAX_BPS)} on top, with its own destination, chosen at launch (a community takeover can move it to stakers).</p>
         <p className="text-xs text-muted mt-1">Coins launched before 8 October 2026 keep their original fee split, shown on each token&rsquo;s page.</p>
       </div>
     </section>
