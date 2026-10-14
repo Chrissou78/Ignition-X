@@ -103,3 +103,6 @@ nft/marketplace, rwa, docs (existing disclaimer metadata kept, canonical added).
 - RWA (music revenue shares) is still "coming soon" on the home page, so `/[chain]/rwa/**` is `noindex` and RWA
   campaigns are not in the sitemap; they get metadata again when RWA launches.
 - A token's sitemap `lastModified` is its launch time (no extra query per token).
+- Predictions (bet) and NFT pages are admin-only for now (`components/AdminGate.tsx`): every visitor but an admin
+  sees "admin-only". They are `noindex` and out of the sitemap like RWA, and NFT collections get no metadata of their
+  own yet.
