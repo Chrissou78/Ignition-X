@@ -1,9 +1,9 @@
 // The board's filtering and sorting, kept pure so it can be tested without a browser. Tab semantics are the ones
 // the page has always had: Trending ranks by trades in the last 24 h and All by last activity (both ignore the
 // sort), the other tabs filter by status and then sort.
-import { compareChainRowsDesc } from "../chainOrder.js";
-import { launchFeeMode, type FeeMode } from "../feeModePill.js";
-import type { BoardParams } from "./boardParams.js";
+import { compareChainRowsDesc } from "../chainOrder";
+import { launchFeeMode, type FeeMode } from "../feeModePill";
+import type { BoardParams } from "./boardParams";
 
 export interface BoardLaunch {
   id: number;

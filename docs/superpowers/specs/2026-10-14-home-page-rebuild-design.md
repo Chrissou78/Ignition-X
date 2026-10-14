@@ -153,3 +153,10 @@ counters and live trades show "—" and the rest of the page works.
 - Changes to the token page, create page or stake/lock pages beyond the card's links.
 - New indexer work beyond the two read functions.
 - Renaming or restyling the navigation.
+
+## Changes made during planning
+- The fourth counter is "Graduated" instead of "Paid to holders": reward currencies other than ETH have no ETH value in the database.
+- Live trades show the coin's current market cap.
+- The spotlight and the table show 7-day and all-time volume, because the launch list has no 24 h volume.
+- The pair filter lists the pairs used by coins on the board.
+- Recent trades come from a direct swaps query (no SQL function).

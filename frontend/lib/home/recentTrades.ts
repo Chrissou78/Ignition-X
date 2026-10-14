@@ -2,7 +2,7 @@
 // (negative token amount = the pool paid tokens out = a buy; the WETH leg is the value), the same reading as
 // hooks/useTradesHistory.ts. A pair launch's row holds the swapper's deltas and is read by mapV2Swap.
 import { formatEther } from "viem";
-import { mapV2Swap, type V2SwapDbRow } from "../v2/tokenPage.js";
+import { mapV2Swap, type V2SwapDbRow } from "../v2/tokenPage";
 
 export interface RecentSwapRow extends V2SwapDbRow {
   launch_id: number;

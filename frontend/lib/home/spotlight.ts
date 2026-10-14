@@ -1,6 +1,6 @@
 // Which coin the spotlight shows for each tab, and the trending top 10. Pure, from the board's launch list.
-import { compareChainRowsDesc } from "../chainOrder.js";
-import type { BoardLaunch } from "./filterLaunches.js";
+import { compareChainRowsDesc } from "../chainOrder";
+import type { BoardLaunch } from "./filterLaunches";
 
 export type SpotlightKind = "hot" | "largest" | "newest" | "graduation";
 
