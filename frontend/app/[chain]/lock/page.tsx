@@ -276,6 +276,30 @@ export default function LockPage() {
       ),
     [myLocksQuery.data, lockedHere, sender, unlockedHere],
   );
+  // A lock is archived once withdrawn; a vesting schedule once every part is. A schedule with parts still
+  // locked stays active, its withdrawn parts listed inside it.
+  const [showArchived, setShowArchived] = useState(false);
+  const myGroups = useMemo(() => groupLocks(myLocks), [myLocks]);
+  const myActiveGroups = myGroups.filter((g) => g.locks.some((l) => !l.withdrawn));
+  const myArchivedGroups = myGroups.filter((g) => g.locks.every((l) => l.withdrawn));
+  const renderMyGroup = (group: LockGroup) =>
+    group.scheduleId ? (
+      <ScheduleGroup
+        key={`s${group.key}`}
+        chain={chainConfig!}
+        locks={group.locks}
+        onChanged={() => myLocksQuery.refetch()}
+        onUnlocked={markUnlocked}
+      />
+    ) : (
+      <LockRow
+        key={lockKey(group.locks[0])}
+        chain={chainConfig!}
+        lock={group.locks[0]}
+        onChanged={() => myLocksQuery.refetch()}
+        onUnlocked={markUnlocked}
+      />
+    );
 
   // --- Public "All locks" browse — no wallet needed. Lets anyone verify a
   // project's tokens are actually locked, same transparency role the
@@ -290,7 +314,10 @@ export default function LockPage() {
   });
   // The connected wallet's own locks are already under "My locks", so they are not repeated here.
   const publicLocks = useMemo(
-    () => (allLocksQuery.data ?? []).filter((l) => !sender || l.owner.toLowerCase() !== sender.toLowerCase()),
+    () =>
+      (allLocksQuery.data ?? []).filter(
+        (l) => !l.withdrawn && (!sender || l.owner.toLowerCase() !== sender.toLowerCase()),
+      ),
     [allLocksQuery.data, sender],
   );
 
@@ -521,26 +548,25 @@ export default function LockPage() {
                 <p className="text-muted text-sm">No locks yet.</p>
               )}
               <div className="space-y-3">
-                {groupLocks(myLocks).map((group) =>
-                  group.scheduleId ? (
-                    <ScheduleGroup
-                      key={`s${group.key}`}
-                      chain={chainConfig!}
-                      locks={group.locks}
-                      onChanged={() => myLocksQuery.refetch()}
-                      onUnlocked={markUnlocked}
-                    />
-                  ) : (
-                    <LockRow
-                      key={lockKey(group.locks[0])}
-                      chain={chainConfig!}
-                      lock={group.locks[0]}
-                      onChanged={() => myLocksQuery.refetch()}
-                      onUnlocked={markUnlocked}
-                    />
-                  )
-                )}
+                {myActiveGroups.map(renderMyGroup)}
               </div>
+              {!myLocksQuery.isLoading && myLocks.length > 0 && myActiveGroups.length === 0 && (
+                <p className="text-muted text-sm">Nothing locked right now.</p>
+              )}
+              {/* Withdrawn locks (and vesting schedules with every part withdrawn) are kept, out of the way. */}
+              {myArchivedGroups.length > 0 && (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowArchived((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs text-muted hover:text-cream"
+                  >
+                    {showArchived ? "Hide" : "Show"} archived ({myArchivedGroups.length})
+                    <ChevronDown size={12} className={`transition-transform ${showArchived ? "rotate-180" : ""}`} />
+                  </button>
+                  {showArchived && <div className="space-y-3 mt-3 opacity-80">{myArchivedGroups.map(renderMyGroup)}</div>}
+                </div>
+              )}
             </div>
             </>
             )}
@@ -717,7 +743,8 @@ function PartsToggle({ open, count, onToggle }: { open: boolean; count: number; 
   );
 }
 
-/// A vesting schedule in "All locks": one card with its total and release progress, parts on demand.
+/// A vesting schedule in "All locks": one card with what is still locked, parts on demand. Withdrawn parts are not
+/// listed here (the public lists only show what is still locked), so parts keep their schedule numbers.
 function PublicScheduleGroup({ chain, locks }: { chain: NonNullable<ReturnType<typeof getChainConfig>>; locks: TokenLockRow[] }) {
   const [open, setOpen] = useState(false);
   const tokenInfo = useReadContracts({
@@ -729,7 +756,6 @@ function PublicScheduleGroup({ chain, locks }: { chain: NonNullable<ReturnType<t
   const symbol = (tokenInfo.data?.[0]?.result as string | undefined) ?? "";
   const decimals = tokenInfo.data?.[1]?.result as number | undefined;
   const total = locks.reduce((sum, l) => sum + BigInt(l.amount), 0n);
-  const released = locks.filter((l) => l.withdrawn).reduce((sum, l) => sum + BigInt(l.amount), 0n);
   const nextDue = locks.find((l) => !l.withdrawn);
   const owner = locks[0].owner;
 
@@ -739,10 +765,9 @@ function PublicScheduleGroup({ chain, locks }: { chain: NonNullable<ReturnType<t
         <span className="font-bold">
           {showAmount(total, decimals)} <span className="text-ignite font-mono text-sm">${symbol}</span>
           <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-gold border border-gold/40 bg-gold/10 rounded-full px-2 py-0.5 align-middle">
-            Vesting · {locks.length} parts
+            Vesting · {locks.length} {locks.length === 1 ? "part" : "parts"} locked
           </span>
         </span>
-        <span className="text-xs text-muted">{showAmount(released, decimals)} released</span>
       </div>
       <p className="text-xs text-muted font-mono">
         {locks[0].token_address.slice(0, 6)}…{locks[0].token_address.slice(-4)} · locked by {owner.slice(0, 6)}…{owner.slice(-4)}
@@ -759,7 +784,7 @@ function PublicScheduleGroup({ chain, locks }: { chain: NonNullable<ReturnType<t
           {locks.map((l, i) => (
             <div key={l.id} className="flex items-center justify-between gap-2 text-xs">
               <span>
-                <span className="text-muted mr-2">Part {i + 1} of {locks.length}</span>
+                <span className="text-muted mr-2">Part {(l.schedule_index ?? i) + 1}</span>
                 {showAmount(BigInt(l.amount), decimals)} ${symbol}
               </span>
               <span className="text-muted">
