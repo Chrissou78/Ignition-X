@@ -98,6 +98,8 @@ module.exports = {
       },
       animation: {
         ticker: "ticker 32s linear infinite",
+        // Same loop as the ticker, slower: the home page trending strip.
+        trending: "ticker 60s linear infinite",
         breathe: "breathe 3.6s ease-in-out infinite",
         risein: "risein .7s ease-out forwards",
       },
