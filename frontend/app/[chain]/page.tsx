@@ -30,7 +30,7 @@ import { ToolsGrid } from "@/components/home/ToolsGrid";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
-import { DEFAULT_BOARD_PARAMS, parseBoardParams, serializeBoardParams, type BoardParams } from "@/lib/home/boardParams";
+import { DEFAULT_BOARD_PARAMS, hasActiveFilters, parseBoardParams, serializeBoardParams, type BoardParams } from "@/lib/home/boardParams";
 import { boardPairs, filterLaunches } from "@/lib/home/filterLaunches";
 
 const PAGE_STEP = 30;
@@ -109,10 +109,19 @@ export default function ChainListingPage() {
               </div>
             )}
             {isError && <p role="alert" className="text-red-400">Couldn&apos;t load the board. Try again in a moment.</p>}
-            {!isLoading && filtered.length === 0 && (
+            {!isLoading && !isError && filtered.length === 0 && (
               <div className="text-center py-16 border border-line rounded-panel bg-grad-panel">
-                <p className="text-muted mb-4">No coins match these filters.</p>
-                <button onClick={() => setBoard({ ...DEFAULT_BOARD_PARAMS, view: board.view })} className="text-sm text-gold-lite hover:text-gold">Clear filters</button>
+                {hasActiveFilters(board) ? (
+                  <>
+                    <p className="text-muted mb-4">No coins match these filters.</p>
+                    <button onClick={() => setBoard({ ...DEFAULT_BOARD_PARAMS, view: board.view })} className="text-sm text-gold-lite hover:text-gold">Clear filters</button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-muted mb-4">No coins here yet.</p>
+                    <Button href={featureHref("create", chainConfig.slug, subdomain)} variant="green" size="sm">Launch one</Button>
+                  </>
+                )}
               </div>
             )}
             {pageItems.length > 0 && (board.view === "table" ? (
