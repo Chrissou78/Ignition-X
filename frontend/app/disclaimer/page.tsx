@@ -8,12 +8,17 @@
 // absolute https://ignition-x.com URL rather than a relative one.
 import type { Metadata } from "next";
 import { PageChrome } from "@/components/ui/PageChrome";
+import { DEFAULT_OG_IMAGE } from "@/lib/seo/pageMetadata";
+
+const title = "Disclaimer & Trademark Notice";
+const description =
+  "Ignition X is an independent project, not affiliated with, endorsed by, or operated by Robinhood Markets, Inc. Ignition X has no user accounts and never requests passwords, credentials or personal identification.";
 
 export const metadata: Metadata = {
-  title: "Disclaimer & Trademark Notice",
+  title,
   alternates: { canonical: "https://ignition-x.com/disclaimer" },
-  description:
-    "Ignition X is an independent project, not affiliated with, endorsed by, or operated by Robinhood Markets, Inc. Ignition X has no user accounts and never requests passwords, credentials or personal identification.",
+  description,
+  openGraph: { url: "https://ignition-x.com/disclaimer", title, description, images: [DEFAULT_OG_IMAGE] },
 };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

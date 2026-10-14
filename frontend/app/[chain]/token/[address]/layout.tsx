@@ -3,7 +3,7 @@ import { getAddress, isAddress } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { apexCanonical } from "@/lib/seo/canonical";
 import { NOINDEX } from "@/lib/seo/pageMetadata";
-import { getTokenSeo } from "@/lib/seo/tokenSeoFetch";
+import { getTokenSeoResult } from "@/lib/seo/tokenSeoFetch";
 import { tokenDescription, tokenTitle } from "@/lib/seo/tokenSeo";
 
 type Params = { params: Promise<{ chain: string; address: string }> };
@@ -22,12 +22,18 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { chain, address } = await params;
   const c = getChainConfig(chain);
   if (!c || c.isTestnet || !isAddress(address)) return generic();
-  const t = await getTokenSeo(c.slug, address);
-  if (!t) return generic();
+  const r = await getTokenSeoResult(c.slug, address);
+  if (r.kind === "notPublic") return generic();
+  const canonical = apexCanonical(`/${c.routeSlug}/token/${getAddress(address)}`);
+  // A database blip says nothing about the token: keep it indexable (its own canonical, a plain title) rather than
+  // dropping a public page from the index. The next successful read, within minutes, brings the real title.
+  if (r.kind === "error") {
+    return { title: titled("Token"), alternates: { canonical }, robots: { index: true, follow: true } };
+  }
+  const t = r.seo;
   const title = tokenTitle(t);
   const full = `${title}${SUFFIX}`;
-  const description = tokenDescription(t, `${c.name} Chain`);
-  const canonical = apexCanonical(`/${c.routeSlug}/token/${getAddress(address)}`);
+  const description = tokenDescription(t);
   return {
     title: titled(title),
     description,

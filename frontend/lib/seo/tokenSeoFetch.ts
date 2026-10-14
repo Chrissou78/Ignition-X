@@ -1,5 +1,5 @@
 // Server-side reads for token metadata, cached 5 minutes. The anon client sees exactly what the
-// public site sees. Any failure returns null, which the callers treat as "show the generic page".
+// public site sees.
 import { unstable_cache } from "next/cache";
 import { isAddress } from "viem";
 import { supabase } from "@/lib/supabase";
@@ -45,15 +45,25 @@ const cachedTokenRow = unstable_cache(
   { revalidate: 300 },
 );
 
-/** The token's public SEO data, or null when it is unknown, hidden, still in stealth, or the read failed. Stealth is
+export type TokenSeoResult = { kind: "ok"; seo: TokenSeo } | { kind: "notPublic" } | { kind: "error" };
+
+/** The token's public SEO data. "notPublic": unknown, hidden, still in stealth, or not a valid address. "error": the
+ *  read failed, which says nothing about the token, so callers must not treat it as de-indexing. Stealth is
  *  evaluated now, not at cache time, so a cached row never keeps a launch hidden (or public) past its window. */
-export async function getTokenSeo(chainSlug: string, address: string): Promise<TokenSeo | null> {
+export async function getTokenSeoResult(chainSlug: string, address: string): Promise<TokenSeoResult> {
   // Validated here, not only by callers: ilike would treat % or _ in an unchecked string as wildcards.
-  if (!isAddress(address)) return null;
+  if (!isAddress(address)) return { kind: "notPublic" };
   try {
     const row = await cachedTokenRow(chainSlug, address.toLowerCase());
-    return row ? toTokenSeo(row, Date.now()) : null;
+    const seo = row ? toTokenSeo(row, Date.now()) : null;
+    return seo ? { kind: "ok", seo } : { kind: "notPublic" };
   } catch {
-    return null;
+    return { kind: "error" };
   }
+}
+
+/** For the share image: the token's public SEO data, or null when it is not public or the read failed. */
+export async function getTokenSeo(chainSlug: string, address: string): Promise<TokenSeo | null> {
+  const r = await getTokenSeoResult(chainSlug, address);
+  return r.kind === "ok" ? r.seo : null;
 }

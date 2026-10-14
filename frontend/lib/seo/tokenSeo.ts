@@ -66,7 +66,7 @@ export function feeModeWords(m: FeeMode | null): string | null {
 
 const MAX = 160;
 
-export function tokenDescription(t: TokenSeo, chainLabel: string): string {
+export function tokenDescription(t: TokenSeo): string {
   const own = (t.description ?? "").replace(/\s+/g, " ").trim();
   if (own) {
     if (own.length <= MAX) return own;
@@ -79,5 +79,5 @@ export function tokenDescription(t: TokenSeo, chainLabel: string): string {
   if (fee) parts.push(fee);
   if (t.taxBps > 0) parts.push(`${t.taxBps / 100}% creator tax`);
   parts.push("liquidity locked for good");
-  return `Trade $${t.symbol} on ${chainLabel}. ${parts.join(", ")}.`;
+  return `Trade $${t.symbol} on Ignition X. ${parts.join(", ")}.`;
 }

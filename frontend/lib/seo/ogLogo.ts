@@ -1,6 +1,6 @@
 // A token logo for the share image, as a data URL, or null. The logo URL is user-submitted, so the fetch is limited
 // to the hosts next.config.js allows for images, follows no redirects, caps the body at 2 MB while streaming, and
-// trusts the file's own bytes rather than the header. The image renderer only draws PNG, JPEG and GIF; any other
+// trusts the file's own bytes rather than the header, and refuses an image over 1024 px a side or 4 million pixels. The image renderer only draws PNG, JPEG and GIF; any other
 // type, a slow host (2 s) or an error returns null and the card shows the ticker's initials instead.
 const ACCEPTED = ["image/png", "image/jpeg", "image/gif"];
 const MAX_BYTES = 2_000_000;
@@ -32,6 +32,41 @@ export function sniffImageType(b: Uint8Array): "image/png" | "image/jpeg" | "ima
   return null;
 }
 
+// Pixel size from the file's own header (PNG IHDR, GIF logical screen, JPEG start-of-frame), or null when it cannot be
+// read. A small file can still decode to a huge bitmap, so the share card refuses by pixels as well as by bytes.
+export function imageDimensions(b: Uint8Array): { width: number; height: number } | null {
+  const type = sniffImageType(b);
+  if (type === "image/png") {
+    if (b.length < 24) return null;
+    const be32 = (o: number) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+    return { width: be32(16), height: be32(20) };
+  }
+  if (type === "image/gif") {
+    if (b.length < 10) return null;
+    return { width: b[6] | (b[7] << 8), height: b[8] | (b[9] << 8) };
+  }
+  if (type === "image/jpeg") {
+    let i = 2;
+    while (i + 3 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i += 1; continue; } // fill byte
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd9)) { i += 2; continue; } // markers with no length
+      if (m === 0xda) return null; // start of scan: no frame header came first
+      const isSof = m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+      if (isSof) {
+        if (i + 8 >= b.length) return null;
+        return { height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8] };
+      }
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+  }
+  return null;
+}
+
+const MAX_SIDE = 1024;
+const MAX_PIXELS = 4_000_000;
+
 export async function fetchLogoDataUrl(url: string, timeoutMs = 2000): Promise<string | null> {
   try {
     if (!isAllowedLogoUrl(url)) return null;
@@ -58,7 +93,10 @@ export async function fetchLogoDataUrl(url: string, timeoutMs = 2000): Promise<s
     }
     const buf = Buffer.concat(chunks);
     const type = sniffImageType(buf);
-    return type ? `data:${type};base64,${buf.toString("base64")}` : null;
+    if (!type) return null;
+    const dim = imageDimensions(buf);
+    if (!dim || dim.width < 1 || dim.height < 1 || dim.width > MAX_SIDE || dim.height > MAX_SIDE || dim.width * dim.height > MAX_PIXELS) return null;
+    return `data:${type};base64,${buf.toString("base64")}`;
   } catch {
     return null;
   }

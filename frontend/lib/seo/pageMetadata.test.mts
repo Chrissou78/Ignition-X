@@ -5,6 +5,10 @@ for (const [key, c] of Object.entries(PAGE_COPY)) {
   assert.ok(c.title.length > 0 && c.title.length <= 60, `${key} title length ${c.title.length}`);
   assert.ok(!c.title.includes("Ignition X") || key === "board", `${key} title must not repeat the brand (template adds it)`);
   assert.ok(c.description.length >= 100 && c.description.length <= 160, `${key} description length ${c.description.length}`);
+  // docs/research/2026-10-01-phishing-flags.md C6: titles and descriptions name the brand, never Robinhood, and avoid phishing trigger words.
+  const banned = /robinhood|verify|sign in|claim|airdrop/i;
+  assert.ok(!banned.test(c.title), `${key} title has a banned word`);
+  assert.ok(!banned.test(c.description), `${key} description has a banned word`);
 }
 
 const m = buildPageMetadata("lock", "https://lock.ignition-x.com");
