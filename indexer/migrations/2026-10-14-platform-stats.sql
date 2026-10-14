@@ -41,3 +41,13 @@ grant execute on function public.get_platform_stats(bigint, text) to anon, authe
 
 -- Serves the home page's recent-trades feed (latest swaps on a chain, newest first).
 create index if not exists swaps_chain_block_log_idx on public.swaps (chain_id, block_number desc, log_index desc);
+
+-- hidden_launches has row security on but no read policy, so the public (anon) key sees no rows and every public
+-- list (board, sitemap, token page metadata) treats an admin-hidden launch as visible. Which launches are hidden is
+-- not secret (it only removes them from lists), so anyone may read it; writes stay with the service role.
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'hidden_launches' and policyname = 'hidden_launches_public_read') then
+    create policy hidden_launches_public_read on public.hidden_launches for select to anon, authenticated using (true);
+  end if;
+end $$;
