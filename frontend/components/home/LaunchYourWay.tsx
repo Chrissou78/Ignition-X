@@ -10,7 +10,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 import { FEE, bpsToPercent } from "@/lib/home/feeRouting";
 
 const OPTIONS: { icon: LucideIcon; title: string; desc: string }[] = [
-  { icon: Coins, title: "Pick your pair", desc: "ETH, USDG, cbBTC or a tokenized stock: SPY, NVDA, COIN, TSLA, AAPL. Every launch starts at the same ETH value and graduates at 4.2 ETH of value." },
+  { icon: Coins, title: "Pick your pair", desc: "ETH, USDG, cbBTC or a tokenized stock such as SPY, QQQ, NVDA, TSLA, META or SPCX. Every launch starts at the same ETH value and graduates at 4.2 ETH of value." },
   { icon: ShieldCheck, title: "Fair from block one", desc: "No mempool and first-come ordering, so nobody can see a buy coming and get in front of it. A snipe tax on buys starts at 99% and falls to 0 within 3 seconds." },
   { icon: Lock, title: "Liquidity locked for good", desc: "The whole supply goes into the pool at launch and the liquidity can never be withdrawn." },
   { icon: Route, title: "Route your fees", desc: "The creator chooses at launch where their share of every trade goes: stakers (the default), the creator, or buying back and burning the token. The platform can hand a coin's fees to its stakers once, in a community takeover." },

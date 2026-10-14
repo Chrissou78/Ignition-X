@@ -168,4 +168,46 @@ export const PAIRS_4663: PairEntry[] = [
     minOracleLiquidity: 360_000_000_000_000_000_000n,
     note: "Robinhood stock token (Apple): beacon proxy, issuer can upgrade, pause, block and adminBurn. Thinnest reference pool: re-point if a deeper AAPL/WETH appears.",
   },
+  // Four more Robinhood stock tokens, added 2026-10-14. Same beacon (0xe10b6f6b275de231345c20d14ab812db62151b00) and
+  // verified `Stock` implementation (0xb35490d6f9163DE4F80d88dc75c3516eb64C5aE2) as the five above, so the same
+  // exact-balance transfers and the same issuer powers. Name, symbol and decimals read on-chain; in every reference
+  // pool WETH is token0 and observe([1800, 0]) answered; minimums are about 10% of liquidity() read on 2026-10-14.
+  // All four pools are deeper than AAPL's.
+  {
+    symbol: "META",
+    address: "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+    decimals: 18,
+    // Uniswap V3 META/WETH 0.3%, about 149 WETH deep, cardinality 2,400; liquidity() 5.02e21.
+    oraclePool: "0xa4BdB396a69617eb7F70E2cc1EF526f7340b1B0d",
+    minOracleLiquidity: 502_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Meta Platforms): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+  {
+    symbol: "MSTR",
+    address: "0xec262a75e413fAfD0dF80480274532C79D42da09",
+    decimals: 18,
+    // Uniswap V3 MSTR/WETH 1%, about 100 WETH deep, cardinality 2,400; liquidity() 1.109e22. (The 0.3% pool holds
+    // only about 16 WETH.)
+    oraclePool: "0x70504a6FafdbfB75fE971FAA4dD716e79aC5624c",
+    minOracleLiquidity: 1_110_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Strategy Inc.): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+  {
+    symbol: "SPCX",
+    address: "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+    decimals: 18,
+    // Uniswap V3 SPCX/WETH 0.05%, about 92 WETH deep, cardinality 8,014; liquidity() 5.41e21.
+    oraclePool: "0xC3c9F0171490Ef0F4536fe493F3b0EbB5ee0CB5e",
+    minOracleLiquidity: 542_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Space Exploration Technologies Corp. Class A): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+  {
+    symbol: "QQQ",
+    address: "0xD5f3879160bc7c32ebb4dC785F8a4F505888de68",
+    decimals: 18,
+    // Uniswap V3 QQQ/WETH 0.3%, about 80 WETH deep, cardinality 2,000; liquidity() 2.62e21.
+    oraclePool: "0xA40D00a55d43bA2d188039DCF88bD68f4F133E78",
+    minOracleLiquidity: 262_000_000_000_000_000_000n,
+    note: "Robinhood stock token (Invesco QQQ): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
 ];

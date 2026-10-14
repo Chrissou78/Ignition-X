@@ -122,6 +122,34 @@
       "decimals": 18,
       "oraclePool": "0x8bb3514e2204E1cDF3Ac149EFEe7Ff04D91B719f",
       "minOracleLiquidity": "360000000000000000000"
+    },
+    {
+      "symbol": "META",
+      "address": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+      "decimals": 18,
+      "oraclePool": "0xa4BdB396a69617eb7F70E2cc1EF526f7340b1B0d",
+      "minOracleLiquidity": "502000000000000000000"
+    },
+    {
+      "symbol": "MSTR",
+      "address": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+      "decimals": 18,
+      "oraclePool": "0x70504a6FafdbfB75fE971FAA4dD716e79aC5624c",
+      "minOracleLiquidity": "1110000000000000000000"
+    },
+    {
+      "symbol": "SPCX",
+      "address": "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+      "decimals": 18,
+      "oraclePool": "0xC3c9F0171490Ef0F4536fe493F3b0EbB5ee0CB5e",
+      "minOracleLiquidity": "542000000000000000000"
+    },
+    {
+      "symbol": "QQQ",
+      "address": "0xD5f3879160bc7c32ebb4dC785F8a4F505888de68",
+      "decimals": 18,
+      "oraclePool": "0xA40D00a55d43bA2d188039DCF88bD68f4F133E78",
+      "minOracleLiquidity": "262000000000000000000"
     }
   ],
   "steps": [
