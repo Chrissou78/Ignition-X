@@ -21,6 +21,7 @@ import { metaMaskWallet, trustWallet, phantomWallet, walletConnectWallet } from 
 import { robinhoodWallet } from "@/lib/robinhoodWalletConnector";
 import "@rainbow-me/rainbowkit/styles.css";
 import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
+import { solanaRpcEndpoint, SOLANA_WS_ENDPOINT } from "@/lib/solanaRpc";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
@@ -134,10 +135,10 @@ export const wagmiConfig = getDefaultConfig({
 
 const queryClient = new QueryClient();
 
-// Swap for a paid RPC (Helius/QuickNode/Alchemy) before production —
-// the public mainnet-beta endpoint rate-limits aggressively under real traffic.
-const SOLANA_RPC_ENDPOINT =
-  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+// Solana JSON-RPC goes through this site's /api/rpc/solana proxy, which holds the paid RPC's key server-side
+// (lib/solanaRpc.ts); subscriptions use the public websocket.
+const SOLANA_RPC_ENDPOINT = solanaRpcEndpoint();
+const SOLANA_CONNECTION_CONFIG = { commitment: "confirmed" as const, wsEndpoint: SOLANA_WS_ENDPOINT };
 
 // Some wallet-standard registration noise (e.g. a duplicate/legacy adapter
 // entry racing the real one) can fire onError even on a connection that goes
@@ -210,7 +211,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
         <RainbowKitProvider theme={rhWalletTheme}>
-          <ConnectionProvider endpoint={SOLANA_RPC_ENDPOINT}>
+          <ConnectionProvider endpoint={SOLANA_RPC_ENDPOINT} config={SOLANA_CONNECTION_CONFIG}>
             {/* autoConnect isn't just "reconnect on page load" — wallet-adapter-react
                 only calls adapter.connect() after WalletModal's select() if autoConnect
                 is truthy. With it false, picking Phantom/Solflare in the modal just

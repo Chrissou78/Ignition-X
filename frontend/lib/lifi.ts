@@ -20,6 +20,7 @@
 // integrator tier caps the fee an unverified integrator string can charge,
 // and ours isn't verified yet. Raise this to 0.003 once the integrator is
 // verified on LI.FI's partner dashboard (portal.li.fi).
+import { solanaRpcEndpoint } from "@/lib/solanaRpc";
 import { createClient, ChainId } from "@lifi/sdk";
 import { EthereumProvider } from "@lifi/sdk-provider-ethereum";
 import { SolanaProvider } from "@lifi/sdk-provider-solana";
@@ -43,9 +44,9 @@ export const LIFI_PLATFORM_FEE = 0.0025;
 // throwing BalanceError("Could not read wallet balance.") during a real
 // execute(), not just the quote step. Same rate-limit risk the wallet-
 // adapter's own connection already works around (see app/providers.tsx) —
-// reusing the identical env var means both go through the same paid RPC
-// once one's configured, instead of only the wallet connection being fixed.
-const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+// reusing the same endpoint means both go through the same paid RPC.
+// Through the same /api/rpc/solana proxy as the wallet connection, so the paid key stays server-side.
+const SOLANA_RPC_URL = solanaRpcEndpoint();
 
 // createClient()'s own `rpcUrls` defaults to `{}` with no built-in fallback
 // per chain — @lifi/sdk-provider-sui's getBalance() calls

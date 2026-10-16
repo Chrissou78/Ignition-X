@@ -34,7 +34,8 @@ const CROSS_CHAIN_SOL = "VFQKD5PTv4jbbZ4gb5dk5m5Kz7Na41EYX1W9GPMbSDG";
 const CROSS_CHAIN_SUI = "0x69f6d576c8f67e3d7bd1a4e24f8993f30502aa03bae83e8f5a361277cdb4a171";
 const CROSS_CHAIN_TRON = "TCGE3JwMfMXiF26xiEJyXvTXb2tutdDXxR";
 
-const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+// Server-only: the paid RPC URL carries its key (never a NEXT_PUBLIC_ variable, which ships to the browser).
+const SOLANA_RPC_URL = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
 // NOT lib/lifi.ts's default (https://fullnode.mainnet.sui.io:443) — confirmed
 // live that Sui Foundation's own public fullnodes have already dropped
 // suix_getBalance ("Method not found... JSON-RPC on public fullnodes has
