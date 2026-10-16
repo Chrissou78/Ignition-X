@@ -37,26 +37,6 @@ export function buildAdminSignPayload(timestamp: number): string {
   return `Ignition X admin access\ntimestamp:${timestamp}`;
 }
 
-// Client-safe counterpart to getAdminWallets() above — wallet addresses
-// aren't secret, so mirroring the allowlist into a NEXT_PUBLIC_ var is safe,
-// and lets admin-gated pages skip showing a "sign to unlock" button
-// entirely for the one audience (actual admins) it's ever relevant to:
-// they get auto-authenticated the moment their wallet connects, instead of
-// having to notice and click something first. Every non-admin visitor sees
-// no admin UI at all rather than a button that would just fail anyway.
-// This is a UX hint ONLY — verifyAdmin() above (checked server-side, on the
-// real ADMIN_WALLETS var) remains the actual security boundary; NEXT_PUBLIC_
-// values ship in the client bundle and could be spoofed/ignored by anyone
-// calling an API route directly.
-export function isPublicAdminWallet(wallet: string | undefined | null): boolean {
-  if (!wallet) return false;
-  const list = (process.env.NEXT_PUBLIC_ADMIN_WALLETS ?? "")
-    .split(",")
-    .map((a) => a.trim().toLowerCase())
-    .filter(Boolean);
-  return list.includes(wallet.toLowerCase());
-}
-
 // 5-minute signature validity window — same as save-metadata's replay-window rationale.
 const SIGNATURE_WINDOW_MS = 5 * 60 * 1000;
 

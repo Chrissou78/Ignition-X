@@ -16,7 +16,8 @@ import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
 import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi, tokenLockerAbi } from "@/config/abis";
-import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
+import { buildAdminSignPayload } from "@/lib/adminAuth";
+import { useIsAdminWallet } from "@/hooks/useIsAdminWallet";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -1304,6 +1305,7 @@ type Folder = "projects" | "contracts" | "kyc";
 
 export default function AdminPage() {
   const { address, status } = useAccount();
+  const isAdmin = useIsAdminWallet(address);
   const { signMessageAsync } = useSignMessage();
 
   const [auth, setAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
@@ -1315,7 +1317,7 @@ export default function AdminPage() {
   const attemptedFor = useRef<string | null>(null);
 
   // Auto-authenticates a recognized admin wallet (checked client-side
-  // against NEXT_PUBLIC_ADMIN_WALLETS, a UX hint only) the moment it
+  // against the server's ADMIN_WALLETS, a UX hint only) the moment it
   // connects — no "Unlock" button to notice and click. The real security
   // boundary is unchanged: every folder's own API call still re-runs
   // verifyAdmin() server-side against the private ADMIN_WALLETS var, so a
@@ -1327,7 +1329,7 @@ export default function AdminPage() {
     // plain object restored from storage, and signing throws
     // "connector.getChainId is not a function".
     if (status !== "connected") return;
-    if (!address || !isPublicAdminWallet(address)) return;
+    if (!address || !isAdmin) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
     attemptedFor.current = address;
@@ -1344,7 +1346,7 @@ export default function AdminPage() {
         attemptedFor.current = null; // let a retry (e.g. after a rejected signature) try again
       }
     })();
-  }, [address, status, auth, signMessageAsync]);
+  }, [address, status, auth, signMessageAsync, isAdmin]);
 
   return (
     <PageChrome>
@@ -1356,7 +1358,7 @@ export default function AdminPage() {
         ) : !auth ? (
           <Panel>
             <p className="text-sm text-muted mb-3">
-              {isPublicAdminWallet(address) ? "Confirming access…" : "This wallet doesn't have ops access."}
+              {isAdmin ? "Confirming access…" : "This wallet doesn't have ops access."}
             </p>
             {error && <p className="text-xs text-red-400">{error}</p>}
           </Panel>

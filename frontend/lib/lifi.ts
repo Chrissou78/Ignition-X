@@ -88,7 +88,8 @@ function getSuiClient(): SuiJsonRpcClient {
 
 export const lifi = createClient({
   integrator: process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "hoodxchange",
-  apiKey: process.env.NEXT_PUBLIC_LIFI_API_KEY || undefined,
+  // The LI.FI API key stays on the server: requests go to this site's /api/lifi proxy, which adds it.
+  apiUrl: typeof window === "undefined" ? "https://li.quest/v1" : `${window.location.origin}/api/lifi`,
   routeOptions: {
     fee: LIFI_PLATFORM_FEE,
     integrator: process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "hoodxchange",
