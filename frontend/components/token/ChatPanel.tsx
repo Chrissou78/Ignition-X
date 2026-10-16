@@ -15,10 +15,18 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
   const { messages, loading, sendMessage } = useChat(chain.slug, tokenAddress);
   const [draft, setDraft] = useState("");
 
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   const handleSend = async () => {
-    if (!address || !draft.trim()) return;
-    await sendMessage(address, draft);
-    setDraft("");
+    if (!address || !draft.trim() || sending) return;
+    setSending(true);
+    setError(null);
+    const failure = await sendMessage(address, draft);
+    setSending(false);
+    // Keep the draft when it was not sent so nothing typed is lost.
+    if (failure) setError(failure);
+    else setDraft("");
   };
 
   return (
@@ -39,17 +47,18 @@ export function ChatPanel({ chain, tokenAddress }: { chain: ChainUiConfig; token
           </div>
         ))}
       </div>
+      {error && <p role="alert" className="px-4 pb-2 text-sm text-red-400">{error}</p>}
       <div className="border-t border-line p-3 flex gap-2">
         <input
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => { setDraft(e.target.value); if (error) setError(null); }}
           onKeyDown={(e) => e.key === "Enter" && handleSend()}
           disabled={!isConnected}
           placeholder={isConnected ? "Type a message…" : "Connect wallet to chat"}
           maxLength={500}
           className="flex-1 bg-bg/70 border border-line rounded-full px-4 py-2 text-sm outline-none focus:border-silver"
         />
-        <Button onClick={handleSend} variant="green" disabled={!isConnected || !draft.trim()}>Send</Button>
+        <Button onClick={handleSend} variant="green" disabled={!isConnected || !draft.trim() || sending}>Send</Button>
       </div>
     </div>
   );

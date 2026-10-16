@@ -19,3 +19,17 @@
 -- from the browser, and without this policy every launch made in the gap would lose its metadata row (the sync would
 -- later fix the on-chain part, but not the banner or extra links).
 drop policy if exists "public insert" on public.launch_metadata;
+
+-- =====================================================================================================================
+-- 2. public.chat_messages: drop the "chat insert" policy
+-- =====================================================================================================================
+-- Token-page chat used to insert straight from the browser with the anon key and a sender_address the browser chose,
+-- so anyone could post as any wallet (a token's creator, an admin).
+--
+-- Messages are now posted through /api/chat/send, which checks a wallet signature (one per week) and inserts with the
+-- service role, setting sender_address from the wallet that signed. Reads stay public (the select policy is not
+-- touched, and the realtime subscription keeps working) and the service role bypasses row security.
+--
+-- RUN THIS AFTER the site with the signed chat is deployed. Before that deploy the old chat still inserts from the
+-- browser, and without this policy every message sent in the gap would be refused.
+drop policy if exists "chat insert" on public.chat_messages;
