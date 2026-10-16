@@ -8,6 +8,7 @@ import { isSafeUrl } from "@/lib/url-safety";
 import { SOCIAL_PLATFORMS, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
 import { CUSTOM_SOCIAL_ICON_IDS } from "@/components/icons/CustomSocialIcons";
 import { verifyAdmin } from "@/lib/adminAuth";
+import { buildMetadataSignPayload } from "@/lib/launchMetadata";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
@@ -26,10 +27,6 @@ function isSafeOptionalUrl(url: unknown): boolean {
   if (url === undefined || url === null) return true;
   if (typeof url === "string" && url.length > MAX_URL_LEN) return false;
   return isSafeUrl(url);
-}
-
-function buildSignPayload(chainId: number, tokenAddress: string, nonceTimestamp: number) {
-  return `Ignition X metadata update\nchainId:${chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${nonceTimestamp}`;
 }
 
 export async function POST(req: NextRequest) {
@@ -51,7 +48,7 @@ export async function POST(req: NextRequest) {
   // in the upsert below, which would violate that FK constraint on every
   // call — it just never actually got called from anywhere in the UI until
   // EditMetadataPanel, so the bug sat dormant. Every other caller of this
-  // pattern elsewhere in the app (e.g. lib/api.ts's saveLaunchMetadata)
+  // pattern elsewhere in the app (e.g. /api/launch-metadata/sync)
   // resolves this same way before ever touching launch_metadata.
   const { data: chainRow } = await supabaseAdmin.from("chains").select("id").eq("slug", chainConfig.slug).single();
   if (!chainRow) {
@@ -143,7 +140,7 @@ export async function POST(req: NextRequest) {
     if (!timestamp || Math.abs(Date.now() - Number(timestamp)) > 5 * 60 * 1000) {
       return NextResponse.json({ error: "Signature expired" }, { status: 400 });
     }
-    const message = buildSignPayload(chainId, tokenAddress, Number(timestamp));
+    const message = buildMetadataSignPayload(chainId, tokenAddress, Number(timestamp));
     let recovered: boolean;
     try {
       recovered = await verifyMessage({

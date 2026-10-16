@@ -1,7 +1,6 @@
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
-import { ExtraSocial } from "@/lib/socialPlatforms";
 import { isV2Enabled } from "@/config/v2";
 import { callWithIncludeV2, isV2EnabledAnywhere, listFilter, withMigrationFallback } from "@/lib/v2/listing";
 
@@ -130,38 +129,9 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
   return data as TokenDetailRow | null;
 }
 
-export interface CreateMetadataInput {
-  chainId: number;
-  tokenAddress: string;
-  description?: string;
-  logoUrl?: string;
-  bannerUrl?: string;
-  websiteUrl?: string;
-  twitterUrl?: string;
-  telegramUrl?: string;
-  discordUrl?: string;
-  extraSocials?: ExtraSocial[];
-}
-
-export async function saveLaunchMetadata(input: CreateMetadataInput): Promise<void> {
-  const { error } = await supabase.from("launch_metadata").insert({
-    chain_id: input.chainId,
-    // Must match launches.token_address exactly (case-sensitive FK) — that
-    // column stores the checksummed (mixed-case) address from viem's
-    // getAddress(), so lowercasing here always violated the FK constraint
-    // and silently failed every metadata save for every token ever launched.
-    token_address: input.tokenAddress,
-    description: input.description || null,
-    logo_url: input.logoUrl || null,
-    banner_url: input.bannerUrl || null,
-    website_url: input.websiteUrl || null,
-    twitter_url: input.twitterUrl || null,
-    telegram_url: input.telegramUrl || null,
-    discord_url: input.discordUrl || null,
-    extra_socials: input.extraSocials ?? [],
-  });
-  if (error) throw error;
-}
+// There is no browser-side insert of launch_metadata any more: with the public key anyone could write a token's row
+// first (a phishing website, say) and the creator's own write would then fail. The row is created by
+// /api/launch-metadata/sync from the token's on-chain info; see lib/launchMetadata.ts.
 
 export async function uploadTokenMedia(file: File, tokenAddress: string, kind: "logo" | "banner"): Promise<string> {
   const formData = new FormData();

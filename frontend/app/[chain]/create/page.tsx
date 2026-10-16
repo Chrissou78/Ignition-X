@@ -3,15 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { parseEther, decodeEventLog } from "viem";
-import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useBalance, useReadContract, useSignMessage, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getChainConfig } from "@/config/chains";
 import { getV2Chain } from "@/config/v2";
 import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { formatNumber } from "@/lib/format";
-import { uploadTokenMedia, saveLaunchMetadata } from "@/lib/api";
-import { SOCIAL_PLATFORMS, ExtraSocial, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
-import { supabase } from "@/lib/supabase";
+import { uploadTokenMedia } from "@/lib/api";
+import { finishLaunchMetadata } from "@/lib/launchMetadata";
+import { SOCIAL_PLATFORMS, ExtraSocial } from "@/lib/socialPlatforms";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
 import { PageChrome } from "@/components/ui/PageChrome";
@@ -55,6 +55,7 @@ function V1CreateTokenPage() {
   const chainConfig = getChainConfig(params.chain);
   const subdomain = useSubdomain();
   const { address: sender } = useAccount();
+  const { signMessageAsync } = useSignMessage();
 
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
@@ -82,6 +83,10 @@ function V1CreateTokenPage() {
   const [creatorFees, setCreatorFees] = useState(false);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
+  // Which part of the metadata step is running, for the status line, and whether the banner/extra links were left
+  // for later (the signature was declined or could not be saved).
+  const [metaStep, setMetaStep] = useState<"syncing" | "signing">("syncing");
+  const [extrasPending, setExtrasPending] = useState(false);
   // Set once the launch and its metadata cache write are finished: shows the
   // pop-up with the contract address, which then opens the token page. Token
   // pages only live on the root domain, never on a feature subdomain like
@@ -169,45 +174,30 @@ function V1CreateTokenPage() {
     }
   }, [receipt.data, chainConfig]);
 
-  // Supabase cache write happens AFTER deploy (it needs the token address); the banner was uploaded before
-  // the launch, in handleCreate.
+  // The metadata write happens AFTER deploy (it needs the token address); the banner was uploaded before the
+  // launch, in handleCreate. The browser no longer inserts launch_metadata (anyone could have inserted first with a
+  // phishing link): the server copies the on-chain TokenInfo into it, then, only if there is a banner or extra
+  // links, the creator signs once to store those too.
   useEffect(() => {
     if (!launchedToken || !chainConfig) return;
 
     (async () => {
       setMetaStatus("saving");
-      const { data: chainRow, error: chainRowError } = await supabase
-        .from("chains").select("id").eq("slug", chainConfig.slug).single();
-      if (chainRowError || !chainRow) {
-        setMetaStatus("failed");
-        // The token is live either way: show the launched pop-up, which moves
-        // to the token page on its own.
-        setLaunchFinished(true);
-        return;
-      }
-
-      try {
-        // logo/description/socials are already on-chain now; this call is just an
-        // optimistic cache write so the UI has data before the indexer catches up.
-        await saveLaunchMetadata({
-          chainId: chainRow.id,
-          tokenAddress: launchedToken,
+      const outcome = await finishLaunchMetadata(
+        chainConfig.chainId,
+        launchedToken,
+        {
           description,
           logoUrl: preparedLogoUrl ?? undefined,
           bannerUrl: preparedBannerUrl ?? undefined,
-          websiteUrl: normalizeUrl(website),
-          twitterUrl: twitter,
-          telegramUrl: telegram,
-          discordUrl: discord,
-          extraSocials: extraSocials
-            .map((r) => ({ ...r, url: r.url.trim(), label: r.label?.trim() }))
-            .filter((r) => r.url.length > 0 && (r.platform !== CUSTOM_SOCIAL_PLATFORM || !!r.label)),
-        });
-        setMetaStatus("done");
-      } catch (err) {
-        console.error("Metadata cache save failed:", err);
-        setMetaStatus("failed");
-      }
+          website, twitter, telegram, discord, extraSocials,
+        },
+        signMessageAsync,
+        (step) => setMetaStep(step),
+      );
+      setExtrasPending(outcome.extrasPending);
+      setMetaStatus(outcome.synced ? "done" : "failed");
+      // The token is live either way: show the launched pop-up, which moves to the token page on its own.
       setLaunchFinished(true);
     })();
   }, [launchedToken, chainConfig, subdomain]);
@@ -434,7 +424,7 @@ function V1CreateTokenPage() {
                     <p className="text-muted">
                       {receipt.isLoading && "Waiting for confirmation…"}
                       {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
-                      {launchedToken && metaStatus === "saving" && "Saving token info…"}
+                      {launchedToken && metaStatus === "saving" && (metaStep === "signing" ? "Confirm in your wallet to save the banner and links…" : "Saving token info…")}
                       {launchedToken && metaStatus !== "saving" && "Launched!"}
                     </p>
                     <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-ignite text-xs">
@@ -454,6 +444,7 @@ function V1CreateTokenPage() {
           name={name.trim()}
           symbol={symbol.trim()}
           metadataFailed={metaStatus === "failed"}
+          extrasPending={extrasPending}
         />
       )}
     </PageChrome>

@@ -4,7 +4,7 @@
 // (launch_metadata: description/logo_url/banner_url/socials) after launch —
 // closes a real gap: /api/save-metadata already existed, signature-verified
 // against the on-chain deployer, but nothing in the UI ever called it. If
-// the initial post-launch save (create/page.tsx's plain client-side insert)
+// the initial post-launch save (the create flow's sync from the chain, and its signed banner save)
 // ever fails silently — closed tab, network blip, whatever — there was previously no way to fix it short of
 // a direct DB edit. Confirmed live: a real launch ended up with NO
 // launch_metadata row at all, which is exactly why its logo/banner were
@@ -24,6 +24,7 @@ import { parseExtraSocials, ExtraSocial } from "@/lib/socialPlatforms";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { normalizeUrl } from "@/lib/url-safety";
+import { buildMetadataSignPayload } from "@/lib/launchMetadata";
 
 interface ExistingMetadata {
   description: string | null;
@@ -132,9 +133,9 @@ export function EditMetadataPanel({
 
       if (isDeployer) {
         const timestamp = Date.now();
-        // Must match /api/save-metadata's buildSignPayload exactly, or
+        // The same builder /api/save-metadata verifies against, or
         // verifyMessage() will never recover the deployer's own address.
-        const message = `Ignition X metadata update\nchainId:${chain.chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${timestamp}`;
+        const message = buildMetadataSignPayload(chain.chainId, tokenAddress, timestamp);
         payload.signature = await signMessageAsync({ message });
         payload.timestamp = timestamp;
       } else if (adminAuth) {
