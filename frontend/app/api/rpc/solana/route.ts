@@ -2,6 +2,7 @@
 // It forwards only the methods a wallet connection and LI.FI's Solana flow use, only for requests from this site's
 // own pages, in small bodies, with a per-IP rate limit, so it cannot be used as a free general-purpose RPC.
 import { NextRequest, NextResponse } from "next/server";
+import { declaredBodyTooLarge } from "@/lib/clientIp";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,9 @@ export async function POST(req: NextRequest) {
   const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
   if (rateLimited(ip, Date.now())) return NextResponse.json({ error: "rate limited" }, { status: 429 });
 
+  // A declared size over the limit is refused before the body is read at all; the length check after reading still
+  // covers a missing or understated header (chunked uploads).
+  if (declaredBodyTooLarge(req, MAX_BODY_BYTES)) return NextResponse.json({ error: "body too large" }, { status: 413 });
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) return NextResponse.json({ error: "body too large" }, { status: 413 });
   let body: unknown;

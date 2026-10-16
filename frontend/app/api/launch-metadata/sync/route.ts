@@ -14,6 +14,7 @@ import { createPublicClient, http, isAddress, getAddress } from "viem";
 import { getChainConfigByChainId, toViemChain, serverRpcUrl } from "@/config/chains";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
+import { clientRateLimitKey, declaredBodyTooLarge } from "@/lib/clientIp";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +45,9 @@ function rateLimited(ip: string, now: number): boolean {
 const safeUrlOrNull = (v: string | undefined): string | null => (v && isSafeUrl(v) && v.length <= 500 ? v : null);
 
 export async function POST(req: NextRequest) {
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
-  if (rateLimited(ip, Date.now())) return NextResponse.json({ error: "rate limited" }, { status: 429 });
+  if (rateLimited(clientRateLimitKey(req), Date.now())) return NextResponse.json({ error: "rate limited" }, { status: 429 });
 
+  if (declaredBodyTooLarge(req, MAX_BODY_BYTES)) return NextResponse.json({ error: "body too large" }, { status: 413 });
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) return NextResponse.json({ error: "body too large" }, { status: 413 });
   let body: { chainId?: unknown; tokenAddress?: unknown };
@@ -111,11 +112,17 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     const detail: string = err?.shortMessage ?? err?.message ?? String(err);
-    // A revert: the contract answered and is not one of ours. Anything else: we could not ask.
-    if (/revert|execution reverted|returned no data|ContractFunctionZeroData/i.test(detail)) {
+    // A launches row exists, so this IS one of our tokens: an empty answer ("returned no data") is an RPC node that
+    // has not caught up with the deployment yet, not proof the token is foreign. Ask again later.
+    if (/returned no data|ContractFunctionZeroData/i.test(detail)) {
+      return NextResponse.json({ pending: true }, { status: 202 });
+    }
+    // An explicit revert: the contract answered and has no getTokenInfo. Anything else: we could not ask.
+    if (/revert|execution reverted/i.test(detail)) {
       return NextResponse.json({ error: "Token not found on-chain" }, { status: 404 });
     }
-    console.error("[launch-metadata/sync] getTokenInfo failed for", tokenAddress, "via", serverRpcUrl(chainConfig), detail);
+    // The slug, not the RPC URL: the URL can carry an API key.
+    console.error("[launch-metadata/sync] getTokenInfo failed for", tokenAddress, "on", chainConfig.slug, detail);
     return NextResponse.json({ error: "Could not reach the chain to read this token" }, { status: 502 });
   }
 

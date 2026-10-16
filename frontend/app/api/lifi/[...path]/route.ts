@@ -2,6 +2,7 @@
 // lib/lifi.ts points the SDK's apiUrl here; this adds the key and forwards to li.quest. Only the API areas the SDK
 // uses are forwarded, only for this site's pages, with a per-IP rate limit.
 import { NextRequest, NextResponse } from "next/server";
+import { declaredBodyTooLarge } from "@/lib/clientIp";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,9 @@ async function forward(req: NextRequest, path: string[]) {
 
   let body: string | undefined;
   if (req.method === "POST") {
+    // A declared size over the limit is refused before the body is read; the check after reading still covers a
+    // missing or understated header (chunked uploads).
+    if (declaredBodyTooLarge(req, MAX_BODY_BYTES)) return NextResponse.json({ message: "body too large" }, { status: 413 });
     body = await req.text();
     if (body.length > MAX_BODY_BYTES) return NextResponse.json({ message: "body too large" }, { status: 413 });
   }

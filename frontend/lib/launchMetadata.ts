@@ -117,7 +117,8 @@ export async function saveSignedLaunchMetadata(
 export type LaunchMetadataOutcome = {
   /** The on-chain metadata is in the database (false: the indexer was too slow or the server failed). */
   synced: boolean;
-  /** The creator gave a banner or extra links but the signed save did not happen or did not go through. */
+  /** The creator gave a banner or extra links but the signed save did not happen or did not go through (including
+   *  when the sync gave up first). Nothing will save them later: the creator adds them from the token page. */
   extrasPending: boolean;
 };
 
@@ -136,7 +137,8 @@ export async function finishLaunchMetadata(
   onStatus?.("syncing");
   const synced = await syncLaunchMetadata(chainId, tokenAddress);
   if (!hasOffchainExtras(snap)) return { synced, extrasPending: false };
-  // Without the synced row the signed save would have nothing to attach to.
+  // Without the synced row the signed save would have nothing to attach to. Nothing retries it later either (the
+  // indexer's backfill only fills the on-chain columns), so the creator is told to add them from "Edit info".
   if (!synced) return { synced, extrasPending: true };
   onStatus?.("signing");
   try {

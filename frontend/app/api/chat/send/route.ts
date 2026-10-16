@@ -6,13 +6,16 @@
 // writes the row with the service role and sets sender_address from the wallet that SIGNED, never from the request.
 //
 // The wallet signs one "session" message (lib/chatSession.ts) valid for up to 7 days. Verification uses viem's
-// publicClient.verifyMessage, which also handles smart-contract wallets (ERC-1271 / ERC-6492). A verified session is
-// remembered in memory until it expires so a message does not cost an RPC call.
+// lib/verifyWalletSignature.ts: ordinary wallets are checked locally for free, and only smart-contract wallets (ERC-1271
+// / ERC-6492) reach the chain, under a global budget. A verified session is remembered in memory until it expires so
+// a message does not cost an RPC call.
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { createPublicClient, http, isAddress, getAddress } from "viem";
-import { getChainConfig, toViemChain, serverRpcUrl, type ChainUiConfig } from "@/config/chains";
+import { isAddress, getAddress } from "viem";
+import { getChainConfig, type ChainUiConfig } from "@/config/chains";
 import { buildChatSessionMessage, CHAT_SESSION_MAX_MS } from "@/lib/chatSession";
+import { verifyWalletSignature } from "@/lib/verifyWalletSignature";
+import { clientRateLimitKey, declaredBodyTooLarge } from "@/lib/clientIp";
 
 export const dynamic = "force-dynamic";
 
@@ -107,9 +110,10 @@ async function chainForRowId(rowId: number): Promise<ChainUiConfig | null | "err
 
 export async function POST(req: NextRequest) {
   const now = Date.now();
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
-  if (ipLimited(ip, now)) return NextResponse.json({ error: "Rate limited" }, { status: 429 });
+  if (ipLimited(clientRateLimitKey(req), now)) return NextResponse.json({ error: "Rate limited" }, { status: 429 });
 
+  // Cheap checks first: nothing below touches the chain until the request is well formed and names a real launch.
+  if (declaredBodyTooLarge(req, MAX_BODY_BYTES)) return NextResponse.json({ error: "Body too large" }, { status: 413 });
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) return NextResponse.json({ error: "Body too large" }, { status: 413 });
   let body: any;
@@ -147,30 +151,8 @@ export async function POST(req: NextRequest) {
   if (chainConfig === "error") return NextResponse.json({ error: "Could not read the chain" }, { status: 500 });
   if (!chainConfig) return NextResponse.json({ error: "Unsupported chain" }, { status: 400 });
 
-  // Who signed: the session proves control of `wallet`; the row is written with this address and no other.
-  const sender = getAddress(wallet);
-  const cacheKey = `${chainId}:${sender.toLowerCase()}:${expires}:${signature.toLowerCase()}`;
-  if (!sessionCacheHit(cacheKey, now)) {
-    let valid = false;
-    try {
-      const publicClient = createPublicClient({ chain: toViemChain(chainConfig), transport: http(serverRpcUrl(chainConfig)) });
-      valid = await publicClient.verifyMessage({
-        address: sender,
-        message: buildChatSessionMessage(sender, expires),
-        signature: signature as `0x${string}`,
-      });
-    } catch {
-      valid = false;
-    }
-    if (!valid) return NextResponse.json({ error: "Invalid session signature" }, { status: 401 });
-    sessionCacheStore(cacheKey, expires, now);
-  }
-
-  // Counted per verified wallet only, so nobody can use a victim's address to lock them out with bad signatures.
-  const limited = walletLimited(sender.toLowerCase(), now);
-  if (limited) return NextResponse.json({ error: limited }, { status: 429 });
-
-  // Only real launches have a chat: stops rows piling up on random addresses.
+  // Only real launches have a chat: stops rows piling up on random addresses, and means signature work is only ever
+  // spent on a request that names a launch.
   const { data: launch, error: launchError } = await supabaseAdmin
     .from("launches")
     .select("token_address")
@@ -179,6 +161,26 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
   if (launchError) return NextResponse.json({ error: "Could not read the launch" }, { status: 500 });
   if (!launch) return NextResponse.json({ error: "Unknown token" }, { status: 404 });
+
+  // Who signed: the session proves control of `wallet`; the row is written with this address and no other.
+  const sender = getAddress(wallet);
+  const cacheKey = `${chainId}:${sender.toLowerCase()}:${expires}:${signature.toLowerCase()}`;
+  if (!sessionCacheHit(cacheKey, now)) {
+    const result = await verifyWalletSignature({
+      chain: chainConfig,
+      address: sender,
+      message: buildChatSessionMessage(sender, expires),
+      signature,
+    });
+    if (result === "busy") return NextResponse.json({ error: "Busy, try again in a moment" }, { status: 429 });
+    if (result === "unavailable") return NextResponse.json({ error: "Could not check the signature, try again" }, { status: 503 });
+    if (result !== "valid") return NextResponse.json({ error: "Invalid session signature" }, { status: 401 });
+    sessionCacheStore(cacheKey, expires, now);
+  }
+
+  // Counted per verified wallet only, so nobody can use a victim's address to lock them out with bad signatures.
+  const limited = walletLimited(sender.toLowerCase(), now);
+  if (limited) return NextResponse.json({ error: limited }, { status: 429 });
 
   const { error } = await supabaseAdmin.from("chat_messages").insert({
     chain_id: chainId,

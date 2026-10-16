@@ -1,8 +1,9 @@
 // frontend/app/api/save-metadata/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { createPublicClient, http, verifyMessage, isAddress, getAddress } from "viem";
+import { createPublicClient, http, isAddress, getAddress } from "viem";
 import { getChainConfigByChainId, toViemChain, serverRpcUrl } from "@/config/chains";
+import { verifyWalletSignature } from "@/lib/verifyWalletSignature";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
 import { SOCIAL_PLATFORMS, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
@@ -93,7 +94,8 @@ export async function POST(req: NextRequest) {
     if (reverted) {
       return NextResponse.json({ error: "Token not found on-chain" }, { status: 404 });
     }
-    console.error("[save-metadata] getTokenInfo failed for", tokenAddress, "via", serverRpcUrl(chainConfig), detail);
+    // The slug, not the RPC URL: the URL can carry an API key.
+    console.error("[save-metadata] getTokenInfo failed for", tokenAddress, "on", chainConfig.slug, detail);
     return NextResponse.json(
       { error: `Could not reach the chain to verify this token. ${detail}` },
       { status: 502 }
@@ -141,17 +143,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Signature expired" }, { status: 400 });
     }
     const message = buildMetadataSignPayload(chainId, tokenAddress, Number(timestamp));
-    let recovered: boolean;
-    try {
-      recovered = await verifyMessage({
-        address: onChainDeployer,
-        message,
-        signature: signature as `0x${string}`,
-      });
-    } catch {
-      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
-    }
-    if (!recovered) {
+    // Ordinary wallets are checked locally; a smart-contract deployer (Safe, account abstraction) is judged by the
+    // chain (ERC-1271 / ERC-6492) under a global call budget. See lib/verifyWalletSignature.ts.
+    const result = await verifyWalletSignature({ chain: chainConfig, address: onChainDeployer, message, signature });
+    if (result === "busy") return NextResponse.json({ error: "Busy, try again in a moment" }, { status: 429 });
+    if (result === "unavailable") return NextResponse.json({ error: "Could not check the signature, try again" }, { status: 503 });
+    if (result === "invalid") {
       return NextResponse.json({ error: "Signer is not the token deployer" }, { status: 403 });
     }
     authorized = true;

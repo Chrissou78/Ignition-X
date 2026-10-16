@@ -18,7 +18,7 @@ await db.exec(`
   insert into public.launch_metadata values (1, '0xreal', 'the creator''s own text', 'https://real.example');
   grant all on public.launch_metadata to anon, authenticated;
   alter table public.launch_metadata enable row level security;
-  create policy "public select" on public.launch_metadata for select to public using (true);
+  create policy "public read" on public.launch_metadata for select to public using (true);
   create policy "public insert" on public.launch_metadata for insert to public with check (true);
 
   create table public.chat_messages (
@@ -29,7 +29,7 @@ await db.exec(`
   grant all on public.chat_messages to anon, authenticated;
   grant usage, select on sequence public.chat_messages_id_seq to anon, authenticated;
   alter table public.chat_messages enable row level security;
-  create policy "chat select" on public.chat_messages for select to public using (true);
+  create policy "chat read" on public.chat_messages for select to public using (true);
   create policy "chat insert" on public.chat_messages for insert to public with check (true);
 `);
 
@@ -59,8 +59,8 @@ await db.exec(sql); // idempotent
 await db.exec("set role anon");
 await assert.rejects(
   () => db.exec(`insert into public.launch_metadata values (1, '0xnew2', 'phishing', 'https://evil.example')`),
-  /row-level security/i,
-  "anon cannot insert after",
+  /permission denied/i,
+  "anon cannot insert after (no insert privilege)",
 );
 const readable = await db.query<{ token_address: string }>(`select token_address from public.launch_metadata`);
 assert.deepEqual(readable.rows.map((r) => r.token_address), ["0xreal"], "anon still reads");
@@ -73,13 +73,13 @@ assert.equal(
 const policies = await db.query<{ policyname: string }>(
   `select policyname from pg_policies where tablename = 'launch_metadata' order by policyname`,
 );
-assert.deepEqual(policies.rows.map((r) => r.policyname), ["public select"]);
+assert.deepEqual(policies.rows.map((r) => r.policyname), ["public read"]);
 
 // chat_messages: the same.
 await db.exec("set role anon");
 await assert.rejects(
   () => db.exec(`insert into public.chat_messages (chain_id, token_address, sender_address, message) values (1, '0xtoken', '0xadmin', 'forged2')`),
-  /row-level security/i,
+  /permission denied/i,
   "anon cannot insert a chat message after",
 );
 const chat = await db.query<{ message: string }>(`select message from public.chat_messages order by id`);
@@ -94,5 +94,25 @@ await db.exec(`insert into public.chat_messages (chain_id, token_address, sender
 const chatPolicies = await db.query<{ policyname: string }>(
   `select policyname from pg_policies where tablename = 'chat_messages' order by policyname`,
 );
-assert.deepEqual(chatPolicies.rows.map((r) => r.policyname), ["chat select"]);
+assert.deepEqual(chatPolicies.rows.map((r) => r.policyname), ["chat read"]);
+
+// The privileges are gone too, not just the policies: anon has no insert/update/delete/truncate on either table, and
+// still has select.
+for (const table of ["launch_metadata", "chat_messages"]) {
+  for (const priv of ["INSERT", "UPDATE", "DELETE", "TRUNCATE"]) {
+    const r = await db.query<{ ok: boolean }>(`select has_table_privilege('anon', 'public.${table}', '${priv}') as ok`);
+    assert.equal(r.rows[0].ok, false, `anon has no ${priv} on ${table}`);
+  }
+  const sel = await db.query<{ ok: boolean }>(`select has_table_privilege('anon', 'public.${table}', 'SELECT') as ok`);
+  assert.equal(sel.rows[0].ok, true, `anon still has SELECT on ${table}`);
+}
+
+// The guard: an insert-capable policy under a name the migration does not know makes it fail, naming the table.
+await db.exec(`create policy "sneaky" on public.chat_messages for all to anon using (true) with check (true)`);
+await assert.rejects(() => db.exec(sql), /chat_messages still has an insert-capable policy/, "guard catches a leftover policy");
+await db.exec(`drop policy "sneaky" on public.chat_messages`);
+await db.exec(`create policy "sneaky" on public.launch_metadata for insert to public with check (true)`);
+await assert.rejects(() => db.exec(sql), /launch_metadata still has an insert-capable policy/, "guard catches a leftover public policy");
+await db.exec(`drop policy "sneaky" on public.launch_metadata`);
+await db.exec(sql); // clean again: passes
 console.log("metadataChatInserts.sql: ok");

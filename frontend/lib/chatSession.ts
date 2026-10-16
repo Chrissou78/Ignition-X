@@ -4,6 +4,7 @@
 // per week and not once per message. The server never trusts the wallet the browser names: it only posts as the
 // wallet that signed this exact text.
 
+export const CHAT_SESSION_URI = "https://ignition-x.com";
 export const CHAT_SESSION_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface ChatSession {
@@ -14,5 +15,6 @@ export interface ChatSession {
 
 /** The text the wallet signs. /api/chat/send verifies this exact text. */
 export function buildChatSessionMessage(wallet: string, expires: number): string {
-  return `Ignition X chat\nwallet:${wallet.toLowerCase()}\nexpires:${expires}`;
+  // The URI line binds the signature to this site: a signature made for another site's prompt is not valid here.
+  return `Ignition X chat\nURI: ${CHAT_SESSION_URI}\nwallet:${wallet.toLowerCase()}\nexpires:${expires}`;
 }

@@ -26,11 +26,12 @@ export function LaunchedModal({
   openHref?: string;
   name: string;
   symbol: string;
-  /** The banner/metadata cache write failed — the token is live regardless,
-   *  but its page may take a moment longer to show everything. */
+  /** The token's on-chain metadata did not reach the database within the wait (the indexer was slow). The token is
+   *  live regardless; the indexer's backfill fills the logo and description within a few minutes. */
   metadataFailed: boolean;
-  /** The banner or extra links were not saved at launch (the wallet signature they need was declined, or the save
-   *  failed). The token's on-chain info is saved; they can be added from the token page's edit panel. */
+  /** The banner or extra links were not saved at launch (the wallet signature they need was declined, the save
+   *  failed, or the sync gave up so there was nothing to attach them to). Nothing retries them: they can be added
+   *  from the token page's edit panel. */
   extrasPending?: boolean;
 }) {
   const [secondsLeft, setSecondsLeft] = useState(LAUNCHED_REDIRECT_SECONDS);
@@ -98,13 +99,15 @@ export function LaunchedModal({
 
         {metadataFailed && (
           <p className="text-[11px] text-gold-lite mt-3">
-            Your token is live. Its banner or links are still syncing and may take a moment to appear.
+            Your token is live. Its logo and description will appear on the token page within a few minutes.
           </p>
         )}
 
-        {extrasPending && !metadataFailed && (
+        {/* Shown whatever the on-chain sync did: nothing will retry the banner or extra links, so they are always
+            the creator's to add. */}
+        {extrasPending && (
           <p className="text-[11px] text-gold-lite mt-3">
-            Your token info is saved. The banner and extra links were not, and you can add them any time from the Edit info panel on your token page.
+            {metadataFailed ? "" : "Your token info is saved. "}The banner and extra links were not saved. You can add them any time from the Edit info panel on your token page.
           </p>
         )}
 
