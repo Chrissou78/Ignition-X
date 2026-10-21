@@ -82,8 +82,11 @@ export default function ChainListingPage() {
 
   return (
     <PageChrome>
-      <Ticker items={tickerItems} />
       <Nav activeChainSlug={chainConfig.slug} />
+      {/* The nav is fixed; the ticker starts just below it (Nav publishes its height as --nav-h). */}
+      <div style={{ marginTop: "var(--nav-h, 64px)" }}>
+        <Ticker items={tickerItems} />
+      </div>
       <main>
         <HomeHero chain={chainConfig} stats={stats} ethUsd={ethUsd} />
         <TrendingStrip chain={chainConfig} launches={launches} />

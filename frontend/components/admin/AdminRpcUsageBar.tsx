@@ -248,7 +248,7 @@ export function AdminRpcUsageBar() {
 
   return (
     // 72px clears the fixed nav (about 65px with the wallet button, 55px on a phone without it).
-    <div ref={rootRef} className="fixed top-[72px] right-4 z-[60] flex flex-col items-end gap-2 text-[13px]">
+    <div ref={rootRef} className="fixed top-[calc(var(--nav-h,64px)+44px)] right-4 z-[60] flex flex-col items-end gap-2 text-[13px]">
       <button
         ref={pillRef}
         type="button"

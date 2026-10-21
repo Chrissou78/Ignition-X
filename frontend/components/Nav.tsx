@@ -24,6 +24,19 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
   // booleans let both stand open at once and overlap each other.
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const menusRef = useRef<HTMLDivElement>(null);
+  // The header is fixed, so in-flow content starts underneath it. Its bar's height (which changes with the wallet
+  // button and the breakpoint) is published as --nav-h for anything that must sit just below it, such as the home
+  // page ticker. The bar alone is measured, not the whole header, so opening the mobile menu does not move the page.
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const publish = () => document.documentElement.style.setProperty("--nav-h", `${Math.ceil(el.getBoundingClientRect().height) + 1}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Every launchpad page is bound to one chain, so the wallet is pulled back
   // to that chain rather than the page following the wallet — otherwise a
@@ -146,7 +159,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-bg/95 to-bg/70 backdrop-blur-md border-b border-line">
-      <div className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
+      <div ref={barRef} className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
         <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 sm:gap-2.5 font-black min-w-0">
           {/* The badge is cut out on transparency, so it sits on the board
               the way it does in the artwork: a drop shadow, not a halo. */}
