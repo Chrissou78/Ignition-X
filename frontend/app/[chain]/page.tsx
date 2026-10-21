@@ -12,6 +12,7 @@ import { useRecentTrades } from "@/hooks/home/useRecentTrades";
 import { useWhitelistCounts } from "@/hooks/home/useWhitelistCounts";
 import { TokenCard, TokenCardSkeleton } from "@/components/TokenCard";
 import { Ticker } from "@/components/Ticker";
+import { AdminRpcUsageBar } from "@/components/admin/AdminRpcUsageBar";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Reveal } from "@/components/ui/Reveal";
 import { Nav } from "@/components/Nav";
@@ -82,6 +83,8 @@ export default function ChainListingPage() {
   return (
     <PageChrome>
       <Ticker items={tickerItems} />
+      {/* Below the ticker, above the nav: admins only, renders nothing for anyone else. */}
+      <AdminRpcUsageBar />
       <Nav activeChainSlug={chainConfig.slug} />
       <main>
         <HomeHero chain={chainConfig} stats={stats} ethUsd={ethUsd} />
