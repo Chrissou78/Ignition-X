@@ -12,6 +12,8 @@ check("spaces are trimmed", JSON.stringify(parseUsageAccounts("  main = k1 ,  ba
 check("an = inside the key is kept", parseUsageAccounts("a=abc=def==")[0]?.accessKey === "abc=def==" && parseUsageAccounts("a=abc=def==")[0]?.label === "a");
 check("empty entries skipped", parseUsageAccounts(",,a=k1,, ,b=k2,").length === 2);
 check("entry with no key, or no label, skipped", parseUsageAccounts("a=,=k,nokey,b=k2").length === 1);
+const dup = parseUsageAccounts("a=k1,b=k2,a=k3");
+check("duplicate label keeps the first key", dup.length === 2 && dup[0].accessKey === "k1" && dup[1].label === "b");
 check("unset, empty and null are empty", parseUsageAccounts(undefined).length === 0 && parseUsageAccounts("").length === 0 && parseUsageAccounts(null).length === 0);
 
 const base = {
@@ -22,6 +24,7 @@ const base = {
 const capped = mapUsageSummary("main", { data: { ...base, usageLimit: { unit: "CU", limit: "30000000", used: "12300000", remaining: "17700000", percentUsed: 41 } } });
 check("capped: numbers parsed from strings", capped.used === 12_300_000 && capped.limit === 30_000_000 && capped.remaining === 17_700_000);
 check("capped: percent, unit, month to date", Math.round(capped.percentUsed!) === 41 && capped.limitUnit === "CU" && capped.monthToDate === 12_300_000);
+check("month to date carries its unit", capped.monthToDateUnit === "ALCHEMY_COMPUTE_UNIT");
 check("capped: dates and no error", capped.periodEnd === "2026-11-01T00:00:00Z" && capped.dataThrough === "2026-10-21T10:00:00Z" && capped.error === null && capped.label === "main");
 
 const uncapped = mapUsageSummary("pay", { data: base });

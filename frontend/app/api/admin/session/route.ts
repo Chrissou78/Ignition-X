@@ -2,11 +2,14 @@
 // token, used by the read-only admin strips so the wallet is not asked to sign on every poll.
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdmin } from "@/lib/adminAuth";
+import { declaredBodyTooLarge } from "@/lib/clientIp";
 import { adminSessionSecret, issueAdminSession } from "@/lib/server/adminSession";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  // Three short strings; anything bigger is not a real sign-in, so it is not read.
+  if (declaredBodyTooLarge(req, 2048)) return NextResponse.json({ error: "Body too large" }, { status: 413 });
   let body: { wallet?: unknown; signature?: unknown; timestamp?: unknown };
   try {
     body = await req.json();

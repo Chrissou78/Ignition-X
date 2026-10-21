@@ -83,8 +83,6 @@ export default function ChainListingPage() {
   return (
     <PageChrome>
       <Ticker items={tickerItems} />
-      {/* Below the ticker, above the nav: admins only, renders nothing for anyone else. */}
-      <AdminRpcUsageBar />
       <Nav activeChainSlug={chainConfig.slug} />
       <main>
         <HomeHero chain={chainConfig} stats={stats} ethUsd={ethUsd} />
@@ -166,6 +164,8 @@ export default function ChainListingPage() {
         </section>
       </main>
 
+      {/* Floating (the nav is fixed and would cover an in-flow strip); admins only, nothing for anyone else. */}
+      <AdminRpcUsageBar />
       <AnalyticsModal open={analyticsOpen} onClose={() => setAnalyticsOpen(false)} chain={chainConfig} wethUsdPrice={ethUsd}
         totalMcUsd={totalMcUsd} poolTvlUsd={platformPoolTvlUsd} stakingTvlUsd={platformStakingTvlUsd} />
     </PageChrome>

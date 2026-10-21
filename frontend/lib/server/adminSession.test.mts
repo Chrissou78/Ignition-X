@@ -53,12 +53,18 @@ const { createHmac } = await import("node:crypto");
 const signRaw = (p: string) => `${p}.${createHmac("sha256", SECRET).update(p).digest().toString("base64url")}`;
 check("signed but not JSON", checkSessionToken(signRaw(Buffer.from("nope").toString("base64url")), opts) === null);
 check("signed but no wallet", checkSessionToken(signRaw(b64u({ exp })), opts) === null);
-check("signed but exp is a string", checkSessionToken(signRaw(b64u({ wallet: WALLET, exp: String(exp) })), opts) === null);
+check("signed but exp is a string", checkSessionToken(signRaw(b64u({ v: 1, aud: "admin-usage", wallet: WALLET, exp: String(exp) })), opts) === null);
 check("signed JSON null", checkSessionToken(signRaw(b64u(null)), opts) === null);
-check("signed with the same shape is accepted (control)", checkSessionToken(signRaw(b64u({ wallet: WALLET, exp })), opts) !== null);
+check("signed with the same shape is accepted (control)", checkSessionToken(signRaw(b64u({ v: 1, aud: "admin-usage", wallet: WALLET, exp })), opts) !== null);
+check("signed token for another audience is refused", checkSessionToken(signRaw(b64u({ v: 1, aud: "something-else", wallet: WALLET, exp })), opts) === null);
+check("signed token with no audience or version is refused", checkSessionToken(signRaw(b64u({ wallet: WALLET, exp })), opts) === null);
+check("signed token with another version is refused", checkSessionToken(signRaw(b64u({ v: 2, aud: "admin-usage", wallet: WALLET, exp })), opts) === null);
 
 // Secret resolution.
-check("explicit secret wins", resolveSessionSecret({ ADMIN_SESSION_SECRET: " s1 ", SUPABASE_SERVICE_ROLE_KEY: "k" }) === "s1");
+const long = "x".repeat(32);
+check("explicit secret (32+ chars) wins", resolveSessionSecret({ ADMIN_SESSION_SECRET: ` ${long} `, SUPABASE_SERVICE_ROLE_KEY: "k" }) === long);
+check("a short explicit secret falls back to the derived one", resolveSessionSecret({ ADMIN_SESSION_SECRET: "x".repeat(31), SUPABASE_SERVICE_ROLE_KEY: "k" }) === resolveSessionSecret({ SUPABASE_SERVICE_ROLE_KEY: "k" }));
+check("a short explicit secret with nothing to derive from is null", resolveSessionSecret({ ADMIN_SESSION_SECRET: "short" }) === null);
 const derived = resolveSessionSecret({ SUPABASE_SERVICE_ROLE_KEY: "k" });
 check("derived from the service role key, labelled", !!derived && derived !== "k" && derived === resolveSessionSecret({ SUPABASE_SERVICE_ROLE_KEY: "k" }));
 check("different key gives a different derived secret", derived !== resolveSessionSecret({ SUPABASE_SERVICE_ROLE_KEY: "k2" }));

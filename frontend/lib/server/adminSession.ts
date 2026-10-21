@@ -1,6 +1,7 @@
 // Admin session tokens for the read-only admin strips (RPC usage): sign once with the wallet (verifyAdmin), then call
 // with a bearer token for 12 hours. Server-side only; never import from client code. Custody actions do not use this:
 // they keep a per-action signature.
+import "server-only";
 import { isAdminWallet } from "@/lib/adminAuth";
 import { checkSessionToken, resolveSessionSecret, signSessionToken } from "./adminSessionCore";
 

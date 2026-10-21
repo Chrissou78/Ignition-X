@@ -3,6 +3,7 @@
 //
 // ALCHEMY_USAGE_ACCOUNTS="label=accessKey,label2=accessKey2". These are account access keys with the
 // ADMIN_USAGE_READ scope, not RPC app keys. No key is logged or returned; a failure becomes "Alchemy <status>".
+import "server-only";
 import { errorRow, mapUsageSummary, parseUsageAccounts, type AlchemyAccount, type AlchemyUsageRow } from "./alchemyUsageParse";
 
 export type { AlchemyUsageRow } from "./alchemyUsageParse";
