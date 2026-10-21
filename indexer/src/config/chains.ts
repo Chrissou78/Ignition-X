@@ -1,3 +1,5 @@
+import { REGISTRY } from "./chains.generated.js";
+
 export interface ChainConfig {
   slug: string;
   chainId: number;
@@ -35,12 +37,17 @@ export interface ChainConfig {
   tokenLockerV2Address?: `0x${string}`;
 }
 
+/** Identity fields (slug, chainId, name, rpcUrl, explorerUrl) come from the chain registry
+ *  (config/chains/registry.json), never restated here. Everything else below is operational config. */
+function identity(slug: string) {
+  const r = REGISTRY.find((c) => c.slug === slug);
+  if (!r) throw new Error(`chains.ts: "${slug}" is not in the chain registry`);
+  return { slug: r.slug, chainId: r.chainId, name: r.name, rpcUrl: r.rpcUrl, explorerUrl: r.explorerUrl };
+}
+
 const CHAIN_DEFS: ChainConfig[] = [
   {
-    slug: "robinhood",
-    chainId: 4663,
-    name: "Robinhood Chain",
-    rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
+    ...identity("robinhood"),
     // BondingCurveUpgrade redeploy (2026-07-28) — recalibrated bonding-curve
     // tick bounds (owner-adjustable now via setBondingCurveTicks) so 80% of
     // PROJECT_SUPPLY sold lines up with the 4.2 ETH graduation threshold.
@@ -80,7 +87,6 @@ const CHAIN_DEFS: ChainConfig[] = [
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     liquidityFeeRouterAddress: "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
     disperseAddress: "0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361",
-    explorerUrl: "https://robinhoodchain.blockscout.com",
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
     // NFT launchpad — see frontend/config/chains.ts's comment on these.
@@ -100,10 +106,7 @@ const CHAIN_DEFS: ChainConfig[] = [
     tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
   },
   {
-    slug: "robinhood-testnet",
-    chainId: 46630,
-    name: "Robinhood Chain Testnet",
-    rpcUrl: "https://rpc.testnet.chain.robinhood.com",
+    ...identity("robinhood-testnet"),
     // Same caveat as mainnet above — must match production's live factory,
     // confirmed against the database directly, not this repo's own redeploys.
     factoryAddress: "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd",
@@ -111,7 +114,6 @@ const CHAIN_DEFS: ChainConfig[] = [
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     liquidityFeeRouterAddress: "0x8D5b95E3C9cA9D20A0b78992c039E625bB0A17Ae",
     disperseAddress: "0x2f97b69b60c279C0BbaE5682352Dc2610882FB1c",
-    explorerUrl: "https://explorer.testnet.chain.robinhood.com",
     confirmations: 1,
     startBlock: 92309000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
     // Phase 2 NFT launchpad — deployed via ignition/modules/DeployNFT.ts,
@@ -130,6 +132,15 @@ const CHAIN_DEFS: ChainConfig[] = [
     tokenLockerAddress: "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9",
   },
 ];
+
+// Every live registry chain must be configured here and vice versa (the indexer indexes live chains only).
+{
+  const live = REGISTRY.filter((c) => c.status === "live").map((c) => c.slug).sort().join(",");
+  const configured = CHAIN_DEFS.map((c) => c.slug).sort().join(",");
+  if (live !== configured) {
+    throw new Error(`chains.ts: live registry chains [${live}] do not match configured chains [${configured}]`);
+  }
+}
 
 /**
  * Per-chain RPC override, from the environment.
