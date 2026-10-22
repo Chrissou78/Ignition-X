@@ -252,6 +252,12 @@ export const chains: ChainUiConfig[] = [
   if (live !== configured) {
     throw new Error(`chains.ts: live registry chains [${live}] do not match configured chains [${configured}]`);
   }
+  for (const c of chains) {
+    const wrapped = REGISTRY.find((r) => r.slug === c.slug)?.wrappedNative;
+    if (wrapped?.toLowerCase() !== c.wethAddress.toLowerCase()) {
+      throw new Error(`chains.ts: ${c.slug} wethAddress ${c.wethAddress} does not match the registry's wrappedNative ${wrapped}`);
+    }
+  }
 }
 
 // The one place allowed to conflate real USDG with the testnet mock — every

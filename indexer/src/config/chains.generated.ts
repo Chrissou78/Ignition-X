@@ -7,9 +7,9 @@ export const REGISTRY: RegistryChain[] = [
     "chainId": 4663,
     "routeSlug": "4663",
     "slug": "robinhood",
-    "name": "Robinhood",
+    "name": "Robinhood Chain",
     "shortName": "Robinhood",
-    "logo": "/brand/ignitionx-logo-256.webp",
+    "logo": "/chains/generic.svg",
     "status": "live",
     "isTestnet": false,
     "native": {
@@ -37,9 +37,9 @@ export const REGISTRY: RegistryChain[] = [
     "chainId": 46630,
     "routeSlug": "46630",
     "slug": "robinhood-testnet",
-    "name": "Robinhood Testnet",
+    "name": "Robinhood Chain Testnet",
     "shortName": "Robinhood Testnet",
-    "logo": "/brand/ignitionx-logo-256.webp",
+    "logo": "/chains/generic.svg",
     "status": "live",
     "isTestnet": true,
     "native": {

@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { REGISTRY } from "../config/chains.generated.js";
 import { validateRegistry, registryBySegment, liveChains, pickerChains } from "./chainRegistry.js";
 
 assert.deepEqual(validateRegistry(REGISTRY), [], "registry is valid");
+
+// No drift: the generated modules are exactly the registry file (re-run scripts/gen-chains.mjs if this fails).
+const here = (rel: string) => new URL(rel, import.meta.url);
+assert.deepEqual(JSON.parse(readFileSync(here("../../config/chains/registry.json"), "utf8")), REGISTRY, "chains.generated.ts matches registry.json");
+assert.equal(
+  readFileSync(here("../../indexer/src/config/chains.generated.ts"), "utf8"),
+  readFileSync(here("../config/chains.generated.ts"), "utf8"),
+  "the indexer copy is byte-identical to the frontend copy",
+);
 assert.equal(registryBySegment("4663")?.slug, "robinhood");
 assert.equal(registryBySegment("robinhood")?.chainId, 4663);
 assert.equal(registryBySegment("8453")?.status, "coming-soon");
@@ -19,4 +29,25 @@ const bad = [...REGISTRY, { ...REGISTRY[0] }];
 assert.ok(validateRegistry(bad).some((p) => /duplicate/i.test(p)));
 assert.ok(validateRegistry([{ ...REGISTRY[0], routeSlug: "x" }]).some((p) => /routeSlug/i.test(p)));
 assert.ok(validateRegistry([{ ...REGISTRY.find((c) => c.slug === "base")!, features: ["swap"] }]).some((p) => /coming-soon/i.test(p)));
+const base = REGISTRY.find((c) => c.slug === "base")!;
+const live = REGISTRY[0];
+assert.ok(validateRegistry([{ ...base, rpcUrl: "http://mainnet.base.org" }]).some((p) => /https/i.test(p)), "http rpc is rejected");
+assert.ok(validateRegistry([{ ...base, explorerUrl: "http://basescan.org" }]).some((p) => /https/i.test(p)), "http explorer is rejected");
+for (const keyed of [
+  "https://base-mainnet.g.alchemy.com/v2/abcdefghijklmnop",
+  "https://mainnet.infura.io/v3/abc",
+  "https://x.quiknode.pro/abc",
+  "https://base.drpc.org",
+  "https://base.blastapi.io/abc",
+  "https://go.getblock.io/abc",
+  "https://rpc.example.com/?apikey=abc",
+  "https://rpc.example.com/?api_key=abc",
+  "https://rpc.example.com/v2/abcdefghijklmnop1234",
+]) assert.ok(validateRegistry([{ ...base, rpcUrl: keyed }]).some((p) => /public endpoint/i.test(p)), `keyed rpc is rejected: ${keyed}`);
+assert.deepEqual(validateRegistry([{ ...base, rpcUrl: "https://ethereum-rpc.publicnode.com" }]), [], "a public rpc passes");
+assert.ok(validateRegistry([{ ...REGISTRY[1], chainId: REGISTRY[0].chainId, routeSlug: String(REGISTRY[0].chainId) }, REGISTRY[0]]).some((p) => /duplicate id/i.test(p)), "duplicate chainId");
+assert.ok(validateRegistry([{ ...live, features: [] }]).some((p) => /at least one feature/i.test(p)), "live without features");
+assert.ok(validateRegistry([{ ...live, wrappedNative: null }]).some((p) => /wrappedNative/i.test(p)), "live without wrapped native");
+assert.ok(validateRegistry([{ ...base, wrappedNative: "0x123" }]).some((p) => /wrappedNative/i.test(p)), "malformed wrapped native");
+assert.ok(validateRegistry([{ ...base, isTestnet: true }]).some((p) => /testnet cannot be coming-soon/i.test(p)), "coming-soon testnet");
 console.log("chainRegistry: all ok");
