@@ -137,7 +137,11 @@ export function useWriteContractOnChain(parameters?: Parameters<typeof useWriteC
 
   const writeContractAsync = useCallback(
     async (variables: any, options?: any) => {
-      if (active.current) throw new Error("A transaction is already in progress.");
+      if (active.current) {
+        // shortMessage so callers that show err.shortMessage say this, not a generic "Transaction failed", while
+        // the first transaction carries on.
+        throw Object.assign(new Error("A transaction is already in progress."), { shortMessage: "A transaction is already in progress." });
+      }
       await begin(variables.chainId);
       try {
         return await writeAsync(variables, options);
@@ -169,6 +173,8 @@ export function useWriteContractOnChain(parameters?: Parameters<typeof useWriteC
   );
 
   const reset = useCallback(() => {
+    // A reset while a write is pending drops that write's onSettled, which is what would clear the guard.
+    active.current = false;
     setSwitchError(null);
     resetWagmi();
   }, [resetWagmi]);
