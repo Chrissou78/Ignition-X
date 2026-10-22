@@ -15,7 +15,8 @@
 "use client";
 
 import { useState } from "react";
-import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { isAddress, parseUnits, zeroAddress } from "viem";
 import { launchFactoryAbi, creatorFeeVaultAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -40,7 +41,7 @@ function Row({
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 

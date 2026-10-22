@@ -15,7 +15,8 @@
 "use client";
 
 import { useState } from "react";
-import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { zeroAddress } from "viem";
 import { launchFactoryAbi, creatorFeeVaultAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -42,7 +43,7 @@ export function RewardModePanel({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const { isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
   const { data: stakingPool, refetch: refetchPool } = useReadContract({

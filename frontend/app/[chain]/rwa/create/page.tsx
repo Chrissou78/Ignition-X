@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { parseUnits, decodeEventLog } from "viem";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig, musicRwaPaymentTokenAddress } from "@/config/chains";
 import { musicCampaignFactoryAbi, erc20Abi } from "@/config/abis";
 import { musicCampaignHref } from "@/lib/routes";
@@ -119,7 +120,7 @@ export default function CreateCampaignPage() {
 
   const formValid = nameValid && symbolValid && supplyValid && revenueShareValid && fundingGoalValid && durationValid;
 
-  const { writeContractAsync, isPending: isSubmitting } = useWriteContract();
+  const { writeContractAsync, isPending: isSubmitting } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash: submittedHash, query: { enabled: Boolean(submittedHash) } });
 
   useEffect(() => {

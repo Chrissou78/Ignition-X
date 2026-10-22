@@ -22,7 +22,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useAccount, useReadContract, useSignMessage, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useSignMessage, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { zeroAddress } from "viem";
 import { feeLockerAbi, launchFactoryAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -77,7 +78,7 @@ export function CtoPanel({
 }) {
   const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const [txStep, setTxStep] = useState<1 | 2 | null>(null);
   const { isLoading: waiting, data: receipt, error: receiptError } = useWaitForTransactionReceipt({ hash: txHash });

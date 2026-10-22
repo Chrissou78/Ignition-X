@@ -14,7 +14,7 @@ export function ComingSoonChain({ entry, feature }: { entry: RegistryChain; feat
   const heading = feature ? `${FEATURE_LABEL[feature]} — coming to ${entry.name}` : `Ignition X is coming to ${entry.name}`;
   return (
     <PageChrome>
-      <Nav activeChainSlug={home.slug} />
+      <Nav activeChainSlug={home.slug} pageChainSlug={entry.slug} />
       <main className="relative z-10 mx-auto flex min-h-[70vh] w-full max-w-xl items-center px-4 pb-16 pt-28">
         <Panel className="w-full text-center hover:translate-y-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}

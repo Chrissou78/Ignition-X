@@ -12,7 +12,8 @@ import { notFound, useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock as LockIcon, Clock, CheckCircle2, ChevronDown } from "lucide-react";
 import { formatUnits, parseUnits } from "viem";
-import { useAccount, usePublicClient, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useReadContracts, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, tokenLockerAbi } from "@/config/abis";
 import { v2Abis } from "@/config/v2.generated";
@@ -163,8 +164,8 @@ export default function LockPage() {
   const canSubmit =
     Boolean(sender) && Boolean(lockerAddress) && lockFeeQuery.isSuccess && tokenIsValidErc20 && tokenDecimals !== undefined && amount > 0n && !exceedsBalance && !unlockInPast && !submittedHash;
 
-  const { writeContractAsync: writeApprove } = useWriteContract();
-  const { writeContractAsync: writeLock } = useWriteContract();
+  const { writeContractAsync: writeApprove } = useWriteContractOnChain();
+  const { writeContractAsync: writeLock } = useWriteContractOnChain();
   // Receipts are awaited on THIS chain explicitly, with a time limit, so a transaction the wallet never
   // broadcast (or one on another network) ends in a message instead of a button that spins forever.
   const publicClient = usePublicClient({ chainId: chainConfig.chainId });
@@ -874,7 +875,7 @@ function LockRow({
   const unlockDate = new Date(lock.unlock_time);
   const isUnlockable = !lock.withdrawn && Date.now() >= unlockDate.getTime();
 
-  const { writeContractAsync, isPending, data: hash } = useWriteContract();
+  const { writeContractAsync, isPending, data: hash } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash, chainId: chain.chainId, query: { enabled: Boolean(hash) } });
   const [error, setError] = useState<string | null>(null);
   const [lastAction, setLastAction] = useState<"unlock" | "claim" | null>(null);

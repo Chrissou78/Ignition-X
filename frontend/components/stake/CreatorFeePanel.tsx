@@ -7,7 +7,8 @@
 // deciding "is there staking" off that single read.
 "use client";
 
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { parseUnits, zeroAddress } from "viem";
 import { creatorFeeVaultAbi, launchFactoryAbi, feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -127,7 +128,7 @@ export function CreatorFeePanel({
     }
   };
 
-  const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContract();
+  const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContractOnChain();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({
     hash,
     query: { enabled: !!hash },

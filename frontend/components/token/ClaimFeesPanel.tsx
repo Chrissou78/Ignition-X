@@ -4,7 +4,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { Gift, Sprout, Flame } from "lucide-react";
 import { zeroAddress, formatUnits } from "viem";
 import { feeLockerAbi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
@@ -98,7 +99,7 @@ export function ClaimFeesPanel({
   // (StakingPool's auto-harvest). This button lets any visitor force it now
   // instead of waiting, same on-chain call the keeper itself makes.
   const { address } = useAccount();
-  const { writeContractAsync, isPending: isClaiming } = useWriteContract();
+  const { writeContractAsync, isPending: isClaiming } = useWriteContractOnChain();
   const [claimHash, setClaimHash] = useState<`0x${string}` | undefined>();
   const [claimError, setClaimError] = useState<string | null>(null);
   const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({ hash: claimHash });

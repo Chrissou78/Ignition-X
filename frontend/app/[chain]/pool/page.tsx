@@ -8,7 +8,8 @@ import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { Shield, Droplet, BarChart3, Target, Lock } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { parseUnits, zeroAddress } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, factoryAbi, poolAbi, positionManagerAbi, liquidityFeeRouterAbi } from "@/config/abis";
@@ -333,7 +334,7 @@ export default function PoolPage() {
   });
   const needsApproval = parsedProjectAmount > 0n && (erc20Allowance ?? 0n) < parsedProjectAmount;
 
-  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContract();
+  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContractOnChain();
   const { isSuccess: approveSuccess } = useWaitForTransactionReceipt({ hash: approveHash, query: { enabled: !!approveHash } });
   useEffect(() => { if (approveSuccess) refetchAllowance(); }, [approveSuccess]);
 
@@ -347,7 +348,7 @@ export default function PoolPage() {
   };
 
   // --- Initialize pool (if this tier doesn't exist yet) ---
-  const { writeContract: initPool, data: initHash, isPending: isInitializing } = useWriteContract();
+  const { writeContract: initPool, data: initHash, isPending: isInitializing } = useWriteContractOnChain();
   const { isSuccess: initSuccess } = useWaitForTransactionReceipt({ hash: initHash, query: { enabled: !!initHash } });
   useEffect(() => { if (initSuccess) refetchSlot0(); }, [initSuccess]);
 
@@ -365,7 +366,7 @@ export default function PoolPage() {
   };
 
   // --- Mint position (through the fee router, net-of-fee amounts) ---
-  const { writeContract: mint, data: mintHash, isPending: isMinting } = useWriteContract();
+  const { writeContract: mint, data: mintHash, isPending: isMinting } = useWriteContractOnChain();
   const { isLoading: isConfirmingMint, isSuccess: mintSuccess } = useWaitForTransactionReceipt({ hash: mintHash });
 
   useEffect(() => {

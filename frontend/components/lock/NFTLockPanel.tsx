@@ -17,7 +17,8 @@
 import { useMemo, useState } from "react";
 import { Clock, CheckCircle2, Image as ImageIcon } from "lucide-react";
 import { formatUnits } from "viem";
-import { useAccount, usePublicClient, useReadContract, useReadContracts, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useReadContracts } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { ChainUiConfig } from "@/config/chains";
 import { tokenLockerAbi } from "@/config/abis";
 import { v2Abis } from "@/config/v2.generated";
@@ -93,7 +94,7 @@ export function NFTLockPanel({ chain, lockerAddress, lockFee }: { chain: ChainUi
   const ownsPosition = Boolean(sender && posOwner && posOwner.toLowerCase() === sender.toLowerCase());
   const needsApproval = Boolean(approvedTo && approvedTo.toLowerCase() !== lockerAddress.toLowerCase());
 
-  const { writeContractAsync } = useWriteContract();
+  const { writeContractAsync } = useWriteContractOnChain();
 
   // --- My LP locks, read on-chain, from each locker that has any ---
   const countV1 = useReadContract({
@@ -306,7 +307,7 @@ function NFTLockRow({
   const publicClient = usePublicClient({ chainId: chain.chainId });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"checking" | "wallet" | "mining" | null>(null);
-  const { writeContractAsync } = useWriteContract();
+  const { writeContractAsync } = useWriteContractOnChain();
 
   const unlockDate = new Date(Number(lock.unlockTime) * 1000);
   const isUnlockable = !lock.withdrawn && Date.now() >= unlockDate.getTime();

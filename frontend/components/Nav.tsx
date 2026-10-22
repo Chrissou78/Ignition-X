@@ -7,17 +7,21 @@ import { ChevronDown } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useAccount, useChainId, useSwitchChain } from "wagmi";
 import { getChainConfig } from "@/config/chains";
+import { ChainPicker } from "@/components/ChainPicker";
+import { registryBySegment } from "@/lib/chainRegistry";
 import { MultiWalletButton } from "@/components/MultiWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { homeHref, docsHref } from "@/lib/routes";
 
-export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
-  const { isConnected } = useAccount();
-  const chainId = useChainId();
+/** `activeChainSlug` is the chain the nav links point at. `pageChainSlug` is the chain the page itself is about (what the
+ *  picker shows as selected and what the wallet hint compares against); it differs only on a coming-soon page, whose
+ *  links point at the default chain. */
+export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { activeChainSlug: string; pageChainSlug?: string }) {
+  const { isConnected, chainId: walletChainId, chain: walletChain } = useAccount();
+  const fallbackChainId = useChainId();
   const { switchChain } = useSwitchChain();
   const pathname = usePathname();
-  const lastSynced = useRef<string | null>(null);
   const subdomain = useSubdomain();
   const [mobileOpen, setMobileOpen] = useState(false);
   // At most one dropdown open at a time — null when none is. Two independent
@@ -38,30 +42,25 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
     return () => ro.disconnect();
   }, []);
 
-  // Every launchpad page is bound to one chain, so the wallet is pulled back
-  // to that chain rather than the page following the wallet — otherwise a
-  // wallet left on Arbitrum (e.g. after a cross-chain swap) silently makes
-  // every contract read/write on the page target the wrong network.
-  //
-  // Swap is the deliberate exception: its cross-chain mode (via LI.FI)
-  // switches networks as part of its own flow, so forcing it back mid-swap
-  // would fight the user (and the in-flight LI.FI execution itself).
-  useEffect(() => {
-    if (!isConnected) return;
-    if (subdomain === "swap" || pathname.includes("/swap")) return;
-
-    const target = getChainConfig(activeChainSlug);
-    if (!target || chainId === target.chainId) return;
-
-    // Only prompt once per wrong-chain state: if the user dismisses the
-    // wallet's switch dialog, chainId stays put and this effect would
-    // otherwise re-fire and re-prompt on every render.
-    const attemptKey = `${chainId}->${target.chainId}`;
-    if (lastSynced.current === attemptKey) return;
-    lastSynced.current = attemptKey;
-
-    switchChain?.({ chainId: target.chainId });
-  }, [chainId, isConnected, activeChainSlug, pathname, subdomain, switchChain]);
+  // The wallet is NOT switched on navigation: a page bound to one chain only reads that chain, and every write switches
+  // the wallet first (see the write paths). This is just a passive hint, shown when the wallet sits on another chain than
+  // the page. Swap is left alone (its cross-chain mode switches networks as part of its own flow), and so is a page whose
+  // chain is not live yet (there is nothing to switch to).
+  const pageChain = registryBySegment(pageChainSlug);
+  // The testnet is not in the wallet config (providers.tsx), so there is nothing to switch to there either.
+  const pageChainLive = pageChain?.status === "live" && !pageChain.isTestnet ? pageChain : undefined;
+  const connectedChainId = walletChainId ?? fallbackChainId;
+  const onSwap = subdomain === "swap" || pathname.includes("/swap");
+  const showWalletHint = isConnected && !onSwap && pageChainLive !== undefined && connectedChainId !== pageChainLive.chainId;
+  const walletHint = showWalletHint ? (
+    <button
+      type="button"
+      onClick={() => switchChain({ chainId: pageChainLive.chainId })}
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2.5 py-1 text-xs font-semibold text-yellow-300 transition-colors hover:bg-yellow-500/20"
+    >
+      Wallet on {walletChain?.name ?? `chain ${connectedChainId}`} <span aria-hidden>·</span> Switch
+    </button>
+  ) : null;
 
   useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [pathname]);
 
@@ -222,6 +221,8 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
+          {walletHint && <div className="hidden md:block">{walletHint}</div>}
+          <ChainPicker pageChainSlug={pageChainSlug} className="hidden md:block" />
           <MultiWalletButton />
           <button
             className="md:hidden p-2 -mr-2"
@@ -242,6 +243,10 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
       {mobileOpen && (
         <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
+          <div className="flex flex-wrap items-center gap-3">
+            <ChainPicker pageChainSlug={pageChainSlug} menuAlign="left" />
+            {walletHint}
+          </div>
           {/* Deliberately flat rather than nested collapsibles — on a phone an
               extra tap to reach Swap is worse than a slightly longer list.
               The headings keep the same grouping legible. */}

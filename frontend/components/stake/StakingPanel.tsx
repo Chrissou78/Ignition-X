@@ -2,7 +2,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useAccount, usePublicClient, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { useQueryClient } from "@tanstack/react-query";
 import { parseUnits, formatUnits, zeroAddress } from "viem";
 import { Check } from "lucide-react";
@@ -333,25 +334,25 @@ export function StakingPanel({
 
   const needsApproval = hasPool && stakeAmount > 0n && !exceedsWalletForStake && (allowance as bigint | undefined ?? 0n) < stakeAmount;
 
-  const { writeContract: approveStake, data: approveHash, isPending: isApproving } = useWriteContract();
+  const { writeContract: approveStake, data: approveHash, isPending: isApproving } = useWriteContractOnChain();
   const { isLoading: isApproveConfirming, isSuccess: approveSucceeded } = useWaitForTransactionReceipt({
     hash: approveHash,
     query: { enabled: !!approveHash },
   });
 
-  const { writeContract: stakeWrite, data: stakeHash, isPending: isStaking, reset: resetStake } = useWriteContract();
+  const { writeContract: stakeWrite, data: stakeHash, isPending: isStaking, reset: resetStake } = useWriteContractOnChain();
   const { isLoading: isStakeConfirming, isSuccess: stakeSucceeded, data: stakeReceipt } = useWaitForTransactionReceipt({
     hash: stakeHash,
     query: { enabled: !!stakeHash },
   });
 
-  const { writeContract: unstakeWrite, data: unstakeHash, isPending: isUnstaking, reset: resetUnstake } = useWriteContract();
+  const { writeContract: unstakeWrite, data: unstakeHash, isPending: isUnstaking, reset: resetUnstake } = useWriteContractOnChain();
   const { isLoading: isUnstakeConfirming, isSuccess: unstakeSucceeded, data: unstakeReceipt } = useWaitForTransactionReceipt({
     hash: unstakeHash,
     query: { enabled: !!unstakeHash },
   });
 
-  const { writeContract: claimWrite, data: claimHash, isPending: isClaiming, reset: resetClaim } = useWriteContract();
+  const { writeContract: claimWrite, data: claimHash, isPending: isClaiming, reset: resetClaim } = useWriteContractOnChain();
   const { isLoading: isClaimConfirming, isSuccess: claimSucceeded, data: claimReceipt } = useWaitForTransactionReceipt({
     hash: claimHash,
     query: { enabled: !!claimHash },
@@ -506,7 +507,7 @@ export function StakingPanel({
 
   const exceedsBonusReserve = (quotedTokens as bigint | undefined) !== undefined && (quotedTokens as bigint) > reserve;
 
-  const { writeContract: convertWrite, data: convertHash, isPending: isConverting, reset: resetConvert } = useWriteContract();
+  const { writeContract: convertWrite, data: convertHash, isPending: isConverting, reset: resetConvert } = useWriteContractOnChain();
   const { isLoading: isConvertConfirming, isSuccess: convertSucceeded } = useWaitForTransactionReceipt({
     hash: convertHash,
     query: { enabled: !!convertHash },

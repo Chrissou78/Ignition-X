@@ -9,7 +9,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { formatEther, parseEther, decodeEventLog } from "viem";
-import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useBalance, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { launchNFTFactoryAbi, MINT_MODES } from "@/config/abis";
 import { uploadTokenMedia } from "@/lib/api";
@@ -145,7 +146,7 @@ export default function CreateNFTCollectionPage() {
     Boolean(sender) && Boolean(chainConfig?.nftFactoryAddress) && nameValid && symbolValid && supplyValid &&
     !cooldownActive && !walletBalanceInsufficient && feeAffordable && !submittedHash && !isPreparing;
 
-  const { writeContractAsync, isPending: isSubmitting } = useWriteContract();
+  const { writeContractAsync, isPending: isSubmitting } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash: submittedHash, query: { enabled: Boolean(submittedHash) } });
 
   useEffect(() => {

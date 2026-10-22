@@ -5,7 +5,8 @@
 // Split out of the lock page so the page does not grow; the V1 row keeps its own WETH + token display there.
 import { useMemo, useState } from "react";
 import { zeroAddress } from "viem";
-import { useAccount, usePublicClient, useReadContract, useReadContracts, useWriteContract } from "wagmi";
+import { useAccount, usePublicClient, useReadContract, useReadContracts } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { ChainUiConfig } from "@/config/chains";
 import { erc20Abi } from "@/config/abis";
 import { v2Abis } from "@/config/v2.generated";
@@ -34,7 +35,7 @@ export function V2LockActions({
 }) {
   const { address: sender } = useAccount();
   const publicClient = usePublicClient({ chainId: chain.chainId });
-  const { writeContractAsync } = useWriteContract();
+  const { writeContractAsync } = useWriteContractOnChain();
   const lockId = BigInt(lock.lock_id);
   const isOwner = Boolean(sender && sender.toLowerCase() === lock.owner.toLowerCase());
 

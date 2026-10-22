@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { parseEther, decodeEventLog } from "viem";
-import { useAccount, useBalance, useReadContract, useSignMessage, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useBalance, useReadContract, useSignMessage, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { getV2Chain } from "@/config/v2";
 import { launchFactoryAbi } from "@/config/abis";
@@ -157,7 +158,7 @@ function V1CreateTokenPage() {
     Boolean(sender) && nameValid && symbolValid && !cooldownActive &&
     !walletBalanceInsufficient && feeAffordable && !submittedHash && !isPreparing;
 
-  const { writeContractAsync, isPending: isSubmitting } = useWriteContract();
+  const { writeContractAsync, isPending: isSubmitting } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash: submittedHash, query: { enabled: Boolean(submittedHash) } });
 
   const [launchedToken, setLaunchedToken] = useState<`0x${string}` | null>(null);

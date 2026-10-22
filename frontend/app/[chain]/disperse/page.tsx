@@ -6,9 +6,9 @@ import { parseUnits, formatUnits, isAddress } from "viem";
 import {
   useAccount,
   useReadContract,
-  useWriteContract,
   useWaitForTransactionReceipt,
 } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { disperseAbi } from "@/config/abis";
 import { disperseProgress } from "@/lib/disperseProgress";
@@ -131,7 +131,7 @@ export default function DisperseTokensPage() {
   // chain and then reverted. Neither was read before, so a failed batch left
   // the page looking idle and the only symptom was recipients not being paid
   // — which is how two separate incidents went unnoticed until afterwards.
-  const { writeContract, data: txHash, isPending, error: writeError, reset: resetWrite } = useWriteContract();
+  const { writeContract, data: txHash, isPending, error: writeError, reset: resetWrite } = useWriteContractOnChain();
   const {
     isLoading: isConfirming,
     isSuccess,

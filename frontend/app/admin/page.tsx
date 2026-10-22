@@ -7,7 +7,8 @@
 // read as "the new work didn't happen" when someone only ever checked one
 // of the two URLs. /admin/contracts now just redirects here.
 import { useEffect, useRef, useState } from "react";
-import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useSignMessage, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { RewardModePanel } from "@/components/admin/RewardModePanel";
 import { CtoPanel } from "@/components/admin/CtoPanel";
 import { V2ProjectPanel } from "@/components/admin/V2ProjectPanel";
@@ -605,11 +606,13 @@ function displayValueToInputDefault(displayValue: string, kind: FieldKind): stri
 // was overlapping/clipping on anything narrower than a very wide card.
 function VariableRow({
   contract,
+  chainId,
   fieldKey,
   displayValue,
   onDone,
 }: {
   contract: ContractSnapshot;
+  chainId: number;
   fieldKey: string;
   displayValue: string;
   onDone: () => void;
@@ -618,7 +621,7 @@ function VariableRow({
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(() => displayValueToInputDefault(displayValue, def?.kind ?? "raw"));
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -638,6 +641,7 @@ function VariableRow({
         abi: ABI_BY_KEY[contract.key],
         functionName: def.setter,
         args: [arg],
+        chainId,
       });
       setTxHash(hash);
     } catch (err: any) {
@@ -693,6 +697,7 @@ function VariableRow({
 // FeeLocker's two bps distributions are set as pairs — dedicated editor.
 function FeeLockerBpsEditor({
   contract,
+  chainId,
   label,
   setter,
   fieldA,
@@ -700,6 +705,7 @@ function FeeLockerBpsEditor({
   onDone,
 }: {
   contract: ContractSnapshot;
+  chainId: number;
   label: string;
   setter: string;
   fieldA: string;
@@ -710,7 +716,7 @@ function FeeLockerBpsEditor({
   const [a, setA] = useState(() => contract.variables[fieldA]?.replace(/\s*bps$/, "") ?? "0");
   const [b, setB] = useState(() => contract.variables[fieldB]?.replace(/\s*bps$/, "") ?? "0");
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -728,6 +734,7 @@ function FeeLockerBpsEditor({
         abi: ABI_BY_KEY[contract.key],
         functionName: setter,
         args: [Number(a), Number(b)],
+        chainId,
       });
       setTxHash(hash);
     } catch (err: any) {
@@ -767,11 +774,11 @@ function FeeLockerBpsEditor({
   );
 }
 
-function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: ContractSnapshot; chainName: string; onDone: () => void }) {
+function RenounceOwnershipPanel({ contract, chainId, chainName, onDone }: { contract: ContractSnapshot; chainId: number; chainName: string; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -793,6 +800,7 @@ function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: Con
         abi: ABI_BY_KEY[contract.key],
         functionName: "renounceOwnership",
         args: [],
+        chainId,
       });
       setTxHash(hash);
     } catch (err: any) {
@@ -843,7 +851,7 @@ function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: Con
   );
 }
 
-function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug: string; chainName: string; contract: ContractSnapshot; onRefresh: () => void }) {
+function ContractCard({ chainSlug, chainId, chainName, contract, onRefresh }: { chainSlug: string; chainId: number; chainName: string; contract: ContractSnapshot; onRefresh: () => void }) {
   const explorerUrl = getChainConfig(chainSlug)?.explorerUrl;
   const isFeeLockerBps = contract.key === "feeLocker";
 
@@ -880,9 +888,10 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
       <div className="border-t border-line pt-2">
         {isFeeLockerBps ? (
           <>
-            <VariableRow contract={contract} fieldKey="platformRecipient" displayValue={contract.variables.platformRecipient} onDone={onRefresh} />
+            <VariableRow contract={contract} chainId={chainId} fieldKey="platformRecipient" displayValue={contract.variables.platformRecipient} onDone={onRefresh} />
             <FeeLockerBpsEditor
               contract={contract}
+              chainId={chainId}
               label="wethPlatformBps / wethStakingBps"
               setter="setWethDistribution"
               fieldA="wethPlatformBps"
@@ -891,6 +900,7 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
             />
             <FeeLockerBpsEditor
               contract={contract}
+              chainId={chainId}
               label="tokenBurnBps / tokenStakingBps"
               setter="setTokenDistribution"
               fieldA="tokenBurnBps"
@@ -900,12 +910,12 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
           </>
         ) : (
           Object.entries(contract.variables).map(([k, v]) => (
-            <VariableRow key={k} contract={contract} fieldKey={k} displayValue={v} onDone={onRefresh} />
+            <VariableRow key={k} contract={contract} chainId={chainId} fieldKey={k} displayValue={v} onDone={onRefresh} />
           ))
         )}
       </div>
 
-      <RenounceOwnershipPanel contract={contract} chainName={chainName} onDone={onRefresh} />
+      <RenounceOwnershipPanel contract={contract} chainId={chainId} chainName={chainName} onDone={onRefresh} />
     </Panel>
   );
 }
@@ -1117,7 +1127,7 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
               instead. */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {chain.contracts.map((c) => (
-              <ContractCard key={c.key} chainSlug={chain.slug} chainName={chain.name} contract={c} onRefresh={loadData} />
+              <ContractCard key={c.key} chainSlug={chain.slug} chainId={chain.chainId} chainName={chain.name} contract={c} onRefresh={loadData} />
             ))}
           </div>
         </div>

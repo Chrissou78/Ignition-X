@@ -10,7 +10,8 @@ import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import { formatEther, parseEther } from "viem";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { launchNFTAbi } from "@/config/abis";
 import { getNftCollection, getNftTokens, NftTokenRow } from "@/lib/nftApi";
@@ -83,7 +84,7 @@ export default function NFTCollectionPage() {
   const isCreator = Boolean(sender && collection?.creator && sender.toLowerCase() === collection.creator.toLowerCase());
 
   const [quantity, setQuantity] = useState(1);
-  const { writeContractAsync, isPending: isMinting } = useWriteContract();
+  const { writeContractAsync, isPending: isMinting } = useWriteContractOnChain();
   const [mintHash, setMintHash] = useState<`0x${string}` | undefined>();
   const mintReceipt = useWaitForTransactionReceipt({ hash: mintHash, query: { enabled: !!mintHash } });
   const [mintError, setMintError] = useState<string | null>(null);

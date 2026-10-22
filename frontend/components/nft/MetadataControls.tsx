@@ -11,7 +11,8 @@
 //   freezeMetadata  — one-way lock, the creator's promise the art is final
 import { useEffect, useState } from "react";
 import { Lock, ImageIcon } from "lucide-react";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { ChainUiConfig } from "@/config/chains";
 import { launchNFTAbi } from "@/config/abis";
 import { Panel } from "@/components/ui/Panel";
@@ -41,7 +42,7 @@ export function MetadataControls({
   const [confirmFreeze, setConfirmFreeze] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { writeContractAsync, isPending, data: hash } = useWriteContract();
+  const { writeContractAsync, isPending, data: hash } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
 
   useEffect(() => {

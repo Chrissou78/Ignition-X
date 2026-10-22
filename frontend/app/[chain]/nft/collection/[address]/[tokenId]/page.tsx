@@ -8,7 +8,8 @@ import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import { formatEther, parseEther } from "viem";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { launchNFTAbi, nftMarketplaceAbi } from "@/config/abis";
 import { getNftCollection, getNftTokens, getActiveListingsForCollection, getNftTransferHistory } from "@/lib/nftApi";
@@ -71,7 +72,7 @@ export default function NFTTokenPage() {
   const [offerAmountEth, setOfferAmountEth] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash: txHash, query: { enabled: !!txHash } });
 
   useEffect(() => {

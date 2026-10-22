@@ -24,7 +24,8 @@
 // panel offers to finish crediting it on the next visit. That is the case the
 // paste-a-hash box existed for, handled properly.
 import { useEffect, useMemo, useState } from "react";
-import { useAccount, useSendTransaction, useSignMessage, useWriteContract } from "wagmi";
+import { useAccount, useSendTransaction, useSignMessage } from "wagmi";
+import { useEnsureChain, useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { waitForTransactionReceipt } from "wagmi/actions";
 import { formatUnits, parseUnits } from "viem";
 import { wagmiConfig } from "@/app/providers";
@@ -79,7 +80,8 @@ export function DepositForm({
   const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const { sendTransactionAsync } = useSendTransaction();
-  const { writeContractAsync } = useWriteContract();
+  const { writeContractAsync } = useWriteContractOnChain();
+  const ensureChain = useEnsureChain();
 
   const { tokens } = useTokenList(chain);
   const [tokenAddress, setTokenAddress] = useState<string>("");
@@ -177,12 +179,16 @@ export function DepositForm({
 
       const to = config.custodialAddress as `0x${string}`;
       const txHash = selected.isNative
-        ? await sendTransactionAsync({ to, value: parsedAmount })
+        ? await (async () => {
+            await ensureChain(chain.chainId);
+            return sendTransactionAsync({ to, value: parsedAmount, chainId: chain.chainId });
+          })()
         : await writeContractAsync({
             address: selected.address,
             abi: ERC20_TRANSFER_ABI,
             functionName: "transfer",
             args: [to, parsedAmount],
+            chainId: chain.chainId,
           });
 
       // Saved BEFORE waiting: everything after this point can be resumed, and

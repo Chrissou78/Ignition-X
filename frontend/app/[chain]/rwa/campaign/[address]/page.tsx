@@ -10,7 +10,8 @@ import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { parseUnits } from "viem";
-import { useAccount, useReadContract, useSignMessage, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useSignMessage } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { waitForTransactionReceipt } from "wagmi/actions";
 import { wagmiConfig } from "@/app/providers";
 import { getChainConfig, musicRwaPaymentTokenAddress } from "@/config/chains";
@@ -269,8 +270,8 @@ function InvestPanel({
   });
   const needsApproval = amountWei > 0n && (allowance ?? 0n) < amountWei;
 
-  const { writeContractAsync: writeApprove, isPending: isApproving } = useWriteContract();
-  const { writeContractAsync: writeInvest, isPending: isInvesting } = useWriteContract();
+  const { writeContractAsync: writeApprove, isPending: isApproving } = useWriteContractOnChain();
+  const { writeContractAsync: writeInvest, isPending: isInvesting } = useWriteContractOnChain();
 
   async function handleApprove() {
     if (!sender || !paymentTokenAddress) return;
@@ -381,7 +382,7 @@ function InvestorPositionPanel({
   usdgDecimals: number;
   onChanged: () => void;
 }) {
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [error, setError] = useState<string | null>(null);
 
   async function handleClaimTokens() {
@@ -439,7 +440,7 @@ function ArtistPanel({
   onChanged: () => void;
 }) {
   const { address: sender } = useAccount();
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [error, setError] = useState<string | null>(null);
   const paymentTokenAddress = musicRwaPaymentTokenAddress(chainConfig);
 
@@ -604,7 +605,7 @@ function DistributionRow({
     args: sender ? [distributionId, sender] : undefined, chainId: chainConfig.chainId, query: { enabled: !!sender },
   });
 
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [error, setError] = useState<string | null>(null);
 
   async function handleClaim() {

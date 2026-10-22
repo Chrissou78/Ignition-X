@@ -28,7 +28,8 @@ import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import { WalletAdapterNetwork } from "@solana/wallet-adapter-base";
 import { WalletConnectWalletAdapter } from "@walletconnect/solana-adapter";
 import "@solana/wallet-adapter-react-ui/styles.css";
-import { chains } from "@/config/chains";
+import { getChainConfig, toViemChain } from "@/config/chains";
+import { liveChains } from "@/lib/chainRegistry";
 import { rhWalletTheme } from "@/config/walletTheme";
 import { setConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
 import { SuiWalletProvider } from "@/lib/suiWallet";
@@ -75,10 +76,21 @@ const crossSubdomainCookieStorage = {
 // metadata/RPC to build the request from.
 const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad];
 
-// Excludes testnet from the wallet's network switcher/dropdown — it stays in
-// config/chains.ts (and reachable via its own route) for internal testing,
-// it just isn't offered as a network choice to regular users' wallets.
-const walletChains = chains.filter((c) => !c.isTestnet);
+// The chains the app itself runs on: every live mainnet in the registry (config/chains/registry.json), so a chain
+// that goes live is offered to wallets without touching this file. The testnet is excluded from the wallet's network
+// switcher/dropdown — it stays in the registry (and reachable via its own route) for internal testing, it just isn't
+// offered as a network choice to regular users' wallets. Coming-soon chains are not here: nothing can be switched to
+// or written on a chain that has no contracts yet (the ones the bridge can reach are in the list above).
+const appChains = liveChains()
+  .filter((c) => !c.isTestnet)
+  .flatMap((c) => {
+    const config = getChainConfig(c.slug);
+    return config ? [toViemChain(config)] : [];
+  });
+
+// One entry per chain id: an app chain wins over the same chain in the bridge list (it carries the explorer and the
+// registry's RPC), so a chain that is both live and a bridge origin is registered once.
+const walletChains = [...appChains, ...BRIDGE_EXTERNAL_CHAINS.filter((b) => !appChains.some((a) => a.id === b.id))];
 
 // Telegram's in-app browser can't reach a real browser extension (MetaMask,
 // Trust Wallet, Phantom's EVM connector all rely on `window.ethereum` being
@@ -110,18 +122,9 @@ export const wagmiConfig = getDefaultConfig({
         { groupName: "Popular", wallets: [robinhoodWallet, metaMaskWallet, trustWallet, phantomWallet] },
         { groupName: "Other", wallets: [walletConnectWallet] },
       ],
-  chains: [
-    ...walletChains.map((c) => ({
-      id: c.chainId,
-      name: c.name,
-      nativeCurrency: { name: c.nativeCurrencyLabel, symbol: c.nativeCurrencyLabel, decimals: 18 },
-      rpcUrls: { default: { http: [c.rpcUrl] } },
-    })),
-    ...BRIDGE_EXTERNAL_CHAINS,
-  ] as any,
+  chains: walletChains as any,
   transports: {
-    ...Object.fromEntries(walletChains.map((c) => [c.chainId, http(c.rpcUrl)])),
-    ...Object.fromEntries(BRIDGE_EXTERNAL_CHAINS.map((c) => [c.id, http()])),
+    ...Object.fromEntries(walletChains.map((c) => [c.id, http(appChains.some((a) => a.id === c.id) ? c.rpcUrls.default.http[0] : undefined)])),
     // Override mainnet specifically: RainbowKit/wagmi resolve ENS name/avatar
     // lookups via mainnet regardless of the dApp's active chain, on every
     // page load. With no explicit URL, http() falls back to viem's built-in
