@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { createPublicClient, getAddress, zeroAddress, formatEther, type Abi } from "viem";
 import { chains } from "./config/chains.js";
+import { REGISTRY } from "./config/chains.generated.js";
+import { selectChains } from "./lib/chainSelection.js";
 import {
   factoryEventsAbi,
   feeLockerEventsAbi,
@@ -1566,16 +1568,12 @@ function scheduleLogoBackfill() {
 // runs mainnet-only, since testnet activity would otherwise land in the same
 // tables the live site reads from, and burn RPC calls doing it. Unset means
 // "index everything in config/chains.ts", which is what local dev wants.
+// Only live registry chains are ever indexed: naming a coming-soon chain is
+// warned about and ignored (see lib/chainSelection.ts).
 const enabledChains = (() => {
-  const raw = process.env.INDEXER_CHAINS?.trim();
-  if (!raw) return chains;
-  const wanted = new Set(raw.split(",").map((s) => s.trim()).filter(Boolean));
-  const selected = chains.filter((c) => wanted.has(c.slug));
-  const unknown = [...wanted].filter((w) => !chains.some((c) => c.slug === w));
+  const { selected, notLive, unknown } = selectChains(process.env.INDEXER_CHAINS, chains, REGISTRY);
+  if (notLive.length) console.warn(`[config] INDEXER_CHAINS names chain(s) that are not live in the registry, ignored: ${notLive.join(", ")}`);
   if (unknown.length) console.warn(`[config] INDEXER_CHAINS lists unknown chain(s): ${unknown.join(", ")}`);
-  // An empty result almost certainly means a typo'd slug — indexing nothing
-  // silently would look identical to a healthy-but-idle process.
-  if (selected.length === 0) throw new Error(`INDEXER_CHAINS="${raw}" matched no known chain — check the slugs in config/chains.ts`);
   return selected;
 })();
 
