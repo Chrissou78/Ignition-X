@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { REGISTRY } from "../config/chains.generated.js";
-import { validateRegistry, registryBySegment, liveChains, pickerChains } from "./chainRegistry.js";
+import { validateRegistry, registryBySegment, liveChains, pickerChains, routeSlugFor, isLegacyChainSlug, featureForSegment } from "./chainRegistry.js";
 
 assert.deepEqual(validateRegistry(REGISTRY), [], "registry is valid");
 
@@ -50,4 +50,19 @@ assert.ok(validateRegistry([{ ...live, features: [] }]).some((p) => /at least on
 assert.ok(validateRegistry([{ ...live, wrappedNative: null }]).some((p) => /wrappedNative/i.test(p)), "live without wrapped native");
 assert.ok(validateRegistry([{ ...base, wrappedNative: "0x123" }]).some((p) => /wrappedNative/i.test(p)), "malformed wrapped native");
 assert.ok(validateRegistry([{ ...base, isTestnet: true }]).some((p) => /testnet cannot be coming-soon/i.test(p)), "coming-soon testnet");
+// reserved paths and feature subdomain names are not valid chain slugs
+for (const word of ["admin", "api", "docs", "kyc", "disclaimer", "_next", "lock", "swap", "bet"]) {
+  assert.ok(validateRegistry([{ ...base, slug: word }]).some((p) => /reserved|subdomain/i.test(p)), `slug "${word}" is rejected`);
+  assert.ok(validateRegistry([{ ...base, routeSlug: word }]).some((p) => /reserved|subdomain/i.test(p)), `routeSlug "${word}" is rejected`);
+}
+assert.ok(!validateRegistry(REGISTRY).some((p) => /reserved|subdomain/i.test(p)), "no real chain collides");
+// registry-aware slug helpers know coming-soon chains too
+assert.equal(routeSlugFor("base"), "8453");
+assert.equal(routeSlugFor("8453"), "8453");
+assert.equal(routeSlugFor("nope"), "nope");
+assert.equal(isLegacyChainSlug("base"), true);
+assert.equal(isLegacyChainSlug("8453"), false);
+assert.equal(isLegacyChainSlug("nope"), false);
+assert.equal(featureForSegment("create"), "launchpad");
+assert.equal(featureForSegment("constructor"), undefined);
 console.log("chainRegistry: all ok");

@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { liveChains } from "@/lib/chainRegistry";
+import { featureAvailable, liveChains } from "@/lib/chainRegistry";
 import { supabase } from "@/lib/supabase";
 import { isV2Enabled } from "@/config/v2";
 import { listFilter, withMigrationFallback } from "@/lib/v2/listing";
@@ -14,7 +14,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Live mainnets only: a coming-soon chain's pages are noindex, so they stay out of the sitemap.
   for (const chain of liveChains()) {
     if (chain.isTestnet) continue;
-    out.push(...staticEntries(chain.routeSlug));
+    out.push(...staticEntries(chain));
+    // Tokens are launchpad pages: a chain without the launchpad lists none.
+    if (!featureAvailable(chain, "launchpad")) continue;
     try {
       const { data: row } = await supabase.from("chains").select("id").eq("slug", chain.slug).maybeSingle();
       if (!row) continue;

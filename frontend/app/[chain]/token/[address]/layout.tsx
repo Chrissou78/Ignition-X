@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { FeatureGate } from "@/components/FeatureGate";
 import { getAddress, isAddress } from "viem";
-import { getChainConfig } from "@/config/chains";
+import { featureAvailable } from "@/lib/chainRegistry";
+import { resolveChain } from "@/lib/resolveChain";
 import { apexCanonical } from "@/lib/seo/canonical";
 import { NOINDEX } from "@/lib/seo/pageMetadata";
+import { comingSoonMetadata } from "@/lib/seo/routeMetadata";
 import { getTokenSeoResult } from "@/lib/seo/tokenSeoFetch";
 import { tokenDescription, tokenTitle } from "@/lib/seo/tokenSeo";
 
@@ -21,8 +23,12 @@ const generic = (): Metadata => ({ title: titled("Token"), ...NOINDEX });
 // The share image comes from ./opengraph-image.tsx (and ./twitter-image.tsx), so openGraph/twitter here carry no images.
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { chain, address } = await params;
-  const c = getChainConfig(chain);
-  if (!c || c.isTestnet || !isAddress(address)) return generic();
+  const resolved = resolveChain(chain);
+  // A chain that is not live, or that has no launchpad, shows the coming-soon panel here (see the layout below).
+  if (resolved.kind === "coming-soon") return comingSoonMetadata(resolved.entry);
+  if (resolved.kind === "live" && !featureAvailable(resolved.entry, "launchpad")) return comingSoonMetadata(resolved.entry, "launchpad");
+  if (resolved.kind !== "live" || resolved.config.isTestnet || !isAddress(address)) return generic();
+  const c = resolved.config;
   const r = await getTokenSeoResult(c.slug, address);
   if (r.kind === "notPublic") return generic();
   const canonical = apexCanonical(`/${c.routeSlug}/token/${getAddress(address)}`);
@@ -47,7 +53,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="token">
+    <FeatureGate params={params} feature="launchpad">
       {children}
     </FeatureGate>
   );

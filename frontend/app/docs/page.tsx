@@ -7,6 +7,7 @@
 // something to build its feature links against.
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
+import { defaultLiveChain } from "@/lib/chainRegistry";
 import { Panel } from "@/components/ui/Panel";
 import { isV2EnabledAnywhere } from "@/lib/v2/listing";
 
@@ -45,7 +46,7 @@ export default function DocsPage() {
   const sections = SECTIONS.filter((s) => s.id !== "v2" || v2On);
   return (
     <PageChrome>
-      <Nav activeChainSlug="robinhood" />
+      <Nav activeChainSlug={defaultLiveChain().slug} />
       <main className="max-w-6xl mx-auto px-4 pt-28 pb-20">
         <div className="mb-10">
           <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Docs</div>

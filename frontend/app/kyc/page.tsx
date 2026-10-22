@@ -13,6 +13,7 @@ import { validateIdDocument, fileToDataUrl, DocumentType } from "@/lib/documentV
 import { COUNTRIES, RESTRICTED_COUNTRY_CODES } from "@/lib/isoCountries";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
+import { defaultLiveChain } from "@/lib/chainRegistry";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
@@ -161,7 +162,7 @@ export default function KYCPage() {
 
   return (
     <PageChrome>
-      <Nav activeChainSlug="robinhood" />
+      <Nav activeChainSlug={defaultLiveChain().slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
           <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Identity verification</div>

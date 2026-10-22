@@ -7,7 +7,7 @@ export const metadata: Metadata = { ...buildPageMetadata("rwa", null, { noindex:
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="rwa">
+    <FeatureGate params={params} feature="rwa">
       {children}
     </FeatureGate>
   );

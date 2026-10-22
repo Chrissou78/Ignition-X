@@ -5,7 +5,7 @@ export const generateMetadata = featureMetadata("swap", "swap");
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="swap">
+    <FeatureGate params={params} feature="swap">
       {children}
     </FeatureGate>
   );

@@ -1,20 +1,10 @@
 import { notFound } from "next/navigation";
 import { ComingSoonChain } from "@/components/ComingSoonChain";
 import { resolveChain } from "@/lib/resolveChain";
-import { comingSoonMetadata, apexMetadata } from "@/lib/seo/routeMetadata";
-import { noindexMetadata } from "@/lib/seo/pageMetadata";
-import type { Metadata } from "next";
+import { chainMetadata } from "@/lib/seo/routeMetadata";
 
-const boardMetadata = apexMetadata("board", "");
-
-// Live chain: the board's metadata, as before. Coming soon: noindex, no canonical. Unknown: the page 404s, so the
-// metadata is only a fallback.
-export async function generateMetadata(props: { params: Promise<{ chain: string }> }): Promise<Metadata> {
-  const r = resolveChain((await props.params).chain);
-  if (r.kind === "coming-soon") return comingSoonMetadata(r.entry);
-  if (r.kind === "unknown") return noindexMetadata("board");
-  return boardMetadata(props);
-}
+// Live chain: the board's metadata, as before. Coming soon: noindex, no canonical. Unknown: the page 404s.
+export const generateMetadata = chainMetadata;
 
 export default async function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   const r = resolveChain((await params).chain);

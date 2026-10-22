@@ -5,7 +5,7 @@ export const generateMetadata = featureMetadata("lock", "lock");
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="lock">
+    <FeatureGate params={params} feature="lock">
       {children}
     </FeatureGate>
   );

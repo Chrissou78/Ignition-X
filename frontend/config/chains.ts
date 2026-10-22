@@ -306,19 +306,8 @@ export function getChainConfig(slugOrRouteSlug: string | undefined): ChainUiConf
   return chains.find((c) => c.slug === slugOrRouteSlug || c.routeSlug === slugOrRouteSlug);
 }
 
-/** The public URL segment for a chain, given either identifier. Returns the
- *  input unchanged for an unknown value so callers cannot silently drop a
- *  path segment. */
-export function routeSlugFor(slugOrRouteSlug: string): string {
-  return getChainConfig(slugOrRouteSlug)?.routeSlug ?? slugOrRouteSlug;
-}
-
-/** True when this is the legacy name-based slug rather than the canonical
- *  numeric one — the condition middleware redirects on. */
-export function isLegacyChainSlug(segment: string): boolean {
-  const c = getChainConfig(segment);
-  return Boolean(c && c.routeSlug !== segment);
-}
+// The registry-aware routeSlugFor / isLegacyChainSlug live in lib/chainRegistry.ts (they must also know coming-soon
+// chains; getChainConfig above only knows live ones).
 
 export function getChainConfigByChainId(chainId: number | undefined): ChainUiConfig | undefined {
   return chains.find((c) => c.chainId === chainId);

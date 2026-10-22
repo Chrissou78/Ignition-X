@@ -5,7 +5,7 @@ export const generateMetadata = apexMetadata("calculator", "/calculator", "calcu
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="calculator">
+    <FeatureGate params={params} feature="calculator">
       {children}
     </FeatureGate>
   );

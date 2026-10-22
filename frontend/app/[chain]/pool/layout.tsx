@@ -5,7 +5,7 @@ export const generateMetadata = featureMetadata("pool", "pool");
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="pool">
+    <FeatureGate params={params} feature="pool">
       {children}
     </FeatureGate>
   );

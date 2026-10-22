@@ -6,7 +6,7 @@ export const metadata = noindexMetadata("nft");
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="nft">
+    <FeatureGate params={params} feature="nft">
       {children}
     </FeatureGate>
   );

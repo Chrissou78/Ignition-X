@@ -1,8 +1,42 @@
 // The chain registry (config/chains/registry.json, generated into config/chains.generated.ts): every chain the site
 // knows, live or coming soon. Live chains also have a full ChainUiConfig in config/chains.ts.
-import { REGISTRY, type RegistryChain } from "../config/chains.generated";
+import { REGISTRY, type FeatureKey, type RegistryChain } from "../config/chains.generated";
 
-export type { RegistryChain };
+export type { FeatureKey, RegistryChain };
+
+/** Feature subdomains (lock.ignition-x.com). The ONE list: canonical URLs, middleware, link builders and the coming-soon
+ *  button all read it. A chain slug can never equal one of these (validateRegistry). */
+export const FEATURE_SUBDOMAINS = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "rwa", "nft", "lock", "bet"] as const;
+
+/** Top-level paths that are not chains. A chain slug or routeSlug equal to one would shadow the page. */
+export const RESERVED_SEGMENTS = ["admin", "api", "docs", "kyc", "disclaimer", "_next"] as const;
+
+/** Route segment under /[chain]/ -> the registry feature that page belongs to. The launcher lives at /create, token
+ *  pages belong to the launchpad. */
+export const SEGMENT_FEATURE = {
+  create: "launchpad",
+  token: "launchpad",
+  swap: "swap",
+  lock: "lock",
+  pool: "pool",
+  disperse: "disperse",
+  bet: "bet",
+  nft: "nft",
+  rwa: "rwa",
+  stake: "stake",
+  leaderboard: "leaderboard",
+  calculator: "calculator",
+} as const satisfies Record<string, FeatureKey>;
+
+export type FeatureSegment = keyof typeof SEGMENT_FEATURE;
+
+export function featureForSegment(segment: string | undefined): FeatureKey | undefined {
+  return segment !== undefined && Object.hasOwn(SEGMENT_FEATURE, segment) ? SEGMENT_FEATURE[segment as FeatureSegment] : undefined;
+}
+
+export function featureAvailable(entry: RegistryChain, feature: FeatureKey): boolean {
+  return entry.status === "live" && entry.features.includes(feature);
+}
 
 export function registryBySegment(segment: string): RegistryChain | undefined {
   return REGISTRY.find((c) => c.routeSlug === segment || c.slug === segment);
@@ -10,6 +44,19 @@ export function registryBySegment(segment: string): RegistryChain | undefined {
 
 export function liveChains(): RegistryChain[] {
   return REGISTRY.filter((c) => c.status === "live");
+}
+
+/** The public URL segment (the numeric chain id) for either identifier, live or coming soon. Unknown input is returned
+ *  unchanged so a caller can never silently drop a path segment. */
+export function routeSlugFor(slugOrRouteSlug: string): string {
+  return registryBySegment(slugOrRouteSlug)?.routeSlug ?? slugOrRouteSlug;
+}
+
+/** True when this is the legacy name slug ("base") rather than the canonical numeric one ("8453"): the condition
+ *  middleware 308-redirects on. Applies to coming-soon chains as well. */
+export function isLegacyChainSlug(segment: string): boolean {
+  const c = registryBySegment(segment);
+  return Boolean(c && c.routeSlug !== segment);
 }
 
 /** The chain the site defaults to and links back to: the first live mainnet in the registry (Robinhood). */
@@ -38,6 +85,10 @@ export function validateRegistry(list: RegistryChain[]): string[] {
     if (c.status === "live" && c.features.length === 0) problems.push(`${c.slug}: a live chain needs at least one feature`);
     if (c.status === "live" && c.wrappedNative === null) problems.push(`${c.slug}: a live chain needs a wrappedNative address`);
     if (c.isTestnet && c.status === "coming-soon") problems.push(`${c.slug}: a testnet cannot be coming-soon`);
+    for (const [what, v] of [["slug", c.slug], ["routeSlug", c.routeSlug]] as const) {
+      if ((RESERVED_SEGMENTS as readonly string[]).includes(v)) problems.push(`${c.slug}: ${what} "${v}" is a reserved top-level path`);
+      if ((FEATURE_SUBDOMAINS as readonly string[]).includes(v)) problems.push(`${c.slug}: ${what} "${v}" is a feature subdomain name`);
+    }
     if (c.wrappedNative !== null && !/^0x[0-9a-fA-F]{40}$/.test(c.wrappedNative)) problems.push(`${c.slug}: wrappedNative is not an address`);
     if (!/^https:\/\//.test(c.rpcUrl) || !/^https:\/\//.test(c.explorerUrl)) problems.push(`${c.slug}: rpcUrl and explorerUrl must be https`);
     if (KEYED_RPC.test(c.rpcUrl)) problems.push(`${c.slug}: rpcUrl must be a public endpoint (no keyed provider)`);

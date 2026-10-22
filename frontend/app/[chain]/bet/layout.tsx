@@ -6,7 +6,7 @@ export const metadata = noindexMetadata("bet");
 
 export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
   return (
-    <FeatureGate params={params} segment="bet">
+    <FeatureGate params={params} feature="bet">
       {children}
     </FeatureGate>
   );

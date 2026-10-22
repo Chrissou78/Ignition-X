@@ -2,23 +2,8 @@ import { Nav } from "@/components/Nav";
 import { ComingSoonCta } from "@/components/ComingSoonCta";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
-import type { FeatureKey } from "@/config/chains.generated";
-import type { RegistryChain } from "@/lib/chainRegistry";
-import { defaultLiveChain } from "@/lib/resolveChain";
-
-const FEATURE_NAME: Record<FeatureKey, string> = {
-  launchpad: "The launchpad",
-  swap: "Swap",
-  lock: "The token locker",
-  pool: "Liquidity pools",
-  disperse: "The multi-sender",
-  bet: "Betting and predictions",
-  nft: "The NFT launchpad",
-  rwa: "Music revenue shares",
-  stake: "Staking",
-  leaderboard: "The leaderboard",
-  calculator: "The profit calculator",
-};
+import { defaultLiveChain, type FeatureKey, type RegistryChain } from "@/lib/chainRegistry";
+import { FEATURE_LABEL } from "@/lib/featureLabels";
 
 const LIVE_TODAY = ["Launch a token", "Swap and bridge", "Stake and earn", "Lock tokens and LP positions", "Provide liquidity", "Multi-sender"];
 
@@ -26,7 +11,7 @@ const LIVE_TODAY = ["Launch a token", "Swap and bridge", "Stake and earn", "Lock
  *  component; only the Nav and the button are client components. */
 export function ComingSoonChain({ entry, feature }: { entry: RegistryChain; feature?: FeatureKey }) {
   const home = defaultLiveChain();
-  const heading = feature ? `${FEATURE_NAME[feature]} is coming to ${entry.name}` : `Ignition X is coming to ${entry.name}`;
+  const heading = feature ? `${FEATURE_LABEL[feature]} — coming to ${entry.name}` : `Ignition X is coming to ${entry.name}`;
   return (
     <PageChrome>
       <Nav activeChainSlug={home.slug} />

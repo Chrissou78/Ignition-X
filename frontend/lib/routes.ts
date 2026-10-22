@@ -1,16 +1,14 @@
-import { defaultLiveChain, registryBySegment } from "@/lib/chainRegistry";
+import { FEATURE_SUBDOMAINS, defaultLiveChain, routeSlugFor } from "@/lib/chainRegistry";
 
 // Every path below is built from `seg(chainSlug)`, never from chainSlug
 // directly. Callers pass the INTERNAL slug (chain.slug, which is also the
 // database key) and the public URL gets the numeric routeSlug — so the ~28
 // getChainConfig call sites and every component holding a ChainUiConfig stay
 // untouched while /robinhood/... becomes /4663/....
-// Resolved through the registry, so a coming-soon chain gets its numeric segment too (config/chains.ts only knows live
-// chains). Unknown input is returned unchanged so a path segment is never silently dropped.
-const seg = (slugOrRouteSlug: string): string => registryBySegment(slugOrRouteSlug)?.routeSlug ?? slugOrRouteSlug;
+// Registry-aware (a coming-soon chain gets its numeric segment too); unknown input comes back unchanged.
+const seg = routeSlugFor;
 
-const CHAIN_FEATURES = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "rwa", "nft", "lock", "bet"];
-const ALL_SUBDOMAINS = [...CHAIN_FEATURES];
+const ALL_SUBDOMAINS: readonly string[] = FEATURE_SUBDOMAINS;
 const ROOT_DOMAIN = "ignition-x.com";
 // Compared against a routeSlug, because that is what reaches the path
 // builders after seg(). Was "robinhood"; leaving it as the name slug meant

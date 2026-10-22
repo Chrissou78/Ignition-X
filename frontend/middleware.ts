@@ -1,37 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { REGISTRY } from "@/config/chains.generated";
-import { defaultLiveChain, registryBySegment } from "@/lib/chainRegistry";
+import { FEATURE_SUBDOMAINS, defaultLiveChain, isLegacyChainSlug, routeSlugFor } from "@/lib/chainRegistry";
 
-// Chain identifiers come from the registry, so coming-soon chains are routable too (lock.ignition-x.com/8453 reaches
-// the coming-soon page). Deliberately NOT config/chains.ts: that only knows live chains, and it would pull every
+// Chain identifiers come from the registry (lib/chainRegistry.ts), so coming-soon chains are routable too
+// (lock.ignition-x.com/8453 reaches the coming-soon page). The legacy name slug ("base") is redirected to the numeric
+// one ("8453") for coming-soon chains too: the coming-soon page resolves both, and one canonical URL per chain keeps
+// links and crawlers consistent. Deliberately NOT config/chains.ts: it only knows live chains and would pull every
 // contract address into the middleware bundle.
-const routeSlugFor = (segment: string): string => registryBySegment(segment)?.routeSlug ?? segment;
-// The legacy name slug ("base") is redirected to the numeric one ("8453") for coming-soon chains too: the coming-soon
-// page resolves both, and one canonical URL per chain keeps links and crawlers consistent.
-const isLegacyChainSlug = (segment: string): boolean => {
-  const c = registryBySegment(segment);
-  return Boolean(c && c.routeSlug !== segment);
-};
 
-// "stake" now means the actual token-staking wallet page (formerly
-// "profile") — the Uniswap V3 liquidity-provision page (formerly "stake")
-// moved to "pool", since that's what it actually does.
-const CHAIN_FEATURES: Record<string, string> = {
-  swap: "swap",
-  disperse: "disperse",
-  create: "create",
-  pool: "pool",
-  leaderboard: "leaderboard",
-  stake: "stake",
-  rwa: "rwa",
-  nft: "nft",
-  lock: "lock",
-  // PROBETS lives on bet.ignition-x.com. Without an entry here the
-  // subdomain resolves to the root app and never reaches /[chain]/bet —
-  // registering it in lib/routes.ts alone only fixes the links pointing AT
-  // it, not the routing once you arrive.
-  bet: "bet",
-};
+// Feature subdomain -> the feature segment it serves under /[chain]/. They are the same names; PROBETS lives on
+// bet.ignition-x.com, and without an entry here a subdomain resolves to the root app and never reaches /[chain]/bet.
+const CHAIN_FEATURES: Record<string, string> = Object.fromEntries(FEATURE_SUBDOMAINS.map((f) => [f, f]));
 
 // Internal rewrite target — app/[chain] resolves either identifier via
 // getChainConfig, so this stays the name slug and no internal path changes.
