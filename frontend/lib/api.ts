@@ -157,30 +157,41 @@ export interface SwapPoint {
   price: number;
 }
 
+/** PostgREST returns at most this many rows per request. */
+export const SWAP_HISTORY_LIMIT = 1000;
+
+/** A pool's trades in the last `hours`, oldest first, priced in WETH per project token. Read newest-first and capped:
+ *  `complete` is false when the cap was hit, i.e. the rows do not reach back to the start of the window, and the caller
+ *  must not draw them as the whole period. */
 export async function getSwapHistory(
   chainRowId: number,
   poolAddress: string,
   projectTokenIsToken0: boolean,
   hours = 24
-): Promise<SwapPoint[]> {
+): Promise<{ points: SwapPoint[]; complete: boolean }> {
   const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
   const { data, error } = await supabase
     .from("swaps")
     .select("timestamp, sqrt_price_x96")
     .match(swapsByPoolFilter(chainRowId, poolAddress))
     .gte("timestamp", since)
-    // Chain order, not timestamp order — see lib/chainOrder.ts. A price
-    // series is only meaningful if consecutive points really are
-    // consecutive trades.
-    .order("block_number", { ascending: true })
-    .order("log_index", { ascending: true });
+    // Chain order, not timestamp order — see lib/chainOrder.ts. A price series is only meaningful if consecutive
+    // points really are consecutive trades. Newest first so the cap keeps the recent end.
+    .order("block_number", { ascending: false })
+    .order("log_index", { ascending: false })
+    .limit(SWAP_HISTORY_LIMIT);
 
   if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    timestamp: row.timestamp,
-    price: sqrtPriceX96ToPrice(BigInt(row.sqrt_price_x96), projectTokenIsToken0),
-  }));
+  const rows = data ?? [];
+  return {
+    points: rows
+      .map((row) => ({
+        timestamp: row.timestamp,
+        price: sqrtPriceX96ToPrice(BigInt(row.sqrt_price_x96), projectTokenIsToken0),
+      }))
+      .reverse(),
+    complete: rows.length < SWAP_HISTORY_LIMIT,
+  };
 }
 
 export interface AdSlot {

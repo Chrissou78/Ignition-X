@@ -7,6 +7,8 @@ import { getChainRowId } from "@/lib/chainRowId";
 import { requireChainRowId } from "@/lib/historyFilters";
 import { getGeckoTerminalOhlcv } from "@/lib/geckoterminal";
 import { formatCompactNumber } from "@/lib/format";
+import { getChainConfig } from "@/config/chains";
+import { useNativeUsd } from "@/lib/probets/useNativeUsd";
 
 type PeriodKey = "24H" | "1W" | "1M" | "3M";
 
@@ -78,7 +80,19 @@ export function PriceChart({
     refetchInterval: 15000,
   });
 
-  const shouldFallback = !!poolAddress && supabaseData !== undefined && supabaseData.length === 0;
+  // On-chain trades are priced in WETH per token; GeckoTerminal answers in USD. The chart shows USD, so on-chain points
+  // are converted with the chain's native price, and GeckoTerminal is used whenever that is not possible: no trades in
+  // the window (not a platform launch pool), the window is only partly covered (more trades than one request returns),
+  // or no native price yet.
+  const chainConfig = chainSlug ? getChainConfig(chainSlug) : undefined;
+  const nativeUsd = useNativeUsd(chainConfig);
+  const onChain = useMemo(() => {
+    if (!supabaseData || !supabaseData.complete || supabaseData.points.length === 0 || !nativeUsd) return null;
+    return supabaseData.points.map((p) => ({ timestamp: p.timestamp, price: p.price * nativeUsd }));
+  }, [supabaseData, nativeUsd]);
+
+  const shouldFallback =
+    !!poolAddress && supabaseData !== undefined && (!supabaseData.complete || supabaseData.points.length === 0 || !nativeUsd);
 
   const { data: geckoData } = useQuery({
     queryKey: ["geckoOhlcv", poolAddress, projectTokenAddress, period.label],
@@ -95,7 +109,7 @@ export function PriceChart({
     refetchInterval: 60_000,
   });
 
-  const data = supabaseData && supabaseData.length > 0 ? supabaseData : geckoData;
+  const data = onChain ?? geckoData;
 
   // Header stats: current price and simple % change across the visible
   // window — first point vs. last point. This is what makes the chart feel

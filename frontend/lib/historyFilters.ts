@@ -5,6 +5,8 @@
 // A launch id is already unique across chains, so the chain filter does not change what a page shows today; it
 // keeps a row of another chain out if a launch id is ever reused or a pool address is shared.
 
+import { getAddress } from "viem";
+
 export type HistoryFilter = Record<string, string | number | boolean>;
 
 /** The chains-table id, or an error: a history query without it must not run unscoped. */
@@ -18,11 +20,10 @@ export function swapsFilter(chainRowId: number, launchId: number): HistoryFilter
   return { chain_id: chainRowId, launch_id: launchId, is_fee_liquidation: false };
 }
 
-/** A pool's swaps, for the price series. NOTE: the indexer stores pool_address checksummed (indexer.ts getAddress), so
- *  this lowercase eq matches nothing and the swap chart falls back to GeckoTerminal. Known, pre-existing; fixing it
- *  needs case-insensitive matching plus a newest-first limit (PostgREST caps rows), tracked separately. */
+/** A pool's swaps, for the price series. The indexer stores pool_address checksummed (indexer.ts getAddress), and an
+ *  exact match on that form uses the (chain_id, pool_address, block_number) index; a lowercase match found nothing. */
 export function swapsByPoolFilter(chainRowId: number, poolAddress: string): HistoryFilter {
-  return { chain_id: chainRowId, pool_address: poolAddress.toLowerCase() };
+  return { chain_id: chainRowId, pool_address: getAddress(poolAddress) };
 }
 
 export function burnsFilter(chainRowId: number, launchId: number): HistoryFilter {

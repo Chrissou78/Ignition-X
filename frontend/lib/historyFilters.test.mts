@@ -9,7 +9,8 @@ function check(name: string, cond: boolean, detail?: string) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 check("swaps: chain, launch, no fee liquidations", same(swapsFilter(2, 7), { chain_id: 2, launch_id: 7, is_fee_liquidation: false }));
-check("swaps by pool: lowercased and chain scoped", same(swapsByPoolFilter(2, "0xAbC"), { chain_id: 2, pool_address: "0xabc" }));
+check("swaps by pool: checksummed and chain scoped",
+  same(swapsByPoolFilter(2, "0x5c5c7264aee5be47fc2ec4ac2b5db475e8ae5342"), { chain_id: 2, pool_address: "0x5c5c7264AeE5bE47FC2ec4Ac2b5Db475e8ae5342" }));
 check("burns: chain and launch", same(burnsFilter(3, 9), { chain_id: 3, launch_id: 9 }));
 check("candles: chain, launch, interval", same(candlesFilter(2, 5, "1h"), { chain_id: 2, launch_id: 5, interval: "1h" }));
 check("reward events (V1): no dest key", same(rewardEventsFilter(2, 5), { chain_id: 2, launch_id: 5 }));

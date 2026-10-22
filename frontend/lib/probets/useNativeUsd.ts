@@ -8,9 +8,10 @@
 import { ChainUiConfig } from "@/config/chains";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 
-export function useNativeUsd(chain: ChainUiConfig): number | undefined {
-  const { data } = useTokenPrices([
-    { address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,
-  ]);
-  return data?.[chain.wethAddress.toLowerCase()];
+export function useNativeUsd(chain: ChainUiConfig | undefined): number | undefined {
+  // Always called (hooks rule); with no chain it asks for nothing and answers undefined.
+  const { data } = useTokenPrices(
+    chain ? [{ address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any] : [],
+  );
+  return chain ? data?.[chain.wethAddress.toLowerCase()] : undefined;
 }
