@@ -9,14 +9,16 @@ import { Copy, Check } from "lucide-react";
 import { GRADUATION_MARKET_CAP_ETH } from "@/lib/launchConstants";
 import { useCandles, CANDLE_INTERVALS, type CandleInterval } from "@/hooks/useCandles";
 import { Skeleton } from "@/components/ui/Skeleton";
+import type { ChainUiConfig } from "@/config/chains";
 
 // Random-ish but stable bar heights (%) that read as "candlestick chart"
 // rather than a plain blank rectangle while price data is still loading.
 const SKELETON_BAR_HEIGHTS = [35, 55, 42, 68, 50, 74, 60, 45, 80, 58, 66, 40, 52, 70, 48, 62, 38, 56, 72, 44];
 
 export function PriceChart({
-  launchId, wethUsdPrice, graduated, graduationLine = true,
+  chain, launchId, wethUsdPrice, graduated, graduationLine = true,
 }: {
+  chain: ChainUiConfig;
   launchId: number;
   wethUsdPrice: number | undefined;
   // Sticky, indexer-tracked (see migrations/2026-08-08-sticky-graduation.sql)
@@ -36,7 +38,7 @@ export function PriceChart({
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
-  const { data: candles } = useCandles(launchId, interval);
+  const { data: candles } = useCandles(chain, launchId, interval);
 
   const handleCopyImage = async () => {
     setCopyError(null);

@@ -1,6 +1,7 @@
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
+import { swapsByPoolFilter } from "@/lib/historyFilters";
 import { isV2Enabled } from "@/config/v2";
 import { callWithIncludeV2, isV2EnabledAnywhere, listFilter, withMigrationFallback } from "@/lib/v2/listing";
 
@@ -157,6 +158,7 @@ export interface SwapPoint {
 }
 
 export async function getSwapHistory(
+  chainRowId: number,
   poolAddress: string,
   projectTokenIsToken0: boolean,
   hours = 24
@@ -165,7 +167,7 @@ export async function getSwapHistory(
   const { data, error } = await supabase
     .from("swaps")
     .select("timestamp, sqrt_price_x96")
-    .eq("pool_address", poolAddress.toLowerCase())
+    .match(swapsByPoolFilter(chainRowId, poolAddress))
     .gte("timestamp", since)
     // Chain order, not timestamp order — see lib/chainOrder.ts. A price
     // series is only meaningful if consecutive points really are

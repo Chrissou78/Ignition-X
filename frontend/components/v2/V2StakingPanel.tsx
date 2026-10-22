@@ -43,7 +43,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function V2StakingPanel({ row, chain, onChange }: { row: LaunchRow; chain: ChainUiConfig; onChange?: () => void }) {
   const pairDecimals = row.pair_decimals ?? 18;
   const staking = useV2Staking(row, chain.chainId);
-  const { data: rewards } = useV2StakingRewards(row);
+  const { data: rewards } = useV2StakingRewards(chain, row);
   const { tick } = useV2PoolState(row, chain.chainId);
 
   // APY in the pair token, from the pool's own tick, so it needs no price feed. The staker rate uses the last

@@ -142,7 +142,7 @@ export function V2SafetyPanelView({
 
 /// The safety panel for a live V2 launch: its whitelist and first-seconds trades read from the database.
 export function V2SafetyPanel({ row, chain }: { row: LaunchRow; chain: ChainUiConfig }) {
-  const { data, isLoading } = useV2Safety(row);
+  const { data, isLoading } = useV2Safety(chain, row);
   // Stealth flips from active to over on its own, so the panel re-reads the clock once a minute.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

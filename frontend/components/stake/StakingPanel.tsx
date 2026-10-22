@@ -133,10 +133,10 @@ export function StakingPanel({
   );
   const wethUsdPrice = prices?.[chain.wethAddress.toLowerCase()];
 
-  const { data: rewardHistory } = useStakingRewardHistory(hasPool ? Number(launchId) : undefined, decimals);
+  const { data: rewardHistory } = useStakingRewardHistory(chain, hasPool ? Number(launchId) : undefined, decimals);
   // Every reward that actually reached stakers, ever. Preferred over
   // FeeLocker's totals — see the note where it is used.
-  const { data: rewardLifetime } = useStakingRewardLifetime(hasPool ? Number(launchId) : undefined, decimals);
+  const { data: rewardLifetime } = useStakingRewardLifetime(chain, hasPool ? Number(launchId) : undefined, decimals);
 
   // Lifetime totals straight from FeeLocker — complete by construction, so the
   // pool rate survives a pool whose distributions all predate the 30-day

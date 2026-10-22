@@ -1,5 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import type { ChainUiConfig } from "@/config/chains";
+import { getChainRowId } from "@/lib/chainRowId";
+import { candlesFilter, requireChainRowId } from "@/lib/historyFilters";
 
 export type CandleInterval = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
 export const CANDLE_INTERVALS: CandleInterval[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
@@ -24,20 +27,22 @@ export interface CandleRow {
 // more calendar time in the same row budget, same as any real charting tool.
 const MAX_CANDLES = 1500;
 
-export function useCandles(launchId: number | undefined, interval: CandleInterval) {
+export function useCandles(chain: ChainUiConfig | undefined, launchId: number | undefined, interval: CandleInterval) {
+  const queryClient = useQueryClient();
   return useQuery<CandleRow[]>({
-    queryKey: ["candles", launchId, interval],
-    enabled: launchId !== undefined,
+    queryKey: ["candles", chain?.slug, launchId, interval],
+    enabled: launchId !== undefined && chain !== undefined,
     // Candles land within a few seconds of a new swap (indexer.ts calls
     // upsert_candle inline as it discovers each swap) — polling here is
     // simpler than a dedicated realtime channel and plenty fresh for a chart.
     refetchInterval: 15_000,
     queryFn: async () => {
+      const slug = (chain as ChainUiConfig).slug;
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, slug), slug);
       const { data, error } = await supabase
         .from("candles")
         .select("bucket_start, open, high, low, close, volume_weth, trade_count")
-        .eq("launch_id", launchId)
-        .eq("interval", interval)
+        .match(candlesFilter(chainRowId, launchId as number, interval))
         .order("bucket_start", { ascending: false })
         .limit(MAX_CANDLES);
       if (error) throw error;

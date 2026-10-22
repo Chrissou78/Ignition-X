@@ -8,7 +8,7 @@ import { CopyIconButton } from "@/components/CopyableAddress";
 function shortenAddress(a: string | null | undefined) { return a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—"; }
 
 export function BurnHistoryList({ chain, launchId }: { chain: ChainUiConfig; launchId: number | undefined }) {
-  const { data: burns, isLoading } = useBurnHistory(launchId);
+  const { data: burns, isLoading } = useBurnHistory(chain, launchId);
   if (isLoading) return <SkeletonRows rows={3} />;
   if (!burns || burns.length === 0) return <p className="text-muted text-sm">No burns yet.</p>;
 

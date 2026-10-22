@@ -1,6 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatEther, formatUnits } from "viem";
 import { supabase } from "@/lib/supabase";
+import type { ChainUiConfig } from "@/config/chains";
+import { getChainRowId } from "@/lib/chainRowId";
+import { requireChainRowId, rewardEventsFilter } from "@/lib/historyFilters";
 
 // V1 launches only. For an Ignition X V2 row the weth_amount column holds the pair token's raw amount, and the table
 // also carries the creator vault's payouts (dest 1), so these readers (which format every row as WETH) must not be
@@ -19,17 +22,19 @@ export interface StakingRewardHistory {
 // staking-reward-events.sql. This is the only way to get a rate (needed
 // for APY) rather than a single instantaneous on-chain snapshot; a pool's
 // pendingRewards()/wethPerTokenStored() are cumulative totals, not a speed.
-export function useStakingRewardHistory(launchId: number | undefined, tokenDecimals: number) {
+export function useStakingRewardHistory(chain: ChainUiConfig, launchId: number | undefined, tokenDecimals: number) {
+  const queryClient = useQueryClient();
   return useQuery<StakingRewardHistory | null>({
-    queryKey: ["stakingRewardHistory", launchId],
+    queryKey: ["stakingRewardHistory", chain.slug, launchId],
     enabled: launchId !== undefined,
     staleTime: 60_000,
     queryFn: async () => {
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chain.slug), chain.slug);
       const since = new Date(Date.now() - WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
       const { data, error } = await supabase
         .from("staking_reward_events")
         .select("weth_amount, token_to_rewards, timestamp")
-        .eq("launch_id", launchId as number)
+        .match(rewardEventsFilter(chainRowId, launchId as number))
         .gte("timestamp", since)
         // Oldest first in true chain order — see lib/chainOrder.ts.
         .order("block_number", { ascending: true })
@@ -84,17 +89,19 @@ export interface StakingRewardLifetime {
  * events. The caller cross-checks against FeeLocker and prefers whichever is
  * trustworthy — see StakingPanel.
  */
-export function useStakingRewardLifetime(launchId: number | undefined, tokenDecimals: number) {
+export function useStakingRewardLifetime(chain: ChainUiConfig, launchId: number | undefined, tokenDecimals: number) {
+  const queryClient = useQueryClient();
   return useQuery<StakingRewardLifetime | null>({
-    queryKey: ["stakingRewardLifetime", launchId],
+    queryKey: ["stakingRewardLifetime", chain.slug, launchId],
     enabled: launchId !== undefined,
     staleTime: 60_000,
     queryFn: async () => {
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chain.slug), chain.slug);
       // No time filter at all — that is the whole point.
       const { data, error } = await supabase
         .from("staking_reward_events")
         .select("weth_amount, token_to_rewards, timestamp")
-        .eq("launch_id", launchId as number)
+        .match(rewardEventsFilter(chainRowId, launchId as number))
         .order("block_number", { ascending: true })
         .order("log_index", { ascending: true });
       if (error) throw error;

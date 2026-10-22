@@ -163,6 +163,7 @@ export function TradesTable({
   tokenAddress?: string;
 }) {
   const { data: indexedTrades, isLoading: indexedLoading } = useTradesHistory(
+    chain,
     launchId,
     projectTokenIsToken0,
     v2 ? { tokenIsCurrency0: v2.tokenIsCurrency0, pairDecimals: v2.pairDecimals } : undefined

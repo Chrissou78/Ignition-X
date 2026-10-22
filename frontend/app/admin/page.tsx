@@ -16,6 +16,7 @@ import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
+import { liveChains } from "@/lib/chainRegistry";
 import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi, tokenLockerAbi } from "@/config/abis";
 import { buildAdminSignPayload } from "@/lib/adminAuth";
 import { useIsAdminWallet } from "@/hooks/useIsAdminWallet";
@@ -93,6 +94,23 @@ interface FeeDiagnostic {
   verification: { token: boolean; stakingPool: boolean | null };
 }
 
+/** The admin lists' chain filter: every chain by default, or one live chain. */
+function AdminChainSelect({ value, onChange }: { value: string; onChange: (slug: string) => void }) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label="Filter by chain"
+      className="bg-transparent border border-line rounded px-2 py-1 text-xs text-cream"
+    >
+      <option value="all" className="bg-black">All chains</option>
+      {liveChains().map((c) => (
+        <option key={c.slug} value={c.slug} className="bg-black">{c.name}</option>
+      ))}
+    </select>
+  );
+}
+
 function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: string; timestamp: number }; onError: (msg: string) => void }) {
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [loadingList, setLoadingList] = useState(false);
@@ -105,11 +123,12 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
   const [ruggedReason, setRuggedReason] = useState("");
   const [ruggingBusy, setRuggingBusy] = useState(false);
   const [hidingBusy, setHidingBusy] = useState(false);
+  const [chainFilter, setChainFilter] = useState("all");
 
-  async function loadProjects() {
+  async function loadProjects(chainSlug: string = chainFilter) {
     setLoadingList(true);
     try {
-      const res = await apiPost<{ projects: AdminProject[] }>("/api/admin/projects", auth);
+      const res = await apiPost<{ projects: AdminProject[] }>("/api/admin/projects", { ...auth, chainSlug });
       setProjects(res.projects);
       setLoaded(true);
     } catch (err: any) {
@@ -232,9 +251,12 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
       <Panel>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Projects</h2>
-          <button onClick={loadProjects} className="text-xs text-ignite hover:underline">
-            {loadingList ? "Loading…" : "Refresh"}
-          </button>
+          <div className="flex items-center gap-3">
+            <AdminChainSelect value={chainFilter} onChange={(slug) => { setChainFilter(slug); setSelected(null); loadProjects(slug); }} />
+            <button onClick={() => loadProjects()} className="text-xs text-ignite hover:underline">
+              {loadingList ? "Loading…" : "Refresh"}
+            </button>
+          </div>
         </div>
         <div className="space-y-1 max-h-[70vh] overflow-y-auto">
           {projects.map((p) => (
@@ -1140,6 +1162,8 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
 
 interface AdminKycApplication {
   id: number;
+  chainSlug: string | null;
+  chainName: string | null;
   walletAddress: string;
   level: number;
   status: string;
@@ -1167,11 +1191,12 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
   const [docUrls, setDocUrls] = useState<Record<number, string>>({});
   const [rejectReason, setRejectReason] = useState("");
   const [acting, setActing] = useState(false);
+  const [chainFilter, setChainFilter] = useState("all");
 
   async function loadApplications() {
     setLoading(true);
     try {
-      const res = await apiPost<{ applications: AdminKycApplication[] }>("/api/admin/kyc/applications", { ...auth, status: statusFilter });
+      const res = await apiPost<{ applications: AdminKycApplication[] }>("/api/admin/kyc/applications", { ...auth, status: statusFilter, chainSlug: chainFilter });
       setApplications(res.applications);
       setLoaded(true);
     } catch (err: any) {
@@ -1234,16 +1259,19 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
               </button>
             ))}
           </div>
-          <button onClick={() => { setLoaded(false); }} className="text-xs text-ignite hover:underline">
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
+          <div className="flex items-center gap-3">
+            <AdminChainSelect value={chainFilter} onChange={(slug) => { setChainFilter(slug); setSelected(null); setLoaded(false); }} />
+            <button onClick={() => { setLoaded(false); }} className="text-xs text-ignite hover:underline">
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
         </div>
         {applications.map((app) => (
           <Panel key={app.id} className={`cursor-pointer ${selected?.id === app.id ? "border-ignite" : ""}`}>
             <div onClick={() => setSelected(app)}>
               <div className="flex justify-between items-baseline">
                 <span className="font-bold text-sm">{app.firstName} {app.lastName}</span>
-                <span className="text-[10px] uppercase text-muted">{LEVEL_LABELS[app.level]}</span>
+                <span className="text-[10px] uppercase text-muted">{app.chainName ?? "?"} · {LEVEL_LABELS[app.level]}</span>
               </div>
               <div className="text-[11px] text-muted font-mono">{short(app.walletAddress)}</div>
               <div className="text-[11px] text-muted">
@@ -1259,6 +1287,7 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
         <Panel className="space-y-3">
           <h3 className="font-bold text-sm">{selected.firstName} {selected.lastName}</h3>
           <div className="text-xs text-muted space-y-1">
+            <div>Chain: {selected.chainName ?? "?"}</div>
             <div>Wallet: <span className="font-mono">{selected.walletAddress}</span></div>
             <div>DOB: {selected.dateOfBirth}</div>
             <div>Email: {selected.email}</div>

@@ -21,7 +21,7 @@ const tokens = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits:
 const pct = (n: number) => `${n < 0.01 && n > 0 ? "<0.01" : n.toFixed(2)}%`;
 
 export function V2WhitelistHoldings({ row, chain }: { row: LaunchRow; chain: ChainUiConfig }) {
-  const { data } = useV2Safety(row);
+  const { data } = useV2Safety(chain, row);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);

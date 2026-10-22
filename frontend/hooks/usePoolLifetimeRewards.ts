@@ -1,9 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useReadContract } from "wagmi";
 import { formatEther, formatUnits } from "viem";
 import { supabase } from "@/lib/supabase";
 import { feeLockerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
+import { getChainRowId } from "@/lib/chainRowId";
+import { requireChainRowId } from "@/lib/historyFilters";
 
 // Everything this pool has EVER been paid, read straight off FeeLocker rather
 // than from indexed events.
@@ -56,16 +58,19 @@ export function usePoolLifetimeRewards(
   launchId: number | string | undefined,
   tokenDecimals: number
 ) {
+  const queryClient = useQueryClient();
   // position_id ties the launch to its FeeLocker position; timestamp gives the
   // period the lifetime totals accumulated over.
   const { data: launchRow } = useQuery({
-    queryKey: ["launchPosition", launchId],
+    queryKey: ["launchPosition", chain.slug, launchId],
     enabled: launchId !== undefined,
     staleTime: Infinity,
     queryFn: async () => {
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chain.slug), chain.slug);
       const { data, error } = await supabase
         .from("launches")
         .select("position_id, timestamp, pool_address, nft_token_id")
+        .eq("chain_id", chainRowId)
         .eq("id", Number(launchId))
         .single();
       if (error) throw error;

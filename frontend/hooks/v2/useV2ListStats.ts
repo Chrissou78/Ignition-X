@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
 import { isV2Enabled } from "@/config/v2";
 import { supabase } from "@/lib/supabase";
+import { getChainRowId } from "@/lib/chainRowId";
+import { requireChainRowId } from "@/lib/historyFilters";
 import { mapV2ListStats, V2_LIST_HOURLY_WINDOW_MS, type V2CandleDbRow, type V2ListStat } from "@/lib/v2/listStats";
 
 // Market cap (ETH) and 24h change for every V2 launch on a list page, from the indexer's candles: one query for the
@@ -9,16 +11,20 @@ import { mapV2ListStats, V2_LIST_HOURLY_WINDOW_MS, type V2CandleDbRow, type V2Li
 // daily candle. Nothing is sent without the V2 switch or without a V2 row in the list, so V1 pages are untouched.
 // Rows with a negative id (the dev preview's synthetic ones) are not in the database and are skipped.
 export function useV2ListStats(chain: ChainUiConfig | undefined, launches: { id: number; version?: 1 | 2 }[] | undefined) {
+  const queryClient = useQueryClient();
   const ids = (launches ?? []).filter((l) => l.version === 2 && l.id > 0).map((l) => l.id).sort((a, b) => a - b);
   return useQuery<Map<number, V2ListStat>>({
     queryKey: ["v2ListStats", chain?.slug, ids.join(",")],
     enabled: !!chain && isV2Enabled(chain.chainId) && ids.length > 0,
     queryFn: async () => {
+      const slug = (chain as ChainUiConfig).slug;
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, slug), slug);
       const now = Date.now();
       const since = new Date(now - V2_LIST_HOURLY_WINDOW_MS).toISOString();
       const { data: hourly, error } = await supabase
         .from("candles")
         .select("launch_id, bucket_start, close")
+        .eq("chain_id", chainRowId)
         .eq("interval", "1h")
         .in("launch_id", ids)
         .gte("bucket_start", since)
@@ -32,6 +38,7 @@ export function useV2ListStats(chain: ChainUiConfig | undefined, launches: { id:
         const res = await supabase
           .from("candles")
           .select("launch_id, bucket_start, close")
+          .eq("chain_id", chainRowId)
           .eq("interval", "1d")
           .in("launch_id", missing)
           .order("bucket_start", { ascending: false })

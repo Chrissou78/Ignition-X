@@ -369,7 +369,7 @@ function StakingYieldOverlay({
   });
   const totalStaked = (totalStakedRaw as bigint) ?? 0n;
 
-  const { data: rewardHistory } = useStakingRewardHistory(hasPool ? launchId : undefined, decimals);
+  const { data: rewardHistory } = useStakingRewardHistory(chain, hasPool ? launchId : undefined, decimals);
 
   const apyPct = useMemo(() => {
     if (!rewardHistory || !wethUsdPrice || !tokenUsdPrice) return null;

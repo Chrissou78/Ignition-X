@@ -6,6 +6,7 @@ import type { Address } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { poolAbi } from "@/config/abis";
 import { getV2Chain, v2Abis } from "@/config/v2";
+import { getChainConfigByChainId } from "@/config/chains";
 import { useCandles } from "@/hooks/useCandles";
 import { ethPerPairFromMeanTick, pairPerTokenFromTick, TOTAL_SUPPLY } from "@/lib/v2/math";
 import { isNativePair, resolveMarketCapEth } from "@/lib/v2/tokenPage";
@@ -25,7 +26,7 @@ export function useV2MarketCap(row: LaunchRow | null | undefined, chainId: numbe
   const native = isNativePair(v2Row?.pair_currency);
   const launchId = v2Row && v2Row.id > 0 ? v2Row.id : undefined;
 
-  const { data: candles, isFetched: candlesFetched } = useCandles(launchId, "1h");
+  const { data: candles, isFetched: candlesFetched } = useCandles(getChainConfigByChainId(chainId), launchId, "1h");
   const candleClose = candles && candles.length > 0 ? candles[candles.length - 1].close : undefined;
 
   // The reference pool is only needed for a non-ETH pair that has no candle yet (or no database row).

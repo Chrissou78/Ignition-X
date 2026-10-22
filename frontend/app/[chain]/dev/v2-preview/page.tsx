@@ -56,9 +56,9 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
   const [seeded, setSeeded] = useState(false);
   useEffect(() => {
     const trades = PREVIEW_SWAPS_A.map((s) => mapV2Swap(s, false, 18)).filter((t): t is NonNullable<typeof t> => t !== null).reverse();
-    queryClient.setQueryData<TradeRow[]>(["trades", PREVIEW_TRADES_LAUNCH_ID, false, "v2", false, 18], trades);
+    queryClient.setQueryData<TradeRow[]>(["trades", chain.slug, PREVIEW_TRADES_LAUNCH_ID, false, "v2", false, 18], trades);
     setSeeded(true);
-  }, [queryClient]);
+  }, [queryClient, chain.slug]);
 
   const { data: prices } = useTokenPrices([
     { address: chain.wethAddress, decimals: 18, symbol: "WETH", isNative: false, name: "WETH" } as any,

@@ -227,7 +227,7 @@ function V1TokenDetailPage() {
   // token.swaps (capped at the 5000 most recent) on every render — one
   // small, fast, already-cached query instead of client-side math over a
   // potentially large raw array.
-  const { data: hourlyCandles } = useCandles(token?.id, "1h");
+  const { data: hourlyCandles } = useCandles(chainConfig, token?.id, "1h");
 
   const change24h = useMemo(() => {
     if (!token || !hourlyCandles || price === null) return null;
@@ -422,7 +422,7 @@ function V1TokenDetailPage() {
                   change24h={change24h}
                   volume24hUsd={volume24hUsd}
                 />
-                <PriceChart launchId={token.id} wethUsdPrice={wethUsdPrice} graduated={token.graduated} />
+                <PriceChart chain={chainConfig} launchId={token.id} wethUsdPrice={wethUsdPrice} graduated={token.graduated} />
                 {/* Trades/Holders/Chat/Burns sit directly under the chart,
                     in the same column — mirrors the mockup's layout instead
                     of running full-width below the whole grid. */}

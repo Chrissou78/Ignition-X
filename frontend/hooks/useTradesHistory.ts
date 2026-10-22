@@ -5,6 +5,9 @@ import { formatEther } from "viem";
 import { supabase } from "@/lib/supabase";
 import { compareTradesDesc } from "@/lib/chainOrder";
 import { mapV2Swap, type V2SwapDbRow } from "@/lib/v2/tokenPage";
+import type { ChainUiConfig } from "@/config/chains";
+import { getChainRowId } from "@/lib/chainRowId";
+import { burnsFilter, requireChainRowId, swapsFilter } from "@/lib/historyFilters";
 
 export type TradeType = "buy" | "sell" | "burn";
 
@@ -115,14 +118,13 @@ function mergeRows(fetched: TradeRow[], cached: TradeRow[] | undefined): TradeRo
 const V1_SWAP_COLUMNS = "wallet, amount0, amount1, tx_hash, timestamp, block_number, log_index";
 const V2_SWAP_COLUMNS = `${V1_SWAP_COLUMNS}, fee_platform, fee_base, fee_tax, snipe_tax_tokens, volume_eth`;
 
-async function fetchSwapsPage(launchId: number, from: number, to: number, v2 = false): Promise<SwapDbRow[]> {
+async function fetchSwapsPage(chainRowId: number, launchId: number, from: number, to: number, v2 = false): Promise<SwapDbRow[]> {
   const { data, error } = await supabase
     .from("swaps")
     .select(v2 ? V2_SWAP_COLUMNS : V1_SWAP_COLUMNS)
-    .eq("launch_id", launchId)
-    // Router-internal fee liquidations aren't trades — they're the platform
-    // selling its in-kind fee cut for WETH, same tx as a real swap.
-    .eq("is_fee_liquidation", false)
+    // Chain, launch, and no router-internal fee liquidations (the platform selling its in-kind fee cut for WETH,
+    // same tx as a real swap, so not trades) — see lib/historyFilters.ts.
+    .match(swapsFilter(chainRowId, launchId))
     // Paging MUST use the same total order the table renders in, or a row
     // can sit on two pages (or none) as the pages are stitched together.
     .order("block_number", { ascending: false })
@@ -132,11 +134,11 @@ async function fetchSwapsPage(launchId: number, from: number, to: number, v2 = f
   return (data ?? []) as unknown as SwapDbRow[];
 }
 
-async function fetchBurnsPage(launchId: number, from: number, to: number): Promise<BurnDbRow[]> {
+async function fetchBurnsPage(chainRowId: number, launchId: number, from: number, to: number): Promise<BurnDbRow[]> {
   const { data, error } = await supabase
     .from("token_burns")
     .select("burner, amount, source, tx_hash, timestamp, block_number, log_index")
-    .eq("launch_id", launchId)
+    .match(burnsFilter(chainRowId, launchId))
     .order("block_number", { ascending: false })
     .order("log_index", { ascending: false })
     .range(from, to);
@@ -146,12 +148,12 @@ async function fetchBurnsPage(launchId: number, from: number, to: number): Promi
 
 // `v2` is set for an Ignition X V2 launch only: its swap rows are V4 swapper deltas with a fee and snipe tax
 // (see lib/v2/tokenPage.ts mapV2Swap), not V1's V3 pool deltas. Without it everything below is V1 as before.
-export function useTradesHistory(launchId: number | undefined, projectTokenIsToken0: boolean, v2?: V2TradeShape) {
+export function useTradesHistory(chain: ChainUiConfig, launchId: number | undefined, projectTokenIsToken0: boolean, v2?: V2TradeShape) {
   const queryClient = useQueryClient();
   const instanceId = useId();
   const queryKey = v2
-    ? ["trades", launchId, projectTokenIsToken0, "v2", v2.tokenIsCurrency0, v2.pairDecimals]
-    : ["trades", launchId, projectTokenIsToken0];
+    ? ["trades", chain.slug, launchId, projectTokenIsToken0, "v2", v2.tokenIsCurrency0, v2.pairDecimals]
+    : ["trades", chain.slug, launchId, projectTokenIsToken0];
   const mapSwap = (s: SwapDbRow): TradeRow | null =>
     v2 ? mapV2Swap(s as V2SwapDbRow, v2.tokenIsCurrency0, v2.pairDecimals) : mapSwapRow(s, projectTokenIsToken0);
 
@@ -163,13 +165,14 @@ export function useTradesHistory(launchId: number | undefined, projectTokenIsTok
     staleTime: 30_000,
     queryFn: async () => {
       const id = launchId as number;
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chain.slug), chain.slug);
 
       // First page fetched alone and pushed into the cache immediately —
       // this is what makes the table show real rows almost instantly
       // instead of waiting on the full (potentially many-page) history.
       const [firstSwaps, firstBurns] = await Promise.all([
-        fetchSwapsPage(id, 0, FIRST_PAGE_SIZE - 1, !!v2),
-        fetchBurnsPage(id, 0, FIRST_PAGE_SIZE - 1),
+        fetchSwapsPage(chainRowId, id, 0, FIRST_PAGE_SIZE - 1, !!v2),
+        fetchBurnsPage(chainRowId, id, 0, FIRST_PAGE_SIZE - 1),
       ]);
       let rows = sortByTimeDesc([
         ...firstSwaps.map(mapSwap).filter((r): r is TradeRow => r !== null),
@@ -198,8 +201,8 @@ export function useTradesHistory(launchId: number | undefined, projectTokenIsTok
       for (let offset = FIRST_PAGE_SIZE; offset < FETCH_CAP && (needMoreSwaps || needMoreBurns); offset += PAGE_SIZE) {
         const pageEnd = Math.min(offset + PAGE_SIZE, FETCH_CAP) - 1;
         const [swapsPage, burnsPage] = await Promise.all([
-          needMoreSwaps ? fetchSwapsPage(id, offset, pageEnd, !!v2) : Promise.resolve([]),
-          needMoreBurns ? fetchBurnsPage(id, offset, pageEnd) : Promise.resolve([]),
+          needMoreSwaps ? fetchSwapsPage(chainRowId, id, offset, pageEnd, !!v2) : Promise.resolve([]),
+          needMoreBurns ? fetchBurnsPage(chainRowId, id, offset, pageEnd) : Promise.resolve([]),
         ]);
         if (needMoreSwaps) {
           allSwaps.push(...swapsPage);

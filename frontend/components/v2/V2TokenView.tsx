@@ -78,7 +78,7 @@ export function V2TokenView({
 
   // Same candle-based stats as a V1 token: candles hold the ETH market cap for both versions. The baseline for a
   // launch younger than a day with no older candle is its start market cap, as V1 uses its seeded price.
-  const { data: hourlyCandles } = useCandles(launchId, "1h");
+  const { data: hourlyCandles } = useCandles(chain, launchId, "1h");
   const seedMcap = v2 ? startMarketCapEth(row, v2.weth) : null;
   const change24h = useMemo(() => {
     if (!hourlyCandles || market.marketCapEth === null) return null;
@@ -144,7 +144,7 @@ export function V2TokenView({
         }
       : lm;
   // The whitelist (shared react-query cache with the safety panel and the whitelist card): its size for the header.
-  const { data: safetyData } = useV2Safety(row);
+  const { data: safetyData } = useV2Safety(chain, row);
 
   return (
     <>
@@ -232,7 +232,7 @@ export function V2TokenView({
               minute or two, and this page switches over by itself.
             </div>
           ) : launchId !== undefined ? (
-            <PriceChart launchId={launchId} wethUsdPrice={wethUsdPrice} graduated={row.graduated} graduationLine={false} />
+            <PriceChart chain={chain} launchId={launchId} wethUsdPrice={wethUsdPrice} graduated={row.graduated} graduationLine={false} />
           ) : (
             <div className="rounded-panel border border-line bg-grad-panel p-6 text-sm text-muted">No chart for this launch yet.</div>
           )}

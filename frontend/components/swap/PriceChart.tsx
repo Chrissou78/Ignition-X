@@ -1,8 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { getSwapHistory } from "@/lib/api";
+import { getChainRowId } from "@/lib/chainRowId";
+import { requireChainRowId } from "@/lib/historyFilters";
 import { getGeckoTerminalOhlcv } from "@/lib/geckoterminal";
 import { formatCompactNumber } from "@/lib/format";
 
@@ -65,10 +67,14 @@ export function PriceChart({
 }) {
   const [period, setPeriod] = useState<PeriodConfig>(PERIODS[0]);
 
+  const queryClient = useQueryClient();
   const { data: supabaseData } = useQuery({
-    queryKey: ["swapHistory", poolAddress, projectTokenIsToken0, period.hours],
-    queryFn: () => getSwapHistory(poolAddress!, projectTokenIsToken0, period.hours),
-    enabled: !!poolAddress,
+    queryKey: ["swapHistory", chainSlug, poolAddress, projectTokenIsToken0, period.hours],
+    queryFn: async () => {
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chainSlug!), chainSlug!);
+      return getSwapHistory(chainRowId, poolAddress!, projectTokenIsToken0, period.hours);
+    },
+    enabled: !!poolAddress && !!chainSlug,
     refetchInterval: 15000,
   });
 
