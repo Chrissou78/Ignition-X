@@ -41,6 +41,7 @@ import { LifiTokenSelect } from "@/components/swap/LifiTokenSelect";
 import { WalletStatus } from "@/components/swap/WalletStatus";
 import { MoonPayBuyPanel } from "@/components/swap/MoonPayBuyPanel";
 import { CrossChainProgress } from "@/components/swap/CrossChainProgress";
+import { routeOutcome, lifiScanUrl, type RouteOutcome } from "@/lib/lifiOutcome";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 import { formatTokenAmount, formatNumber, formatInputAmount, formatUsd } from "@/lib/format";
 
@@ -116,6 +117,8 @@ export default function SwapPage() {
     setPendingResumeRoute(loadPendingRoute());
   }, []);
   const [bridgeNotice, setBridgeNotice] = useState<string | null>(null);
+  // A refunded, partial or failed transfer is reported as a warning with a link to LI.FI's explorer, never as "complete".
+  const [bridgeWarning, setBridgeWarning] = useState<{ text: string; link: string | null } | null>(null);
   // True only while genuinely waiting on the second (same-chain) swap after
   // a bridge lands as ETH — distinct from bridgeNotice itself, which is
   // also used for the "fully done, nothing left to confirm" case. Drives
@@ -324,9 +327,25 @@ export default function SwapPage() {
     }
   };
 
+  // The message for a transfer that LI.FI finished without delivering what was asked (see lib/lifiOutcome.ts). Returns
+  // null when the route really completed.
+  const outcomeWarning = (o: RouteOutcome, sourceChainName: string, destChainName: string, symbol: string) => {
+    const link = o.sourceTxHash ? lifiScanUrl(o.sourceTxHash) : o.lastTxLink;
+    if (o.kind === "refunded")
+      return { link, text: `This swap was refunded: the bridge couldn't complete it, so your funds went back to your wallet on ${sourceChainName}. They may come back as the bridge's own token (often USDC or WETH) rather than the one you sent, and gas for the attempt isn't refunded. You can try again with a fresh quote.` };
+    if (o.kind === "partial")
+      return { link, text: `This swap arrived as a different token: the bridge delivered its own token on ${destChainName} instead of ${symbol}, which can happen when liquidity is short. Check your wallet on ${destChainName}; you can swap it into ${symbol} from this page.` };
+    if (o.kind === "failed")
+      return { link, text: `This swap didn't complete${o.detail ? `: ${o.detail}` : "."} Check your wallet on ${sourceChainName} before trying again.` };
+    if (o.kind === "pending")
+      return { link, text: "This swap is still being processed by the bridge. Follow it on LI.FI's explorer; the funds arrive or are refunded automatically." };
+    return null;
+  };
+
   const handleCrossChainSwap = async () => {
     if (!lifiQuote.quote || !chainConfig || !crossChainFromAddress) return;
     setBridgeNotice(null);
+    setBridgeWarning(null);
     setAwaitingSecondHop(false);
     setSecondHopRecipient(null);
     try {
@@ -335,6 +354,18 @@ export default function SwapPage() {
         const action = last?.execution?.actions?.[last.execution.actions.length - 1];
         setCcStatusText(action?.message ?? last?.execution?.status ?? null);
       });
+
+      const sourceChainName = lifiChains.find((c) => c.id === fromChainId)?.name ?? "the source chain";
+      const destName = lifiChains.find((c) => c.id === toChainId)?.name ?? "the destination chain";
+      const warning = outcomeWarning(routeOutcome(result), sourceChainName, destName, ccTokenOut?.symbol ?? tokenOut?.symbol ?? "the token you chose");
+      if (warning) {
+        // Nothing (or not the requested token) arrived: no "complete" message and no second swap set up on funds
+        // that are not there.
+        setBridgeWarning(warning);
+        lifiQuote.reset();
+        setCcStatusText(null);
+        return;
+      }
 
       if (toIsHere && nativeEntry) {
         // Only drop into same-chain mode when there's a real second leg left
@@ -388,6 +419,7 @@ export default function SwapPage() {
   const handleResumeSwap = async () => {
     if (!chainConfig || !pendingResumeRoute || !nativeEntry) return;
     setBridgeNotice(null);
+    setBridgeWarning(null);
     setAwaitingSecondHop(false);
     setSecondHopRecipient(null);
     try {
@@ -396,6 +428,19 @@ export default function SwapPage() {
         const action = last?.execution?.actions?.[last.execution.actions.length - 1];
         setCcStatusText(action?.message ?? last?.execution?.status ?? null);
       });
+
+      const resumeWarning = outcomeWarning(
+        routeOutcome(result),
+        lifiChains.find((c) => c.id === result.fromChainId)?.name ?? "the source chain",
+        lifiChains.find((c) => c.id === result.toChainId)?.name ?? "the destination chain",
+        result.toToken.symbol,
+      );
+      if (resumeWarning) {
+        setBridgeWarning(resumeWarning);
+        setPendingResumeRoute(null);
+        setCcStatusText(null);
+        return;
+      }
 
       const destIsHere = result.toChainId === chainConfig.chainId;
       if (destIsHere) {
@@ -1379,6 +1424,17 @@ export default function SwapPage() {
           )}
 
           {useLifi && lifiQuote.route && <CrossChainProgress route={lifiQuote.route} />}
+
+          {bridgeWarning && (
+            <div role="alert" className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/40 rounded-lg p-3 mb-4">
+              <p className="font-bold">{bridgeWarning.text}</p>
+              {bridgeWarning.link && (
+                <a href={bridgeWarning.link} target="_blank" rel="noreferrer" className="inline-block mt-2 text-xs underline text-amber-200">
+                  See exactly what happened on LI.FI&apos;s explorer
+                </a>
+              )}
+            </div>
+          )}
 
           {bridgeNotice && (
             <p className="text-sm text-green-lite mb-4 font-bold">

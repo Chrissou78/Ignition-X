@@ -47,6 +47,14 @@ function statusColor(status: string | undefined): string {
 // once submitted, a direct link to the transaction. Previously only a
 // single rotating status line was shown; this is the same data, just not
 // thrown away.
+// LI.FI reports a refunded or partially filled transfer as DONE and puts what really happened in `substatus`; show
+// that instead of a green tick.
+function substatusLabel(substatus: string | undefined): string | null {
+  if (substatus === "REFUNDED") return "Refunded";
+  if (substatus === "PARTIAL") return "Arrived as a different token";
+  return null;
+}
+
 export function CrossChainProgress({ route }: { route: RouteExtended | null }) {
   if (!route) return null;
 
@@ -58,17 +66,22 @@ export function CrossChainProgress({ route }: { route: RouteExtended | null }) {
             <span className="text-cream font-mono text-xs font-bold">
               {step.toolDetails?.name ?? step.tool}
             </span>
-            <span className={`text-xs ${statusColor(step.execution?.status)}`}>
-              {step.execution?.status ?? "Waiting"}
-            </span>
+            {(() => {
+              const special = substatusLabel(step.execution?.actions?.find((a) => substatusLabel(a.substatus))?.substatus);
+              return special ? (
+                <span className="text-xs text-amber-400 font-bold">{special}</span>
+              ) : (
+                <span className={`text-xs ${statusColor(step.execution?.status)}`}>{step.execution?.status ?? "Waiting"}</span>
+              );
+            })()}
           </div>
           {step.execution?.actions?.map((action, j) => {
             const label = getActionMessage(action.type, action.status) ?? action.type;
             return (
               <div key={j} className="flex items-center justify-between pl-3 gap-2">
-                <span className={`text-xs ${statusColor(action.status)}`}>
-                  {statusMark(action.status)} {label}
-                  {action.message ? ` — ${action.message}` : ""}
+                <span className={`text-xs ${substatusLabel(action.substatus) ? "text-amber-400" : statusColor(action.status)}`}>
+                  {substatusLabel(action.substatus) ? "!" : statusMark(action.status)} {label}
+                  {substatusLabel(action.substatus) ? ` — ${substatusLabel(action.substatus)}` : action.message ? ` — ${action.message}` : ""}
                 </span>
                 {action.txLink && (
                   <a
