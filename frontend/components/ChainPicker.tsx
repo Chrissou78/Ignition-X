@@ -15,7 +15,7 @@ function ChainLogo({ chain }: { chain: RegistryChain }) {
 /** The chain picker in the nav: a button with the current chain's logo and short name that opens a listbox of the
  *  mainnets (live first, then "Soon"). Choosing one goes to the same page on that chain when it is live and has it, else
  *  to its home. Only navigates; the wallet is never touched here (it is switched before a write, or from the nav hint). */
-export function ChainPicker({ pageChainSlug, className = "", menuAlign = "right" }: { pageChainSlug: string; className?: string; menuAlign?: "left" | "right" }) {
+export function ChainPicker({ pageChainSlug, className = "", menuAlign = "right", compactBelowXl = false }: { pageChainSlug: string; className?: string; menuAlign?: "left" | "right"; compactBelowXl?: boolean }) {
   const subdomain = useSubdomain();
   const pathname = usePathname() ?? "";
   const options = pickerChains();
@@ -60,8 +60,9 @@ export function ChainPicker({ pageChainSlug, className = "", menuAlign = "right"
     if (refocus) buttonRef.current?.focus();
   };
   const choose = (c: RegistryChain) => {
+    // Already here: just close, and hand focus back to the button (the listbox that held it is unmounting).
+    if (c.chainId === current.chainId) return close(true);
     setOpen(false);
-    if (c.chainId === current.chainId) return;
     window.location.assign(chainSwitchHref(c, currentFeature, subdomain));
   };
 
@@ -131,7 +132,7 @@ export function ChainPicker({ pageChainSlug, className = "", menuAlign = "right"
         className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1.5 text-sm font-semibold text-muted transition-colors hover:text-chrome"
       >
         <ChainLogo chain={current} />
-        <span className="whitespace-nowrap">{current.shortName}</span>
+        <span className={`whitespace-nowrap ${compactBelowXl ? "hidden xl:inline" : ""}`}>{current.shortName}</span>
         <ChevronDown size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
@@ -147,12 +148,14 @@ export function ChainPicker({ pageChainSlug, className = "", menuAlign = "right"
           >
             {options.slice(0, liveCount).map((c, i) => renderOption(c, i))}
             {liveCount < options.length && (
-              <>
-                <li role="presentation" className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[10px] uppercase tracking-[0.2em] text-muted/60">
-                  Coming soon
-                </li>
-                {options.slice(liveCount).map((c, i) => renderOption(c, liveCount + i))}
-              </>
+              <li role="presentation" className="mt-1 border-t border-line">
+                <ul role="group" aria-labelledby={`${uid}-soon`}>
+                  <li id={`${uid}-soon`} role="presentation" className="px-3 pb-1 pt-2 text-[10px] uppercase tracking-[0.2em] text-muted/60">
+                    Coming soon
+                  </li>
+                  {options.slice(liveCount).map((c, i) => renderOption(c, liveCount + i))}
+                </ul>
+              </li>
             )}
           </ul>
         </div>

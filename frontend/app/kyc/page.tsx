@@ -7,7 +7,7 @@
 // needs two tiers), but reuses its actual OCR/liveness engines verbatim
 // (lib/documentValidation.ts, lib/livenessCheck.ts).
 import { useState } from "react";
-import { useAccount, useChainId, useSignMessage } from "wagmi";
+import { useAccount, useSignMessage } from "wagmi";
 import { UserCheck, Mic, ImageIcon } from "lucide-react";
 import { validateIdDocument, fileToDataUrl, DocumentType } from "@/lib/documentValidation";
 import { COUNTRIES, RESTRICTED_COUNTRY_CODES } from "@/lib/isoCountries";
@@ -27,7 +27,9 @@ type Step = "tier" | "form" | "documents" | "liveness" | "review" | "done";
 
 export default function KYCPage() {
   const { address: sender } = useAccount();
-  const chainId = useChainId();
+  // KYC is per wallet, not per chain: the submission is recorded against the default chain (the one the nav links to),
+  // never against whichever chain the wallet happens to be on.
+  const chainId = defaultLiveChain().chainId;
   const { signMessageAsync } = useSignMessage();
 
   const [step, setStep] = useState<Step>("tier");

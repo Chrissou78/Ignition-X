@@ -13,7 +13,7 @@ import { zeroAddress } from "viem";
 import { writeContract } from "wagmi/actions";
 import { wagmiConfig } from "@/app/providers";
 import { platformFeeRouterV2Abi, disperseAbi, liquidityFeeRouterAbi } from "@/config/abis";
-import { toViemChain, type ChainUiConfig } from "@/config/chains";
+import type { ChainUiConfig } from "@/config/chains";
 
 const SWAP_BRIDGE_CLAIM_INTERVAL = 10;
 const LP_CLAIM_INTERVAL = 10;
@@ -45,7 +45,8 @@ export async function maybeClaimSwapBridgeFees(chain: ChainUiConfig, outputToken
         abi: platformFeeRouterV2Abi,
         functionName: "claimFees",
         args: [token],
-        chain: toViemChain(chain),
+        chain: undefined,
+        chainId: chain.chainId,
       });
     } catch (e) {
       console.error("[feeClaim] claimFees failed for", token, e);
@@ -72,7 +73,8 @@ export async function maybeClaimLpFees(chain: ChainUiConfig, token0: `0x${string
         abi: liquidityFeeRouterAbi,
         functionName: "claimFees",
         args: [token],
-        chain: toViemChain(chain),
+        chain: undefined,
+        chainId: chain.chainId,
       });
     } catch (e) {
       console.error("[feeClaim] LiquidityFeeRouter claimFees failed for", token, e);
@@ -89,7 +91,8 @@ export async function claimDisperseFee(chain: ChainUiConfig) {
       address: chain.disperseAddress,
       abi: disperseAbi,
       functionName: "claimFee",
-      chain: toViemChain(chain),
+      chain: undefined,
+      chainId: chain.chainId,
     });
   } catch (e) {
     console.error("[feeClaim] claimFee failed", e);

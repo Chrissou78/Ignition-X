@@ -52,13 +52,15 @@ export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { acti
   const connectedChainId = walletChainId ?? fallbackChainId;
   const onSwap = subdomain === "swap" || pathname.includes("/swap");
   const showWalletHint = isConnected && !onSwap && pageChainLive !== undefined && connectedChainId !== pageChainLive.chainId;
-  const walletHint = showWalletHint ? (
+  // A thin strip under the bar, not a button in it: beside the links, picker and wallet button there is no room at any
+  // width (the bar is capped at max-w-6xl). It sits inside the measured block, so the page still starts below the header.
+  const walletHintButton = showWalletHint ? (
     <button
       type="button"
       onClick={() => switchChain({ chainId: pageChainLive.chainId })}
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2.5 py-1 text-xs font-semibold text-yellow-300 transition-colors hover:bg-yellow-500/20"
     >
-      Wallet on {walletChain?.name ?? `chain ${connectedChainId}`} <span aria-hidden>·</span> Switch
+      Wallet on {walletChain?.name ?? `chain ${connectedChainId}`} <span aria-hidden>·</span> Switch to {pageChainLive.shortName}
     </button>
   ) : null;
 
@@ -158,7 +160,8 @@ export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { acti
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-bg/95 to-bg/70 backdrop-blur-md border-b border-line">
-      <div ref={barRef} className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
+      <div ref={barRef}>
+      <div className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
         <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 sm:gap-2.5 font-black min-w-0">
           {/* The badge is cut out on transparency, so it sits on the board
               the way it does in the artwork: a drop shadow, not a halo. */}
@@ -180,7 +183,7 @@ export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { acti
           )}
         </a>
 
-        <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
+        <nav className="hidden lg:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
           <div className="flex items-center gap-5" ref={menusRef}>
             {visibleMenus.map((menu) => (
               <div key={menu.key} className="relative">
@@ -221,11 +224,10 @@ export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { acti
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          {walletHint && <div className="hidden md:block">{walletHint}</div>}
-          <ChainPicker pageChainSlug={pageChainSlug} className="hidden md:block" />
+          <ChainPicker pageChainSlug={pageChainSlug} className="hidden md:block" compactBelowXl />
           <MultiWalletButton />
           <button
-            className="md:hidden p-2 -mr-2"
+            className="lg:hidden p-2 -mr-2"
             aria-label="Toggle menu"
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
@@ -241,11 +243,13 @@ export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { acti
         </div>
       </div>
 
+      {walletHintButton && <div className="border-t border-line px-4 sm:px-6 py-1.5 flex justify-center">{walletHintButton}</div>}
+      </div>
+
       {mobileOpen && (
-        <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
-          <div className="flex flex-wrap items-center gap-3">
+        <nav className="lg:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
+          <div className="md:hidden">
             <ChainPicker pageChainSlug={pageChainSlug} menuAlign="left" />
-            {walletHint}
           </div>
           {/* Deliberately flat rather than nested collapsibles — on a phone an
               extra tap to reach Swap is worse than a slightly longer list.

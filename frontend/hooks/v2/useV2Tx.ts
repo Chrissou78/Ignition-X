@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useAccount, useChainId, useConfig, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
-import { getCapabilities, sendCalls, waitForCallsStatus } from "wagmi/actions";
+import { useAccount, useConfig, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { getAccount, getCapabilities, sendCalls, waitForCallsStatus } from "wagmi/actions";
 import type { Abi, Address, Hex } from "viem";
 
 export type V2Write = {
@@ -26,7 +26,6 @@ export class V2TxRevertedError extends Error {
 // they are written as one async sequence and each step waits for its receipt before the next is sent.
 export function useV2Tx(chainId: number) {
   const { address: account } = useAccount();
-  const walletChainId = useChainId();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
   const config = useConfig();
@@ -35,8 +34,10 @@ export function useV2Tx(chainId: number) {
   const [error, setError] = useState<string | null>(null);
 
   const ensureChain = useCallback(async () => {
-    if (walletChainId !== chainId) await switchChainAsync({ chainId });
-  }, [walletChainId, chainId, switchChainAsync]);
+    // The wallet's chain at call time (not useChainId, which ignores chains outside the wagmi config, and goes stale
+    // across the steps of one flow).
+    if (getAccount(config).chainId !== chainId) await switchChainAsync({ chainId });
+  }, [config, chainId, switchChainAsync]);
 
   /**
    * Sends one write on the V2 chain and resolves once it is mined, throwing if it reverted. `onHash` is called

@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import {
   useAccount,
   useBalance,
-  useChainId,
+  useConfig,
   useSwitchChain,
   useReadContract,
   useWriteContract,
   useWaitForTransactionReceipt,
   usePublicClient,
 } from "wagmi";
+import { getAccount } from "wagmi/actions";
 import { parseEther, formatEther } from "viem";
 import { Check, Pencil } from "lucide-react";
 import { erc20Abi, swapRouter02Abi, quoterAbi } from "@/config/abis";
@@ -53,10 +54,11 @@ export function BuySellPanel({
   const tokenIn = isBuy ? chain.wethAddress : tokenAddress;
   const tokenOut = isBuy ? tokenAddress : chain.wethAddress;
 
-  const walletChainId = useChainId();
+  const wagmiConfig = useConfig();
   const { switchChainAsync } = useSwitchChain();
   const ensureCorrectChain = async () => {
-    if (walletChainId !== chain.chainId) {
+    // The wallet's chain at call time (useChainId ignores chains outside the wagmi config).
+    if (getAccount(wagmiConfig).chainId !== chain.chainId) {
       await switchChainAsync({ chainId: chain.chainId });
     }
   };
