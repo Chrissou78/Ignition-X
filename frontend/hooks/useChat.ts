@@ -76,7 +76,12 @@ export function useChat(chainSlug: string, tokenAddress: string) {
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "chat_messages", filter: `token_address=eq.${tokenAddress.toLowerCase()}` },
-        (payload) => setMessages((prev) => [...prev, payload.new as ChatMessage])
+        // Realtime allows one filter, so the token address filters here and the chain is checked in the handler: the
+        // same token address can exist on two chains.
+        (payload) => {
+          if ((payload.new as { chain_id?: number }).chain_id !== chainId) return;
+          setMessages((prev) => [...prev, payload.new as ChatMessage]);
+        }
       )
       .subscribe();
 

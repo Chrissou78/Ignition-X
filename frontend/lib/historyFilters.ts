@@ -18,7 +18,9 @@ export function swapsFilter(chainRowId: number, launchId: number): HistoryFilter
   return { chain_id: chainRowId, launch_id: launchId, is_fee_liquidation: false };
 }
 
-/** A pool's swaps, for the price series. The pool address is stored lowercase. */
+/** A pool's swaps, for the price series. NOTE: the indexer stores pool_address checksummed (indexer.ts getAddress), so
+ *  this lowercase eq matches nothing and the swap chart falls back to GeckoTerminal. Known, pre-existing; fixing it
+ *  needs case-insensitive matching plus a newest-first limit (PostgREST caps rows), tracked separately. */
 export function swapsByPoolFilter(chainRowId: number, poolAddress: string): HistoryFilter {
   return { chain_id: chainRowId, pool_address: poolAddress.toLowerCase() };
 }
