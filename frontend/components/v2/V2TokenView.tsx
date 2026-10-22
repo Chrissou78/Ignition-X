@@ -13,6 +13,7 @@ import { useCandles } from "@/hooks/useCandles";
 import { useV2MarketCap } from "@/hooks/v2/useV2MarketCap";
 import { bondingPercent, TOTAL_SUPPLY } from "@/lib/v2/math";
 import { startMarketCapEth, v2GraduationProgress } from "@/lib/v2/tokenPage";
+import { graduationThreshold } from "@/lib/launchConstants";
 import { TokenHeader } from "@/components/token/TokenHeader";
 import { MarketCapBar } from "@/components/token/MarketCapBar";
 import { PriceChart } from "@/components/token/PriceChart";
@@ -70,7 +71,7 @@ export function V2TokenView({
 
   // The bar is graduation progress, the figure PROBETS settles on (see v2GraduationProgress). The pool tick's
   // position in the whole launch range is shown under it, labelled, as it is a different and slower measure.
-  const graduation = v2GraduationProgress(row);
+  const graduation = v2GraduationProgress(row, graduationThreshold(chain.slug));
   const rangePercent =
     market.tick !== undefined && row.range_tick_lower != null && row.range_tick_upper != null
       ? bondingPercent(market.tick, row.range_tick_lower, row.range_tick_upper, tokenIsCurrency0)
@@ -207,6 +208,7 @@ export function V2TokenView({
         venue="v4"
         poolValueEth={graduation.ethValue}
         graduationEth={graduation.thresholdEth}
+        nativeLabel={chain.nativeCurrencyLabel}
         rangePercent={rangePercent}
       />
       {market.marketCapEth !== null && (

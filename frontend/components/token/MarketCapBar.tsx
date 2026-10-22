@@ -1,5 +1,5 @@
 import { GraduationCap } from "lucide-react";
-import { bondingPercent, tokensRemainingToGraduation } from "@/lib/launchConstants";
+import { bondingPercent, tokensRemainingToGraduation, GRADUATION_ETH_THRESHOLD } from "@/lib/launchConstants";
 
 export function MarketCapBar({
   marketCapUsd,
@@ -11,6 +11,7 @@ export function MarketCapBar({
   poolValueEth,
   graduationEth,
   rangePercent,
+  nativeLabel = "ETH",
 }: {
   marketCapUsd: number | null;
   ethCollected: number | null;
@@ -35,6 +36,8 @@ export function MarketCapBar({
   // and the threshold, shown beside the bar.
   poolValueEth?: number | null;
   graduationEth?: number;
+  // The chain's native currency symbol, for the amounts on this bar.
+  nativeLabel?: string;
   // V2 only, secondary: how far the pool price has moved through the whole
   // launch range. A launch graduates early in its range, so this is a
   // separate, clearly labelled figure, never the bar.
@@ -64,8 +67,8 @@ export function MarketCapBar({
         </div>
         <div className="flex justify-between text-xs text-muted mt-2">
           <span>${symbol} is trading live on a locked Uniswap {v4 ? "V4" : "V3"} pool.</span>
-          {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
-          {poolValue !== null && <span className="shrink-0 ml-3">{poolValue} ETH of value in pool</span>}
+          {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} {nativeLabel} in pool</span>}
+          {poolValue !== null && <span className="shrink-0 ml-3">{poolValue} {nativeLabel} of value in pool</span>}
         </div>
       </div>
     );
@@ -91,13 +94,13 @@ export function MarketCapBar({
       <div className="flex justify-between text-xs text-muted mt-2">
         <span>
           {v4
-            ? `$${symbol} graduates once its pool has collected ${graduationEth ?? "4.2"} ETH of value. The liquidity is locked in its Uniswap V4 pool for good, so it trades there from the first block on.`
+            ? `$${symbol} graduates once its pool has collected ${graduationEth ?? GRADUATION_ETH_THRESHOLD} ${nativeLabel} of value. The liquidity is locked in its Uniswap V4 pool for good, so it trades there from the first block on.`
             : `When the curve fills, liquidity migrates to a locked Uniswap V3 pool and $${symbol} hits the open market.`}
         </span>
-        {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} ETH in pool</span>}
+        {ethCollected !== null && <span className="shrink-0 ml-3">{ethCollected.toFixed(4)} {nativeLabel} in pool</span>}
         {poolValue !== null && (
           <span className="shrink-0 ml-3 font-mono">
-            {poolValue} / {graduationEth ?? 4.2} ETH
+            {poolValue} / {graduationEth ?? GRADUATION_ETH_THRESHOLD} {nativeLabel}
           </span>
         )}
       </div>

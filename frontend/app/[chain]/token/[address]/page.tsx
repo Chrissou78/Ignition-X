@@ -412,6 +412,7 @@ function V1TokenDetailPage() {
               ethCollected={ethCollected}
               symbol={token.symbol}
               graduated={token.graduated}
+              nativeLabel={chainConfig.nativeCurrencyLabel}
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">

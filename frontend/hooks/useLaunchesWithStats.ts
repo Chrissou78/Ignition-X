@@ -12,7 +12,7 @@ import { useEthCollected } from "@/hooks/useEthCollected";
 import { useTrendingStats } from "@/hooks/useTrendingStats";
 import { useV2ListStats } from "@/hooks/v2/useV2ListStats";
 import { useRecentBuyFlashes } from "@/hooks/useRecentBuyFlashes";
-import { bondingPercent } from "@/lib/launchConstants";
+import { bondingPercent, graduationThreshold } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
 import { v2ListBonding } from "@/lib/v2/tokenPage";
 
@@ -156,7 +156,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       // itself is a one-way, permanent milestone once crossed.
       // A V2 row has no pool balance to read: its figure is the indexer's running total over 4.2 ETH, the same
       // progress the token page's bar shows (lib/v2/tokenPage.ts v2ListBonding). V1 rows are unchanged.
-      const v2Bonding = launch.version === 2 ? v2ListBonding(launch, GRADUATING_ETH_THRESHOLD) : null;
+      const v2Bonding = launch.version === 2 ? v2ListBonding(launch, GRADUATING_ETH_THRESHOLD, graduationThreshold(chain!.slug)) : null;
       const bondingPct = v2Bonding ? v2Bonding.bondingPct : launch.graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
 
       const baselineTick = baselineQuery.data?.get(launch.id);
@@ -229,7 +229,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
         (l.holderCount / maxHolders) * TOP_IGNITOR_WEIGHTS.holders;
       return { ...l, trendingScore, isFlashing: false };
     });
-  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats, v2Stats, wethUsdPrice]);
+  }, [chain?.slug, launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats, v2Stats, wethUsdPrice]);
 
   // Kept separate from `enriched` above on purpose — a flash starting/
   // ending updates this on its own ~2.5s cadence per launch, and re-running

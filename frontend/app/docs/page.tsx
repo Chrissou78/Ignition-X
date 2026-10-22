@@ -3,7 +3,7 @@
 // Chain-agnostic user documentation — how the whole app works, not one
 // chain's data, so this lives at the root domain's /docs (see
 // lib/routes.ts's docsHref) rather than under a [chain] segment or its own
-// feature subdomain. "robinhood" is just the default chain Nav needs
+// feature subdomain. The registry's default live chain is just what Nav needs
 // something to build its feature links against.
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";

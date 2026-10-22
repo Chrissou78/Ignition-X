@@ -27,6 +27,7 @@ import { useLifiTokenList, balanceKey } from "@/hooks/useLifiTokenList";
 import { checkSecondHop, describeSecondHopBlock } from "@/lib/secondHopGuard";
 import { loadPendingRoute, clearPendingRoute } from "@/lib/lifiRoutePersistence";
 import { findRoute } from "@/lib/findRoute";
+import { chainConstants } from "@/config/chainConstants";
 import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -54,13 +55,10 @@ const LIFI_SUI_CHAIN_ID = 9270000000000000;
 const LIFI_NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 // Extra intermediate tokens findRoute() will try as a second hop when no
-// direct pair exists. WETH is always tried first inside findRoute itself —
-// this list is only for chain-specific stable hubs beyond that (e.g. USDG,
-// which is what unlocks USDe on Robinhood chain since USDe only pairs with
-// USDG, never directly with WETH).
-const HUB_TOKENS: Record<string, `0x${string}`[]> = {
-  robinhood: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], // USDG
-};
+// direct pair exists come from chainConstants(slug).hubTokens. WETH is always
+// tried first inside findRoute itself — that list is only for chain-specific
+// stable hubs beyond that (e.g. USDG on Robinhood chain, which is what unlocks
+// USDe since USDe only pairs with USDG, never directly with WETH).
 
 export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
@@ -544,7 +542,7 @@ export default function SwapPage() {
   ]);
 
   // --- Route discovery for the actual swap: direct pair OR multi-hop via
-  // WETH / HUB_TOKENS. This is what gates whether the Swap button is usable,
+  // WETH / the chain's hubTokens. This is what gates whether the Swap button is usable,
   // independent of whether a *direct* pool exists. ---
   const tokenInAddr = poolLookupAddress(tokenIn);
   const tokenOutAddr = poolLookupAddress(tokenOut);
@@ -561,7 +559,7 @@ export default function SwapPage() {
 
   const { data: route, isFetching: isRouting } = useQuery({
     queryKey: ["swapRoute", chainConfig?.slug, tokenInAddr, tokenOutAddr, parsedAmountIn.toString()],
-    queryFn: () => findRoute(chainConfig!, tokenInAddr!, tokenOutAddr!, parsedAmountIn, HUB_TOKENS[chainConfig!.slug] ?? []),
+    queryFn: () => findRoute(chainConfig!, tokenInAddr!, tokenOutAddr!, parsedAmountIn, chainConstants(chainConfig!.slug).hubTokens),
     enabled: !!chainConfig && !!tokenInAddr && !!tokenOutAddr && !isWrapPair && !v2Launch,
     staleTime: 10_000,
   });
@@ -591,7 +589,7 @@ export default function SwapPage() {
   const { data: secondHopRoute, isFetching: isRoutingSecondHop } = useQuery({
     queryKey: ["crossChainSecondHop", chainConfig?.slug, tokenOut?.address, crossChainEthAmount.toString()],
     queryFn: () =>
-      findRoute(chainConfig!, chainConfig!.wethAddress, tokenOut!.address, crossChainEthAmount, HUB_TOKENS[chainConfig!.slug] ?? []),
+      findRoute(chainConfig!, chainConfig!.wethAddress, tokenOut!.address, crossChainEthAmount, chainConstants(chainConfig!.slug).hubTokens),
     enabled: !!chainConfig && useLifi && toIsHere && !!tokenOut && !tokenOut.isNative && crossChainEthAmount > 0n,
     staleTime: 10_000,
   });
@@ -647,7 +645,7 @@ export default function SwapPage() {
 
   const { data: feeRoute } = useQuery({
     queryKey: ["feeLiquidationRoute", chainConfig?.slug, tokenOutAddr, platformFeeAmount.toString()],
-    queryFn: () => findRoute(chainConfig!, tokenOutAddr!, chainConfig!.wethAddress, platformFeeAmount, HUB_TOKENS[chainConfig!.slug] ?? []),
+    queryFn: () => findRoute(chainConfig!, tokenOutAddr!, chainConfig!.wethAddress, platformFeeAmount, chainConstants(chainConfig!.slug).hubTokens),
     enabled: !!chainConfig && !!tokenOutAddr && !tokenOutIsWeth && platformFeeAmount > 0n && !isWrapPair,
     staleTime: 10_000,
   });

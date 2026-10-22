@@ -13,7 +13,7 @@ import { PLATFORM_FEE_BPS } from "@/lib/probets/odds";
 import { BOOST_MULTIPLIER, boostTokenAddresses } from "@/lib/probets/rules";
 import { MarketOutcome, MarketView } from "@/lib/probets/types";
 import { PB, fmtEth, fmtUsd } from "@/lib/probets/theme";
-import { useEthUsd } from "@/lib/probets/useEthUsd";
+import { useNativeUsd } from "@/lib/probets/useNativeUsd";
 
 const QUICK_USD = [10, 25, 100];
 
@@ -34,7 +34,7 @@ export function BetSlip({
 }) {
   const { address } = useAccount();
   const { signMessageAsync } = useSignMessage();
-  const ethUsd = useEthUsd(chain);
+  const nativeUsd = useNativeUsd(chain);
 
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -91,7 +91,7 @@ export function BetSlip({
   }
 
   const overBalance = stakeEth !== null && stakeEth > balanceEth;
-  const asUsd = (eth: number | null) => (eth !== null && ethUsd ? ` ≈ ${fmtUsd(eth * ethUsd)}` : "");
+  const asUsd = (eth: number | null) => (eth !== null && nativeUsd ? ` ≈ ${fmtUsd(eth * nativeUsd)}` : "");
 
   return (
     <div className="mt-3 rounded-xl border p-3 space-y-3" style={{ borderColor: `${PB.orange}55`, background: "#00000033" }}>
@@ -134,8 +134,8 @@ export function BetSlip({
           <button
             key={usd}
             type="button"
-            disabled={!ethUsd}
-            onClick={() => ethUsd && setAmount(String(Number((usd / ethUsd).toPrecision(4))))}
+            disabled={!nativeUsd}
+            onClick={() => nativeUsd && setAmount(String(Number((usd / nativeUsd).toPrecision(4))))}
             className="px-2.5 py-1 rounded-full text-xs font-bold border disabled:opacity-40"
             style={{ borderColor: `${PB.gold}44`, color: PB.ink }}
           >
@@ -150,12 +150,12 @@ export function BetSlip({
       <div className="text-xs space-y-1" style={{ color: PB.ink }}>
         <div>
           Stake <span className="text-white font-bold">{fmtEth(stakeEth)}</span>
-          {stakeEth !== null && ethUsd ? ` ≈ ${fmtUsd(stakeEth * ethUsd)} at today's ETH price` : ""}
+          {stakeEth !== null && nativeUsd ? ` ≈ ${fmtUsd(stakeEth * nativeUsd)} at today's ETH price` : ""}
         </div>
         {projected !== null && (
           <div>
             Returns <span className="text-white font-bold">{fmtEth(projected)}</span>
-            {ethUsd ? ` (≈ ${fmtUsd(projected * ethUsd)} at today's ETH price)` : ""} if it wins, at the pool as it
+            {nativeUsd ? ` (≈ ${fmtUsd(projected * nativeUsd)} at today's ETH price)` : ""} if it wins, at the pool as it
             stands, after the 10% fee on winnings and before any holder boost. More ETH on this side before kickoff
             means less each.
           </div>

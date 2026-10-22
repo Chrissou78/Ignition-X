@@ -4,6 +4,8 @@ import { createPublicClient, http, formatEther, formatUnits } from "viem";
 import { mainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad } from "viem/chains";
 import { Connection, PublicKey, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { chains } from "@/config/chains";
+import { chainConstants } from "@/config/chainConstants";
+import { defaultLiveChain } from "@/lib/chainRegistry";
 import { erc20Abi, poolAbi } from "@/config/abis";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { verifyAdmin } from "@/lib/adminAuth";
@@ -19,16 +21,15 @@ const MAX_TOKENS_CHECKED = 150;
 
 // Read-only balance snapshot for the platform's real-money fee wallets,
 // across every chain Ignition X's swap actually touches — not just
-// Robinhood. Two distinct wallets, per the addresses given directly (not
-// derived from anywhere in config, since the cross-chain one isn't wired
-// into config/chains.ts at all):
-//   - the Robinhood-chain platform fee multisig (matches
-//     config/chains.ts's platformFeeRecipient for the "robinhood" entry)
+// Robinhood. Two distinct wallets, per the addresses given directly (the
+// cross-chain one isn't wired into config/chains.ts at all):
+//   - the platform fee multisig, per chain in config/chainConstants.ts
+//     (feeSafe; today only Robinhood's, matching config/chains.ts's
+//     platformFeeRecipient for the "robinhood" entry)
 //   - the LI.FI cross-chain fee wallet, which is a DIFFERENT address per
 //     chain family (one EVM address reused across every EVM chain, plus
 //     one each for Solana/Sui/Tron — those three ecosystems don't share an
 //     address format with EVM or each other).
-const ROBINHOOD_MULTISIG = "0x72388d2b7ABaC743107a3251C6652B9d49C215C4";
 const CROSS_CHAIN_EVM = "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9";
 const CROSS_CHAIN_SOL = "VFQKD5PTv4jbbZ4gb5dk5m5Kz7Na41EYX1W9GPMbSDG";
 const CROSS_CHAIN_SUI = "0x69f6d576c8f67e3d7bd1a4e24f8993f30502aa03bae83e8f5a361277cdb4a171";
@@ -186,7 +187,7 @@ async function getMultisigTokenHoldings(
   ethUsd: number | undefined
 ): Promise<{ weth: TokenHolding | null; tokens: TokenHolding[] }> {
   const client = createPublicClient({
-    chain: { id: chain.chainId, name: chain.name, nativeCurrency: { decimals: 18, name: "ETH", symbol: "ETH" }, rpcUrls: { default: { http: [chain.rpcUrl] } } } as any,
+    chain: { id: chain.chainId, name: chain.name, nativeCurrency: { decimals: 18, name: chain.nativeCurrencyLabel, symbol: chain.nativeCurrencyLabel }, rpcUrls: { default: { http: [chain.rpcUrl] } } } as any,
     transport: http(chain.rpcUrl),
   });
 
@@ -204,8 +205,8 @@ async function getMultisigTokenHoldings(
     wethBalance === null
       ? null
       : {
-          symbol: "WETH",
-          name: "Wrapped ETH",
+          symbol: `W${chain.nativeCurrencyLabel}`,
+          name: `Wrapped ${chain.nativeCurrencyLabel}`,
           address: chain.wethAddress,
           balance: wethBalance,
           usd: ethUsd !== undefined ? Number(wethBalance) * ethUsd : null,
@@ -275,23 +276,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
 
-  const robinhoodChain = chains.find((c) => c.slug === "robinhood");
+  // The chain whose platform fee Safe this view reads (config/chainConstants.ts feeSafe): Robinhood today. The
+  // response keys keep their robinhood-era names, which the admin page reads.
+  const feeChain = chains.find((c) => chainConstants(c.slug).feeSafe !== null);
+  const feeSafe = feeChain ? chainConstants(feeChain.slug).feeSafe : null;
+  const nativeSymbol = feeChain?.nativeCurrencyLabel ?? "ETH";
 
   const prices = await fetchUsdPrices(["ETH", "POL", "BNB", "AVAX", "MON", "SOL", "SUI", "TRX"]);
 
   const [robinhoodMultisigBalance, evmBalances, solBalance, suiBalance, tronBalance] = await Promise.all([
-    robinhoodChain
+    feeChain
       ? readOrNull(async () => {
           const client = createPublicClient({
-            chain: { id: robinhoodChain.chainId, name: robinhoodChain.name, nativeCurrency: { decimals: 18, name: "ETH", symbol: "ETH" }, rpcUrls: { default: { http: [robinhoodChain.rpcUrl] } } } as any,
-            transport: http(robinhoodChain.rpcUrl),
+            chain: { id: feeChain.chainId, name: feeChain.name, nativeCurrency: { decimals: 18, name: nativeSymbol, symbol: nativeSymbol }, rpcUrls: { default: { http: [feeChain.rpcUrl] } } } as any,
+            transport: http(feeChain.rpcUrl),
           });
-          return formatEther(await client.getBalance({ address: ROBINHOOD_MULTISIG as `0x${string}` }));
+          return formatEther(await client.getBalance({ address: feeSafe! }));
         })
       : Promise.resolve(null),
     Promise.all([
-      ...(robinhoodChain
-        ? [getEvmBalance(robinhoodChain.chainId, robinhoodChain.name, robinhoodChain.rpcUrl, robinhoodChain.explorerUrl, CROSS_CHAIN_EVM as `0x${string}`, robinhoodChain.nativeCurrencyLabel, prices)]
+      ...(feeChain
+        ? [getEvmBalance(feeChain.chainId, feeChain.name, feeChain.rpcUrl, feeChain.explorerUrl, CROSS_CHAIN_EVM as `0x${string}`, feeChain.nativeCurrencyLabel, prices)]
         : []),
       ...EXTERNAL_EVM_CHAINS.map((c) =>
         getEvmBalance(c.id, c.name, c.rpcUrls.default.http[0], c.blockExplorers?.default.url, CROSS_CHAIN_EVM as `0x${string}`, c.nativeCurrency.symbol, prices)
@@ -305,18 +310,18 @@ export async function POST(req: NextRequest) {
   // ERC-20 side of the same multisig — WETH plus every launched token it
   // holds. Separate from the Promise.all above because it needs the ETH price
   // that call's `prices` lookup provides.
-  const multisigHoldings = robinhoodChain
-    ? await getMultisigTokenHoldings(robinhoodChain, ROBINHOOD_MULTISIG as `0x${string}`, prices.ETH)
+  const multisigHoldings = feeChain
+    ? await getMultisigTokenHoldings(feeChain, feeSafe!, prices[nativeSymbol])
     : { weth: null, tokens: [] };
 
   return NextResponse.json({
     robinhoodMultisig: {
-      address: ROBINHOOD_MULTISIG,
-      chain: robinhoodChain?.name ?? "Robinhood",
+      address: feeSafe,
+      chain: feeChain?.name ?? defaultLiveChain().shortName,
       balance: robinhoodMultisigBalance,
-      symbol: "ETH",
-      usd: usdValue(robinhoodMultisigBalance, "ETH", prices),
-      explorerUrl: robinhoodChain ? `${robinhoodChain.explorerUrl}/address/${ROBINHOOD_MULTISIG}` : null,
+      symbol: nativeSymbol,
+      usd: usdValue(robinhoodMultisigBalance, nativeSymbol, prices),
+      explorerUrl: feeChain ? `${feeChain.explorerUrl}/address/${feeSafe}` : null,
       weth: multisigHoldings.weth,
       tokens: multisigHoldings.tokens,
       tokensChecked: MAX_TOKENS_CHECKED,

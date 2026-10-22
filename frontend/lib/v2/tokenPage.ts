@@ -56,9 +56,10 @@ export function startMarketCapEth(row: LaunchRow, weth: string): number | null {
   return ethPerPair === null ? null : marketCapEthAtTick(startEdgeTick(row), row, ethPerPair);
 }
 
-/// The graduation threshold V1 and V2 share: 4.2 ETH of value collected in the pool. The indexer graduates a
-/// launch on the same constant (indexer/src/v2/store.ts GRADUATION_ETH_THRESHOLD; tokenPage.test.mts checks
-/// they agree), and PROBETS settles on that sticky flag.
+/// The graduation threshold V1 and V2 share: 4.2 ETH of value collected in the pool (Robinhood's value, the platform
+/// default; a chain with its own sets it in config/chainConstants.ts and callers pass graduationThreshold(slug)). The
+/// indexer graduates a launch on the same constant (indexer/src/v2/store.ts GRADUATION_ETH_THRESHOLD;
+/// tokenPage.test.mts checks they agree), and PROBETS settles on that sticky flag.
 export const V2_GRADUATION_ETH = GRADUATION_ETH_THRESHOLD;
 
 export type V2GraduationProgress = {
@@ -95,8 +96,9 @@ export function v2GraduationProgress(
 export function v2ListBonding(
   row: Pick<LaunchRow, "graduated" | "eth_collected_running">,
   graduatingEth: number,
+  thresholdEth: number = V2_GRADUATION_ETH,
 ): { bondingPct: number; graduated: boolean; graduating: boolean } {
-  const p = v2GraduationProgress(row);
+  const p = v2GraduationProgress(row, thresholdEth);
   return {
     bondingPct: p.percent ?? 0,
     graduated: p.graduated,

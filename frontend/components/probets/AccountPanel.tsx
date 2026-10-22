@@ -13,7 +13,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { buildProbetsPayload } from "@/lib/probets/auth";
 import { AccountView } from "@/lib/probets/types";
 import { PB, panelStyle, fmtEth, fmtUsd } from "@/lib/probets/theme";
-import { useEthUsd } from "@/lib/probets/useEthUsd";
+import { useNativeUsd } from "@/lib/probets/useNativeUsd";
 import { DepositForm, ProbetsConfig } from "@/components/probets/DepositForm";
 
 export function AccountPanel({
@@ -26,7 +26,7 @@ export function AccountPanel({
   onChanged: () => void;
 }) {
   const { address } = useAccount();
-  const ethUsd = useEthUsd(chain);
+  const nativeUsd = useNativeUsd(chain);
   const [tab, setTab] = useState<"bets" | "deposit" | "withdraw">("bets");
 
   const { data: config } = useQuery<ProbetsConfig>({
@@ -47,7 +47,7 @@ export function AccountPanel({
           </div>
           <div className="font-display font-black text-2xl text-white">{fmtEth(balance)}</div>
           <div className="text-[11px]" style={{ color: PB.ink }}>
-            {ethUsd ? `≈ ${fmtUsd(balance * ethUsd)} at today's ETH price` : " "}
+            {nativeUsd ? `≈ ${fmtUsd(balance * nativeUsd)} at today's ETH price` : " "}
             {openStake > 0 ? ` · ${fmtEth(openStake)} riding on open markets` : ""}
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { tickToPrice } from "@/lib/uniswapMath";
+import { chainConstants } from "../config/chainConstants";
 
 export const TICK_LOWER_BELOW = -206800;
 export const TICK_UPPER_BELOW = -46000;
@@ -11,7 +12,16 @@ export const PROJECT_SUPPLY = 1_000_000_000;
 // threshold is simply the point we (the frontend) declare "graduated" — the
 // tick bounds above are calibrated so this coincides with ~80% of
 // PROJECT_SUPPLY sold, leaving ~20% still in the LP past this point.
-export const GRADUATION_ETH_THRESHOLD = 4.2;
+//
+// This is Robinhood's value (config/chainConstants.ts holds it per chain) and the platform default. The V1 maths below
+// (bondingPercent, tokensRemainingToGraduation) only ever run on Robinhood, so they keep using it directly; V2 and the
+// calculator ask graduationThreshold(slug).
+export const GRADUATION_ETH_THRESHOLD: number = chainConstants("robinhood").graduationNative ?? 4.2;
+
+/** The graduation threshold, in the chain's native currency, for a chain slug: its own value, else the default. */
+export function graduationThreshold(slug: string): number {
+  return chainConstants(slug).graduationNative ?? GRADUATION_ETH_THRESHOLD;
+}
 
 // Swaps moving less WETH than this are treated as dust (bot noise, dust
 // sweeps, rounding trades) on the price chart — real enough to index, too

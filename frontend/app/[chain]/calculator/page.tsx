@@ -31,7 +31,7 @@ import { useLaunchesWithStats, EnrichedLaunch } from "@/hooks/useLaunchesWithSta
 import { useStakingRewardHistory } from "@/hooks/useStakingRewardHistory";
 import {
   previewTokensOut,
-  GRADUATION_ETH_THRESHOLD,
+  graduationThreshold,
   GRADUATION_MARKET_CAP_ETH,
   PROJECT_SUPPLY,
 } from "@/lib/launchConstants";
@@ -47,6 +47,7 @@ export default function CalculatorPage() {
   if (!chainConfig) return notFound();
 
   const { launches, isLoading, wethUsdPrice } = useLaunchesWithStats(chainConfig);
+  const graduationEth = graduationThreshold(chainConfig.slug);
 
   // Default to the highest-market-cap launch once the list loads — gives the
   // page something sensible to show immediately instead of an empty state.
@@ -80,7 +81,7 @@ export default function CalculatorPage() {
     if (!selected) return 0;
     if (!graduated && selected.ethCollected !== null) {
       const before = previewTokensOut(selected.ethCollected, true);
-      const after = previewTokensOut(Math.min(selected.ethCollected + ethAmount, GRADUATION_ETH_THRESHOLD), true);
+      const after = previewTokensOut(Math.min(selected.ethCollected + ethAmount, graduationEth), true);
       return Math.max(0, after - before);
     }
     if (currentPriceUsd && wethUsdPrice) {
@@ -88,7 +89,7 @@ export default function CalculatorPage() {
       return priceEth > 0 ? ethAmount / priceEth : 0;
     }
     return 0;
-  }, [selected, graduated, ethAmount, currentPriceUsd, wethUsdPrice]);
+  }, [selected, graduated, ethAmount, currentPriceUsd, wethUsdPrice, graduationEth]);
 
   const valueTodayUsd = currentPriceUsd != null ? tokensOut * currentPriceUsd : null;
 
@@ -159,7 +160,7 @@ export default function CalculatorPage() {
             Simulate your entry
           </h1>
           <p className="text-muted text-sm mt-2 max-w-2xl">
-            Pick a token, choose how much ETH you'd put in, and see what that's worth today — and at a future market
+            Pick a token, choose how much {chainConfig.nativeCurrencyLabel} you'd put in, and see what that's worth today — and at a future market
             cap you set yourself. Informational only, not financial advice — nothing here is a guarantee of future
             price.
           </p>
@@ -184,13 +185,13 @@ export default function CalculatorPage() {
               <Stat label="Current price" value={currentPriceUsd != null ? `$${formatCompactNumber(currentPriceUsd, 8)}` : "—"} />
               <Stat label="Market cap" value={formatUsd(selected.marketCapUsd) ?? "—"} />
               <Stat label="Status" value={graduated ? "Graduated" : selected.version === 2 ? "V2 launch (Uniswap V4)" : `${Math.round(selected.bondingPct)}% to graduation`} />
-              <Stat label="ETH in pool" value={selected.ethCollected != null ? selected.ethCollected.toFixed(4) : "—"} />
+              <Stat label={`${chainConfig.nativeCurrencyLabel} in pool`} value={selected.ethCollected != null ? selected.ethCollected.toFixed(4) : "—"} />
             </div>
           )}
         </Panel>
 
         <Panel>
-          <label className="text-xs text-muted block mb-1.5">Amount to put in (ETH)</label>
+          <label className="text-xs text-muted block mb-1.5">Amount to put in ({chainConfig.nativeCurrencyLabel})</label>
           <input
             type="text"
             inputMode="decimal"
@@ -208,7 +209,7 @@ export default function CalculatorPage() {
                 onClick={() => setEthAmountStr(String(v))}
                 className="text-xs px-2.5 py-1 rounded-full border border-line hover:border-silver hover:text-chrome transition-colors"
               >
-                {v} ETH
+                {v} {chainConfig.nativeCurrencyLabel}
               </button>
             ))}
           </div>

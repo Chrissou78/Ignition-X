@@ -9,6 +9,7 @@ import { useTokenPrices } from "@/hooks/useTokenPrices";
 import type { TradeRow } from "@/hooks/useTradesHistory";
 import { bondingPercent } from "@/lib/v2/math";
 import { mapV2Swap, marketCapEthAtTick, summarizeSafety, v2GraduationProgress } from "@/lib/v2/tokenPage";
+import { graduationThreshold } from "@/lib/launchConstants";
 import { PREVIEW_LAUNCH_A, PREVIEW_SWAPS_A, PREVIEW_TICK_A, PREVIEW_WHITELIST_A } from "@/lib/v2/previewFixture";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
@@ -121,10 +122,11 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
           ethCollected={null}
           symbol={row.symbol}
           graduated={false}
-          percent={v2GraduationProgress(row).percent}
+          percent={v2GraduationProgress(row, graduationThreshold(chain.slug)).percent}
           venue="v4"
-          poolValueEth={v2GraduationProgress(row).ethValue}
-          graduationEth={v2GraduationProgress(row).thresholdEth}
+          poolValueEth={v2GraduationProgress(row, graduationThreshold(chain.slug)).ethValue}
+          graduationEth={v2GraduationProgress(row, graduationThreshold(chain.slug)).thresholdEth}
+          nativeLabel={chain.nativeCurrencyLabel}
           rangePercent={bondingPercent(PREVIEW_TICK_A, row.range_tick_lower!, row.range_tick_upper!, false)}
         />
         <MarketCapBar
@@ -135,7 +137,8 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
           percent={100}
           venue="v4"
           poolValueEth={4.3}
-          graduationEth={v2GraduationProgress(row).thresholdEth}
+          graduationEth={v2GraduationProgress(row, graduationThreshold(chain.slug)).thresholdEth}
+          nativeLabel={chain.nativeCurrencyLabel}
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

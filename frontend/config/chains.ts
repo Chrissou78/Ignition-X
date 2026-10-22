@@ -1,5 +1,6 @@
 import { defineChain, type Chain } from "viem";
 import { REGISTRY } from "./chains.generated";
+import { chainConstants } from "./chainConstants";
 
 export interface ChainUiConfig {
   /** INTERNAL identity. This is the `chains.slug` value in Postgres and the
@@ -79,7 +80,8 @@ export interface ChainUiConfig {
 
 
 /** Identity fields (slug, routeSlug, name, chainId, rpcUrl, explorerUrl, isTestnet, native symbol) come from the chain
- *  registry (config/chains/registry.json), never restated here. Everything else below is operational config. */
+ *  registry (config/chains/registry.json), never restated here, plus the DexScreener chain id
+ *  (config/chainConstants.ts). Everything else below is operational config. */
 function identity(slug: string) {
   const r = REGISTRY.find((c) => c.slug === slug);
   if (!r) throw new Error(`chains.ts: "${slug}" is not in the chain registry`);
@@ -92,6 +94,8 @@ function identity(slug: string) {
     explorerUrl: r.explorerUrl,
     isTestnet: r.isTestnet,
     nativeCurrencyLabel: r.native.symbol,
+    // DexScreener's chain id lives in config/chainConstants.ts; unset (not null) where it does not index the chain.
+    dexscreenerSlug: chainConstants(slug).dexscreenerSlug ?? undefined,
   };
 }
 
@@ -136,14 +140,10 @@ export const chains: ChainUiConfig[] = [
     permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     platformFeeRecipient: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
-    // Already live and used as a swap-routing hub (see [chain]/swap/page.tsx's
-    // HUB_TOKENS) — the Music RWA plan's chosen investment/payout currency.
+    // Already live and used as a swap-routing hub (see hubTokens in
+    // config/chainConstants.ts) — the Music RWA plan's chosen investment/payout currency.
     usdgAddress: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
-    // Dexscreener indexes this chain under its own slug "robinhood" —
-    // confirmed directly against api.dexscreener.com. Without this set,
-    // useDexPaid's `enabled` check never fires and every token on this
-    // chain reports as unpaid regardless of actual Dexscreener status.
-    dexscreenerSlug: "robinhood",
+    // dexscreenerSlug comes from config/chainConstants.ts (via identity() above).
     moontokSlug: "robinhood",
     // NFT launchpad + marketplace + holder rewards — mainnet's first
     // deployment, carrying every audit fix made on testnet (V2 factory/
