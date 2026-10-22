@@ -1,7 +1,12 @@
+import { FeatureGate } from "@/components/FeatureGate";
 import { apexMetadata } from "@/lib/seo/routeMetadata";
 
-export const generateMetadata = apexMetadata("calculator", "/calculator");
+export const generateMetadata = apexMetadata("calculator", "/calculator", "calculator");
 
-export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
+  return (
+    <FeatureGate params={params} segment="calculator">
+      {children}
+    </FeatureGate>
+  );
 }

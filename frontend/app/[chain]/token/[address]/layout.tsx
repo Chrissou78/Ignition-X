@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { FeatureGate } from "@/components/FeatureGate";
 import { getAddress, isAddress } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { apexCanonical } from "@/lib/seo/canonical";
@@ -44,6 +45,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
-export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+export default function Layout({ children, params }: { children: React.ReactNode; params: Promise<{ chain: string }> }) {
+  return (
+    <FeatureGate params={params} segment="token">
+      {children}
+    </FeatureGate>
+  );
 }

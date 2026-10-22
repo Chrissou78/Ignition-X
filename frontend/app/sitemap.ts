@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { chains } from "@/config/chains";
+import { liveChains } from "@/lib/chainRegistry";
 import { supabase } from "@/lib/supabase";
 import { isV2Enabled } from "@/config/v2";
 import { listFilter, withMigrationFallback } from "@/lib/v2/listing";
@@ -11,7 +11,8 @@ export const revalidate = 3600;
 // the apex. Mainnet chains only. A failed query drops its group, never the whole sitemap.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const out: MetadataRoute.Sitemap = [];
-  for (const chain of chains) {
+  // Live mainnets only: a coming-soon chain's pages are noindex, so they stay out of the sitemap.
+  for (const chain of liveChains()) {
     if (chain.isTestnet) continue;
     out.push(...staticEntries(chain.routeSlug));
     try {

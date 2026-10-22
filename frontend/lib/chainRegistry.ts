@@ -12,6 +12,13 @@ export function liveChains(): RegistryChain[] {
   return REGISTRY.filter((c) => c.status === "live");
 }
 
+/** The chain the site defaults to and links back to: the first live mainnet in the registry (Robinhood). */
+export function defaultLiveChain(): RegistryChain {
+  const c = liveChains().find((x) => !x.isTestnet);
+  if (!c) throw new Error("chainRegistry: the registry has no live mainnet chain");
+  return c;
+}
+
 /** The chains the picker offers: mainnets only, live ones first, then coming soon, each group in registry order. */
 export function pickerChains(): RegistryChain[] {
   const main = REGISTRY.filter((c) => !c.isTestnet);

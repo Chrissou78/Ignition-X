@@ -1,5 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { chains, routeSlugFor, isLegacyChainSlug } from "@/config/chains";
+import { REGISTRY } from "@/config/chains.generated";
+import { defaultLiveChain, registryBySegment } from "@/lib/chainRegistry";
+
+// Chain identifiers come from the registry, so coming-soon chains are routable too (lock.ignition-x.com/8453 reaches
+// the coming-soon page). Deliberately NOT config/chains.ts: that only knows live chains, and it would pull every
+// contract address into the middleware bundle.
+const routeSlugFor = (segment: string): string => registryBySegment(segment)?.routeSlug ?? segment;
+// The legacy name slug ("base") is redirected to the numeric one ("8453") for coming-soon chains too: the coming-soon
+// page resolves both, and one canonical URL per chain keeps links and crawlers consistent.
+const isLegacyChainSlug = (segment: string): boolean => {
+  const c = registryBySegment(segment);
+  return Boolean(c && c.routeSlug !== segment);
+};
 
 // "stake" now means the actual token-staking wallet page (formerly
 // "profile") — the Uniswap V3 liquidity-provision page (formerly "stake")
@@ -23,20 +35,20 @@ const CHAIN_FEATURES: Record<string, string> = {
 
 // Internal rewrite target — app/[chain] resolves either identifier via
 // getChainConfig, so this stays the name slug and no internal path changes.
-const DEFAULT_CHAIN = "robinhood";
+const DEFAULT_CHAIN = defaultLiveChain().slug;
 // Public-URL comparison. Distinct from the above because the two now live in
 // different namespaces: what appears in a URL is the numeric routeSlug.
 const DEFAULT_ROUTE_SLUG = routeSlugFor(DEFAULT_CHAIN);
 const ROOT_DOMAINS = ["ignition-x.com", "www.ignition-x.com"];
 
 // Single source of truth for "is this segment a chain, not a resource id" —
-// pulled from config/chains.ts so this list can never drift out of sync
+// pulled from the chain registry so this list can never drift out of sync
 // with the chains the rest of the app actually supports (includes
-// robinhood-testnet intentionally, since it's a real routable chain).
+// robinhood-testnet intentionally, since it's a real routable chain, and every coming-soon chain).
 // BOTH identifiers. The numeric routeSlug is what public URLs now carry; the
 // name slug stays recognised so an existing link is still routable long
 // enough to be redirected rather than 404-ing.
-const KNOWN_CHAIN_SLUGS = new Set(chains.flatMap((c) => [c.slug, c.routeSlug]));
+const KNOWN_CHAIN_SLUGS = new Set(REGISTRY.flatMap((c) => [c.slug, c.routeSlug]));
 
 // X-Frame-Options/CSP frame-ancestors live here rather than next.config.js's
 // headers() — that config only supports path-to-regexp's `:param(regex)`
