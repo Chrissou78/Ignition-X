@@ -11,7 +11,7 @@ import { launchFactoryAbi } from "@/config/abis";
 import { previewTokensOut, PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { formatNumber } from "@/lib/format";
 import { uploadTokenMedia } from "@/lib/api";
-import { finishLaunchMetadata } from "@/lib/launchMetadata";
+import { hasOffchainExtras, saveSignedLaunchMetadata, syncLaunchMetadata, type LaunchMetadataSnapshot } from "@/lib/launchMetadata";
 import { SOCIAL_PLATFORMS, ExtraSocial } from "@/lib/socialPlatforms";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
@@ -84,15 +84,10 @@ function V1CreateTokenPage() {
   const [creatorFees, setCreatorFees] = useState(false);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
-  // Which part of the metadata step is running, for the status line, and whether the banner/extra links were left
-  // for later (the signature was declined or could not be saved).
-  const [metaStep, setMetaStep] = useState<"syncing" | "signing">("syncing");
-  const [extrasPending, setExtrasPending] = useState(false);
-  // Set once the launch and its metadata cache write are finished: shows the
-  // pop-up with the contract address, which then opens the token page. Token
-  // pages only live on the root domain, never on a feature subdomain like
-  // create.ignition-x.com, so it navigates via the subdomain-aware tokenHref.
-  const [launchFinished, setLaunchFinished] = useState(false);
+  // What the form held when the launch was sent, for the banner and extra links the pop-up's button saves. The
+  // pop-up shows as soon as the token is known and opens the token page; token pages only live on the root domain,
+  // never on a feature subdomain like create.ignition-x.com, so it navigates via the subdomain-aware tokenHref.
+  const [snapshot, setSnapshot] = useState<LaunchMetadataSnapshot | null>(null);
 
   // NEW: pre-tx upload state
   const [isPreparing, setIsPreparing] = useState(false);
@@ -177,43 +172,26 @@ function V1CreateTokenPage() {
 
   // The metadata write happens AFTER deploy (it needs the token address); the banner was uploaded before the
   // launch, in handleCreate. The browser no longer inserts launch_metadata (anyone could have inserted first with a
-  // phishing link): the server copies the on-chain TokenInfo into it, then, only if there is a banner or extra
-  // links, the creator signs once to store those too.
+  // phishing link): the server copies the on-chain TokenInfo into it. That runs here in the background, without a
+  // signature, while the launched pop-up is already open; a banner or extra links are saved by the pop-up's button
+  // (one signature, from a click). If the creator leaves first, the token page finishes the sync.
   useEffect(() => {
     if (!launchedToken || !chainConfig) return;
-
-    (async () => {
-      setMetaStatus("saving");
-      const outcome = await finishLaunchMetadata(
-        chainConfig.chainId,
-        launchedToken,
-        {
-          description,
-          logoUrl: preparedLogoUrl ?? undefined,
-          bannerUrl: preparedBannerUrl ?? undefined,
-          website, twitter, telegram, discord, extraSocials,
-        },
-        signMessageAsync,
-        (step) => setMetaStep(step),
-      );
-      setExtrasPending(outcome.extrasPending);
-      setMetaStatus(outcome.synced ? "done" : "failed");
-      // The token is live either way: show the launched pop-up, which moves to the token page on its own.
-      setLaunchFinished(true);
-    })();
-  }, [launchedToken, chainConfig, subdomain]);
-
-  // Holds the logo URL once uploaded, pre-transaction.
-  const [preparedLogoUrl, setPreparedLogoUrl] = useState<string | null>(null);
-  const [preparedBannerUrl, setPreparedBannerUrl] = useState<string | null>(null);
+    let cancelled = false;
+    setMetaStatus("saving");
+    syncLaunchMetadata(chainConfig.chainId, launchedToken).then((ok) => {
+      if (!cancelled) setMetaStatus(ok ? "done" : "failed");
+    });
+    return () => { cancelled = true; };
+  }, [launchedToken, chainConfig]);
 
   async function handleCreate() {
     if (!chainConfig || !sender) return;
     setLaunchError(null);
     setPrepError(null);
-    setPreparedBannerUrl(null);
 
     let logoUrl = "";
+    let bannerUrl = "";
 
     // Both images are uploaded BEFORE the tx: the logo is part of the on-chain TokenInfo struct, and a banner
     // that fails must stop the launch here, while the user can retry, not leave a live token without it.
@@ -224,7 +202,6 @@ function V1CreateTokenPage() {
         if (logoFile) {
           try {
             logoUrl = await uploadTokenMedia(logoFile, tempId, "logo");
-            setPreparedLogoUrl(logoUrl);
           } catch (err: any) {
             setPrepError(`Logo upload failed (${err?.message ?? "upload failed"}). Nothing was launched; please retry.`);
             return;
@@ -232,7 +209,7 @@ function V1CreateTokenPage() {
         }
         if (bannerFile) {
           try {
-            setPreparedBannerUrl(await uploadTokenMedia(bannerFile, tempId, "banner"));
+            bannerUrl = await uploadTokenMedia(bannerFile, tempId, "banner");
           } catch (err: any) {
             setPrepError(`Banner upload failed (${err?.message ?? "upload failed"}). Nothing was launched; retry, or remove the banner to launch without one.`);
             return;
@@ -257,6 +234,13 @@ function V1CreateTokenPage() {
         farcaster: "",
       },
     };
+
+    setSnapshot({
+      description,
+      logoUrl: logoUrl || undefined,
+      bannerUrl: bannerUrl || undefined,
+      website, twitter, telegram, discord, extraSocials,
+    });
 
     try {
       const hash = await writeContractAsync({
@@ -425,8 +409,7 @@ function V1CreateTokenPage() {
                     <p className="text-muted">
                       {receipt.isLoading && "Waiting for confirmation…"}
                       {receipt.isSuccess && !launchedToken && "Confirmed — reading launch event…"}
-                      {launchedToken && metaStatus === "saving" && (metaStep === "signing" ? "Confirm in your wallet to save the banner and links…" : "Saving token info…")}
-                      {launchedToken && metaStatus !== "saving" && "Launched!"}
+                      {launchedToken && "Launched!"}
                     </p>
                     <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-ignite text-xs">
                       View transaction
@@ -438,14 +421,18 @@ function V1CreateTokenPage() {
           </aside>
         </div>
       </main>
-      {launchFinished && launchedToken && (
+      {launchedToken && snapshot && (
         <LaunchedModal
           tokenAddress={launchedToken}
           tokenPageHref={tokenHref(chainConfig.slug, launchedToken, subdomain)}
           name={name.trim()}
           symbol={symbol.trim()}
-          metadataFailed={metaStatus === "failed"}
-          extrasPending={extrasPending}
+          metadataStatus={metaStatus === "done" ? "saved" : metaStatus === "failed" ? "failed" : "saving"}
+          onSaveExtras={
+            hasOffchainExtras(snapshot)
+              ? () => saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync)
+              : undefined
+          }
         />
       )}
     </PageChrome>

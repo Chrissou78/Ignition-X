@@ -113,39 +113,3 @@ export async function saveSignedLaunchMetadata(
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error ?? "Save failed");
 }
-
-export type LaunchMetadataOutcome = {
-  /** The on-chain metadata is in the database (false: the indexer was too slow or the server failed). */
-  synced: boolean;
-  /** The creator gave a banner or extra links but the signed save did not happen or did not go through (including
-   *  when the sync gave up first). Nothing will save them later: the creator adds them from the token page. */
-  extrasPending: boolean;
-};
-
-/**
- * The whole post-launch metadata step for a create flow: sync from the chain, then, only if there is a banner or
- * extra links, one signature to store them. Never throws: a declined signature leaves the on-chain metadata saved
- * and reports extrasPending, so the launch itself is never failed by this.
- */
-export async function finishLaunchMetadata(
-  chainId: number,
-  tokenAddress: string,
-  snap: LaunchMetadataSnapshot,
-  signMessage: SignMessage,
-  onStatus?: (step: "syncing" | "signing") => void,
-): Promise<LaunchMetadataOutcome> {
-  onStatus?.("syncing");
-  const synced = await syncLaunchMetadata(chainId, tokenAddress);
-  if (!hasOffchainExtras(snap)) return { synced, extrasPending: false };
-  // Without the synced row the signed save would have nothing to attach to. Nothing retries it later either (the
-  // indexer's backfill only fills the on-chain columns), so the creator is told to add them from "Edit info".
-  if (!synced) return { synced, extrasPending: true };
-  onStatus?.("signing");
-  try {
-    await saveSignedLaunchMetadata(chainId, tokenAddress, snap, signMessage);
-    return { synced, extrasPending: false };
-  } catch (err) {
-    console.warn("Banner and extra links not saved at launch:", err);
-    return { synced, extrasPending: true };
-  }
-}

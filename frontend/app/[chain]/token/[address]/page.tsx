@@ -10,6 +10,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 import { homeHref } from "@/lib/routes";
 import { erc20Abi, launchTokenAbi } from "@/config/abis";
 import { useToken } from "@/hooks/useToken";
+import { useEnsureLaunchMetadata } from "@/hooks/useEnsureLaunchMetadata";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
@@ -134,6 +135,8 @@ function V2TokenDetailPage({
   onSaved: () => void;
 }) {
   const subdomain = useSubdomain();
+  // The creator may have left the launched pop-up before the metadata sync finished: do it here, then re-read the row.
+  useEnsureLaunchMetadata(chainConfig.chainId, token.token_address, Boolean(token.launch_metadata) || Boolean(token.cto_at), onSaved);
   // With V2 switched off the site behaves as it did before V2 existed, when such a row was not in the database
   // at all: nothing about the token is shown, only that this site does not trade it.
   const enabled = !!getV2Chain(chainConfig.chainId);
@@ -165,6 +168,9 @@ function V1TokenDetailPage() {
   const tokenAddress = params.address as `0x${string}`;
   const subdomain = useSubdomain();
   const { data: token, isLoading, isError, refetch: refetchToken } = useToken(chainConfig, tokenAddress);
+  // The creator may have left the launched pop-up before the metadata sync finished: do it here, then re-read the row.
+  // True while the launch itself has not loaded (or does not exist), as the sync needs a launch the indexer recorded.
+  useEnsureLaunchMetadata(chainConfig.chainId, tokenAddress, !token || Boolean(token.launch_metadata) || Boolean(token.cto_at), () => refetchToken());
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chainConfig.wethAddress);
 

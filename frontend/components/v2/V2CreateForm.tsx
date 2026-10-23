@@ -12,7 +12,7 @@ import { erc20Abi } from "@/config/abis";
 import { v2Abis, type V2ChainConfig } from "@/config/v2";
 import { formatNumber } from "@/lib/format";
 import { uploadTokenMedia } from "@/lib/api";
-import { finishLaunchMetadata } from "@/lib/launchMetadata";
+import { hasOffchainExtras, saveSignedLaunchMetadata, syncLaunchMetadata } from "@/lib/launchMetadata";
 import { ExtraSocial } from "@/lib/socialPlatforms";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
@@ -115,11 +115,6 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [launchedToken, setLaunchedToken] = useState<Address | null>(null);
   const [submittedHash, setSubmittedHash] = useState<`0x${string}` | undefined>();
   const [metaStatus, setMetaStatus] = useState<"idle" | "saving" | "done" | "failed">("idle");
-  // Which part of the metadata step is running, for the status line, and whether the banner/extra links were left
-  // for later (the signature was declined or could not be saved).
-  const [metaStep, setMetaStep] = useState<"syncing" | "signing">("syncing");
-  const [extrasPending, setExtrasPending] = useState(false);
-  const [launchFinished, setLaunchFinished] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [prepError, setPrepError] = useState<string | null>(null);
   // True from the click on Launch until the attempt has failed or been sent; after the send submittedHash holds it.
@@ -357,20 +352,19 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
 
   // The metadata write happens after the deploy (it needs the token address); the banner was uploaded before the
   // launch, in handleCreate. The browser no longer inserts launch_metadata (anyone could have inserted first with a
-  // phishing link): the server copies the on-chain TokenInfo into it, then, only if there is a banner or extra
-  // links, the creator signs once to store those too.
+  // phishing link): the server copies the on-chain TokenInfo into it. That runs here in the background, without a
+  // signature, while the launched pop-up is already open; a banner or extra links are saved by the pop-up's button
+  // (one signature, from a click). If the creator leaves first, the token page finishes the sync.
   useEffect(() => {
-    if (!launchedToken || !snapshot) return;
-    const snap = snapshot;
-    (async () => {
-      setMetaStatus("saving");
-      const outcome = await finishLaunchMetadata(chainConfig.chainId, launchedToken, snap, signMessageAsync, (step) => setMetaStep(step));
-      setExtrasPending(outcome.extrasPending);
-      setMetaStatus(outcome.synced ? "done" : "failed");
-      setLaunchFinished(true);
-    })();
+    if (!launchedToken) return;
+    let cancelled = false;
+    setMetaStatus("saving");
+    syncLaunchMetadata(chainConfig.chainId, launchedToken).then((ok) => {
+      if (!cancelled) setMetaStatus(ok ? "done" : "failed");
+    });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [launchedToken, snapshot]);
+  }, [launchedToken]);
 
   const whitelistCount = parseWhitelist(whitelist).addresses.length;
   const tokensOutPct = preview ? (Number(preview.tokensOut) / 10 ** TOKEN_DECIMALS / TOTAL_SUPPLY) * 100 : 0;
@@ -650,8 +644,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                   <div className="text-sm space-y-1">
                     <p className="text-muted">
                       {!launchedToken && !notice && "Launching…"}
-                      {launchedToken && metaStatus === "saving" && (metaStep === "signing" ? "Confirm in your wallet to save the banner and links…" : "Saving token info…")}
-                      {launchedToken && metaStatus !== "saving" && "Launched!"}
+                      {launchedToken && "Launched!"}
                     </p>
                     <a href={`${chainConfig.explorerUrl}/tx/${submittedHash}`} target="_blank" rel="noreferrer" className="underline text-ignite text-xs">
                       View transaction
@@ -663,15 +656,19 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           </aside>
         </div>
       </main>
-      {launchFinished && launchedToken && snapshot && (
+      {launchedToken && snapshot && (
         <LaunchedModal
           tokenAddress={launchedToken}
           tokenPageHref={tokenHref(chainConfig.slug, launchedToken, subdomain)}
           openHref={withLaunchedTx(tokenHref(chainConfig.slug, launchedToken, subdomain), submittedHash)}
           name={snapshot.name}
           symbol={snapshot.symbol}
-          metadataFailed={metaStatus === "failed"}
-          extrasPending={extrasPending}
+          metadataStatus={metaStatus === "done" ? "saved" : metaStatus === "failed" ? "failed" : "saving"}
+          onSaveExtras={
+            hasOffchainExtras(snapshot)
+              ? () => saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync)
+              : undefined
+          }
         />
       )}
     </PageChrome>
