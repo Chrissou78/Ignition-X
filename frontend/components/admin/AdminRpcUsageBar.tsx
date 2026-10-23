@@ -1,5 +1,6 @@
 "use client";
-// Admin-only floating pill on the home page: how much of each Alchemy account's monthly compute-unit cap is spent.
+// Admin-only floating pill on the home page: how much of each Alchemy account's monthly compute-unit cap is spent, and
+// whether the keeper wallet (it pays the gas for the fee sweeps) still has gas. A low keeper turns the pill amber or red.
 // It floats (fixed, under the nav) because the nav is a fixed header that would cover anything placed in flow.
 // Clicking it signs once (or reuses the session token kept in sessionStorage) and opens a panel that polls
 // /api/admin/rpc-usage. A wallet signature is only ever asked for by a click; the server re-checks the token on every call.
@@ -24,6 +25,16 @@ type Row = {
   monthToDateUnit: string | null;
   periodEnd: string | null;
   dataThrough: string | null;
+  error: string | null;
+};
+
+type KeeperRow = {
+  chainName: string;
+  address: string;
+  balance: number | null;
+  symbol: string;
+  level: "ok" | "low" | "critical" | "unknown";
+  explorerUrl: string;
   error: string | null;
 };
 
@@ -61,6 +72,13 @@ function level(pct: number): "ok" | "warn" | "bad" {
   return pct >= 95 ? "bad" : pct >= 80 ? "warn" : "ok";
 }
 const BAR = { ok: "bg-ignite", warn: "bg-amber-400", bad: "bg-down" };
+const KEEPER_STATUS = {
+  ok: { text: "OK", cls: "text-cream" },
+  low: { text: "Low — top up soon", cls: "text-amber-400" },
+  critical: { text: "Critical — fee sweeps will stop", cls: "text-down" },
+  unknown: { text: "Balance unavailable", cls: "text-silver" },
+};
+const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const PILL = { ok: "text-cream border-line", warn: "text-amber-400 border-amber-400/50", bad: "text-down border-down/60" };
 
 /** Alchemy names the unit like ALCHEMY_COMPUTE_UNIT; the cap's own unit is CU or USD. */
@@ -114,6 +132,25 @@ function UsageRow({ row }: { row: Row }) {
   );
 }
 
+function KeeperItem({ row }: { row: KeeperRow }) {
+  const status = KEEPER_STATUS[row.level];
+  return (
+    <li className="py-2.5 min-w-0">
+      <div className="flex items-baseline justify-between gap-x-3 gap-y-0.5 flex-wrap">
+        <span className="font-bold text-ink break-words min-w-0">{row.chainName}</span>
+        <span className="text-cream tabular-nums">{row.balance !== null ? `${row.balance.toFixed(4)} ${row.symbol}` : "?"}</span>
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-x-3 gap-y-0.5 flex-wrap">
+        <span className={`font-bold ${status.cls}`}>{status.text}</span>
+        <a href={row.explorerUrl} target="_blank" rel="noreferrer" title={row.address} className="font-mono text-silver hover:text-cream">
+          {shortAddress(row.address)}
+        </a>
+      </div>
+      {row.error && <p role="alert" className="mt-1 text-down">{row.error}</p>}
+    </li>
+  );
+}
+
 export function AdminRpcUsageBar() {
   const { address } = useAccount();
   const isAdmin = useIsAdminWallet(address);
@@ -123,6 +160,7 @@ export function AdminRpcUsageBar() {
   const [authed, setAuthed] = useState(false); // a valid token is known; polling runs only then
   const [busy, setBusy] = useState(false); // waiting on the signature
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [keeper, setKeeper] = useState<KeeperRow[]>([]);
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
   // Kept beside sessionStorage so a browser that refuses storage still gets past the first load.
@@ -140,6 +178,7 @@ export function AdminRpcUsageBar() {
     setAuthed(false);
     setBusy(false);
     setRows(null);
+    setKeeper([]);
     setNote({ text: "Session expired — Show again", bad: false });
   }, []);
 
@@ -149,6 +188,7 @@ export function AdminRpcUsageBar() {
     setOpen(false);
     setBusy(false);
     setRows(null);
+    setKeeper([]);
     setNote(null);
     setAuthed(Boolean(address && readToken(address)));
   }, [address]);
@@ -167,9 +207,10 @@ export function AdminRpcUsageBar() {
         if (ctl.signal.aborted) return;
         if (res.status === 401) return expire();
         if (!res.ok) throw new Error(String(res.status));
-        const json = (await res.json()) as { accounts: Row[]; fetchedAt: string };
+        const json = (await res.json()) as { accounts: Row[]; keeper?: KeeperRow[]; fetchedAt: string };
         if (ctl.signal.aborted) return;
         setRows(json.accounts);
+        setKeeper(json.keeper ?? []);
         setFetchedAt(new Date(json.fetchedAt));
         setNote(null);
       } catch {
@@ -245,6 +286,14 @@ export function AdminRpcUsageBar() {
   const pcts = (rows ?? []).map((r) => r.percentUsed).filter((p): p is number => p !== null);
   const worst = pcts.length ? Math.max(...pcts) : null;
   const anyError = (rows ?? []).some((r) => r.error);
+  // A keeper that is low or critical colours the pill even when RPC usage is fine; "unknown" (a failed read) does not.
+  const keeperLevel = keeper.some((k) => k.level === "critical") ? "critical" : keeper.some((k) => k.level === "low") ? "low" : null;
+  const rpcText = worst !== null ? `RPC ${Math.round(worst)}%` : "RPC usage";
+  const pillLevel = keeperLevel === "critical" || (worst !== null && level(worst) === "bad") ? "bad" : keeperLevel === "low" || (worst !== null && level(worst) === "warn") ? "warn" : "ok";
+  // aria-label replaces the visible text for assistive tech, so it carries everything the pill shows.
+  const pillLabel =
+    (keeperLevel === "critical" ? `Keeper low, keeper wallet critical, ${rpcText}` : keeperLevel === "low" ? `${rpcText}, keeper wallet low` : rpcText) +
+    (anyError ? ", an account has an error" : "");
 
   return (
     // 72px clears the fixed nav (about 65px with the wallet button, 55px on a phone without it).
@@ -256,14 +305,12 @@ export function AdminRpcUsageBar() {
         aria-expanded={open}
         aria-controls={PANEL_ID}
         aria-haspopup="dialog"
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-panel/95 backdrop-blur-md shadow-panel text-xs font-bold uppercase tracking-wide hover:border-silver ${worst !== null ? PILL[level(worst)] : "text-cream border-line"}`}
+        aria-label={pillLabel}
+        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-panel/95 backdrop-blur-md shadow-panel text-xs font-bold uppercase tracking-wide hover:border-silver ${worst !== null || keeperLevel ? PILL[pillLevel] : "text-cream border-line"}`}
       >
-        {worst !== null ? `RPC ${Math.round(worst)}%` : "RPC usage"}
-        {anyError && (
-          <>
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-down" />
-            <span className="sr-only">, an account has an error</span>
-          </>
+        {keeperLevel === "critical" ? "Keeper low" : rpcText}
+        {(keeperLevel || anyError) && (
+          <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${keeperLevel === "low" && !anyError ? "bg-amber-400" : "bg-down"}`} />
         )}
       </button>
 
@@ -284,6 +331,14 @@ export function AdminRpcUsageBar() {
                 <ul className="divide-y divide-line">
                   {rows.map((r) => <UsageRow key={r.label} row={r} />)}
                 </ul>
+              )}
+              {keeper.length > 0 && (
+                <section aria-label="Keeper wallet" className="mt-2 pt-2 border-t border-line">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-silver">Keeper wallet</h3>
+                  <ul className="divide-y divide-line">
+                    {keeper.map((k) => <KeeperItem key={k.address} row={k} />)}
+                  </ul>
+                </section>
               )}
               {note && <p role="alert" className={`pt-1 ${note.bad ? "text-down" : "text-silver"}`}>{note.text}</p>}
             </>

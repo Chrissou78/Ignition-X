@@ -539,7 +539,25 @@ interface TokenHolding {
   usd: number | null;
   explorerUrl: string | null;
 }
+interface KeeperRow {
+  chainName: string;
+  address: string;
+  balance: number | null;
+  symbol: string;
+  level: "ok" | "low" | "critical" | "unknown";
+  explorerUrl: string;
+  error: string | null;
+}
+
+const KEEPER_LEVEL_TEXT: Record<KeeperRow["level"], { label: string; cls: string }> = {
+  ok: { label: "OK", cls: "text-cream" },
+  low: { label: "Low — top up soon", cls: "text-amber-400" },
+  critical: { label: "Critical — fee sweeps will stop", cls: "text-down" },
+  unknown: { label: "Balance unavailable", cls: "text-muted" },
+};
+
 interface FeeWalletsSnapshot {
+  keeper?: KeeperRow[];
   robinhoodMultisig: {
     address: string;
     chain: string;
@@ -1000,6 +1018,31 @@ function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapsho
         <button onClick={onRefresh} className="text-xs text-ignite hover:underline">{loading ? "Refreshing…" : "Refresh"}</button>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {data?.keeper?.map((k) => {
+          const lvl = KEEPER_LEVEL_TEXT[k.level];
+          return (
+            <Panel key={k.address} className="hover:-translate-y-0 lg:col-span-2">
+              <h3 className="font-bold text-cream mb-1">Keeper wallet (pays fee-sweep gas)</h3>
+              <div className="flex items-center gap-1 mb-3">
+                <a href={k.explorerUrl} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-chrome truncate">
+                  {k.address}
+                </a>
+                <CopyIconButton value={k.address} />
+              </div>
+              <div className="flex justify-between items-center text-sm gap-2">
+                <span className="text-muted">{k.chainName}</span>
+                <span className="text-right">
+                  <span className="font-mono text-cream">{k.balance !== null ? `${k.balance.toFixed(4)} ${k.symbol}` : "?"}</span>
+                  <span className={`ml-2 text-xs font-bold ${lvl.cls}`}>{lvl.label}</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-muted mt-2">
+                Sweeps fees into the multisig every 4 hours. Top it up with ETH when low; about 0.004 ETH lasts a month.
+              </p>
+              {k.error && <p className="text-[11px] text-down mt-1">{k.error}</p>}
+            </Panel>
+          );
+        })}
         <Panel className="hover:-translate-y-0">
           <h3 className="font-bold text-cream mb-1">Robinhood fees multisig</h3>
           {data ? (

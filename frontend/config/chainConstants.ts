@@ -16,6 +16,9 @@ export interface ChainConstants {
   dexscreenerSlug: string | null;
   /** The platform fee Safe on this chain; the admin fee-wallets view reads its balances. */
   feeSafe: `0x${string}` | null;
+  /** The server keeper wallet that pays the gas for the fee sweeps (indexer/src/feeClaimer.ts). A public address, not a
+   *  secret; the admin view warns when its native balance runs low. Null: no keeper on this chain. */
+  keeper: `0x${string}` | null;
   /** The explorer API the token list reads from. Only "blockscout" is implemented by the token list. */
   explorerApi: { kind: "blockscout" | "etherscan"; base: string } | null;
   /** Net native-currency value at which a launch graduates, or null to use the platform default (launchConstants). */
@@ -29,6 +32,7 @@ const EMPTY: ChainConstants = {
   geckoterminalNetwork: null,
   dexscreenerSlug: null,
   feeSafe: null,
+  keeper: null,
   explorerApi: null,
   graduationNative: null,
   obsoleteTokens: [],
@@ -52,6 +56,8 @@ const CONSTANTS: Record<string, ChainConstants> = {
     // it, useDexPaid never fires and every token on the chain reports as unpaid.
     dexscreenerSlug: "robinhood",
     feeSafe: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
+    // Funded with 0.01 ETH once; that lasted about 2.5 months before the sweeps silently stopped.
+    keeper: "0x3E34377f0e54E10814Dd84c05D545F8a5C976049",
     explorerApi: { kind: "blockscout", base: "https://robinhoodchain.blockscout.com" },
     graduationNative: 4.2,
     // $Stag (StagWifHood): abandoned first attempt, superseded by STAG at 0xcC142366735c882F7885d3c747db99e45E13E453.

@@ -13,6 +13,7 @@ assert.deepEqual(rh.hubTokens, ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], "
 assert.equal(rh.geckoterminalNetwork, "robinhood", "gecko network (was GECKOTERMINAL_NETWORK_SLUGS.robinhood)");
 assert.equal(rh.dexscreenerSlug, "robinhood", "dexscreener id (was chains.ts dexscreenerSlug)");
 assert.equal(rh.feeSafe, "0x72388d2b7ABaC743107a3251C6652B9d49C215C4", "fee Safe (was ROBINHOOD_MULTISIG)");
+assert.equal(rh.keeper, "0x3E34377f0e54E10814Dd84c05D545F8a5C976049", "keeper wallet that pays the fee-sweep gas");
 assert.deepEqual(rh.explorerApi, { kind: "blockscout", base: "https://robinhoodchain.blockscout.com" }, "explorer API");
 assert.equal(rh.graduationNative, 4.2, "graduation (was GRADUATION_ETH_THRESHOLD)");
 assert.deepEqual(rh.obsoleteTokens, ["0xcddb2d9838b7edab2f04af4943a6efe42c2f9f49"], "obsolete tokens (was OBSOLETE_TOKEN_ADDRESSES)");
@@ -26,13 +27,14 @@ assert.deepEqual(tn.hubTokens, []);
 assert.equal(tn.geckoterminalNetwork, null, "testnet was not in the gecko map");
 assert.equal(tn.dexscreenerSlug, null, "testnet had no dexscreenerSlug");
 assert.equal(tn.feeSafe, null, "the fee-wallets view only ever read Robinhood's Safe");
+assert.equal(tn.keeper, null, "no keeper on the testnet");
 assert.deepEqual(tn.explorerApi, { kind: "blockscout", base: "https://explorer.testnet.chain.robinhood.com" });
 assert.equal(tn.explorerApi?.base, REGISTRY.find((c) => c.slug === "robinhood-testnet")?.explorerUrl);
 assert.equal(tn.graduationNative, 4.2);
 assert.deepEqual(tn.obsoleteTokens, []);
 
 // --- Defaults. ------------------------------------------------------------------------------------------------------
-const empty = { hubTokens: [], geckoterminalNetwork: null, dexscreenerSlug: null, feeSafe: null, explorerApi: null, graduationNative: null, obsoleteTokens: [] };
+const empty = { hubTokens: [], geckoterminalNetwork: null, dexscreenerSlug: null, feeSafe: null, keeper: null, explorerApi: null, graduationNative: null, obsoleteTokens: [] };
 assert.deepEqual(chainConstants("no-such-chain"), empty);
 assert.deepEqual(chainConstants("__proto__"), empty, "a prototype key is not a chain");
 assert.deepEqual(chainConstants("toString"), empty);
@@ -49,7 +51,7 @@ for (const [slug, [gecko, dex]] of Object.entries(ids)) {
   const c = chainConstants(slug);
   assert.equal(c.geckoterminalNetwork, gecko, `${slug} gecko`);
   assert.equal(c.dexscreenerSlug, dex, `${slug} dexscreener`);
-  assert.deepEqual([c.hubTokens, c.feeSafe, c.explorerApi, c.graduationNative, c.obsoleteTokens], [[], null, null, null, []], `${slug} has nothing else yet`);
+  assert.deepEqual([c.hubTokens, c.feeSafe, c.keeper, c.explorerApi, c.graduationNative, c.obsoleteTokens], [[], null, null, null, null, []], `${slug} has nothing else yet`);
 }
 
 // --- Every consumer resolves to the pre-change value on Robinhood. --------------------------------------------------

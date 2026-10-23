@@ -10,6 +10,7 @@ import { erc20Abi, poolAbi } from "@/config/abis";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
 import { verifyAdmin } from "@/lib/adminAuth";
 import { adminListFilter } from "@/lib/v2/listing";
+import { getKeeperStatus } from "@/lib/server/keeperStatus";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
@@ -283,6 +284,8 @@ export async function POST(req: NextRequest) {
   const nativeSymbol = feeChain?.nativeCurrencyLabel ?? "ETH";
 
   const prices = await fetchUsdPrices(["ETH", "POL", "BNB", "AVAX", "MON", "SOL", "SUI", "TRX"]);
+  // The keeper wallet that pays the fee-sweep gas (cached 60 s, never throws: a dead RPC is a row with level "unknown").
+  const keeperPromise = getKeeperStatus();
 
   const [robinhoodMultisigBalance, evmBalances, solBalance, suiBalance, tronBalance] = await Promise.all([
     feeChain
@@ -315,6 +318,7 @@ export async function POST(req: NextRequest) {
     : { weth: null, tokens: [] };
 
   return NextResponse.json({
+    keeper: await keeperPromise,
     robinhoodMultisig: {
       address: feeSafe,
       chain: feeChain?.name ?? defaultLiveChain().shortName,
