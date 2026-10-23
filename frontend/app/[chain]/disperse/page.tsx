@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { parseUnits, formatUnits, isAddress } from "viem";
 import {
@@ -13,7 +13,6 @@ import { getChainConfig } from "@/config/chains";
 import { disperseAbi } from "@/config/abis";
 import { disperseProgress } from "@/lib/disperseProgress";
 import { erc20Abi } from "@/config/abis";
-import { claimDisperseFee } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -225,35 +224,16 @@ export default function DisperseTokensPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSuccess, txHash]);
 
-  // Claim the accrued disperse fee ONCE, after the last batch confirms.
+  // The platform's disperse fee is swept by the server's keeper (indexer/src/feeClaimer.ts), never by the user's
+  // wallet: asking the user to sign that housekeeping transaction after their own send is what put extra wallet
+  // prompts in front of them.
   //
-  // This used to run after every batch. On a multi-batch send that was a
-  // second wallet prompt the user never asked for, appearing the instant
-  // batch 1 confirmed — competing for the same wallet, and racing the batch
-  // they were about to send for the same nonce. Reported twice: 36
-  // recipients where the tail never went out, and 58 where the second
-  // transaction failed and had to be redone by hand.
-  //
-  // The claim is permissionless and the fee sits safely in the contract
-  // until someone calls it, so deferring it to the end costs nothing.
-  // A failure must clear `action`, or the page stays convinced a transaction
-  // is still in flight. batchIndex is deliberately NOT advanced: the same
-  // batch is what needs retrying, and the button already re-sends
+  // A failed transaction must clear `action`, or the page stays convinced one is still in flight. batchIndex is
+  // deliberately NOT advanced: the same batch is what needs retrying, and the button already re-sends
   // batches[batchIndex].
   useEffect(() => {
     if (writeError || receiptFailed) setAction(null);
   }, [writeError, receiptFailed]);
-
-  const feeClaimedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!allBatchesSent || !chainConfig) return;
-    // Keyed on the list, so a fresh disperse claims again but a re-render
-    // of a finished one does not.
-    const key = `${chainConfig.chainId}:${raw}:${mode}:${tokenAddress}`;
-    if (feeClaimedFor.current === key) return;
-    feeClaimedFor.current = key;
-    claimDisperseFee(chainConfig);
-  }, [allBatchesSent, chainConfig, raw, mode, tokenAddress]);
 
   if (!chainConfig) return notFound();
 

@@ -28,7 +28,6 @@ import { checkSecondHop, describeSecondHopBlock } from "@/lib/secondHopGuard";
 import { loadPendingRoute, clearPendingRoute } from "@/lib/lifiRoutePersistence";
 import { findRoute } from "@/lib/findRoute";
 import { chainConstants } from "@/config/chainConstants";
-import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Button } from "@/components/ui/Button";
@@ -858,14 +857,6 @@ export default function SwapPage() {
   const { writeContract, data: hash, isPending, error: swapError } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
-  // PlatformFeeRouterV2 accrues its fee in-contract instead of forwarding it
-  // inline — nothing ever swept it to the treasury otherwise. Best-effort,
-  // every 10th swap (wrap/unwrap never touches the fee router at all).
-  useEffect(() => {
-    if (isSuccess && !isWrapPair && chainConfig && tokenOutAddr) {
-      maybeClaimSwapBridgeFees(chainConfig, tokenOutAddr as `0x${string}`);
-    }
-  }, [isSuccess, hash]);
 
   // Clears the "step 1 of 2 done, one more to go" state once that second
   // (same-chain) swap actually confirms — otherwise the highlighted button

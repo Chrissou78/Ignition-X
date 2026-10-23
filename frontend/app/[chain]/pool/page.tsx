@@ -19,7 +19,6 @@ import {
   amountsForLiquidityGivenOneSide,
 } from "@/lib/uniswapV4"; // pure tick math — protocol-agnostic despite the filename
 import { formatTokenAmount, formatInputAmount, formatNumber } from "@/lib/format";
-import { maybeClaimLpFees } from "@/lib/feeClaim";
 import { useLpPositions } from "@/hooks/useLpPositions";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
@@ -369,11 +368,6 @@ export default function PoolPage() {
   const { writeContract: mint, data: mintHash, isPending: isMinting } = useWriteContractOnChain();
   const { isLoading: isConfirmingMint, isSuccess: mintSuccess } = useWaitForTransactionReceipt({ hash: mintHash });
 
-  useEffect(() => {
-    if (mintSuccess && chainConfig && token0Addr && token1Addr) {
-      maybeClaimLpFees(chainConfig, token0Addr, token1Addr);
-    }
-  }, [mintSuccess, mintHash]);
 
   // Every position for this pair, any fee tier — not gated on poolExists for
   // the currently-selected tier, since a wallet could hold a position from a
