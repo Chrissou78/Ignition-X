@@ -3,6 +3,7 @@ import { createPublicClient, getAddress, zeroAddress, formatEther, type Abi } fr
 import { chains } from "./config/chains.js";
 import { REGISTRY } from "./config/chains.generated.js";
 import { selectChains } from "./lib/chainSelection.js";
+import { startStallWatchdog } from "./lib/stallWatchdog.js";
 import {
   factoryEventsAbi,
   feeLockerEventsAbi,
@@ -1590,6 +1591,10 @@ async function main() {
   // A failing chain backs off (see lib/pollBackoff.ts) instead of re-hitting
   // the RPC every POLL_INTERVAL_MS; one good pass resets it.
   const backoff = new Map<string, { failures: number; nextAt: number }>();
+  // When each chain last finished a pass. If one stops advancing for 15 minutes (a request that never settles freezes
+  // this loop), the watchdog exits and pm2 restarts the process, which resumes from the checkpoint.
+  const lastProgress = new Map(enabledChains.map((c) => [c.slug, Date.now()] as [string, number]));
+  startStallWatchdog(lastProgress, 15 * 60_000);
   while (true) {
     // A chain still behind the head after a good pass goes again after a short breath instead of the full
     // poll interval; the RPC limiter paces its requests either way.
@@ -1600,6 +1605,7 @@ async function main() {
         if (Date.now() < state.nextAt) return;
         try {
           if (await indexChain(cfg)) behind = true;
+          lastProgress.set(cfg.slug, Date.now());
           if (state.failures > 0) console.log(`[${cfg.slug}] RPC recovered after ${state.failures} failed pass(es)`);
           backoff.set(cfg.slug, { failures: 0, nextAt: 0 });
           blockSpan.set(cfg.slug, nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, false));
