@@ -56,14 +56,15 @@ export function Spotlight({ chain, launches, whitelistCounts, ethUsd }: {
         <p className="text-muted text-sm m-auto">No coins yet.</p>
       ) : (
         <>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-16 h-16 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center shrink-0">
+          {/* The coin itself (logo, name, price) opens its page, as a card on the board does. */}
+          <a href={tokenHref(chain.slug, l.token_address, subdomain)} className="group flex items-center gap-3 mb-4 rounded-xl -m-1 p-1 hover:bg-white/[0.03] transition-colors">
+            <div className="w-16 h-16 rounded-xl overflow-hidden bg-bg-2 border border-line grid place-items-center shrink-0 group-hover:border-silver transition-colors">
               {l.launch_metadata?.logo_url
                 ? <Image src={l.launch_metadata.logo_url} alt={l.symbol} width={64} height={64} className="object-cover w-full h-full" />
                 : <span className="font-display font-black text-lg text-ignite">{l.symbol.slice(0, 2)}</span>}
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-lg truncate">{l.name} <span className="text-muted font-mono text-sm">${l.symbol}</span></div>
+              <div className="font-bold text-lg truncate group-hover:underline underline-offset-4">{l.name} <span className="text-muted font-mono text-sm">${l.symbol}</span></div>
               <div className="text-xs text-muted">Pair {pairOf(l)}</div>
             </div>
             <div className="ml-auto text-right">
@@ -72,7 +73,7 @@ export function Spotlight({ chain, launches, whitelistCounts, ethUsd }: {
                 {l.change24h == null ? "—" : `${l.change24h >= 0 ? "▲" : "▼"} ${Math.abs(l.change24h).toFixed(1)}%`}
               </div>
             </div>
-          </div>
+          </a>
           <div className="grid grid-cols-3 gap-3 mb-4">
             <Stat label="Volume 7d" value={usd(l.totalVolume7dWeth)} />
             <Stat label="Volume all time" value={usd(l.totalVolumeWeth)} />
