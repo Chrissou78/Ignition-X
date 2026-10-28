@@ -7,7 +7,8 @@ import type { ChainUiConfig } from "@/config/chains";
 import type { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
-import { formatCompactUsd } from "@/lib/format";
+import { formatCompactUsd, withProtocol } from "@/lib/format";
+import { FEE, bpsToPercent } from "@/lib/home/feeRouting";
 import { feeModePill, launchFeeMode } from "@/lib/feeModePill";
 import { pickSpotlight, type SpotlightKind } from "@/lib/home/spotlight";
 import { pairOf } from "@/lib/home/filterLaunches";
@@ -36,8 +37,13 @@ export function Spotlight({ chain, launches, whitelistCounts, ethUsd }: {
   const [kind, setKind] = useState<SpotlightKind>("hot");
   const l = pickSpotlight(launches, kind) ?? pickSpotlight(launches, "largest");
   const usd = (eth: number) => (ethUsd && eth > 0 ? formatCompactUsd(eth * ethUsd) : "—");
+  // The featured coin's banner behind the panel, darkened as on the token cards so the figures stay readable.
+  const banner = l?.launch_metadata?.banner_url;
   return (
-    <div className="rounded-panel border border-line bg-grad-panel p-4 flex flex-col min-h-[320px]">
+    <div
+      className="rounded-panel border border-line bg-grad-panel p-4 flex flex-col min-h-[320px]"
+      style={banner ? { backgroundImage: `linear-gradient(rgba(10,13,17,0.78), rgba(10,13,17,0.92)), url(${withProtocol(banner)})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}
+    >
       <div className="flex gap-1.5 flex-wrap mb-4">
         {TABS.map((t) => (
           <button key={t.kind} aria-pressed={kind === t.kind} onClick={() => setKind(t.kind)}
@@ -73,6 +79,7 @@ export function Spotlight({ chain, launches, whitelistCounts, ethUsd }: {
             <Stat label="Holders" value={l.holderCount.toLocaleString("en-US")} />
           </div>
           <div className="flex gap-2 flex-wrap text-[11px] mb-4">
+            {l.version === 2 && <span className="px-2 py-0.5 rounded-full border border-line text-cream" title={`${bpsToPercent(FEE.PLATFORM_BPS)} to the platform, ${bpsToPercent(FEE.BASE_BPS - FEE.PLATFORM_BPS)} to the launch's fee destination`}>LP fee {bpsToPercent(FEE.BASE_BPS)}</span>}
             {(() => { const p = feeModePill(launchFeeMode(l)); return p ? <span className="px-2 py-0.5 rounded-full border border-line text-cream" title={p.title}>Fees go to {p.label.toLowerCase()}</span> : null; })()}
             {(l.creator_tax_bps ?? 0) > 0 && <span className="px-2 py-0.5 rounded-full border border-gold/40 text-gold">Creator tax {((l.creator_tax_bps ?? 0) / 100).toFixed(1)}%</span>}
             {(whitelistCounts.get(l.id) ?? 0) > 0 && <span className="px-2 py-0.5 rounded-full border border-line text-muted">Whitelist used: {whitelistCounts.get(l.id)} wallet{whitelistCounts.get(l.id) === 1 ? "" : "s"}</span>}
