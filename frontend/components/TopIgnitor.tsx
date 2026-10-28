@@ -4,7 +4,7 @@ import { ChainUiConfig } from "@/config/chains";
 import { EnrichedLaunch } from "@/hooks/useLaunchesWithStats";
 import { formatUsd, withProtocol } from "@/lib/format";
 import { FeeModePill, CtoTag } from "@/components/FeeModePill";
-import { TaxStackBadge, V2StackBadge } from "@/components/v2/V2Badge";
+import { LpFeeStackBadge, TaxStackBadge, V2StackBadge } from "@/components/v2/V2Badge";
 import { launchFeeMode } from "@/lib/feeModePill";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TimeAgo } from "@/components/TimeAgo";
@@ -78,6 +78,7 @@ export function TopIgnitor({
           </span>
         )}
         {isV2 && <V2StackBadge pairSymbol={launch.pair_symbol ?? "ETH"} />}
+        {isV2 && <LpFeeStackBadge feeMode={launchFeeMode(launch)} />}
         {isV2 && <TaxStackBadge bps={launch.creator_tax_bps ?? 0} />}
         <FeeModePill feeMode={launchFeeMode(launch)} />
         <CtoTag ctoAt={launch.cto_at} ctoReason={launch.cto_reason} />

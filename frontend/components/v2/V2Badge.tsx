@@ -1,5 +1,7 @@
 import { Zap } from "lucide-react";
 import { PairLogo } from "@/components/v2/PairChoice";
+import type { FeeMode } from "@/lib/feeModePill";
+import { FEE, bpsToPercent } from "@/lib/home/feeRouting";
 
 // Marks an Ignition X V2 launch (a Uniswap V4 pool) and names the currency it trades against, so a USDG or
 // cbBTC pair is never mistaken for an ETH one. Brand blue, as every V2 badge is.
@@ -34,6 +36,23 @@ export function V2Badge({ pairSymbol, size = "md" }: { pairSymbol: string; size?
       <span className={`inline-flex items-center gap-1 font-bold tracking-wide text-cream/90 border border-line bg-white/[0.04] rounded-full ${pad}`}>
         <PairLogo symbol={pairSymbol} size={size === "sm" ? 11 : 13} /> {pairSymbol} pair
       </span>
+    </span>
+  );
+}
+
+// Every V2 launch charges the 1% LP fee on each buy and sell: half to the platform, half to where the creator sent it
+// (stakers, the creator, or a buy-back and burn). Shown under a card's logo above any creator tax, so a card states
+// the whole fee, not only the tax.
+const DEST_WORDS: Record<FeeMode, string> = { stakers: "holders who stake", creator: "the creator", burn: "buy-back and burn" };
+
+export function LpFeeStackBadge({ feeMode }: { feeMode: FeeMode | null }) {
+  const half = bpsToPercent(FEE.BASE_BPS - FEE.PLATFORM_BPS);
+  return (
+    <span
+      className="inline-flex items-center justify-center gap-0.5 text-[9.5px] font-bold uppercase tracking-wide border rounded-md px-1 py-[1px] w-full text-cream/90 border-line bg-white/[0.04]"
+      title={`LP fee: ${bpsToPercent(FEE.BASE_BPS)} on every buy and sell. ${bpsToPercent(FEE.PLATFORM_BPS)} to the platform, ${half} to ${feeMode ? DEST_WORDS[feeMode] : "the launch's fee destination"}.`}
+    >
+      {bpsToPercent(FEE.BASE_BPS)} LP fee
     </span>
   );
 }

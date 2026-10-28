@@ -39,5 +39,14 @@ check("a launch with no candles has no entry", !mapV2ListStats(hourly, [], now).
 check("junk rows are ignored", mapV2ListStats([{ launch_id: 10, bucket_start: "nope", close: 1 }, { launch_id: 10, bucket_start: at(0), close: "x" }], [], now).size === 0);
 check("the hourly window is two days", V2_LIST_HOURLY_WINDOW_MS === 48 * H);
 
+// A launch younger than a day measures from its first candle's open (its first traded price).
+const youngRows: V2CandleDbRow[] = [{ ...row(11, 0, 30), open: 25 }, { ...row(11, 5, 12), open: 10 }];
+const young = mapV2ListStats(youngRows, [], now, new Map([[11, now - 6 * H]]));
+check("a launch under a day old shows its change since its first price", young.get(11)?.change24h === 200, String(young.get(11)?.change24h));
+check("without its launch time the same rows still have no change", mapV2ListStats(youngRows, [], now).get(11)?.change24h === null);
+check("a launch older than a day never measures from an in-window open", mapV2ListStats(youngRows, [], now, new Map([[11, now - 40 * H]])).get(11)?.change24h === null);
+check("a 24h-old close still wins for a launch that has one", mapV2ListStats([...hourly, { ...row(1, 30, 10), open: 1 }], [], now, new Map([[1, now - 31 * H]])).get(1)?.change24h === m.get(1)?.change24h);
+check("a missing open gives no change rather than a wrong one", mapV2ListStats([row(12, 0, 30)], [], now, new Map([[12, now - H]])).get(12)?.change24h === null);
+
 console.log(failures === 0 ? "\nAll V2 list stats checks passed." : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);
