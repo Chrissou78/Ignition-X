@@ -14,15 +14,17 @@
 //   (RpcPausedError), so a pass ends quickly and backs off rather than
 //   queueing past viem's timeout;
 // - viem retries a failed call once, not three times;
-// - with ETHERSCAN_API_KEY set, a refused request, and every request during
-//   the pause after a refusal, is answered through Etherscan's API instead
-//   (etherscanRpc.ts), so a refusal no longer stops indexing. While the node
-//   answers, Etherscan is not used at all.
+// - a refused request, and every request during the pause after a refusal,
+//   is answered by the fallbacks instead: RPC_FALLBACK_URL_<chainId> (a second
+//   JSON-RPC endpoint, server env only) first, then Etherscan's API when
+//   ETHERSCAN_API_KEY is set (etherscanRpc.ts). While the node answers, no
+//   fallback is used at all.
 //
 // Use rpcTransport(url, chainId) wherever a viem client is created in the indexer.
 
 import { http } from "viem";
 import { createEtherscanRpc } from "./etherscanRpc.js";
+import { createJsonRpcFallback, chainFallbacks } from "./jsonRpcFallback.js";
 
 type Fetch = typeof fetch;
 
@@ -171,12 +173,20 @@ function limiterFor(chainId: number): Fetch {
     const etherscan = apiKey
       ? createEtherscanRpc({ apiKey, chainId, minIntervalMs: envMs("ETHERSCAN_MIN_INTERVAL_MS", 350) })
       : undefined;
+    // A second JSON-RPC endpoint for the requests the public RPC refuses (server env only: the URL carries a key).
+    // Tried before Etherscan, whose free plan does not cover every chain.
+    const fallbackUrl = process.env[`RPC_FALLBACK_URL_${chainId}`]?.trim();
+    const answers = [
+      ...(fallbackUrl ? [createJsonRpcFallback(fallbackUrl)] : []),
+      ...(etherscan ? [etherscan.answer] : []),
+    ];
+    const names = [...(fallbackUrl ? ["the fallback RPC"] : []), ...(etherscan ? ["Etherscan"] : [])];
     f = createLimitedFetch({
       minIntervalMs: envMs("RPC_MIN_INTERVAL_MS", 500),
       logsIntervalMs: envMs("RPC_LOGS_INTERVAL_MS", 2000),
       cooldownMs: envMs("RPC_COOLDOWN_MS", 120_000),
-      fallback: etherscan?.answer,
-      fallbackName: etherscan ? "Etherscan" : undefined,
+      fallback: answers.length ? chainFallbacks(...answers) : undefined,
+      fallbackName: names.length ? names.join(", then ") : undefined,
     });
     limiters.set(chainId, f);
   }
