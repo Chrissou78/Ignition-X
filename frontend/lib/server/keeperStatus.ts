@@ -25,16 +25,34 @@ export type KeeperRow = {
 const TIMEOUT_MS = 10_000;
 const CACHE_MS = 60_000;
 
+// The last balance read successfully per address, served (with its age) when the RPC refuses a later read: the
+// server shares the public RPC's rate limit with everything else on the host, so a read can fail for minutes at a
+// time while the balance itself has barely moved.
+const lastGood = new Map<string, { balance: number; at: number }>();
+
+async function readBalance(chain: (typeof chains)[number], address: `0x${string}`): Promise<number> {
+  const client = createPublicClient({ chain: toViemChain(chain), transport: http(serverRpcUrl(chain), { timeout: TIMEOUT_MS, retryCount: 1 }) });
+  return Number(formatEther(await client.getBalance({ address })));
+}
+
 async function readRow(chain: (typeof chains)[number], address: `0x${string}`): Promise<KeeperRow> {
   const base = { chainName: chain.name, address, symbol: chain.nativeCurrencyLabel, explorerUrl: `${chain.explorerUrl}/address/${address}` };
-  try {
-    const client = createPublicClient({ chain: toViemChain(chain), transport: http(serverRpcUrl(chain), { timeout: TIMEOUT_MS, retryCount: 1 }) });
-    const balance = Number(formatEther(await client.getBalance({ address })));
-    return { ...base, balance, level: keeperLevel(balance), error: null };
-  } catch {
-    // The error text is not passed on: a transport failure can echo the RPC URL, and a private RPC URL carries its key.
-    return { ...base, balance: null, level: "unknown", error: "RPC unreachable" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const balance = await readBalance(chain, address);
+      lastGood.set(address.toLowerCase(), { balance, at: Date.now() });
+      return { ...base, balance, level: keeperLevel(balance), error: null };
+    } catch {
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 2_000));
+    }
   }
+  // The error text is not passed on: a transport failure can echo the RPC URL, and a private RPC URL carries its key.
+  const prev = lastGood.get(address.toLowerCase());
+  if (prev) {
+    const mins = Math.max(1, Math.round((Date.now() - prev.at) / 60_000));
+    return { ...base, balance: prev.balance, level: keeperLevel(prev.balance), error: `RPC busy, showing the balance from ${mins} min ago` };
+  }
+  return { ...base, balance: null, level: "unknown", error: "RPC busy, balance not read yet; it retries every minute" };
 }
 
 let cached: { at: number; rows: KeeperRow[] } | null = null;
