@@ -287,23 +287,24 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
     launch_metadata: metaByAddress.get(l.token_address) ?? null,
   }));
 }
-// Whether a token address is an Ignition X V2 launch, and its name for display. The swap page asks this (only
-// when the V2 switch is on) so a V2 token, which trades through Uniswap V4 on its own token page, is not
-// quoted through the V3 router that cannot see it. By address rather than from a list, because a launch in its
-// stealth window is left out of every list but is still reachable here, as on its token page.
+// The Ignition X V2 launch row for a token address, or null. The swap page asks this (only when the V2 switch is
+// on) so a V2 token, which trades in a Uniswap V4 pool the V3 router cannot see, is quoted and swapped through the
+// V4 path instead; the whole row, because that path builds the pool key from it. By address rather than from a
+// list, because a launch in its stealth window is left out of every list but is still reachable here, as on its
+// token page.
 export async function getV2LaunchByToken(
   chain: ChainUiConfig,
   tokenAddress: string,
-): Promise<{ token_address: string; symbol: string; name: string } | null> {
+): Promise<LaunchRow | null> {
   const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
   if (!chainRow) return null;
   const { data, error } = await supabase
     .from("launches")
-    .select("token_address, symbol, name")
+    .select("*")
     .eq("chain_id", chainRow.id)
     .eq("version", 2)
     .ilike("token_address", tokenAddress)
     .maybeSingle();
   if (error) throw error;
-  return data;
+  return data as LaunchRow | null;
 }

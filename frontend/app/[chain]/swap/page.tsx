@@ -19,6 +19,9 @@ import { erc20Abi, factoryAbi, poolAbi, platformFeeRouterV2Abi, wethAbi } from "
 import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
 import { useV2LaunchByToken } from "@/hooks/v2/useV2LaunchByToken";
+import { useV2Quote } from "@/hooks/v2/useV2Quote";
+import { useV2Swap } from "@/hooks/v2/useV2Swap";
+import { v4DirectSide, isLaunchPairCurrency } from "@/lib/v2/swapPagePair";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
@@ -43,6 +46,7 @@ import { CrossChainProgress } from "@/components/swap/CrossChainProgress";
 import { routeOutcome, lifiScanUrl, type RouteOutcome } from "@/lib/lifiOutcome";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 import { formatTokenAmount, formatNumber, formatInputAmount, formatUsd } from "@/lib/format";
+import { FEE, bpsToPercent } from "@/lib/home/feeRouting";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
 const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
@@ -591,15 +595,26 @@ export default function SwapPage() {
   const tokenInAddr = poolLookupAddress(tokenIn);
   const tokenOutAddr = poolLookupAddress(tokenOut);
 
-  // An Ignition X V2 launch lives in a Uniswap V4 pool that this page's V3 router cannot route through, so when
-  // either side is one the page points to its token page instead of quoting (nothing here changes for a V1
-  // launch or any other token, and with the V2 switch off the lookups are never sent).
+  // An Ignition X V2 launch lives in a Uniswap V4 pool that this page's V3 router cannot route through. Against
+  // its own pair currency (ETH, USDG or cbBTC) it is quoted and swapped here through the V4 path the token page
+  // uses (useV2Quote / useV2Swap); against anything else the page offers to switch the other side to that
+  // currency (lib/v2/swapPagePair.ts). Nothing changes for a V1 launch or any other token, and with the V2 switch
+  // off the lookups are never sent.
   const { data: v2LaunchOut, isLoading: v2OutPending } = useV2LaunchByToken(chainConfig, tokenOut && !tokenOut.isNative ? tokenOut.address : undefined);
   const { data: v2LaunchIn, isLoading: v2InPending } = useV2LaunchByToken(chainConfig, tokenIn && !tokenIn.isNative ? tokenIn.address : undefined);
   const v2Launch = !useLifi ? (v2LaunchOut ?? v2LaunchIn ?? null) : null;
   // Until the lookup has answered it is not known whether a V3 route is the right thing to look for, so the
   // "No route found" message waits for it (the quote itself is only skipped for a confirmed V2 launch).
   const v2LookupPending = !useLifi && (v2OutPending || v2InPending);
+  const v4Side = v4DirectSide(v2Launch, tokenIn, tokenOut);
+  const v4Launch = v4Side ? v2Launch : null;
+  const v4Quote = useV2Quote(v4Launch, chainConfig?.chainId, v4Side ?? "buy", v4Side ? parsedAmountIn : 0n);
+  const v4Swap = useV2Swap(v4Launch, chainConfig?.chainId);
+  const [v4Done, setV4Done] = useState<string | null>(null);
+  // A confirmation belongs to the swap it reports, not to the next amount or pair typed in.
+  useEffect(() => setV4Done(null), [amountIn, tokenIn, tokenOut]);
+  // The pair currency's own list entry, to offer as the other side when the chosen pair needs a hop.
+  const v2PairEntry = v2Launch && !v4Side ? tokenList.find((t) => isLaunchPairCurrency(v2Launch, t)) ?? null : null;
 
   const { data: route, isFetching: isRouting } = useQuery({
     queryKey: ["swapRoute", chainConfig?.slug, tokenInAddr, tokenOutAddr, parsedAmountIn.toString()],
@@ -610,7 +625,8 @@ export default function SwapPage() {
 
   const hasRoute = !!route;
   const isMultihop = (route?.hops.length ?? 0) > 2;
-  const grossOut = route?.amountOut ?? 0n;
+  // A V4 quote is already net of the pool's 1% fee and any creator tax (the Quoter runs the swap through the hook).
+  const grossOut = route ? route.amountOut : v4Side ? (v4Quote.amountOut ?? 0n) : 0n;
 
   // Cross-chain quotes landing on this chain always resolve to native ETH
   // (see handleGetCrossChainQuote) — when the user's actual destination
@@ -646,7 +662,8 @@ export default function SwapPage() {
     query: { enabled: !!chainConfig?.platformFeeRouterV2Address && !isWrapPair },
   });
 
-  const platformFeeAmount = feeBps ? (grossOut * feeBps) / 10000n : 0n;
+  // The V3 router's platform fee is not charged on a V4 swap: the launch's hook takes its own fee.
+  const platformFeeAmount = feeBps && !v4Side ? (grossOut * feeBps) / 10000n : 0n;
   const netOut = grossOut - platformFeeAmount;
   const minOut = netOut > 0n ? (netOut * BigInt(Math.floor((100 - slippage) * 100))) / 10000n : 0n;
 
@@ -729,7 +746,10 @@ export default function SwapPage() {
 
   const amountInNum = parsedAmountIn && tokenIn ? Number(formatUnits(parsedAmountIn, tokenIn.decimals)) : 0;
 
-  const feeFraction = feeBps !== undefined ? Number(feeBps) / 10000 : 0;
+  // On a V4 swap the fee is the launch's own: the 1% LP fee plus its creator tax.
+  const feeFraction = v4Launch
+    ? (FEE.BASE_BPS + (v4Launch.creator_tax_bps ?? 0)) / 10000
+    : feeBps !== undefined ? Number(feeBps) / 10000 : 0;
   const slippageFraction = slippage / 100;
 
   // Single price anchor for the whole swap, instead of pricing "You pay" and
@@ -931,6 +951,19 @@ export default function SwapPage() {
         args: [route.path, tokenIn.address, parsedAmountIn, minOut, feeLiquidationPath, 0n],
         chainId: chainConfig.chainId,
       });
+    }
+  };
+
+  // A V2 launch against its pair currency: one V4 swap through the Universal Router, with the exact-amount Permit2
+  // approvals an ERC-20 input needs (useV2Swap). minOut is the same slippage floor as a V3 swap's.
+  const handleV4Swap = async () => {
+    if (!v4Side || !v4Launch || !tokenOut || minOut <= 0n) return;
+    setV4Done(null);
+    const hash = await v4Swap[v4Side](parsedAmountIn, minOut);
+    if (hash) {
+      setV4Done(`Swap confirmed (${hash.slice(0, 10)}…).`);
+      refetchTokenInBalance();
+      refetchTokenOutBalance();
     }
   };
 
@@ -1451,7 +1484,30 @@ export default function SwapPage() {
             </p>
           )}
 
-          {!useLifi && !isWrapPair && feeBps !== undefined && grossOut > 0n && (
+          {v4Launch && grossOut > 0n && (
+            <div className="text-xs text-muted mb-4 space-y-0.5">
+              <div>
+                Fees included in the quote: {bpsToPercent(FEE.BASE_BPS)} LP fee
+                {(v4Launch.creator_tax_bps ?? 0) > 0 && ` + ${bpsToPercent(v4Launch.creator_tax_bps ?? 0)} creator tax`}. Uniswap V4 pool.
+              </div>
+              <div>
+                Min received: {formatTokenAmount(minOut, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
+                {usdMinOut && ` (${usdMinOut})`}
+              </div>
+            </div>
+          )}
+
+          {v4Launch && v4Quote.snipeBps > 0 && (
+            <p className="text-xs text-down font-bold mb-3">
+              A snipe tax of {v4Quote.snipeBps / 100}% applies in {v4Launch.symbol}&apos;s first seconds. Wait a moment, or buy on its token page.
+            </p>
+          )}
+
+          {v4Launch && v4Quote.error && parsedAmountIn > 0n && !v4Quote.isFetching && (
+            <p className="text-sm text-red-400 mb-4">Could not quote {v4Launch.symbol}: {(v4Quote.error as Error).message.split("\n")[0]}</p>
+          )}
+
+          {!useLifi && !isWrapPair && !v4Side && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>
                 Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
@@ -1464,10 +1520,23 @@ export default function SwapPage() {
             </div>
           )}
 
-          {v2Launch && chainConfig && (
+          {v2Launch && !v4Side && chainConfig && (
             <div className="rounded-xl border border-ignite/40 bg-ignite/[0.06] p-3 mb-4 text-sm text-cream/90 leading-relaxed">
-              <b className="text-ignite">{v2Launch.symbol}</b> is an Ignition X V2 launch on Uniswap V4, so it trades on its own token
-              page, where its fees, snipe window and whitelist are shown before you buy. This page does not quote it.
+              <b className="text-ignite">{v2Launch.symbol}</b> trades in a Uniswap V4 pool against{" "}
+              <b>{v2PairEntry?.symbol ?? v2Launch.pair_symbol ?? "its pair currency"}</b>. Pick that as the other token to swap it here.
+              {v2PairEntry && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const launchIsOut = tokenOut?.address.toLowerCase() === v2Launch.token_address.toLowerCase();
+                    if (launchIsOut) setTokenIn(v2PairEntry);
+                    else setTokenOut(v2PairEntry);
+                  }}
+                  className="mt-2 block px-3 py-1 rounded-full text-xs font-bold border border-ignite/60 text-ignite hover:bg-ignite/[0.1] transition-colors"
+                >
+                  Use {v2PairEntry.symbol}
+                </button>
+              )}
             </div>
           )}
 
@@ -1537,7 +1606,7 @@ export default function SwapPage() {
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
-          ) : v2Launch && chainConfig ? (
+          ) : v2Launch && !v4Side && chainConfig ? (
             <Button variant="ignite" href={tokenHref(chainConfig.slug, v2Launch.token_address, subdomain)}>
               Trade on its token page
             </Button>
@@ -1551,6 +1620,18 @@ export default function SwapPage() {
                   ? "Confirm the network switch in your wallet…"
                   : "Your wallet is on a different network — we already asked it to switch, confirm the prompt or click above to retry."}
               </p>
+            </div>
+          ) : v4Launch ? (
+            <div>
+              <Button
+                variant="ignite"
+                onClick={handleV4Swap}
+                disabled={parsedAmountIn === 0n || v4Quote.isFetching || !v4Quote.amountOut || minOut <= 0n || v4Quote.snipeBps > 0 || v4Swap.isPending}
+              >
+                {v4Swap.isPending ? `${v4Swap.step ?? "Swapping"}…` : v4Quote.isFetching && parsedAmountIn > 0n ? "Quoting…" : "Swap"}
+              </Button>
+              {v4Swap.error && <p className="text-sm text-red-400 mt-2">{v4Swap.error}</p>}
+              {v4Done && <p className="text-green-lite text-sm mt-3">{v4Done}</p>}
             </div>
           ) : isWrapPair ? (
             <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
