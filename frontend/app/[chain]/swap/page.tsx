@@ -5,12 +5,12 @@ import { useParams } from "next/navigation";
 import Script from "next/script";
 import { useTelegramWebApp } from "@/lib/telegram";
 import { ArrowUpDown } from "lucide-react";
-import { useAccount, useBalance, useDisconnect, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useBalance, useDisconnect, usePublicClient, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useSuiWallet } from "@/lib/suiWallet";
-import { parseUnits, formatUnits } from "viem";
+import { parseUnits, formatUnits, type Address } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import type { ExtendedChain, Token as LifiToken } from "@lifi/types";
 import type { RouteExtended } from "@lifi/sdk";
@@ -22,6 +22,9 @@ import { useV2LaunchByToken } from "@/hooks/v2/useV2LaunchByToken";
 import { useV2Quote } from "@/hooks/v2/useV2Quote";
 import { useV2Swap } from "@/hooks/v2/useV2Swap";
 import { v4DirectSide, isLaunchPairCurrency } from "@/lib/v2/swapPagePair";
+import { quoteV4Hop } from "@/lib/v2/hopQuote";
+import { planV4Hop } from "@/lib/v2/hopEncode";
+import { getV2Chain } from "@/config/v2";
 import { tokenHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
@@ -607,8 +610,35 @@ export default function SwapPage() {
   // "No route found" message waits for it (the quote itself is only skipped for a confirmed V2 launch).
   const v2LookupPending = !useLifi && (v2OutPending || v2InPending);
   const v4Side = v4DirectSide(v2Launch, tokenIn, tokenOut);
-  const v4Launch = v4Side ? v2Launch : null;
-  const v4Quote = useV2Quote(v4Launch, chainConfig?.chainId, v4Side ?? "buy", v4Side ? parsedAmountIn : 0n);
+  const v4Quote = useV2Quote(v4Side ? v2Launch : null, chainConfig?.chainId, v4Side ?? "buy", v4Side ? parsedAmountIn : 0n);
+  // Against any other token: a V3 leg to or from the pair currency and the launch's V4 pool, in one router call
+  // (lib/v2/hopQuote.ts, lib/v2/hopEncode.ts).
+  const hopSide: "buy" | "sell" | null =
+    v2Launch && !v4Side && tokenIn && tokenOut
+      ? tokenOut.address.toLowerCase() === v2Launch.token_address.toLowerCase() ? "buy" : "sell"
+      : null;
+  const hopOther = hopSide === "buy" ? tokenIn : hopSide === "sell" ? tokenOut : null;
+  const v2Chain = chainConfig ? getV2Chain(chainConfig.chainId) : undefined;
+  const publicClient = usePublicClient({ chainId: chainConfig?.chainId });
+  const hopQuery = useQuery({
+    queryKey: ["v4Hop", chainConfig?.slug, v2Launch?.token_address, hopSide, hopOther?.address, parsedAmountIn.toString()],
+    queryFn: () =>
+      quoteV4Hop({
+        client: publicClient!, chain: chainConfig!, v2: v2Chain!, launch: v2Launch!, side: hopSide!,
+        other: { address: hopOther!.address as Address, isNative: !!hopOther!.isNative }, amountIn: parsedAmountIn,
+      }),
+    enabled: !!hopSide && !!hopOther && !!v2Chain && !!publicClient && !!chainConfig && parsedAmountIn > 0n,
+    staleTime: 10_000,
+    retry: 1,
+  });
+  // No V3 route between the other token and the pair currency: the page then offers the pair currency instead.
+  const hopNoRoute = !!hopSide && parsedAmountIn > 0n && hopQuery.isFetched && !hopQuery.isFetching && hopQuery.data === null;
+  const tradeSide = v4Side ?? (hopNoRoute ? null : hopSide);
+  // Set for any V2 launch trade this page sends: direct against its pair currency, or through a V3 leg.
+  const v4Launch = tradeSide ? v2Launch : null;
+  const trade = v4Side
+    ? { amountOut: v4Quote.amountOut, snipeBps: v4Quote.snipeBps, isFetching: v4Quote.isFetching, error: v4Quote.error as Error | null }
+    : { amountOut: hopQuery.data?.amountOut, snipeBps: hopQuery.data?.snipeBps ?? 0, isFetching: hopQuery.isFetching, error: hopQuery.error as Error | null };
   const v4Swap = useV2Swap(v4Launch, chainConfig?.chainId);
   const [v4Done, setV4Done] = useState<string | null>(null);
   // A confirmation belongs to the swap it reports, not to the next amount or pair typed in.
@@ -626,7 +656,7 @@ export default function SwapPage() {
   const hasRoute = !!route;
   const isMultihop = (route?.hops.length ?? 0) > 2;
   // A V4 quote is already net of the pool's 1% fee and any creator tax (the Quoter runs the swap through the hook).
-  const grossOut = route ? route.amountOut : v4Side ? (v4Quote.amountOut ?? 0n) : 0n;
+  const grossOut = route ? route.amountOut : v4Launch ? (trade.amountOut ?? 0n) : 0n;
 
   // Cross-chain quotes landing on this chain always resolve to native ETH
   // (see handleGetCrossChainQuote) — when the user's actual destination
@@ -663,7 +693,7 @@ export default function SwapPage() {
   });
 
   // The V3 router's platform fee is not charged on a V4 swap: the launch's hook takes its own fee.
-  const platformFeeAmount = feeBps && !v4Side ? (grossOut * feeBps) / 10000n : 0n;
+  const platformFeeAmount = feeBps && !v4Launch ? (grossOut * feeBps) / 10000n : 0n;
   const netOut = grossOut - platformFeeAmount;
   const minOut = netOut > 0n ? (netOut * BigInt(Math.floor((100 - slippage) * 100))) / 10000n : 0n;
 
@@ -954,12 +984,25 @@ export default function SwapPage() {
     }
   };
 
-  // A V2 launch against its pair currency: one V4 swap through the Universal Router, with the exact-amount Permit2
-  // approvals an ERC-20 input needs (useV2Swap). minOut is the same slippage floor as a V3 swap's.
+  // A V2 launch trade: against its pair currency one V4 swap, against any other token the V3 leg and the V4 pool
+  // in one Universal Router call (planV4Hop), each with the exact-amount Permit2 approvals an ERC-20 input needs
+  // (useV2Swap). minOut is the same slippage floor as a V3 swap's, checked on what reaches the wallet.
   const handleV4Swap = async () => {
-    if (!v4Side || !v4Launch || !tokenOut || minOut <= 0n) return;
+    if (!tradeSide || !v4Launch || !tokenOut || minOut <= 0n) return;
     setV4Done(null);
-    const hash = await v4Swap[v4Side](parsedAmountIn, minOut);
+    let hash: `0x${string}` | undefined;
+    if (v4Side) {
+      hash = await v4Swap[v4Side](parsedAmountIn, minOut);
+    } else {
+      const q = hopQuery.data;
+      if (!q || !v2Chain || !hopOther) return;
+      const plan = planV4Hop({
+        side: tradeSide, key: q.key, token: v4Launch.token_address as Address, pairCurrency: v4Launch.pair_currency as Address,
+        weth: v2Chain.weth, other: { address: hopOther.address as Address, isNative: !!hopOther.isNative },
+        v3Path: q.v3Path, amountIn: parsedAmountIn, minOut,
+      });
+      hash = await v4Swap.route(tradeSide, parsedAmountIn, minOut, plan);
+    }
     if (hash) {
       setV4Done(`Swap confirmed (${hash.slice(0, 10)}…).`);
       refetchTokenInBalance();
@@ -1488,7 +1531,8 @@ export default function SwapPage() {
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>
                 Fees included in the quote: {bpsToPercent(FEE.BASE_BPS)} LP fee
-                {(v4Launch.creator_tax_bps ?? 0) > 0 && ` + ${bpsToPercent(v4Launch.creator_tax_bps ?? 0)} creator tax`}. Uniswap V4 pool.
+                {(v4Launch.creator_tax_bps ?? 0) > 0 && ` + ${bpsToPercent(v4Launch.creator_tax_bps ?? 0)} creator tax`}.{" "}
+                {v4Side ? "Uniswap V4 pool." : `Routed through ${v4Launch.pair_symbol ?? "its pair currency"}: a Uniswap V3 pool, then its V4 pool, in one transaction.`}
               </div>
               <div>
                 Min received: {formatTokenAmount(minOut, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
@@ -1497,17 +1541,17 @@ export default function SwapPage() {
             </div>
           )}
 
-          {v4Launch && v4Quote.snipeBps > 0 && (
+          {v4Launch && trade.snipeBps > 0 && (
             <p className="text-xs text-down font-bold mb-3">
-              A snipe tax of {v4Quote.snipeBps / 100}% applies in {v4Launch.symbol}&apos;s first seconds. Wait a moment, or buy on its token page.
+              A snipe tax of {trade.snipeBps / 100}% applies in {v4Launch.symbol}&apos;s first seconds. Wait a moment, or buy on its token page.
             </p>
           )}
 
-          {v4Launch && v4Quote.error && parsedAmountIn > 0n && !v4Quote.isFetching && (
-            <p className="text-sm text-red-400 mb-4">Could not quote {v4Launch.symbol}: {(v4Quote.error as Error).message.split("\n")[0]}</p>
+          {v4Launch && trade.error && parsedAmountIn > 0n && !trade.isFetching && (
+            <p className="text-sm text-red-400 mb-4">Could not quote {v4Launch.symbol}: {trade.error.message.split("\n")[0]}</p>
           )}
 
-          {!useLifi && !isWrapPair && !v4Side && feeBps !== undefined && grossOut > 0n && (
+          {!useLifi && !isWrapPair && !v4Launch && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>
                 Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
@@ -1520,7 +1564,7 @@ export default function SwapPage() {
             </div>
           )}
 
-          {v2Launch && !v4Side && chainConfig && (
+          {v2Launch && !v4Launch && !(hopSide && !hopNoRoute) && chainConfig && (
             <div className="rounded-xl border border-ignite/40 bg-ignite/[0.06] p-3 mb-4 text-sm text-cream/90 leading-relaxed">
               <b className="text-ignite">{v2Launch.symbol}</b> trades in a Uniswap V4 pool against{" "}
               <b>{v2PairEntry?.symbol ?? v2Launch.pair_symbol ?? "its pair currency"}</b>. Pick that as the other token to swap it here.
@@ -1606,7 +1650,7 @@ export default function SwapPage() {
                 {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
               </Button>
             )
-          ) : v2Launch && !v4Side && chainConfig ? (
+          ) : v2Launch && !v4Launch && !(hopSide && !hopNoRoute) && chainConfig ? (
             <Button variant="ignite" href={tokenHref(chainConfig.slug, v2Launch.token_address, subdomain)}>
               Trade on its token page
             </Button>
@@ -1626,9 +1670,9 @@ export default function SwapPage() {
               <Button
                 variant="ignite"
                 onClick={handleV4Swap}
-                disabled={parsedAmountIn === 0n || v4Quote.isFetching || !v4Quote.amountOut || minOut <= 0n || v4Quote.snipeBps > 0 || v4Swap.isPending}
+                disabled={parsedAmountIn === 0n || trade.isFetching || !trade.amountOut || minOut <= 0n || trade.snipeBps > 0 || v4Swap.isPending}
               >
-                {v4Swap.isPending ? `${v4Swap.step ?? "Swapping"}…` : v4Quote.isFetching && parsedAmountIn > 0n ? "Quoting…" : "Swap"}
+                {v4Swap.isPending ? `${v4Swap.step ?? "Swapping"}…` : trade.isFetching && parsedAmountIn > 0n ? "Quoting…" : "Swap"}
               </Button>
               {v4Swap.error && <p className="text-sm text-red-400 mt-2">{v4Swap.error}</p>}
               {v4Done && <p className="text-green-lite text-sm mt-3">{v4Done}</p>}

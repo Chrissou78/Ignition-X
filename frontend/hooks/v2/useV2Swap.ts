@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { zeroAddress, type Abi, type Address } from "viem";
+import { zeroAddress, type Abi, type Address, type Hex } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi, permit2Abi } from "@/config/abis";
 import { getV2Chain } from "@/config/v2";
@@ -35,8 +35,11 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
     [chain, row],
   );
 
+  // `route` replaces the single-pool swap with a prebuilt Universal Router call (the swap page's two-pool trades,
+  // lib/v2/hopEncode.ts planV4Hop): its own commands, the token it pulls through Permit2 (null for native ETH) and
+  // the ETH it sends. The approvals, simulation and error handling are the same.
   const swap = useCallback(
-    async (side: "buy" | "sell", amountIn: bigint, minOut: bigint) =>
+    async (side: "buy" | "sell", amountIn: bigint, minOut: bigint, route?: { commands: Hex; inputs: Hex[]; value: bigint; pullToken: Address | null }) =>
       tx.run(async () => {
         if (keyError) throw new Error(keyError);
         if (!chain || !row || !key) throw new Error("Ignition X is not available for this token.");
@@ -50,7 +53,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
         const readable = (e: unknown) =>
           new Error(swapErrorMessage(e, ctx) ?? (e as { shortMessage?: string })?.shortMessage ?? (e as Error)?.message?.split("\n")[0] ?? "Transaction failed.");
 
-        const input = (side === "buy" ? row.pair_currency : row.token_address) as Address;
+        const input = (route ? route.pullToken ?? zeroAddress : side === "buy" ? row.pair_currency : row.token_address) as Address;
         const isNative = input.toLowerCase() === zeroAddress;
         // Set once the swap call is built, so a mined revert can be replayed for its reason.
         let simulate: ((blockNumber?: bigint) => Promise<unknown>) | undefined;
@@ -78,7 +81,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
             }
           }
 
-          const { commands, inputs } = encodeV4SwapExactInSingle({
+          const { commands, inputs } = route ?? encodeV4SwapExactInSingle({
             key,
             zeroForOne: zeroForOneFor(key, row.token_address, side),
             amountIn,
@@ -89,7 +92,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
             abi: v2SwapRouterAbi,
             functionName: "execute" as const,
             args: [commands, inputs, BigInt(Math.floor(Date.now() / 1000) + SWAP_DEADLINE_SECONDS)] as const,
-            value: isNative ? amountIn : 0n,
+            value: route ? route.value : isNative ? amountIn : 0n,
           };
           const account = tx.account;
           const label = side === "buy" ? "Buy" : "Sell";
@@ -141,5 +144,5 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
   const buy = useCallback((amountIn: bigint, minOut: bigint) => swap("buy", amountIn, minOut), [swap]);
   const sell = useCallback((amountIn: bigint, minOut: bigint) => swap("sell", amountIn, minOut), [swap]);
 
-  return { buy, sell, step: tx.step, isPending: tx.isPending, error: tx.error, reset: tx.reset };
+  return { buy, sell, route: swap, step: tx.step, isPending: tx.isPending, error: tx.error, reset: tx.reset };
 }
