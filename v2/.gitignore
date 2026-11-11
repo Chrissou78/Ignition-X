@@ -10,7 +10,12 @@ scripts/deployed.*.json
 # The temporary file a record is written to before it is renamed over the record.
 scripts/deployed.*.json.tmp
 !scripts/deployed.robinhood.json
+!scripts/deployed.elysium.json
 # The same for the TokenLockerV2 deployment records (scripts/deployLocker.ts).
 scripts/deployed-locker.*.json
 scripts/deployed-locker.*.json.tmp
 !scripts/deployed-locker.robinhood.json
+
+# Elysium mainnet records (V2 stack, TokenLockerV2, DisperseFee), committed like Robinhood's.
+!scripts/deployed-locker.elysium.json
+!scripts/deployed-disperse.elysium.json

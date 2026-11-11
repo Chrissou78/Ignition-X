@@ -206,15 +206,15 @@ describe("deployment scripts", () => {
       expect(rangeFromMeanTick(0, false, 200, 12_200)).to.deep.equal({ tickLower: 12_200, tickUpper: 173_000 });
     });
 
-    it("99901 (Elysium) is V4 only, HYPE paired, with HYPE-sized settings and no fee wallet until its Safe exists", () => {
+    it("99901 (Elysium) is V4 only, HYPE paired, with HYPE-sized settings and the interim plain-wallet fee wallet", () => {
       const ely = chainConfig(99901);
       expect(ely.v1Factory).to.equal(NATIVE);
       expect(ely.weth).to.equal("0xbA876237B0F021A6c6D852d6c26E107997cC5E81");
       expect(ely.pairs.map((p) => [p.symbol, p.address])).to.deep.equal([["HYPE", NATIVE]]);
-      expect(ely.creationFee).to.equal(15n * 10n ** 15n);
-      expect(ely.nativeTickLower).to.equal(12_200);
+      expect(ely.creationFee).to.equal(nativeAmountFor(5n * 10n ** 14n, 0.035543));
+      expect(ely.nativeTickLower).to.equal(nativeTickLowerFor(0.035543));
       expect(ely.nativeTickLower % 200).to.equal(0);
-      expect(BigInt(ely.feeWallet)).to.equal(0n);
+      expect(ely.feeWallet).to.equal("0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9");
     });
 
     it("every configured chain has a matching explorer in hardhat.config.js, which hardhat-verify reads", () => {

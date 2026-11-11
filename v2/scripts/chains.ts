@@ -101,10 +101,10 @@ export const CHAINS: Record<number, ChainConfig> = {
     // Safe: escrow.setFeeWallet, then transferOwnership and the Safe's acceptOwnership on each contract.
     feeWallet: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
     pairs: PAIRS_99901,
-    // Robinhood's 0.0005 ETH and ETH range at HYPE = 0.034402 ETH ($73.33 / $2,131.54, LI.FI, 2026-11-11), through
-    // scripts/lib/nativeSettings.ts. Recompute from the day's prices just before deploying.
-    creationFee: 15n * 10n ** 15n, // 0.015 HYPE
-    nativeTickLower: 12_200,
+    // Robinhood's 0.0005 ETH and ETH range at HYPE = 0.035543 ETH ($73.83 / $2,077.23, LI.FI, on the deploy day),
+    // through scripts/lib/nativeSettings.ts. Fixed in the contract once deployed.
+    creationFee: 14n * 10n ** 15n, // 0.014 HYPE
+    nativeTickLower: 12_600,
     explorer: {
       name: "Elysium Explorer",
       url: "https://elysium.kinetiq.xyz/explorer",

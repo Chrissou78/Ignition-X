@@ -1,0 +1,23 @@
+{
+  "chainId": 99901,
+  "address": "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
+  "deployer": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+  "ownerSafe": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+  "args": {
+    "feeRecipient": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    "v1Factory": "0x0000000000000000000000000000000000000000",
+    "v2Factory": "0xc6eB200f91A58C4b5Ef25Ee0cD9C67e7a6953761",
+    "v2StakingImpl": "0xfC8DF4251118Dfa9562368f93d0A891BC7F2a500",
+    "weth": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+    "v3PositionManager": "0xF025e0Fe9E331A0eF05c2ad3C4E9C64b625cda6f",
+    "v4PositionManager": "0x1d1C51b9d07fD27d36412A2b66CC23D19Eb3E518",
+    "ownerSafe": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    "lockFee": "28000000000000000"
+  },
+  "block": 4906611,
+  "txHash": "0x82e3bef8ac9c6a40e5a6a5d9861421a93b2b0c159430c35218b56d41227ec303",
+  "writtenAt": "2026-11-11T19:16:03.912Z",
+  "buildProfile": "production",
+  "status": "verified",
+  "ownershipTxHash": "0x0c73574f73e25b0872aa3b202df4dafe505db3e3daade9a9b6e26374ae40fe70"
+}

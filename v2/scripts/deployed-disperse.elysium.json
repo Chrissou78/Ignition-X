@@ -1,0 +1,21 @@
+{
+  "chainId": 99901,
+  "network": "elysium",
+  "contract": "DisperseFee",
+  "source": "contracts/DisperseFee.sol (repo root), Robinhood's compiled artifact ignition/deployments/chain-4663",
+  "address": "0x7db80640948252c7cd340790e1fc1c46fc79d2c0",
+  "block": 4907210,
+  "txHash": "0xcbf1fc55fefe2c8edc3cda78c45c06bd8744656791d0a89179f21512647a35cf",
+  "deployer": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+  "constructorArgs": [
+    "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    "14000000000000000",
+    "30000",
+    "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9"
+  ],
+  "flatFee": "14000000000000000",
+  "transferGasLimit": "30000",
+  "feeRecipient": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+  "owner": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+  "writtenAt": "2026-11-11T19:17:32Z"
+}

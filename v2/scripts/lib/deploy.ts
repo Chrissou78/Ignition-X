@@ -25,6 +25,8 @@ export const OWNED = ["hook", "escrow", "factory"] as const;
 export type DeployEnv = {
   V2_OWNER_SAFE?: string;
   CONFIRM_MAINNET?: string;
+  /// "yes" to accept a plain wallet as the owner on a live network (a chain safe.global does not support yet).
+  V2_OWNER_IS_EOA?: string;
 };
 
 export type Preflight = {
@@ -258,7 +260,10 @@ function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddre
   if (a.factory) {
     contracts.LaunchFactoryV2 = {
       address: a.factory,
-      constructorArgs: [cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.weth, cfg.v3Factory, cfg.v1Factory, ctx.deployer],
+      constructorArgs: [
+        cfg.poolManager, a.hook!, a.escrow!, a.tokenDeployer!, cfg.weth, cfg.v3Factory, cfg.v1Factory, ctx.deployer,
+        cfg.creationFee.toString(), cfg.nativeTickLower,
+      ],
     };
     contracts.StakingPoolV2 = { address: a.stakingPoolImplementation!, constructorArgs: [a.factory, a.escrow!] };
     contracts.CreatorVaultV2 = { address: a.creatorVaultImplementation!, constructorArgs: [a.factory, a.escrow!] };

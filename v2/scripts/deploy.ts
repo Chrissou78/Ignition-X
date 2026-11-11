@@ -16,7 +16,7 @@ try {
     networkName: conn.networkName,
     buildProfile: hre.globalOptions.buildProfile ?? "default",
     root: hre.config.paths.root,
-    env: { V2_OWNER_SAFE: process.env.V2_OWNER_SAFE, CONFIRM_MAINNET: process.env.CONFIRM_MAINNET },
+    env: { V2_OWNER_SAFE: process.env.V2_OWNER_SAFE, CONFIRM_MAINNET: process.env.CONFIRM_MAINNET, V2_OWNER_IS_EOA: process.env.V2_OWNER_IS_EOA },
   });
 } catch (e: any) {
   // A refusal is an expected outcome, not a crash: print it plainly and exit non-zero. A refusal happens

@@ -49,6 +49,19 @@ export const LOCKER_ARGS: Record<number, LockerArgs> = {
     ownerSafe: SAFE_4663,
     lockFee: (10n ** 15n).toString(),
   },
+  // Elysium: V4 only (no V1 factory). The owner and fee recipient are the interim plain wallet until safe.global
+  // supports the chain (deploy with V2_OWNER_IS_EOA=yes). 0.001 ETH at HYPE = 0.035543 ETH is 0.028 HYPE.
+  99901: {
+    feeRecipient: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    v1Factory: "0x0000000000000000000000000000000000000000",
+    v2Factory: "0xc6eB200f91A58C4b5Ef25Ee0cD9C67e7a6953761",
+    v2StakingImpl: "0xfC8DF4251118Dfa9562368f93d0A891BC7F2a500",
+    weth: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+    v3PositionManager: "0xF025e0Fe9E331A0eF05c2ad3C4E9C64b625cda6f",
+    v4PositionManager: "0x1d1C51b9d07fD27d36412A2b66CC23D19Eb3E518",
+    ownerSafe: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    lockFee: (28n * 10n ** 15n).toString(),
+  },
 };
 
 export function lockerArgs(chainId: number): LockerArgs {

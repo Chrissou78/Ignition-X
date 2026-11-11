@@ -1,4 +1,5 @@
-// The full deploy rehearsal on a local fork of Robinhood Chain mainnet. Nothing is sent to the chain:
+// The full deploy rehearsal on a local fork of a configured chain (Robinhood Chain: rhfork; Elysium: elyfork).
+// Nothing is sent to the chain:
 // every transaction is mined by the in-process fork and discarded when the script exits.
 //
 // Run from v2/, with the fork pinned a few blocks behind the head (the public RPC only serves state for
@@ -21,7 +22,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import hre, { network } from "hardhat";
-import { chainConfig } from "./chains.js";
+import { CHAINS, chainConfig } from "./chains.js";
 import { NATIVE, RANGE_WIDTH } from "./pairs.js";
 import { OWNED, recordPath, runDeploy, type DeploymentRecord } from "./lib/deploy.js";
 import { oracleRange, supplyValueEth } from "./lib/oracle.js";
@@ -39,7 +40,7 @@ const chainId: bigint = (await ethers.provider.getNetwork()).chainId;
 // pointed at a real chain.
 assert.equal(conn.networkConfig.type, "edr-simulated", "the rehearsal only runs on a local fork (--network rhfork)");
 assert.ok(conn.networkConfig.forking?.enabled !== false && conn.networkConfig.forking?.url, "the network is not a fork");
-assert.equal(chainId, 4663n, "the fork is not of Robinhood Chain");
+assert.ok(Number(chainId) in CHAINS, `the fork is of chain ${chainId}, which has no entry in scripts/chains.ts`);
 const cfg = chainConfig(chainId);
 const forkBlock: number = await ethers.provider.getBlockNumber();
 const buildProfile: string = hre.globalOptions.buildProfile ?? "default";
