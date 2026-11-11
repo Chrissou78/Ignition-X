@@ -91,7 +91,7 @@ export default function TokenDetailPage() {
   const [launchedTx, setLaunchedTx] = useState<`0x${string}` | null>(null);
   useEffect(() => setLaunchedTx(launchedTxFromSearch(window.location.search)), []);
   const { data: token, refetch } = useToken(chainConfig, params.address, { pollWhileMissing: launchedTx !== null });
-  if (token?.version === 2) return <V2TokenDetailPage chainConfig={chainConfig} token={token} onSaved={() => refetch()} />;
+  if (token?.version === 2) return <V2TokenDetailPage chainConfig={chainConfig} token={token} onSaved={() => refetch()} launchedTx={launchedTx} />;
   if (token === null && launchedTx && getV2Chain(chainConfig.chainId)) {
     return <JustLaunchedV2Page chainConfig={chainConfig} tokenAddress={params.address} txHash={launchedTx} />;
   }
@@ -129,14 +129,18 @@ function V2TokenDetailPage({
   chainConfig,
   token,
   onSaved,
+  launchedTx,
 }: {
   chainConfig: NonNullable<ReturnType<typeof getChainConfig>>;
   token: TokenDetailRow;
   onSaved: () => void;
+  /** The launch transaction, when the launched pop-up sent the creator here: it carries the banner and extra links. */
+  launchedTx: `0x${string}` | null;
 }) {
   const subdomain = useSubdomain();
   // The creator may have left the launched pop-up before the metadata sync finished: do it here, then re-read the row.
-  useEnsureLaunchMetadata(chainConfig.chainId, token.token_address, Boolean(token.launch_metadata) || Boolean(token.cto_at), onSaved);
+  // With the launch transaction known, the sync also attaches the banner and extra links it carries.
+  useEnsureLaunchMetadata(chainConfig.chainId, token.token_address, Boolean(token.launch_metadata) || Boolean(token.cto_at), onSaved, launchedTx);
   // With V2 switched off the site behaves as it did before V2 existed, when such a row was not in the database
   // at all: nothing about the token is shown, only that this site does not trade it.
   const enabled = !!getV2Chain(chainConfig.chainId);

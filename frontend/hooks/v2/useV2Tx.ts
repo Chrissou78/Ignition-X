@@ -11,6 +11,8 @@ export type V2Write = {
   functionName: string;
   args?: readonly unknown[];
   value?: bigint;
+  /** Bytes appended after the encoded call (the launch's banner and extra links, lib/launchExtrasSuffix.ts). */
+  dataSuffix?: Hex;
 };
 
 /** Thrown when a transaction was mined but reverted; carries what a caller needs to replay it for the reason. */

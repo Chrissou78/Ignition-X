@@ -8,12 +8,21 @@
 // It is open to anyone, which is safe because of two rules: the data comes from the chain, never from the request,
 // and it only ever INSERTS when no row exists (ON CONFLICT DO NOTHING), so it can never overwrite what the creator
 // later saved with a signature through /api/save-metadata.
+//
+// The banner and extra links have no TokenInfo field. A V2 launch carries them in its own transaction, appended to
+// the call data (lib/launchExtrasSuffix.ts), so they are saved here with the rest and the creator signs nothing more.
+// The request may name that transaction (`txHash`); it is only trusted once the chain confirms it is a successful
+// call to our factory, sent by the token's on-chain deployer, that launched this very token. Then the extras fill the
+// row's banner and extra links if those are still empty (a creator's later signed edit is never overwritten).
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createPublicClient, http, isAddress, getAddress } from "viem";
 import { getChainConfigByChainId, toViemChain, serverRpcUrl } from "@/config/chains";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
+import { decodeLaunchExtras } from "@/lib/launchExtrasSuffix";
+import { validateExtraSocials } from "@/lib/extraSocialsValidation";
+import { v2Deployments } from "@/config/v2.generated";
 import { clientRateLimitKey, declaredBodyTooLarge } from "@/lib/clientIp";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +59,7 @@ export async function POST(req: NextRequest) {
   if (declaredBodyTooLarge(req, MAX_BODY_BYTES)) return NextResponse.json({ error: "body too large" }, { status: 413 });
   const text = await req.text();
   if (text.length > MAX_BODY_BYTES) return NextResponse.json({ error: "body too large" }, { status: 413 });
-  let body: { chainId?: unknown; tokenAddress?: unknown };
+  let body: { chainId?: unknown; tokenAddress?: unknown; txHash?: unknown };
   try {
     body = JSON.parse(text);
   } catch {
@@ -126,6 +135,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Could not reach the chain to read this token" }, { status: 502 });
   }
 
+  // The banner and extra links from the launch transaction, when the request names it and the chain vouches for it.
+  const extras = await launchExtrasFromTx(publicClient, chainId, tokenAddress, info.deployer, body?.txHash);
+  const bannerUrl = safeUrlOrNull(extras?.bannerUrl);
+  const cleanedSocials = validateExtraSocials(extras?.extraSocials);
+  const extraSocials = cleanedSocials.ok ? cleanedSocials.value : [];
+
   // ignoreDuplicates makes this INSERT ... ON CONFLICT (chain_id, token_address) DO NOTHING: an existing row, the
   // creator's signed edits included, is never touched. The returned rows are only the ones actually inserted.
   const { data: inserted, error } = await supabaseAdmin
@@ -141,7 +156,8 @@ export async function POST(req: NextRequest) {
         twitter_url: safeUrlOrNull(info.socials.twitter),
         telegram_url: safeUrlOrNull(info.socials.telegram),
         discord_url: safeUrlOrNull(info.socials.discord),
-        extra_socials: [],
+        banner_url: bannerUrl,
+        extra_socials: extraSocials,
       },
       { onConflict: "chain_id,token_address", ignoreDuplicates: true },
     )
@@ -150,5 +166,49 @@ export async function POST(req: NextRequest) {
     console.error("[launch-metadata/sync] upsert failed for", getAddress(tokenAddress), error.message);
     return NextResponse.json({ error: "Could not save the metadata" }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, inserted: (inserted?.length ?? 0) > 0 });
+  const wasInserted = (inserted?.length ?? 0) > 0;
+  // A row made earlier without the launch transaction (the token page's own sync, the indexer) gets the extras now,
+  // but only in the slots still empty.
+  if (!wasInserted && (bannerUrl || extraSocials.length > 0)) {
+    const { data: row } = await supabaseAdmin
+      .from("launch_metadata")
+      .select("banner_url, extra_socials")
+      .eq("chain_id", dbChainId)
+      .eq("token_address", launch.token_address)
+      .maybeSingle();
+    const patch: Record<string, unknown> = {};
+    if (row && !row.banner_url && bannerUrl) patch.banner_url = bannerUrl;
+    if (row && (!Array.isArray(row.extra_socials) || row.extra_socials.length === 0) && extraSocials.length > 0) patch.extra_socials = extraSocials;
+    if (Object.keys(patch).length > 0) {
+      await supabaseAdmin.from("launch_metadata").update(patch).eq("chain_id", dbChainId).eq("token_address", launch.token_address);
+    }
+  }
+  return NextResponse.json({ ok: true, inserted: wasInserted, extras: Boolean(bannerUrl || extraSocials.length > 0) });
+}
+
+/** The extras a launch transaction carries, or null. Trusted only when the chain shows `txHash` is a successful call
+ *  to this chain's V2 factory, sent by the token's on-chain deployer, whose receipt has the factory's launch event for
+ *  this token (the token is that event's second indexed topic). Any failure to check is just "no extras". */
+async function launchExtrasFromTx(
+  client: ReturnType<typeof createPublicClient>,
+  chainId: number,
+  tokenAddress: string,
+  deployer: string,
+  txHash: unknown,
+) {
+  if (typeof txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) return null;
+  const factory = (v2Deployments as Record<number, { factory: string }>)[chainId]?.factory?.toLowerCase();
+  if (!factory) return null;
+  try {
+    const [tx, receipt] = await Promise.all([
+      client.getTransaction({ hash: txHash as `0x${string}` }),
+      client.getTransactionReceipt({ hash: txHash as `0x${string}` }),
+    ]);
+    if (receipt.status !== "success" || tx.to?.toLowerCase() !== factory || tx.from.toLowerCase() !== deployer.toLowerCase()) return null;
+    const tokenTopic = `0x${tokenAddress.slice(2).toLowerCase().padStart(64, "0")}`;
+    const launched = receipt.logs.some((l) => l.address.toLowerCase() === factory && l.topics[2]?.toLowerCase() === tokenTopic);
+    return launched ? decodeLaunchExtras(tx.input) : null;
+  } catch {
+    return null;
+  }
 }

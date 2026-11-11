@@ -15,6 +15,9 @@ export function useEnsureLaunchMetadata(
   tokenAddress: string,
   hasMetadata: boolean,
   onSynced?: () => void,
+  /** The launch transaction, when known: the sync then also attaches the banner and extra links it carries, so it runs
+   *  even when the row already exists (it only fills a banner and links that are still empty). */
+  txHash?: string | null,
 ) {
   const started = useRef(false);
   // The latest callback without making it a dependency: a new function each render must not restart the sync.
@@ -22,10 +25,10 @@ export function useEnsureLaunchMetadata(
   onSyncedRef.current = onSynced;
 
   useEffect(() => {
-    if (hasMetadata || started.current) return;
+    if ((hasMetadata && !txHash) || started.current) return;
     started.current = true;
-    syncLaunchMetadata(chainId, tokenAddress).then((ok) => {
+    syncLaunchMetadata(chainId, tokenAddress, { txHash: txHash ?? undefined }).then((ok) => {
       if (ok) onSyncedRef.current?.();
     });
-  }, [chainId, tokenAddress, hasMetadata]);
+  }, [chainId, tokenAddress, hasMetadata, txHash]);
 }

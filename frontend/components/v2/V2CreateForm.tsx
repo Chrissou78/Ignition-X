@@ -6,13 +6,14 @@
 // the pair, a creator tax, where each fee share goes, launch protection, stealth and an ERC-20 first buy.
 import { useEffect, useMemo, useState } from "react";
 import { decodeEventLog, formatUnits, type Address, type Hex } from "viem";
-import { useAccount, useBalance, useReadContract, useSignMessage } from "wagmi";
+import { useAccount, useBalance, useReadContract } from "wagmi";
 import type { ChainUiConfig } from "@/config/chains";
 import { erc20Abi } from "@/config/abis";
 import { v2Abis, type V2ChainConfig } from "@/config/v2";
 import { formatNumber } from "@/lib/format";
 import { uploadTokenMedia } from "@/lib/api";
-import { hasOffchainExtras, saveSignedLaunchMetadata, syncLaunchMetadata } from "@/lib/launchMetadata";
+import { syncLaunchMetadata, usableExtraSocials } from "@/lib/launchMetadata";
+import { encodeLaunchExtras } from "@/lib/launchExtrasSuffix";
 import { ExtraSocial } from "@/lib/socialPlatforms";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { tokenHref } from "@/lib/routes";
@@ -53,6 +54,8 @@ interface LaunchRequest {
   functionName: "createToken";
   args: readonly [LaunchParams];
   value: bigint;
+  /** The banner and extra links appended to the call (lib/launchExtrasSuffix.ts); the factory ignores them. */
+  dataSuffix?: Hex;
 }
 
 // What the post-launch cache write needs, captured when the launch is sent: the form is locked from then on,
@@ -84,7 +87,6 @@ function useNowSeconds() {
 export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; v2: V2ChainConfig }) {
   const subdomain = useSubdomain();
   const { address: sender } = useAccount();
-  const { signMessageAsync } = useSignMessage();
   const chainId = v2.chainId;
   const now = useNowSeconds();
 
@@ -288,7 +290,16 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
         socials: { telegram: telegram.trim(), twitter: twitter.trim(), discord: discord.trim(), website: normalizeUrl(website), farcaster: "" },
       };
       const params = buildLaunchParams(formState, info);
-      request = { account: sender, address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue };
+      // The banner and extra links have no on-chain field, so they ride in the launch transaction itself, after the
+      // call data the factory reads; the server saves them from it with the logo (lib/launchExtrasSuffix.ts).
+      let dataSuffix: Hex | undefined;
+      try {
+        dataSuffix = encodeLaunchExtras({ bannerUrl: bannerUrl || undefined, extraSocials: usableExtraSocials(extraSocials) });
+      } catch (e) {
+        setPrepError((e as Error).message);
+        return;
+      }
+      request = { account: sender, address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue, dataSuffix };
 
       // wagmi's write does not simulate, and viem's message for a custom error is only 'the function reverted',
       // so the call is simulated first: a launch the factory would refuse is explained here, before the wallet
@@ -302,7 +313,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
 
       await tx.send(
         "Launching",
-        { address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue },
+        { address: v2.factory, abi: v2Abis.factory, functionName: "createToken", args: [params], value: msgValue, dataSuffix },
         (hash) => {
           sentHash = hash;
           setSubmittedHash(hash);
@@ -359,7 +370,8 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
     if (!launchedToken) return;
     let cancelled = false;
     setMetaStatus("saving");
-    syncLaunchMetadata(chainConfig.chainId, launchedToken).then((ok) => {
+    // With the launch transaction, so the banner and extra links it carries are saved in the same step.
+    syncLaunchMetadata(chainConfig.chainId, launchedToken, { txHash: submittedHash ?? undefined }).then((ok) => {
       if (!cancelled) setMetaStatus(ok ? "done" : "failed");
     });
     return () => { cancelled = true; };
@@ -675,22 +687,8 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           name={snapshot.name}
           symbol={snapshot.symbol}
           metadataStatus={metaStatus === "done" ? "saved" : metaStatus === "failed" ? "failed" : "saving"}
-          onSaveExtras={
-            hasOffchainExtras(snapshot)
-              ? async () => {
-                  // The banner and links attach to the token's metadata row, which the background sync creates. If that
-                  // sync gave up (the indexer had not seen the launch yet), run it again first rather than leave the
-                  // uploaded banner with nowhere to go: it is recorded nowhere else.
-                  if (metaStatus !== "done") {
-                    setMetaStatus("saving");
-                    const ok = await syncLaunchMetadata(chainConfig.chainId, launchedToken);
-                    setMetaStatus(ok ? "done" : "failed");
-                    if (!ok) throw new Error("Your token is not indexed yet. Try again in a minute");
-                  }
-                  await saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync);
-                }
-              : undefined
-          }
+          // V2 saves the banner and extra links from the launch transaction itself (see handleCreate): nothing to sign.
+          onSaveExtras={undefined}
         />
       )}
     </PageChrome>

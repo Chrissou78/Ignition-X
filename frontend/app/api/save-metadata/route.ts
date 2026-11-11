@@ -6,19 +6,13 @@ import { getChainConfigByChainId, toViemChain, serverRpcUrl } from "@/config/cha
 import { verifyWalletSignature } from "@/lib/verifyWalletSignature";
 import { launchTokenAbi } from "@/config/abis";
 import { isSafeUrl } from "@/lib/url-safety";
-import { SOCIAL_PLATFORMS, CUSTOM_SOCIAL_PLATFORM } from "@/lib/socialPlatforms";
-import { CUSTOM_SOCIAL_ICON_IDS } from "@/components/icons/CustomSocialIcons";
+import { validateExtraSocials, MAX_URL_LEN } from "@/lib/extraSocialsValidation";
 import { verifyAdmin } from "@/lib/adminAuth";
 import { buildMetadataSignPayload } from "@/lib/launchMetadata";
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
 const MAX_TEXT_LEN = 2000;
-const MAX_URL_LEN = 500;
-const MAX_EXTRA_SOCIALS = 20;
-const MAX_CUSTOM_LABEL_LEN = 30;
-const VALID_PLATFORM_IDS = new Set<string>(SOCIAL_PLATFORMS.map((p) => p.id));
-const VALID_CUSTOM_ICON_IDS = new Set<string>(CUSTOM_SOCIAL_ICON_IDS);
 
 // Route-specific wrapper: these URL fields are optional, so undefined/null
 // is valid (field simply not set). Anything else must pass the strict
@@ -178,32 +172,9 @@ export async function POST(req: NextRequest) {
   // isSafeUrl treatment as the fixed slots plus a platform-id whitelist —
   // otherwise it'd be an unvalidated sink for arbitrary javascript: URLs
   // that the token page then renders as real links.
-  const rawExtraSocials = Array.isArray(body.extraSocials) ? body.extraSocials : [];
-  if (rawExtraSocials.length > MAX_EXTRA_SOCIALS) {
-    return NextResponse.json({ error: "Too many extra social links" }, { status: 400 });
-  }
-  const extraSocials: { platform: string; url: string; label?: string; icon?: string }[] = [];
-  for (const entry of rawExtraSocials) {
-    const platform = entry?.platform;
-    const url = entry?.url;
-    const isCustom = platform === CUSTOM_SOCIAL_PLATFORM;
-    if (typeof platform !== "string" || (!isCustom && !VALID_PLATFORM_IDS.has(platform))) {
-      return NextResponse.json({ error: `Unknown social platform: ${platform}` }, { status: 400 });
-    }
-    if (typeof url !== "string" || url.length > MAX_URL_LEN || !isSafeUrl(url)) {
-      return NextResponse.json({ error: `Invalid or unsafe URL for ${platform}` }, { status: 400 });
-    }
-    if (isCustom) {
-      const label = entry?.label;
-      if (typeof label !== "string" || label.trim().length === 0 || label.length > MAX_CUSTOM_LABEL_LEN) {
-        return NextResponse.json({ error: "Custom social links need a label (max 30 chars)" }, { status: 400 });
-      }
-      const icon = typeof entry?.icon === "string" && VALID_CUSTOM_ICON_IDS.has(entry.icon) ? entry.icon : "link";
-      extraSocials.push({ platform, url, label: label.trim(), icon });
-    } else {
-      extraSocials.push({ platform, url });
-    }
-  }
+  const cleaned = validateExtraSocials(body.extraSocials);
+  if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: 400 });
+  const extraSocials = cleaned.value;
 
   const { error } = await supabaseAdmin
     .from("launch_metadata")

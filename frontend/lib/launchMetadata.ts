@@ -24,7 +24,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function syncLaunchMetadata(
   chainId: number,
   tokenAddress: string,
-  opts: { retryMs?: number; giveUpMs?: number } = {},
+  opts: { retryMs?: number; giveUpMs?: number; txHash?: string } = {},
 ): Promise<boolean> {
   const retryMs = opts.retryMs ?? SYNC_RETRY_MS;
   const deadline = Date.now() + (opts.giveUpMs ?? SYNC_GIVE_UP_MS);
@@ -33,7 +33,8 @@ export async function syncLaunchMetadata(
       const res = await fetch("/api/launch-metadata/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chainId, tokenAddress }),
+        // The launch transaction, when known, lets the server attach the banner and extra links it carries.
+        body: JSON.stringify({ chainId, tokenAddress, ...(opts.txHash ? { txHash: opts.txHash } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.ok) return true;
@@ -61,7 +62,7 @@ export interface LaunchMetadataSnapshot {
 
 // The extra links that /api/save-metadata would accept: it refuses the whole save for one bad URL, and a launch
 // accepts anything typed into the form, so anything it would refuse is dropped here rather than failing the rest.
-function usableExtraSocials(rows: ExtraSocial[]): ExtraSocial[] {
+export function usableExtraSocials(rows: ExtraSocial[]): ExtraSocial[] {
   return rows
     .map((r) => ({ ...r, url: normalizeUrl(r.url), label: r.label?.trim() }))
     .filter((r) => isSafeUrl(r.url) && r.url.length <= 500 && (r.platform !== CUSTOM_SOCIAL_PLATFORM || !!r.label));
