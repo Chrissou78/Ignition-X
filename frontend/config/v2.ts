@@ -29,7 +29,8 @@ export type V2ChainConfig = {
 // The Quoter, StateView and Permit2 are the same contracts V1's chain config already points at, so they are
 // read from there rather than duplicated. The first Universal Router in the deployment record is the default.
 function build(chainId: number): V2ChainConfig | undefined {
-  const d = (v2Deployments as Record<number, (typeof v2Deployments)[4663]>)[chainId];
+  // One record per chain, all the same shape; indexed by number since the chain id is only known at run time.
+  const d = (v2Deployments as Record<number, (typeof v2Deployments)[keyof typeof v2Deployments]>)[chainId];
   const ui = getChainConfigByChainId(chainId);
   if (!d || !ui) return undefined;
   return {

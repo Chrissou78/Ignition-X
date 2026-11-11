@@ -77,9 +77,20 @@ const CONSTANTS: Record<string, ChainConstants> = {
   bsc: comingSoon("bsc", "bsc"),
   avalanche: comingSoon("avax", "avalanche"),
   polygon: comingSoon("polygon_pos", "polygon"),
-  // Kinetiq's Hyperliquid L2 (gas in HYPE); both ids confirmed against GeckoTerminal and DexScreener on 2026-11-11.
-  // V4 only, so no hub tokens; the rest (fee Safe, keeper, explorer API, graduation in HYPE) is set at go-live.
-  elysium: comingSoon("elysium", "elysium"),
+  // Kinetiq's Hyperliquid L2 (gas in HYPE); both third-party ids confirmed against GeckoTerminal and DexScreener on
+  // 2026-11-11. V4 only, so no hub tokens. The fee wallet is the interim plain wallet until safe.global supports the chain;
+  // the keeper is the same wallet as on Robinhood. Its explorer's API is unconfirmed, so the token list has none.
+  // Graduation: Robinhood's 4.2 ETH at HYPE = 0.035543 ETH on the deploy day is 118 HYPE.
+  elysium: {
+    hubTokens: [],
+    geckoterminalNetwork: "elysium",
+    dexscreenerSlug: "elysium",
+    feeSafe: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    keeper: "0x3E34377f0e54E10814Dd84c05D545F8a5C976049",
+    explorerApi: null,
+    graduationNative: 118,
+    obsoleteTokens: [],
+  },
 };
 
 /** The constants for a chain slug. An unknown slug gets the all-empty defaults. */

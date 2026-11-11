@@ -44,7 +44,6 @@ assert.equal(chainConstants("base").graduationNative, null);
 const ids: Record<string, [string, string]> = {
   base: ["base", "base"], arbitrum: ["arbitrum", "arbitrum"], optimism: ["optimism", "optimism"], unichain: ["unichain", "unichain"],
   ethereum: ["eth", "ethereum"], bsc: ["bsc", "bsc"], avalanche: ["avax", "avalanche"], polygon: ["polygon_pos", "polygon"],
-  elysium: ["elysium", "elysium"],
 };
 const comingSoon = REGISTRY.filter((c) => c.status === "coming-soon").map((c) => c.slug).sort();
 assert.deepEqual(comingSoon, Object.keys(ids).sort(), "every coming-soon chain has an entry here");

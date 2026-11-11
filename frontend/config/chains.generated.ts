@@ -214,7 +214,7 @@ export const REGISTRY: RegistryChain[] = [
     "name": "Elysium",
     "shortName": "Elysium",
     "logo": "/chains/generic.svg",
-    "status": "coming-soon",
+    "status": "live",
     "isTestnet": false,
     "native": {
       "symbol": "HYPE",
@@ -223,6 +223,12 @@ export const REGISTRY: RegistryChain[] = [
     "wrappedNative": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
     "rpcUrl": "https://rpc.elysium.kinetiq.xyz",
     "explorerUrl": "https://elysium.kinetiq.xyz/explorer",
-    "features": []
+    "features": [
+      "launchpad",
+      "swap",
+      "lock",
+      "disperse",
+      "stake"
+    ]
   }
 ];

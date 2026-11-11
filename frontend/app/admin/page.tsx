@@ -13,6 +13,7 @@ import { RewardModePanel } from "@/components/admin/RewardModePanel";
 import { CtoPanel } from "@/components/admin/CtoPanel";
 import { V2ProjectPanel } from "@/components/admin/V2ProjectPanel";
 import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
+import { PendingOwnershipPanel } from "@/components/admin/PendingOwnershipPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
@@ -1434,6 +1435,9 @@ export default function AdminPage() {
     <PageChrome>
       <main className="max-w-6xl mx-auto px-4 pt-16 pb-16 space-y-6">
         <h1 className="font-display font-black uppercase text-2xl">Ops</h1>
+
+        {/* Before the ops sign-in: a wallet a contract was offered to can accept it without ops access. */}
+        <PendingOwnershipPanel />
 
         {!address ? (
           <Panel><ConnectWalletButton size="lg" /></Panel>

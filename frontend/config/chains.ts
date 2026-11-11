@@ -176,6 +176,32 @@ export const chains: ChainUiConfig[] = [
     tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
   },
 
+  // Elysium (Kinetiq's Hyperliquid L2, gas in HYPE): V2 launches on Uniswap V4 only. Every V1/V3 address is the zero
+  // address: no V1 factory, fee locker, V3 router or platform fee router (the swap page routes through LI.FI there,
+  // lib/swapRouting.ts). Deployed 2026-11-12 (v2/scripts/deployed*.elysium.json); Uniswap's V4 periphery from its SDK.
+  {
+    ...identity("elysium"),
+    wethAddress: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81", // WHYPE
+    factoryAddress: "0x0000000000000000000000000000000000000000",
+    feeLockerAddress: "0x0000000000000000000000000000000000000000",
+    disperseAddress: "0x7db80640948252c7cd340790e1fc1c46fc79d2c0",
+    swapRouterAddress: "0x0000000000000000000000000000000000000000",
+    uniswapFactoryAddress: "0x0000000000000000000000000000000000000000",
+    // Uniswap's V3 position manager: TokenLockerV2 accepts its positions, so the lock page can list them.
+    positionManagerAddress: "0xF025e0Fe9E331A0eF05c2ad3C4E9C64b625cda6f",
+    liquidityFeeRouterAddress: "0x0000000000000000000000000000000000000000",
+    quoterV2Address: "0x0000000000000000000000000000000000000000",
+    v4PoolManager: "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+    v4PositionManager: "0x1d1C51b9d07fD27d36412A2b66CC23D19Eb3E518",
+    v4StateView: "0x27eD73aE0652fdCf71d6793412A7525f32bE9dfE",
+    v4Quoter: "0x379F556c5a748BD7Cc9baF0F7A344094Ac1814f5",
+    permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    platformFeeRouterV2Address: "0x0000000000000000000000000000000000000000",
+    // The interim fee wallet until safe.global supports Elysium (v2/scripts/chains.ts).
+    platformFeeRecipient: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    tokenLockerV2Address: "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
+  },
+
   {
     ...identity("robinhood-testnet"),
     wethAddress: "0x6Eb06592E88B1E11c6c4fdA0b595d00D79Ae06A9",

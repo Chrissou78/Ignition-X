@@ -8,10 +8,12 @@ import { Reveal } from "@/components/ui/Reveal";
 import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { FEE, bpsToPercent } from "@/lib/home/feeRouting";
+import { chainConstants } from "@/config/chainConstants";
 
-// The pair copy is Robinhood's (ETH, USDG, cbBTC, tokenized stocks); another chain's native currency pairs only with itself.
-const options = (native: string): { icon: LucideIcon; title: string; desc: string }[] => [
-  { icon: Coins, title: "Pick your pair", desc: native === "ETH" ? "ETH, USDG, cbBTC or a tokenized stock such as SPY, QQQ, NVDA, TSLA, META or SPCX. Every launch starts at the same ETH value and graduates at 4.2 ETH of value." : `Your token trades against ${native}. Every launch starts at the same ${native} value.` },
+// The pair copy is Robinhood's (ETH, USDG, cbBTC, tokenized stocks). A chain whose native is not ETH (Elysium: HYPE)
+// launches against its native currency only, with the graduation threshold its chain constants set.
+const options = (native: string, graduation: number | null): { icon: LucideIcon; title: string; desc: string }[] => [
+  { icon: Coins, title: "Pick your pair", desc: native === "ETH" ? "ETH, USDG, cbBTC or a tokenized stock such as SPY, QQQ, NVDA, TSLA, META or SPCX. Every launch starts at the same ETH value and graduates at 4.2 ETH of value." : `Your token trades against ${native}. Every launch starts at the same value${graduation ? ` and graduates at ${graduation} ${native} of value` : ""}.` },
   { icon: ShieldCheck, title: "Fair from block one", desc: "No mempool and first-come ordering, so nobody can see a buy coming and get in front of it. A snipe tax on buys starts at 99% and falls to 0 within 3 seconds." },
   { icon: Lock, title: "Liquidity locked for good", desc: "The whole supply goes into the pool at launch and the liquidity can never be withdrawn." },
   { icon: Route, title: "Route your fees", desc: "The creator chooses at launch where their share of every trade goes: stakers (the default), the creator, or buying back and burning the token. The platform can hand a coin's fees to its stakers once, in a community takeover." },
@@ -31,7 +33,7 @@ export function LaunchYourWay({ chain }: { chain: ChainUiConfig }) {
           <h2 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.95] mb-8">Launch <span className="text-chrome">your way.</span></h2>
         </Reveal>
         <Reveal delayMs={80} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {options(chain.nativeCurrencyLabel).map((o) => (
+          {options(chain.nativeCurrencyLabel, chainConstants(chain.slug).graduationNative).map((o) => (
             <div key={o.title} className="p-4 rounded-panel border border-line bg-grad-panel transition-all duration-300 hover:-translate-y-1 hover:border-silver hover:shadow-goldGlow">
               <o.icon size={22} className="text-silver mb-2" />
               <h3 className="font-display font-bold uppercase tracking-wide text-sm mb-1">{o.title}</h3>

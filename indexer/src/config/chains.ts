@@ -105,6 +105,20 @@ const CHAIN_DEFS: ChainConfig[] = [
     // TokenLockerV2 (v2/scripts/deployed-locker.robinhood.json), deployed at block 85782999.
     tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
   },
+  // Elysium: V2 on Uniswap V4 only. The V1 factory and fee routers are the zero address, so every V1 read is skipped
+  // (lib/v1Stack.ts) and launches come from the V2 pass. Start block: the first deployment transaction
+  // (v2/scripts/deployed.elysium.json).
+  {
+    ...identity("elysium"),
+    factoryAddress: "0x0000000000000000000000000000000000000000",
+    wethAddress: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+    platformFeeRouterV2Address: "0x0000000000000000000000000000000000000000",
+    liquidityFeeRouterAddress: "0x0000000000000000000000000000000000000000",
+    disperseAddress: "0x7db80640948252c7cd340790e1fc1c46fc79d2c0",
+    confirmations: 1,
+    startBlock: 4904178n,
+    tokenLockerV2Address: "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
+  },
   {
     ...identity("robinhood-testnet"),
     // Same caveat as mainnet above — must match production's live factory,
