@@ -639,7 +639,16 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                 {!submittedHash ? (
                   <div className="pt-1 [&>button]:w-full">
                     <Button variant="ignite" onClick={handleCreate} disabled={!canLaunch}>
-                      {isPreparing ? "Uploading images…" : tx.step === "Launching" ? "Confirm in wallet…" : launching ? "Checking…" : "Launch token"}
+                      {isPreparing
+                        ? "Uploading images…"
+                        : tx.step === "Launching"
+                          ? "Confirm in wallet…"
+                          : launching
+                            ? "Checking…"
+                            : // The factory's one-launch-per-hour rule, on the button itself so a greyed button says why.
+                              cooldownEndsAt !== null && cooldownEndsAt > now
+                              ? `Next launch in ${Math.ceil((cooldownEndsAt - now) / 60)} min`
+                              : "Launch token"}
                     </Button>
                   </div>
                 ) : (
