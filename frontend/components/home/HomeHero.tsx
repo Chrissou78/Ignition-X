@@ -41,10 +41,12 @@ export function HomeHero({ chain, stats, ethUsd }: { chain: ChainUiConfig; stats
                   key={n.slug}
                   href={homeHref(n.slug, subdomain)}
                   aria-current={n.slug === chain.slug ? "page" : undefined}
-                  className={`rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wide transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wide transition-colors ${
                     n.slug === chain.slug ? "border-ignite/60 bg-ignite/[0.1] text-cream" : "border-line text-muted hover:text-cream hover:border-silver"
                   }`}
                 >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={n.logo} alt="" width={14} height={14} className="h-3.5 w-3.5 rounded-full" />
                   {n.name}
                 </a>
               ))}

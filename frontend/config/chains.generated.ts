@@ -9,7 +9,7 @@ export const REGISTRY: RegistryChain[] = [
     "slug": "robinhood",
     "name": "Robinhood Chain",
     "shortName": "Robinhood",
-    "logo": "/chains/generic.svg",
+    "logo": "/chains/robinhood.svg",
     "status": "live",
     "isTestnet": false,
     "native": {
@@ -39,7 +39,7 @@ export const REGISTRY: RegistryChain[] = [
     "slug": "robinhood-testnet",
     "name": "Robinhood Chain Testnet",
     "shortName": "Robinhood Testnet",
-    "logo": "/chains/generic.svg",
+    "logo": "/chains/robinhood.svg",
     "status": "live",
     "isTestnet": true,
     "native": {
@@ -213,7 +213,7 @@ export const REGISTRY: RegistryChain[] = [
     "slug": "elysium",
     "name": "Elysium",
     "shortName": "Elysium",
-    "logo": "/chains/generic.svg",
+    "logo": "/chains/elysium.svg",
     "status": "live",
     "isTestnet": false,
     "native": {
