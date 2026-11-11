@@ -42,6 +42,16 @@ export const v2Abis = {
           "internalType": "address",
           "name": "owner_",
           "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "creationFee_",
+          "type": "uint256"
+        },
+        {
+          "internalType": "int24",
+          "name": "nativeTickLower_",
+          "type": "int24"
         }
       ],
       "stateMutability": "nonpayable",
@@ -124,6 +134,11 @@ export const v2Abis = {
         }
       ],
       "name": "InsufficientOutput",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidNativeSettings",
       "type": "error"
     },
     {
@@ -732,7 +747,7 @@ export const v2Abis = {
           "type": "uint256"
         }
       ],
-      "stateMutability": "pure",
+      "stateMutability": "view",
       "type": "function"
     },
     {
@@ -4251,6 +4266,11 @@ export const v2Abis = {
           "internalType": "address",
           "name": "v4PositionManager_",
           "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "lockFee_",
+          "type": "uint256"
         }
       ],
       "stateMutability": "nonpayable",

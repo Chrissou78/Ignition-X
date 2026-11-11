@@ -19,6 +19,7 @@
 import { getAddress, type AbiEvent, type Address, type Hex } from "viem";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChainConfig } from "./config/chains.js";
+import { isZeroAddress } from "./lib/v1Stack.js";
 import { topicsOf, type LogSource } from "./lib/logCache.js";
 import { isV2Enabled, V2_CHAINS, v2Abis } from "./v2/config.js";
 import { ID_BATCH } from "./v2/ingest.js";
@@ -39,7 +40,7 @@ export async function passLogSources(
   const v2Addresses = new Set<string>();
   // Anything that is not a non-zero address is left out (and so, if a section does ask for it, fetched directly).
   const isAddress = (a: string | null | undefined): a is string =>
-    typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) && BigInt(a) !== 0n;
+    typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) && !isZeroAddress(a);
   const add = (a: string | null | undefined) => {
     if (isAddress(a)) addresses.add(lower(a));
   };

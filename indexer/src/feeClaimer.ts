@@ -4,6 +4,7 @@ import { rpcTransport } from "./lib/rpcTransport.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { chains, type ChainConfig } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
+import { isZeroAddress } from "./lib/v1Stack.js";
 import { v2Deployments } from "./v2/generated.js";
 
 // Below this, the gas cost of claiming likely exceeds the reward recovered —
@@ -66,6 +67,7 @@ async function claimFromFeeRouter(
   walletClient: ReturnType<typeof createWalletClient>,
   account: ReturnType<typeof privateKeyToAccount>
 ) {
+  if (isZeroAddress(routerAddress)) return; // a V2-only chain has no such router
   for (const token of tokens) {
     let amount: bigint;
     try {
@@ -109,6 +111,7 @@ async function claimDisperseFee(
   walletClient: ReturnType<typeof createWalletClient>,
   account: ReturnType<typeof privateKeyToAccount>
 ) {
+  if (isZeroAddress(cfg.disperseAddress)) return;
   let amount: bigint;
   try {
     amount = (await publicClient.readContract({
@@ -149,7 +152,7 @@ async function claimLaunchPositions(
   walletClient: ReturnType<typeof createWalletClient>,
   account: ReturnType<typeof privateKeyToAccount>
 ) {
-  if (launches.length === 0) return;
+  if (launches.length === 0 || isZeroAddress(cfg.factoryAddress)) return;
 
   // FeeLocker is deployed fresh per LaunchFactory instance — read it live off
   // the factory instead of hardcoding it, so this never drifts out of sync

@@ -8,6 +8,7 @@
 import "dotenv/config";
 import { createPublicClient, http, getAddress } from "viem";
 import { chains } from "./config/chains.js";
+import { requireV1Factory } from "./lib/v1Stack.js";
 import { erc20TransferEventAbi } from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
 
@@ -63,6 +64,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
 
   // staking_pool_address backfill — read directly off FeeLocker rather than
   // re-scanning PositionLocked history, one view call per launch.
+  requireV1Factory(cfg);
   const feeLockerAddress = (await client.readContract({
     address: cfg.factoryAddress,
     abi: launchFactoryAbi,

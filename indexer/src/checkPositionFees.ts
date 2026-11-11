@@ -8,6 +8,7 @@
 import "dotenv/config";
 import { createPublicClient, http, formatEther, parseAbi } from "viem";
 import { chains } from "./config/chains.js";
+import { requireV1Factory } from "./lib/v1Stack.js";
 
 const launchFactoryAbi = parseAbi([
   "function feeLocker() view returns (address)",
@@ -37,6 +38,7 @@ async function main() {
 
   const client = createPublicClient({ transport: http(cfg.rpcUrl) });
 
+  requireV1Factory(cfg);
   const feeLockerAddress = (await client.readContract({
     address: cfg.factoryAddress,
     abi: launchFactoryAbi,

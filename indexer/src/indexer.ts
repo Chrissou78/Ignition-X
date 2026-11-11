@@ -34,6 +34,7 @@ import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
+import { isZeroAddress } from "./lib/v1Stack.js";
 import { isApplied, lockedRow, mergeRewards, subtractRewards } from "./v2/lockerRows.js";
 import { v2Abis } from "./v2/generated.js";
 import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
@@ -162,13 +163,19 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
   );
   const getLogs = logCache.getLogs as typeof client.getLogs;
 
+  // A V2-only chain (no V1 factory, zero address in config/chains.ts) skips every V1 read: sections 1, 1b and 2,
+  // and the router scan in 3. Its launches all come from the V2 pass in section 10.
+  const hasV1Factory = !isZeroAddress(cfg.factoryAddress);
+
   // --- 1. New launches from the factory ---
-  const launchLogs = await getLogs({
-    address: cfg.factoryAddress,
-    events: factoryEventsAbi,
-    fromBlock,
-    toBlock,
-  });
+  const launchLogs = hasV1Factory
+    ? await getLogs({
+        address: cfg.factoryAddress,
+        events: factoryEventsAbi,
+        fromBlock,
+        toBlock,
+      })
+    : [];
 
   // Tracks launches genuinely new in this pass (not just re-upserted) so
   // their LaunchToken/StakingPool can be auto-verified on Blockscout below —
@@ -227,7 +234,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
 
   // --- 2. FeeLocker events ---
   // LaunchFactory.feeLocker is immutable: read it once per process, not every pass.
-  let feeLockerAddress = feeLockerCache.get(cfg.slug);
+  let feeLockerAddress = hasV1Factory ? feeLockerCache.get(cfg.slug) : zeroAddress;
   if (!feeLockerAddress) {
     feeLockerAddress = (await client.readContract({
       address: cfg.factoryAddress,
@@ -317,12 +324,14 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     feeModeFailures.delete(cfg.slug);
   }
 
-  const feeLockerLogs = await getLogs({
-    address: feeLockerAddress,
-    events: feeLockerEventsAbi,
-    fromBlock,
-    toBlock,
-  });
+  const feeLockerLogs = hasV1Factory
+    ? await getLogs({
+        address: feeLockerAddress,
+        events: feeLockerEventsAbi,
+        fromBlock,
+        toBlock,
+      })
+    : [];
 
   for (const log of feeLockerLogs) {
     const block = await getBlock(log.blockNumber!);
@@ -440,12 +449,14 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
     // in the same tx when the router also liquidates its in-kind fee cut for
     // WETH — that second event isn't a trade at all and gets flagged via
     // is_fee_liquidation rather than attributed to any wallet.
-    const swapExecutedLogs = await getLogs({
-      address: cfg.platformFeeRouterV2Address,
-      events: platformFeeRouterEventsAbi,
-      fromBlock,
-      toBlock,
-    });
+    const swapExecutedLogs = isZeroAddress(cfg.platformFeeRouterV2Address)
+      ? []
+      : await getLogs({
+          address: cfg.platformFeeRouterV2Address,
+          events: platformFeeRouterEventsAbi,
+          fromBlock,
+          toBlock,
+        });
     const swapExecutedByTx = new Map<string, { user: string; grossOut: bigint; feeAmount: bigint }[]>();
     for (const log of swapExecutedLogs) {
       if (log.eventName !== "SwapExecuted") continue;
@@ -611,7 +622,7 @@ async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
 
       const block = await getBlock(log.blockNumber!);
 
-      const isAutoClaimBurn = getAddress(from) === feeLockerAddress;
+      const isAutoClaimBurn = hasV1Factory && getAddress(from) === feeLockerAddress;
       const feeLockerPositionId = isAutoClaimBurn
         ? launchToFeeLockerPositionId.get(launchId) ?? null
         : null;
