@@ -14,7 +14,9 @@ import {
   avalanche,
   linea,
   monad,
+  hyperEvm,
 } from "viem/chains";
+import { defineChain } from "viem";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { metaMaskWallet, trustWallet, phantomWallet, walletConnectWallet } from "@rainbow-me/rainbowkit/wallets";
@@ -74,7 +76,18 @@ const crossSubdomainCookieStorage = {
 // switching to e.g. Arbitrum as bridge origin fails with a generic "An error
 // occurred when attempting to switch chain" since wagmi has no chain
 // metadata/RPC to build the request from.
-const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad];
+// Kinetiq's Elysium (Hyperliquid's L2, gas in HYPE). Not in viem's list: its `elysiumTestnet` is an unrelated older
+// chain (ids 1338/1339), so this one is defined here. Chain id read from its RPC (eth_chainId 0x1863d).
+const elysium = defineChain({
+  id: 99901,
+  name: "Elysium",
+  nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.elysium.kinetiq.xyz"] } },
+  blockExplorers: { default: { name: "Elysium Explorer", url: "https://elysium.kinetiq.xyz/explorer" } },
+  contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
+});
+// HyperEVM and Elysium: where HYPE lives, so a user can bridge into and out of Elysium from the swap page.
+const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad, hyperEvm, elysium];
 
 // The chains the app itself runs on: every live mainnet in the registry (config/chains/registry.json), so a chain
 // that goes live is offered to wallets without touching this file. The testnet is excluded from the wallet's network
