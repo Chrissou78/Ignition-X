@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { zeroAddress, type Abi, type Address, type Hex } from "viem";
+import { maxUint160, maxUint256, zeroAddress, type Abi, type Address, type Hex } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi, permit2Abi } from "@/config/abis";
 import { getV2Chain } from "@/config/v2";
@@ -10,16 +10,18 @@ import { assertSwapParams, checkedPoolKey, permit2NeedsApproval, zeroForOneFor }
 import { swapErrorMessage, v2SwapRouterAbi, type SwapErrorContext } from "@/lib/v2/swapErrors";
 import { useV2Tx, V2TxRevertedError, type V2Write } from "./useV2Tx";
 
-// How long a Permit2 allowance and a swap's deadline stay valid. Short on purpose: the Permit2 allowance is
-// for the exact amount being swapped, so it should not outlive the trade the user just signed.
-const PERMIT2_EXPIRY_SECONDS = 30 * 60;
+// How long the router's Permit2 allowance and a swap's deadline stay valid. 30 days, as Uniswap's own app sets
+// it: with exact-amount, 30-minute allowances every sell asked for three confirmations (token approval, Permit2
+// approval, swap), every time.
+const PERMIT2_EXPIRY_SECONDS = 30 * 24 * 60 * 60;
 const SWAP_DEADLINE_SECONDS = 20 * 60;
 
 // Buy and sell through the Universal Router. A native-ETH input is paid from the call's value. Any ERC-20
-// input (the launch token on a sell, USDG or cbBTC on a buy) goes through Permit2: the token is approved to
-// Permit2 for exactly this swap's amount (never unlimited: scanners flag unlimited approvals), and Permit2
-// then approves the router for the same amount and a short expiry. Each step is skipped when the on-chain
-// allowance already covers it. A wallet that batches (EIP-5792 atomic) gets the approvals and the swap as ONE
+// input (the launch token on a sell, USDG or cbBTC on a buy) goes through Permit2, the way Uniswap's own app does
+// it: the token is approved to Permit2 once with no limit, and Permit2 allows the router the full amount for
+// 30 days. Permit2 itself only moves tokens for a spender the owner allowed there, so the open approval is to
+// Permit2, not to any router. Each step is skipped when the on-chain allowance already covers it, so a token's
+// first trade asks for the two approvals and every later one (within the 30 days) is the swap alone. A wallet that batches (EIP-5792 atomic) gets the approvals and the swap as ONE
 // confirmation, simulated together first; any other wallet gets them one at a time, each mined before the next.
 //
 // The swap itself is simulated before the wallet is asked to sign it, so a trade the hook or the router would
@@ -66,7 +68,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
               address: input, abi: erc20Abi, functionName: "allowance", args: [tx.account, chain.permit2],
             })) as bigint;
             if (tokenAllowance < amountIn) {
-              approvals.push({ address: input, abi: erc20Abi, functionName: "approve", args: [chain.permit2, amountIn] });
+              approvals.push({ address: input, abi: erc20Abi, functionName: "approve", args: [chain.permit2, maxUint256] });
             }
             const [permitAmount, permitExpiry] = (await client.readContract({
               address: chain.permit2, abi: permit2Abi, functionName: "allowance", args: [tx.account, input, chain.universalRouter],
@@ -76,7 +78,7 @@ export function useV2Swap(row: LaunchRow | null | undefined, chainId: number | u
             if (permit2NeedsApproval({ amount: permitAmount, expiration: permitExpiry }, amountIn, now, SWAP_DEADLINE_SECONDS)) {
               approvals.push({
                 address: chain.permit2, abi: permit2Abi, functionName: "approve",
-                args: [input, chain.universalRouter, amountIn, now + PERMIT2_EXPIRY_SECONDS],
+                args: [input, chain.universalRouter, maxUint160, now + PERMIT2_EXPIRY_SECONDS],
               });
             }
           }
