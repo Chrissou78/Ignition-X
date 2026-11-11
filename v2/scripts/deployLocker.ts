@@ -51,7 +51,9 @@ try {
   }
   const [deployer] = await ethers.getSigners();
   for (const [name, addr] of Object.entries(args)) {
-    if ((await ethers.provider.getCode(addr)) === "0x" && name !== "feeRecipient") throw new Error(`${name} ${addr} has no code on chain ${chainId}`);
+    // The fee recipient may be any account, the fee is a number, and a chain without V1 passes the zero address.
+    if (name === "feeRecipient" || name === "lockFee" || (name === "v1Factory" && BigInt(addr) === 0n)) continue;
+    if ((await ethers.provider.getCode(addr)) === "0x") throw new Error(`${name} ${addr} has no code on chain ${chainId}`);
   }
   console.log(`deployer ${deployer.address}, balance ${ethers.formatEther(await ethers.provider.getBalance(deployer.address))} ETH`);
   const locker = await ethers.deployContract("TokenLockerV2", constructorArgs(deployer.address, args));

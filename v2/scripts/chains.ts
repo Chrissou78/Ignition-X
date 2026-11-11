@@ -43,6 +43,12 @@ export type ChainConfig = {
   feeWallet: string;
   /// The initial pair allowlist; more are added later by the owner with `setPair`.
   pairs: PairEntry[];
+  /// LaunchFactoryV2's native settings, fixed at deployment, in the chain's native currency (wei units): the
+  /// creation fee every launch pays, and the native range's lower tick (the upper is RANGE_WIDTH above it, a
+  /// multiple of 200). A chain whose native is worth less than ETH shifts the range down by log_1.0001 of the
+  /// native's price in ETH so a launch starts at the same money.
+  creationFee: bigint;
+  nativeTickLower: number;
   /// Must match the chain descriptor in hardhat.config.js, which is what hardhat-verify reads (a test
   /// checks that they agree).
   explorer: { name: string; url: string; apiUrl: string };
@@ -65,6 +71,8 @@ export const CHAINS: Record<number, ChainConfig> = {
     create2Deployer: ARACHNID_CREATE2,
     feeWallet: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
     pairs: PAIRS_4663,
+    creationFee: 5n * 10n ** 14n, // 0.0005 ETH
+    nativeTickLower: 46_000,
     explorer: {
       name: "Robinhood Chain Explorer",
       url: "https://robinhoodchain.blockscout.com",

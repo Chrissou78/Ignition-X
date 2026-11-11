@@ -11,6 +11,8 @@ export type LockerArgs = {
   v3PositionManager: string;
   v4PositionManager: string;
   ownerSafe: string;
+  /// LOCK_FEE in the chain's native currency, wei as a decimal string (0.001 ETH on Robinhood Chain).
+  lockFee: string;
 };
 
 /// How far a deployment got: "deployed" (the contract exists, ownership still with the deployer),
@@ -45,6 +47,7 @@ export const LOCKER_ARGS: Record<number, LockerArgs> = {
     v3PositionManager: "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3",
     v4PositionManager: "0x58daec3116aae6D93017bAAea7749052E8a04fA7",
     ownerSafe: SAFE_4663,
+    lockFee: (10n ** 15n).toString(),
   },
 };
 
@@ -56,7 +59,7 @@ export function lockerArgs(chainId: number): LockerArgs {
 
 /// The constructor's argument list, in order (the deployer is the initial owner; the Safe takes over).
 export function constructorArgs(deployer: string, a: LockerArgs): string[] {
-  return [deployer, a.feeRecipient, a.v1Factory, a.v2Factory, a.v2StakingImpl, a.weth, a.v3PositionManager, a.v4PositionManager];
+  return [deployer, a.feeRecipient, a.v1Factory, a.v2Factory, a.v2StakingImpl, a.weth, a.v3PositionManager, a.v4PositionManager, a.lockFee];
 }
 
 /// Problems with a deployed locker (empty when everything matches the record).
@@ -79,7 +82,7 @@ export async function checkLocker(ethers: any, r: LockerRecord): Promise<string[
   const owner: string = await l.owner();
   const pending: string = await l.pendingOwner();
   if (!eq(owner, r.ownerSafe) && !eq(pending, r.ownerSafe)) problems.push(`neither owner (${owner}) nor pendingOwner (${pending}) is the Safe ${r.ownerSafe}`);
-  if ((await l.LOCK_FEE()) !== 10n ** 15n) problems.push("LOCK_FEE is not 0.001 ETH");
+  if ((await l.LOCK_FEE()) !== BigInt(r.args.lockFee)) problems.push(`LOCK_FEE is not ${r.args.lockFee}`);
   if ((await l.FEE_BPS()) !== 1000n) problems.push("FEE_BPS is not 1000");
   return problems;
 }

@@ -10,6 +10,10 @@
 
 import { HOOK_FLAGS, mineHookSalt } from "../mineHook.js";
 
+/// Robinhood Chain's native settings, the values the factory had as constants before they became per-chain.
+export const ROBINHOOD_CREATION_FEE = 5n * 10n ** 14n; // 0.0005 ETH
+export const ROBINHOOD_NATIVE_TICK_LOWER = 46_000;
+
 /// The canonical CREATE2 deployer (Arachnid's "deterministic-deployment-proxy"), present on Robinhood
 /// Chain with its canonical runtime (brief §2). Its calldata is the salt followed by the init code; it
 /// reverts when its CREATE2 fails, for example because the address is already taken.
@@ -26,6 +30,11 @@ export type StackParams = {
   v3Factory: string;
   /// Where the escrow sends creation fees and the platform's share.
   feeWallet: string;
+  /// The factory's native settings (LaunchFactoryV2 CREATION_FEE and ETH_TICK_LOWER), amounts of the chain's
+  /// native currency. scripts/lib/deploy.ts always passes the chain's own (scripts/chains.ts); the defaults,
+  /// Robinhood Chain's, are for the tests.
+  creationFee?: bigint;
+  nativeTickLower?: number;
   /// The CREATE2 deployer the hook address is mined against.
   create2Deployer?: string;
   /// Blocks to wait for on every transaction. One is enough on a single-sequencer chain, whose
@@ -217,7 +226,10 @@ export async function deployStack(ethers: any, deployer: any, p: StackParams) {
   await confirmed("deploy TokenDeployerV2");
   const { contract: factory, address: factoryAddress } = await deploy(
     ethers, deployer, "LaunchFactoryV2",
-    [p.poolManager, hookAddress, escrowAddress, tokenDeployerAddress, p.weth, p.v3Factory, p.v1Factory, deployer.address],
+    [
+      p.poolManager, hookAddress, escrowAddress, tokenDeployerAddress, p.weth, p.v3Factory, p.v1Factory, deployer.address,
+      p.creationFee ?? ROBINHOOD_CREATION_FEE, p.nativeTickLower ?? ROBINHOOD_NATIVE_TICK_LOWER,
+    ],
     steps, confirmations, sent,
   );
   const stakingPoolImplementation: string = await factory.stakingPoolImplementation();

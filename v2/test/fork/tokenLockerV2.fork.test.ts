@@ -44,7 +44,7 @@ if (ON_FORK) describe("TokenLockerV2 on a mainnet fork", function () {
 
   async function deploy() {
     const [deployer] = await ethers.getSigners();
-    return ethers.deployContract("TokenLockerV2", [deployer.address, SAFE, V1_FACTORY, V2_FACTORY, V2_STAKING_IMPL, WETH, V3_PM, V4_PM]);
+    return ethers.deployContract("TokenLockerV2", [deployer.address, SAFE, V1_FACTORY, V2_FACTORY, V2_STAKING_IMPL, WETH, V3_PM, V4_PM, 10n ** 15n]);
   }
 
   it("stakes BRACKETS into its V1 pool via the factory and returns it", async () => {

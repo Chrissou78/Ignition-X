@@ -31,6 +31,7 @@ export async function deployLocker() {
     await weth.getAddress(),
     await v3pm.getAddress(),
     await v4pm.getAddress(),
+    LOCK_FEE,
   ]);
   const lockerAddress = await locker.getAddress();
   for (const s of [alice, bob, outsider]) {

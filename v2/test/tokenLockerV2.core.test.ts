@@ -12,8 +12,29 @@ describe("TokenLockerV2 — core", () => {
       expect(await ctx.locker.weth()).to.equal(await ctx.weth.getAddress());
       expect(await ctx.locker.LOCK_FEE()).to.equal(LOCK_FEE);
       expect(await ctx.locker.FEE_BPS()).to.equal(1000n);
-      const args = [ctx.deployer.address, ctx.feeWallet.address, ZERO, ZERO, ZERO, ZERO, ZERO, ZERO];
+      const args = [ctx.deployer.address, ctx.feeWallet.address, ZERO, ZERO, ZERO, ZERO, ZERO, ZERO, LOCK_FEE];
       await expect(ethers.deployContract("TokenLockerV2", args)).to.be.revertedWithCustomError(ctx.locker, "ZeroAddress");
+    });
+
+    it("takes its fee from the constructor, and works on a chain without V1", async () => {
+      const ctx = await loadFixture(deployLocker);
+      const wiring = async () => [
+        ctx.deployer.address, ctx.feeWallet.address, ZERO, await ctx.cloner.getAddress(), await ctx.stakingImpl.getAddress(),
+        await ctx.weth.getAddress(), await ctx.v3pm.getAddress(), await ctx.v4pm.getAddress(),
+      ];
+      await expect(ethers.deployContract("TokenLockerV2", [...(await wiring()), 0n])).to.be.revertedWithCustomError(ctx.locker, "ZeroAmount");
+      // No V1 factory, and a fee of 0.03 (HYPE on Elysium for 0.001 ETH's worth).
+      const fee = 3n * 10n ** 16n;
+      const noV1 = await ethers.deployContract("TokenLockerV2", [...(await wiring()), fee]);
+      expect(await noV1.LOCK_FEE()).to.equal(fee);
+      expect(await noV1.v1Factory()).to.equal(ZERO);
+      // A plain lock looks the token up as a V1 launch first; with no V1 factory that lookup is skipped rather
+      // than reverting on the zero address's empty answer.
+      const unlockAt = (await time.latest()) + 3600;
+      await ctx.token.connect(ctx.alice).approve(await noV1.getAddress(), ethers.MaxUint256);
+      await expect(noV1.connect(ctx.alice).lock(ctx.token, 100n * E18, unlockAt, ZERO, { value: LOCK_FEE })).to.be.revertedWithCustomError(noV1, "IncorrectLockFee");
+      await expect(() => noV1.connect(ctx.alice).lock(ctx.token, 100n * E18, unlockAt, ZERO, { value: fee }))
+        .to.changeEtherBalance(ethers, ctx.feeWallet, fee);
     });
 
     it("only the owner sets the fee recipient, and ownership cannot be renounced", async () => {

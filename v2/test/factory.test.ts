@@ -181,6 +181,8 @@ async function deployFixture() {
     v3Address,
     v1Address,
     deployer.address,
+    CREATION_FEE,
+    46_000,
   ]);
   const factoryAddress = await factory.getAddress();
   await tokenDeployer.setFactory(factoryAddress);
@@ -425,26 +427,55 @@ describe("LaunchFactoryV2", () => {
       const otherHook = await deployHook(ethers, ctx.pmAddress, ctx.deployer.address);
       const F = await ethers.getContractFactory("LaunchFactoryV2");
       await expect(
-        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, await otherHook.getAddress(), ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address, CREATION_FEE, 46_000),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       const otherPm = await ethers.deployContract("PoolManager", [ctx.deployer.address]);
       await expect(
-        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
+        F.deploy(await otherPm.getAddress(), ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address, CREATION_FEE, 46_000),
       ).to.be.revertedWithCustomError(F, "BadWiring");
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ethers.ZeroAddress, ctx.wethAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address, CREATION_FEE, 46_000),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
       // Every non-native pair is priced against WETH, through a pool of the V3 factory, so neither can be
       // left out.
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ethers.ZeroAddress, ctx.v1Address, ctx.deployer.address, CREATION_FEE, 46_000),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
       await expect(
-        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address),
+        F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ethers.ZeroAddress, ctx.v3Address, ctx.v1Address, ctx.deployer.address, CREATION_FEE, 46_000),
       ).to.be.revertedWithCustomError(F, "ZeroAddress");
       // A chain without V1 passes no V1 factory.
-      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address);
+      const noV1 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address, CREATION_FEE, 46_000);
       expect(await noV1.v1Factory()).to.equal(ethers.ZeroAddress);
+    });
+
+    it("takes its native settings from the constructor, and refuses ones a launch could not use", async () => {
+      const ctx = await loadFixture(deployFixture);
+      // Robinhood Chain's settings reproduce the former constants exactly.
+      expect(await ctx.factory.CREATION_FEE()).to.equal(E18 / 2000n);
+      expect(await ctx.factory.creationFee()).to.equal(E18 / 2000n);
+      expect(await ctx.factory.ETH_TICK_LOWER()).to.equal(46_000n);
+      expect(await ctx.factory.ETH_TICK_UPPER()).to.equal(206_800n);
+      const F = await ethers.getContractFactory("LaunchFactoryV2");
+      const args = (fee: bigint, lower: number) =>
+        [ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, ctx.tokenDeployerAddress, ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address, fee, lower] as const;
+      // A chain whose native is worth less than ETH (HYPE at ~0.0344 ETH: log_1.0001 of it is about -33,700
+      // ticks) starts its range lower, so a launch starts at the same money.
+      const hype = await F.deploy(...args(15n * 10n ** 15n, 12_200));
+      expect(await hype.CREATION_FEE()).to.equal(15n * 10n ** 15n);
+      expect(await hype.ETH_TICK_LOWER()).to.equal(12_200n);
+      expect(await hype.ETH_TICK_UPPER()).to.equal(12_200n + 160_800n);
+      await hype.setPair(NATIVE, nativeCfg());
+      const [lower, upper, mean] = await hype.previewRange(NATIVE);
+      expect([lower, upper, mean]).to.deep.equal([12_200n, 173_000n, 0n]);
+      // A free launch, a lower tick off the native spacing, or a range outside the PoolManager's ticks.
+      await expect(F.deploy(...args(0n, 46_000))).to.be.revertedWithCustomError(F, "InvalidNativeSettings");
+      await expect(F.deploy(...args(CREATION_FEE, 46_100))).to.be.revertedWithCustomError(F, "InvalidNativeSettings");
+      // MAX_TICK is 887,272: an upper tick of 887,400 is past it, 887,200 is not; MIN_TICK likewise for the lower.
+      await expect(F.deploy(...args(CREATION_FEE, 887_400 - 160_800))).to.be.revertedWithCustomError(F, "InvalidNativeSettings");
+      await F.deploy(...args(CREATION_FEE, 887_200 - 160_800));
+      await expect(F.deploy(...args(CREATION_FEE, -887_400))).to.be.revertedWithCustomError(F, "InvalidNativeSettings");
+      await F.deploy(...args(CREATION_FEE, -887_200));
     });
 
     it("the hook can only be wired to a factory that names it as its hook", async () => {
@@ -472,6 +503,8 @@ describe("LaunchFactoryV2", () => {
         ctx.v3Address,
         ethers.ZeroAddress,
         ctx.deployer.address,
+        CREATION_FEE,
+        46_000,
       ]);
       await expect(fresh.initialize(await factory2.getAddress(), await escrowB.getAddress())).to.be.revertedWithCustomError(
         fresh,
@@ -1164,7 +1197,7 @@ describe("LaunchFactoryV2", () => {
       const ctx = await loadFixture(deployFixture);
       const unwired = await ethers.deployContract("TokenDeployerV2");
       const F = await ethers.getContractFactory("LaunchFactoryV2");
-      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address);
+      const f2 = await F.deploy(ctx.pmAddress, ctx.hookAddress, ctx.escrowAddress, await unwired.getAddress(), ctx.wethAddress, ctx.v3Address, ethers.ZeroAddress, ctx.deployer.address, CREATION_FEE, 46_000);
       await f2.setPair(NATIVE, nativeCfg());
       await expect(
         f2.connect(ctx.creators[0]).createToken(launchParams(NATIVE, { firstBuy: 0n }), { value: CREATION_FEE }),

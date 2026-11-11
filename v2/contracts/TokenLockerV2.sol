@@ -70,7 +70,9 @@ interface IV4PositionManagerLike {
 contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receiver {
     using SafeERC20 for IERC20;
 
-    uint256 public constant LOCK_FEE = 0.001 ether;
+    /// @notice Fixed at deployment, in the chain's native currency: 0.001 ether on Robinhood Chain, set per
+    ///         chain so it is the same money.
+    uint256 public immutable LOCK_FEE;
     uint256 public constant FEE_BPS = 1000;
     uint256 private constant BPS = 10_000;
     uint256 private constant PRECISION = 1e36;
@@ -115,6 +117,7 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         bool withdrawn;
     }
 
+    /// @notice The V1 launch factory, or the zero address on a chain without V1 launches (no lookup is made).
     address public immutable v1Factory;
     address public immutable v2Factory;
     address public immutable v2StakingImpl;
@@ -185,12 +188,15 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
         address v2StakingImpl_,
         address weth_,
         address v3PositionManager_,
-        address v4PositionManager_
+        address v4PositionManager_,
+        uint256 lockFee_
     ) Ownable(admin) {
         if (
-            feeRecipient_ == address(0) || v1Factory_ == address(0) || v2Factory_ == address(0) || v2StakingImpl_ == address(0)
+            feeRecipient_ == address(0) || v2Factory_ == address(0) || v2StakingImpl_ == address(0)
                 || weth_ == address(0) || v3PositionManager_ == address(0) || v4PositionManager_ == address(0)
         ) revert ZeroAddress();
+        if (lockFee_ == 0) revert ZeroAmount();
+        LOCK_FEE = lockFee_;
         feeRecipient = feeRecipient_;
         v1Factory = v1Factory_;
         v2Factory = v2Factory_;
@@ -533,6 +539,9 @@ contract TokenLockerV2 is Ownable2Step, ReentrancyGuardTransient, IERC721Receive
     }
 
     function _v1PoolOf(address token) private view returns (address) {
+        // No V1 on this chain. Calling the zero address would succeed with no return data, and decoding that
+        // reverts outside the try, so it is not called at all.
+        if (v1Factory == address(0)) return address(0);
         try IV1LaunchFactoryLike(v1Factory).stakingPoolOf(token) returns (address pool) {
             if (pool == address(0) || pool.code.length == 0) return address(0);
             try IStakePoolLike(pool).stakingToken() returns (IERC20 t) {

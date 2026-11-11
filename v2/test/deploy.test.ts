@@ -186,7 +186,10 @@ describe("deployment scripts", () => {
       expect(rh.weth).to.equal("0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73");
       expect(rh.v3Factory).to.equal("0x1f7d7550B1b028f7571E69A784071F0205FD2EfA");
       expect(rh.create2Deployer).to.equal(ARACHNID_CREATE2);
-      expect(rh.pairs.map((p) => p.symbol)).to.deep.equal(["ETH", "USDG", "cbBTC"]);
+      expect(rh.pairs.map((p) => p.symbol)).to.deep.equal(["ETH", "USDG", "cbBTC", "SPY", "NVDA", "COIN", "TSLA", "AAPL", "META", "MSTR", "SPCX", "QQQ"]);
+      // The settings the live factory has: the former constants, 0.0005 ETH and V1's ETH range.
+      expect(rh.creationFee).to.equal(5n * 10n ** 14n);
+      expect(rh.nativeTickLower).to.equal(46_000);
     });
 
     it("every configured chain has a matching explorer in hardhat.config.js, which hardhat-verify reads", () => {

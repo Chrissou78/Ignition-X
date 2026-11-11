@@ -19,7 +19,7 @@ describe("deployLocker library", () => {
     const [deployer, safe] = await ethers.getSigners();
     const stand = await Promise.all([1, 2, 3, 4, 5, 6].map(() => ethers.deployContract("MockV1LockFactory")));
     const addrs = await Promise.all(stand.map((c) => c.getAddress()));
-    const args = { feeRecipient: safe.address, v1Factory: addrs[0], v2Factory: addrs[1], v2StakingImpl: addrs[2], weth: addrs[3], v3PositionManager: addrs[4], v4PositionManager: addrs[5], ownerSafe: safe.address };
+    const args = { feeRecipient: safe.address, v1Factory: addrs[0], v2Factory: addrs[1], v2StakingImpl: addrs[2], weth: addrs[3], v3PositionManager: addrs[4], v4PositionManager: addrs[5], ownerSafe: safe.address, lockFee: (10n ** 15n).toString() };
     const locker = await ethers.deployContract("TokenLockerV2", constructorArgs(deployer.address, args));
     await locker.transferOwnership(safe.address);
     const record = { chainId: 31337, address: await locker.getAddress(), deployer: deployer.address, ownerSafe: safe.address, args, block: 0, txHash: "0x", writtenAt: "", buildProfile: "default", status: "verified" as const };
@@ -32,7 +32,7 @@ describe("deployLocker library", () => {
     const [deployer, safe, other] = await ethers.getSigners();
     const stand = await Promise.all([1, 2, 3, 4, 5, 6].map(() => ethers.deployContract("MockV1LockFactory")));
     const addrs = await Promise.all(stand.map((c) => c.getAddress()));
-    const args = { feeRecipient: safe.address, v1Factory: addrs[0], v2Factory: addrs[1], v2StakingImpl: addrs[2], weth: addrs[3], v3PositionManager: addrs[4], v4PositionManager: addrs[5], ownerSafe: safe.address };
+    const args = { feeRecipient: safe.address, v1Factory: addrs[0], v2Factory: addrs[1], v2StakingImpl: addrs[2], weth: addrs[3], v3PositionManager: addrs[4], v4PositionManager: addrs[5], ownerSafe: safe.address, lockFee: (10n ** 15n).toString() };
     const locker = await ethers.deployContract("TokenLockerV2", constructorArgs(deployer.address, args));
     const record = { chainId: 31337, address: await locker.getAddress(), deployer: deployer.address, ownerSafe: safe.address, args, block: 0, txHash: "0x", writtenAt: "", buildProfile: "default", status: "verified" as const };
     // the deployer still owns it and nothing is offered: the handover was never made
@@ -50,7 +50,7 @@ describe("deployLocker library", () => {
     const [deployer, safe] = await ethers.getSigners();
     const stand = await Promise.all([1, 2, 3, 4, 5, 6].map(() => ethers.deployContract("MockV1LockFactory")));
     const addrs = await Promise.all(stand.map((c) => c.getAddress()));
-    const args = { feeRecipient: safe.address, v1Factory: addrs[0], v2Factory: addrs[1], v2StakingImpl: addrs[2], weth: addrs[3], v3PositionManager: addrs[4], v4PositionManager: addrs[5], ownerSafe: safe.address };
+    const args = { feeRecipient: safe.address, v1Factory: addrs[0], v2Factory: addrs[1], v2StakingImpl: addrs[2], weth: addrs[3], v3PositionManager: addrs[4], v4PositionManager: addrs[5], ownerSafe: safe.address, lockFee: (10n ** 15n).toString() };
     const locker = await ethers.deployContract("TokenLockerV2", constructorArgs(deployer.address, args));
     const record = { chainId: 31337, address: await locker.getAddress(), deployer: deployer.address, ownerSafe: safe.address, args, block: 0, txHash: "0x", writtenAt: "", buildProfile: "default", status: "verified" as const };
     let calls = 0;

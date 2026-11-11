@@ -67,7 +67,9 @@ export async function checkDeployment(ethers: any, record: DeploymentRecord, cfg
   await is("factory.creatorVaultImplementation()", factory.creatorVaultImplementation(), c.CreatorVaultV2.address);
   await is("escrow.feeWallet()", escrow.feeWallet(), cfg.feeWallet);
   const fee: bigint = await factory.creationFee();
-  add("factory.creationFee() = 0.0005 ETH", fee === 5n * 10n ** 14n, `${fee}`);
+  add(`factory.creationFee() = ${cfg.creationFee}`, fee === cfg.creationFee, `${fee}`);
+  const lower = Number(await factory.ETH_TICK_LOWER());
+  add(`factory.ETH_TICK_LOWER() = ${cfg.nativeTickLower}`, lower === cfg.nativeTickLower, `${lower}`);
 
   // Routers: exactly the configured ones, and the hook's built-in defaults only if configured.
   const defaults: string[] = [await hook.UNIVERSAL_ROUTER(), await hook.UNIVERSAL_ROUTER_2_1_2()];

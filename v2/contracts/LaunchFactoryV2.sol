@@ -62,7 +62,8 @@ interface IBurnable {
 ///         creator's optional first buy, the one buy the snipe tax exempts.
 /// @dev The owner can only allowlist or disable pair tokens (and name each one's reference price pool),
 ///      for new launches only. Nothing the owner does reaches an existing pool. The creation fee and the
-///      range arithmetic are constants.
+///      native range are fixed at deployment (per chain: they are amounts of the chain's native currency) and
+///      the range arithmetic is constant.
 /// @dev `hook()` (the public getter below) is IIgnitionXFactory's `hook()`: IgnitionXHook checks it when it is
 ///      wired. The interface is not inherited only because the getter returns the typed IIgnitionXHook.
 contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransient {
@@ -70,8 +71,9 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     using SafeERC20 for IERC20;
 
     uint256 public constant TOTAL_SUPPLY = 1_000_000_000 ether;
-    /// @notice Fixed: every launch pays exactly this, in ETH, to the escrow's fee wallet.
-    uint256 public constant CREATION_FEE = 0.0005 ether;
+    /// @notice Fixed at deployment: every launch pays exactly this, in the chain's native currency, to the
+    ///         escrow's fee wallet. 0.0005 ether on Robinhood Chain; set per chain so it is the same money.
+    uint256 public immutable CREATION_FEE;
     uint256 public constant MAX_CREATOR_TAX_BPS = 300;
     uint256 public constant MAX_WHITELIST = 10;
     /// @notice The longest a launch may ask the site to keep it out of its lists (see LaunchParams).
@@ -82,12 +84,15 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     /// @notice Every pair's range is V1's width (brief §5): only its position moves with the pair's price
     ///         and decimals, so the curve has the same shape on every pair.
     int24 public constant RANGE_WIDTH = 160_800;
-    /// @notice V1's ETH range, for the launched token as currency1 (native ETH is always currency0). Every
-    ///         other pair's range is this one shifted by the pair's price in ETH, so every launch starts
-    ///         at the same ETH value (about 1.045 ETH fully diluted) and is fully bought at the same ETH
-    ///         value, whatever it is paired with.
-    int24 public constant ETH_TICK_LOWER = 46_000;
-    int24 public constant ETH_TICK_UPPER = 206_800;
+    /// @notice The native range, for the launched token as currency1 (the native currency is always
+    ///         currency0). Every other pair's range is this one shifted by the pair's price in the native
+    ///         currency, so every launch starts at the same native value and is fully bought at the same
+    ///         native value, whatever it is paired with. Fixed at deployment, per chain: on Robinhood Chain it
+    ///         is V1's ETH range [46_000, 206_800] (about 1.045 ETH fully diluted at the start); on a chain
+    ///         whose native is worth less it is shifted down so a launch starts at the same money. The names
+    ///         keep "ETH" so the ABI the site and the indexer read is the same on every chain.
+    int24 public immutable ETH_TICK_LOWER;
+    int24 public immutable ETH_TICK_UPPER;
     /// @notice The window, in seconds, of the mean price read from a pair's reference pool. A mean rather
     ///         than the spot price, so that one trade (or one block) in the reference pool cannot move
     ///         where a launch starts.
@@ -154,6 +159,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     error OracleUnavailable();
     error OracleTooThin();
     error PriceOutOfRange();
+    error InvalidNativeSettings();
 
     event TokenLaunchedV2(
         PoolId indexed id,
@@ -186,7 +192,9 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         address weth_,
         address v3Factory_,
         address v1Factory_,
-        address owner_
+        address owner_,
+        uint256 creationFee_,
+        int24 nativeTickLower_
     ) Ownable(owner_) {
         if (
             address(manager) == address(0) || address(hook_) == address(0) || escrow_ == address(0)
@@ -196,6 +204,17 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
             IFeeEscrowWiring(escrow_).hook() != address(hook_) || IFeeEscrowWiring(escrow_).poolManager() != address(manager)
                 || IHookWiring(address(hook_)).poolManager() != address(manager)
         ) revert BadWiring();
+        // The native range: a whole range width inside the PoolManager's ticks, its lower tick on the native
+        // pair's tick spacing (200, which divides RANGE_WIDTH). A creation fee of zero would make launches free
+        // spam; the cooldown alone is per creator.
+        int256 nativeUpper = int256(nativeTickLower_) + RANGE_WIDTH;
+        if (
+            creationFee_ == 0 || nativeTickLower_ % 200 != 0 || nativeTickLower_ <= TickMath.MIN_TICK
+                || nativeUpper >= TickMath.MAX_TICK
+        ) revert InvalidNativeSettings();
+        CREATION_FEE = creationFee_;
+        ETH_TICK_LOWER = nativeTickLower_;
+        ETH_TICK_UPPER = int24(nativeUpper);
         poolManager = manager;
         hook = hook_;
         escrow = escrow_;
@@ -432,7 +451,7 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
     // ---------------------------------------------------------------------------------------------
 
     /// @notice The fixed creation fee, for the site to read.
-    function creationFee() external pure returns (uint256) {
+    function creationFee() external view returns (uint256) {
         return CREATION_FEE;
     }
 
@@ -540,8 +559,8 @@ contract LaunchFactoryV2 is IUnlockCallback, Ownable2Step, ReentrancyGuardTransi
         return (false, 0);
     }
 
-    /// @dev The range for the launched token as currency1. Native ETH gets the constant ETH range. Any
-    ///      other pair gets the ETH range shifted by the pair's mean price in ETH: in raw units, the token
+    /// @dev The range for the launched token as currency1. The native currency gets the native range. Any
+    ///      other pair gets the native range shifted by the pair's mean price in ETH: in raw units, the token
     ///      per pair-unit price that matches a given token per wei price is that price times the wei per
     ///      pair-unit price, which is log_1.0001 of the latter more ticks. A V3 pool's tick measures token1
     ///      per token0 in raw units, so the reference pool's mean tick is the wei per pair-unit tick when

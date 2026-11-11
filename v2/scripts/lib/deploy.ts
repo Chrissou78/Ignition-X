@@ -218,6 +218,10 @@ export type DeploymentRecord = {
   weth: string;
   v3Factory: string;
   v1Factory: string;
+  /// The factory's native settings (wei as a decimal string, and a tick). Absent from records written before they
+  /// became per-chain, which used Robinhood Chain's 0.0005 ETH and 46000.
+  creationFee?: string;
+  nativeTickLower?: number;
   universalRouters: string[];
   contracts: Contracts;
   /// A transaction that was sent but not confirmed when the record was written. In a record left by a
@@ -261,6 +265,8 @@ function buildRecord(status: DeploymentStatus, ctx: RecordContext, a: StackAddre
     weth: cfg.weth,
     v3Factory: cfg.v3Factory,
     v1Factory: cfg.v1Factory,
+    creationFee: cfg.creationFee.toString(),
+    nativeTickLower: cfg.nativeTickLower,
     universalRouters: cfg.universalRouters,
     contracts,
     pendingTx,
@@ -366,6 +372,8 @@ export async function runDeploy(
     weth: cfg.weth,
     v3Factory: cfg.v3Factory,
     feeWallet: cfg.feeWallet,
+    creationFee: cfg.creationFee,
+    nativeTickLower: cfg.nativeTickLower,
     create2Deployer: cfg.create2Deployer,
     confirmations,
     log,
