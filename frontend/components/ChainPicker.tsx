@@ -9,7 +9,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 
 function ChainLogo({ chain }: { chain: RegistryChain }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={chain.logo} alt="" width={20} height={20} className="h-5 w-5 shrink-0" />;
+  return <img src={chain.logo} alt="" width={20} height={20} className="h-5 w-5 shrink-0 rounded-full" />;
 }
 
 /** The chain picker in the nav: a button with the current chain's logo and short name that opens a listbox of the

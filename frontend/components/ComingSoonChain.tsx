@@ -18,7 +18,7 @@ export function ComingSoonChain({ entry, feature }: { entry: RegistryChain; feat
       <main className="relative z-10 mx-auto flex min-h-[70vh] w-full max-w-xl items-center px-4 pb-16 pt-28">
         <Panel className="w-full text-center hover:translate-y-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={entry.logo} alt="" width={64} height={64} className="mx-auto mb-5 h-16 w-16" />
+          <img src={entry.logo} alt="" width={64} height={64} className="mx-auto mb-5 h-16 w-16 rounded-full" />
           <h1 className="mb-3 font-display text-2xl font-black uppercase leading-tight text-chrome sm:text-3xl">{heading}</h1>
           <p className="mb-6 text-cream">
             Launches, trading and staking will open here once the contracts are deployed on {entry.name}.
