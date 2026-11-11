@@ -668,7 +668,18 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
           metadataStatus={metaStatus === "done" ? "saved" : metaStatus === "failed" ? "failed" : "saving"}
           onSaveExtras={
             hasOffchainExtras(snapshot)
-              ? () => saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync)
+              ? async () => {
+                  // The banner and links attach to the token's metadata row, which the background sync creates. If that
+                  // sync gave up (the indexer had not seen the launch yet), run it again first rather than leave the
+                  // uploaded banner with nowhere to go: it is recorded nowhere else.
+                  if (metaStatus !== "done") {
+                    setMetaStatus("saving");
+                    const ok = await syncLaunchMetadata(chainConfig.chainId, launchedToken);
+                    setMetaStatus(ok ? "done" : "failed");
+                    if (!ok) throw new Error("Your token is not indexed yet. Try again in a minute");
+                  }
+                  await saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync);
+                }
               : undefined
           }
         />

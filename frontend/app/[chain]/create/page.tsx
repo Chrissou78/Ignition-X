@@ -430,7 +430,17 @@ function V1CreateTokenPage() {
           metadataStatus={metaStatus === "done" ? "saved" : metaStatus === "failed" ? "failed" : "saving"}
           onSaveExtras={
             hasOffchainExtras(snapshot)
-              ? () => saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync)
+              ? async () => {
+                  // As in the V2 form: if the background sync gave up, run it again before the signature, so the
+                  // uploaded banner always has a row to attach to.
+                  if (metaStatus !== "done") {
+                    setMetaStatus("saving");
+                    const ok = await syncLaunchMetadata(chainConfig.chainId, launchedToken);
+                    setMetaStatus(ok ? "done" : "failed");
+                    if (!ok) throw new Error("Your token is not indexed yet. Try again in a minute");
+                  }
+                  await saveSignedLaunchMetadata(chainConfig.chainId, launchedToken, snapshot, signMessageAsync);
+                }
               : undefined
           }
         />

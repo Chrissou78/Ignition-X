@@ -54,9 +54,10 @@ export function LaunchedModal({
   const [copied, setCopied] = useState(false);
   const [extras, setExtras] = useState<{ step: "idle" | "signing" | "saved" | "declined" | "error"; error?: string }>({ step: "idle" });
 
-  // The save needs the row the sync creates. If the sync gave up there is nothing to attach the extras to: the token
-  // page finishes the sync, and the extras are added from its Edit info panel.
-  const extrasOutstanding = Boolean(onSaveExtras) && extras.step !== "saved" && metadataStatus !== "failed";
+  // The save needs the row the sync creates. If the sync gave up, the button runs it again before asking for the
+  // signature (the caller's onSaveExtras), so the banner the creator uploaded is never left behind: it is recorded
+  // nowhere else. Until the extras are saved the pop-up stays open rather than moving on to the token page.
+  const extrasOutstanding = Boolean(onSaveExtras) && extras.step !== "saved";
   const redirecting = !extrasOutstanding;
 
   // tokenHref returns a path on the root domain and a full URL from a feature
@@ -144,7 +145,7 @@ export function LaunchedModal({
           {metadataStatus === "failed" && "Your token is live. Its logo and description will appear on the token page within a few minutes."}
         </p>
 
-        {onSaveExtras && metadataStatus !== "failed" && (
+        {onSaveExtras && (
           <div className="mt-4">
             {extras.step === "saved" ? (
               <p className="text-xs text-green font-bold">Saved</p>
@@ -152,10 +153,10 @@ export function LaunchedModal({
               <button
                 type="button"
                 onClick={saveExtras}
-                disabled={metadataStatus !== "saved" || extras.step === "signing"}
+                disabled={metadataStatus === "saving" || extras.step === "signing"}
                 className="inline-flex items-center justify-center gap-2 font-extrabold rounded-full px-5 py-2.5 text-sm bg-grad-ignite text-[#04121F] shadow-igniteGlow transition-all duration-200 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100"
               >
-                {metadataStatus !== "saved"
+                {metadataStatus === "saving"
                   ? "Waiting for the token to be indexed…"
                   : extras.step === "signing"
                     ? "Confirm in your wallet…"
@@ -174,9 +175,9 @@ export function LaunchedModal({
             )}
           </div>
         )}
-        {onSaveExtras && metadataStatus === "failed" && (
+        {onSaveExtras && metadataStatus === "failed" && extras.step !== "saved" && (
           <p className="text-[11px] text-gold-lite mt-2">
-            The banner and extra links can be added from the Edit info panel on your token page once it is indexed.
+            Your banner is uploaded but not saved yet. The button checks the token again, then asks for the signature.
           </p>
         )}
 
