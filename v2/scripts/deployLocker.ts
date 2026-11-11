@@ -53,6 +53,8 @@ try {
   for (const [name, addr] of Object.entries(args)) {
     // The fee recipient may be any account, the fee is a number, and a chain without V1 passes the zero address.
     if (name === "feeRecipient" || name === "lockFee" || (name === "v1Factory" && BigInt(addr) === 0n)) continue;
+    // The owner is normally a Safe; a plain wallet only when asked for by name (a chain safe.global lacks, Elysium).
+    if (name === "ownerSafe" && process.env.V2_OWNER_IS_EOA === "yes") continue;
     if ((await ethers.provider.getCode(addr)) === "0x") throw new Error(`${name} ${addr} has no code on chain ${chainId}`);
   }
   console.log(`deployer ${deployer.address}, balance ${ethers.formatEther(await ethers.provider.getBalance(deployer.address))} ETH`);

@@ -64,9 +64,15 @@ export function preflight(p: Preflight, isAddress: (a: string) => boolean): { cf
   if (sameAddress(safe, p.deployer)) throw new Error("V2_OWNER_SAFE is the deployer itself; it must be the Safe");
   if (p.safeHasCode === false) {
     // A Safe is a contract. An EOA here would most likely be a pasted signer address, and transferring
-    // ownership to it would hand V2 to one key.
-    if (p.live) throw new Error(`V2_OWNER_SAFE ${safe} has no code on ${p.networkName}: it must be the deployed Safe`);
-    warnings.push(`V2_OWNER_SAFE ${safe} has no code; accepted only because ${p.networkName} is a local simulation`);
+    // ownership to it would hand V2 to one key. On a chain safe.global does not support yet (Elysium) the owner
+    // is deliberately a plain wallet until it does, so that is allowed only when asked for by name.
+    if (p.live && p.env.V2_OWNER_IS_EOA === "yes") {
+      warnings.push(`V2_OWNER_SAFE ${safe} is a plain wallet (V2_OWNER_IS_EOA=yes): one key owns V2 on ${p.networkName} until ownership moves to a Safe`);
+    } else if (p.live) {
+      throw new Error(`V2_OWNER_SAFE ${safe} has no code on ${p.networkName}: it must be the deployed Safe (or set V2_OWNER_IS_EOA=yes for a plain wallet on purpose)`);
+    } else {
+      warnings.push(`V2_OWNER_SAFE ${safe} has no code; accepted only because ${p.networkName} is a local simulation`);
+    }
   }
 
   // Verification compiles with the production profile, so a live deployment must be built with it too,

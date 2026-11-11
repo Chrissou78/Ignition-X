@@ -96,8 +96,10 @@ export const CHAINS: Record<number, ChainConfig> = {
     v3Factory: "0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f",
     v1Factory: ZERO_ADDRESS,
     create2Deployer: ARACHNID_CREATE2,
-    // The fee-wallet Safe on Elysium, still to be created (the deploy refuses the zero address).
-    feeWallet: ZERO_ADDRESS,
+    // safe.global does not support Elysium yet (2026-11-11), so the fee wallet is, for now, the same plain wallet as
+    // the owner (V2_OWNER_SAFE with V2_OWNER_IS_EOA=yes). When Safe supports the chain, the owner moves both to a
+    // Safe: escrow.setFeeWallet, then transferOwnership and the Safe's acceptOwnership on each contract.
+    feeWallet: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
     pairs: PAIRS_99901,
     // Robinhood's 0.0005 ETH and ETH range at HYPE = 0.034402 ETH ($73.33 / $2,131.54, LI.FI, 2026-11-11), through
     // scripts/lib/nativeSettings.ts. Recompute from the day's prices just before deploying.
