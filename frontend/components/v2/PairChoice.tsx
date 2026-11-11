@@ -27,7 +27,7 @@ export function PairLogo({ symbol, size = 36 }: { symbol: string; size?: number 
 }
 
 /** One pair as a row: logo, symbol, and the market cap a launch on it would start at right now. */
-function PairRow({ p }: { p: V2PairInfo }) {
+function PairRow({ p, nativeLabel }: { p: V2PairInfo; nativeLabel: string }) {
   const range = p.previewRange;
   return (
     <div className="flex items-center gap-2.5 min-w-0">
@@ -37,8 +37,8 @@ function PairRow({ p }: { p: V2PairInfo }) {
         <div className="text-[11px] text-muted leading-snug">
           {range === null
             ? "Price unavailable, try again shortly"
-            : <>Starts at ≈ <span className="font-mono text-cream">{formatNumber(range.startMarketCapEth, 3)} ETH</span> market cap
-                {p.symbol !== "ETH" && <span className="font-mono"> (= {formatNumber(range.startMarketCapPair, p.decimals <= 6 ? 0 : 4)} {p.symbol})</span>}</>}
+            : <>Starts at ≈ <span className="font-mono text-cream">{formatNumber(range.startMarketCapEth, 3)} {nativeLabel}</span> market cap
+                {p.symbol !== nativeLabel && <span className="font-mono"> (= {formatNumber(range.startMarketCapPair, p.decimals <= 6 ? 0 : 4)} {p.symbol})</span>}</>}
         </div>
       </div>
     </div>
@@ -49,13 +49,15 @@ function PairRow({ p }: { p: V2PairInfo }) {
 // reference the factory cannot read at the moment refuses launches, so it cannot be chosen; it comes back on
 // its own (the hook re-reads every 30 seconds).
 export function PairChoice({
-  pairs, loading, selected, onChange, disabled,
+  pairs, loading, selected, onChange, disabled, nativeLabel,
 }: {
   pairs: V2PairInfo[];
   loading: boolean;
   selected: string | undefined;
   onChange: (pair: V2PairInfo) => void;
   disabled?: boolean;
+  /** The chain's native currency symbol, the unit of the start market cap. */
+  nativeLabel: string;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -89,7 +91,7 @@ export function PairChoice({
           open ? "border-ignite/70 bg-ignite/[0.06]" : "border-line hover:border-ignite/40"
         }`}
       >
-        {current ? <PairRow p={current} /> : <span className="text-sm text-muted">Choose the token your launch trades against</span>}
+        {current ? <PairRow p={current} nativeLabel={nativeLabel} /> : <span className="text-sm text-muted">Choose the token your launch trades against</span>}
         <ChevronDown size={18} className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
@@ -111,7 +113,7 @@ export function PairChoice({
                     isSelected ? "bg-ignite/[0.10]" : "hover:bg-ignite/[0.05]"
                   }`}
                 >
-                  <PairRow p={p} />
+                  <PairRow p={p} nativeLabel={nativeLabel} />
                 </button>
               </li>
             );

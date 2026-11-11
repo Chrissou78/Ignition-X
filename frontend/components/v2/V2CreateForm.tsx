@@ -131,7 +131,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   // Until the creator picks, the first pair the factory can price is selected (ETH, as the factory lists it).
   const pair = enabledPairs.find((p) => p.address.toLowerCase() === pairAddress?.toLowerCase()) ?? enabledPairs.find((p) => p.previewRange !== null);
   const native = pair ? isNativePair(pair.address) : true;
-  const pairSymbol = pair?.symbol ?? "ETH";
+  const pairSymbol = pair?.symbol ?? chainConfig.nativeCurrencyLabel;
   const pairDecimals = pair?.decimals ?? 18;
   const slippageBps = slippageChoice ?? defaultSlippageBps(native);
   // Locked from the click on Launch (and while an approval is pending) through to the end, so nothing the launch
@@ -224,7 +224,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const blockers: string[] = [...errors];
   if (whitelistChecking) blockers.push("Checking the whitelisted addresses…");
   if (balancesLoading) blockers.push(`Loading your ${pairSymbol} balance and allowance…`);
-  if (ethShort) blockers.push(native && firstBuyRaw > 0n ? "Not enough ETH for the creation fee and the first buy." : "Not enough ETH for the creation fee.");
+  if (ethShort) blockers.push(native && firstBuyRaw > 0n ? `Not enough ${chainConfig.nativeCurrencyLabel} for the creation fee and the first buy.` : `Not enough ${chainConfig.nativeCurrencyLabel} for the creation fee.`);
   if (pairShort) blockers.push(`Not enough ${pairSymbol} for the first buy.`);
   const canLaunch = Boolean(sender) && Boolean(pair) && blockers.length === 0 && !needsApproval && !locked;
 
@@ -446,11 +446,12 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
               />
             </FormSection>
 
-            <FormSection n={3} title="Pair" hint="What your token trades against. Every pair starts at about the same ETH market cap.">
+            <FormSection n={3} title="Pair" hint={`What your token trades against. Every pair starts at about the same ${chainConfig.nativeCurrencyLabel} market cap.`}>
               <PairChoice
                 pairs={enabledPairs}
                 loading={pairsLoading}
                 selected={pair?.address}
+                nativeLabel={chainConfig.nativeCurrencyLabel}
                 onChange={(p) => {
                   setPairAddress(p.address);
                   // The default depends on the pair (1% for ETH, 3% for ERC-20), so a pick made for another pair is dropped.
@@ -610,6 +611,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
                     stealthMinutes, whitelistCount, creationFee, firstBuy: firstBuyRaw, slippageBps,
                     tokensOut: preview?.tokensOut ?? 0n,
                     ethBalance: ethBalance.data?.value, pairBalance,
+                    nativeLabel: chainConfig.nativeCurrencyLabel,
                   }}
                 />
 

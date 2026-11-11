@@ -26,6 +26,7 @@ import { quoteV4Hop } from "@/lib/v2/hopQuote";
 import { planV4Hop } from "@/lib/v2/hopEncode";
 import { getV2Chain } from "@/config/v2";
 import { tokenHref } from "@/lib/routes";
+import { isLocallyRouted } from "@/lib/swapRouting";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useLifiQuote } from "@/hooks/useLifiQuote";
@@ -164,9 +165,13 @@ export default function SwapPage() {
   // Our own router only exists on this chain — anything else (a different
   // source chain, a different destination chain, or even a same-chain swap
   // on some other chain entirely) has to go through LI.FI instead.
-  const useLifi = !!chainConfig && (fromChainId !== chainConfig.chainId || toChainId !== chainConfig.chainId);
-  const fromIsHere = !!chainConfig && fromChainId === chainConfig.chainId;
-  const toIsHere = !!chainConfig && toChainId === chainConfig.chainId;
+  // A chain without our V3 router (a V4-only chain such as Elysium) has no local routing at all: every swap there,
+  // same-chain included, goes through LI.FI with its token lists, exactly as a swap on a foreign chain does, and
+  // Ignition X launches trade on their own token pages (their V4 buy/sell panel).
+  const localRouting = isLocallyRouted(chainConfig);
+  const useLifi = !!chainConfig && (!localRouting || fromChainId !== chainConfig.chainId || toChainId !== chainConfig.chainId);
+  const fromIsHere = localRouting && fromChainId === chainConfig!.chainId;
+  const toIsHere = localRouting && toChainId === chainConfig!.chainId;
 
   // Sui <-> this chain has zero route candidates in either direction on
   // LI.FI (confirmed live: plain /quote AND the broader /advanced/routes
@@ -1469,6 +1474,12 @@ export default function SwapPage() {
           </div>
 
           {!isWrapPair && <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>}
+
+          {!localRouting && chainConfig && (
+            <p className="text-xs text-muted mb-4">
+              Swaps on {chainConfig.name} are routed by LI.FI. Tokens launched on Ignition X trade on their own token page.
+            </p>
+          )}
 
           {useLifi && lifiQuote.quote && (
             <div className="text-xs text-muted mb-4 space-y-0.5">

@@ -22,7 +22,7 @@ const picker = pickerChains();
 assert.ok(picker.every((c) => !c.isTestnet));
 assert.equal(picker[0].slug, "robinhood");
 assert.deepEqual(picker.filter((c) => c.status === "coming-soon").map((c) => c.slug),
-  ["base", "arbitrum", "optimism", "unichain", "ethereum", "bsc", "avalanche", "polygon"]);
+  ["base", "arbitrum", "optimism", "unichain", "ethereum", "bsc", "avalanche", "polygon", "elysium"]);
 
 // validateRegistry catches problems
 const bad = [...REGISTRY, { ...REGISTRY[0] }];

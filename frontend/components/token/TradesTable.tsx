@@ -82,13 +82,14 @@ function SortableHeader({
 }
 
 function PnlCell({
-  label, eth, usd, tone, signed,
+  label, eth, usd, tone, signed, unit,
 }: {
   label: string;
   eth: number;
   usd?: number;
   tone: string;
   signed?: boolean;
+  unit: string;
 }) {
   // Sign is rendered explicitly and the magnitude taken as absolute, so a
   // negative net reads "-$500" rather than "$-500" (or, worse, losing the
@@ -101,12 +102,12 @@ function PnlCell({
       <div className={`font-mono font-bold ${tone}`}>
         {usd !== undefined
           ? `${sign}$${(abs * usd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
-          : `${sign}${abs.toFixed(4)} ETH`}
+          : `${sign}${abs.toFixed(4)} ${unit}`}
       </div>
       {usd !== undefined && (
         <div className="text-[10px] text-muted font-mono">
           {sign}
-          {abs.toFixed(4)} ETH
+          {abs.toFixed(4)} {unit}
         </div>
       )}
     </div>
@@ -262,7 +263,7 @@ export function TradesTable({
     const usd = (eth: number) =>
       wethUsdPrice !== undefined
         ? `$${Math.abs(eth * wethUsdPrice).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
-        : `${Math.abs(eth).toFixed(4)} ETH`;
+        : `${Math.abs(eth).toFixed(4)} ${chain.nativeCurrencyLabel}`;
     const qty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
     const sign = walletPnl.net > 0 ? "+" : walletPnl.net < 0 ? "-" : "";
 
@@ -276,12 +277,12 @@ export function TradesTable({
       filename: `${symbol}-${shortWallet(walletNeedle)}`,
       rows: [
         [
-          { label: "In (bought)", value: usd(walletPnl.ethIn), sub: `${walletPnl.ethIn.toFixed(4)} ETH`, tone: "down" as const },
-          { label: "Out (sold)", value: usd(walletPnl.ethOut), sub: `${walletPnl.ethOut.toFixed(4)} ETH`, tone: "up" as const },
+          { label: "In (bought)", value: usd(walletPnl.ethIn), sub: `${walletPnl.ethIn.toFixed(4)} ${chain.nativeCurrencyLabel}`, tone: "down" as const },
+          { label: "Out (sold)", value: usd(walletPnl.ethOut), sub: `${walletPnl.ethOut.toFixed(4)} ${chain.nativeCurrencyLabel}`, tone: "up" as const },
           {
             label: "Net",
             value: `${sign}${usd(walletPnl.net)}`,
-            sub: `${sign}${Math.abs(walletPnl.net).toFixed(4)} ETH`,
+            sub: `${sign}${Math.abs(walletPnl.net).toFixed(4)} ${chain.nativeCurrencyLabel}`,
             tone: walletPnl.net >= 0 ? ("up" as const) : ("down" as const),
           },
         ],
@@ -296,7 +297,7 @@ export function TradesTable({
         ],
       ],
     };
-  }, [walletPnl, walletNeedle, symbol, wethUsdPrice]);
+  }, [walletPnl, walletNeedle, symbol, wethUsdPrice, chain.nativeCurrencyLabel]);
 
   if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
@@ -361,9 +362,9 @@ export function TradesTable({
           {/* Money first, then quantity. Two rows on the same three columns so
               in / out / net line up vertically and each pair reads together. */}
           <div className="grid grid-cols-3 gap-3 text-sm">
-            <PnlCell label="In (bought)" eth={walletPnl.ethIn} usd={wethUsdPrice} tone="text-down" />
-            <PnlCell label="Out (sold)" eth={walletPnl.ethOut} usd={wethUsdPrice} tone="text-green" />
-            <PnlCell label="Net" eth={walletPnl.net} usd={wethUsdPrice} tone={walletPnl.net >= 0 ? "text-green" : "text-down"} signed />
+            <PnlCell label="In (bought)" eth={walletPnl.ethIn} usd={wethUsdPrice} tone="text-down" unit={chain.nativeCurrencyLabel} />
+            <PnlCell label="Out (sold)" eth={walletPnl.ethOut} usd={wethUsdPrice} tone="text-green" unit={chain.nativeCurrencyLabel} />
+            <PnlCell label="Net" eth={walletPnl.net} usd={wethUsdPrice} tone={walletPnl.net >= 0 ? "text-green" : "text-down"} signed unit={chain.nativeCurrencyLabel} />
           </div>
 
           <div className="grid grid-cols-3 gap-3 text-sm mt-3 pt-3 border-t border-line/60">
@@ -399,8 +400,8 @@ export function TradesTable({
           <SortableHeader label="Type" sortKey="type" active={sortKey === "type"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label="Wallet" sortKey="wallet" active={sortKey === "wallet"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label={`${symbol} Amount`} sortKey="tokenAmount" active={sortKey === "tokenAmount"} dir={sortDir} onClick={handleSort} align="right" />
-          <SortableHeader label={wethUsdPrice ? "Price ($)" : "Price (ETH)"} sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
-          <SortableHeader label={v2 ? v2.pairSymbol : "ETH"} sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label={wethUsdPrice ? "Price ($)" : `Price (${chain.nativeCurrencyLabel})`} sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label={v2 ? v2.pairSymbol : chain.nativeCurrencyLabel} sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
           {v2 && <th className="py-2 text-right" title="Tokens a buy in a launch's first three seconds paid as snipe tax">Snipe tax</th>}
           <SortableHeader label="Time" sortKey="timestamp" active={sortKey === "timestamp"} dir={sortDir} onClick={handleSort} align="right" />
           <th className="py-2 text-right">Tx</th>
@@ -469,7 +470,7 @@ export function TradesTable({
                 if (!wethUsdPrice) return inEth;
                 return (
                   <span
-                    title={`${inEth} ETH — converted at the current rate of $${wethUsdPrice.toLocaleString()}/ETH, not the rate at the time of the trade`}
+                    title={`${inEth} ${chain.nativeCurrencyLabel} — converted at the current rate of $${wethUsdPrice.toLocaleString()}/${chain.nativeCurrencyLabel}, not the rate at the time of the trade`}
                   >
                     {formatUsdPrice(p * wethUsdPrice)}
                   </span>
@@ -477,7 +478,7 @@ export function TradesTable({
               })()}
             </td>
             {v2 ? (
-              <td className="py-2 text-right font-mono text-muted" title={t.ethAmount !== null ? `≈ ${t.ethAmount.toFixed(6)} ETH` : undefined}>
+              <td className="py-2 text-right font-mono text-muted" title={t.ethAmount !== null ? `≈ ${t.ethAmount.toFixed(6)} ${chain.nativeCurrencyLabel}` : undefined}>
                 {t.pairAmount !== undefined ? formatPairAmount(t.pairAmount, v2.pairDecimals) : "—"}
               </td>
             ) : (

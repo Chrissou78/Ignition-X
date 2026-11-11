@@ -413,7 +413,7 @@ export default function LockPage() {
                   <p className="text-xs text-muted mt-1">
                     ${tokenSymbol} — balance {showAmount(walletBalance, tokenDecimals)}.{" "}
                     {poolKind === "v2" && lockerV2 ? (
-                      <span className="text-green-lite">Ignition X V2 token: staked into its pool while locked — earns its pair currency (ETH, USDG, …).</span>
+                      <span className="text-green-lite">Ignition X V2 token: staked into its pool while locked — earns its pair currency ({chainConfig.nativeCurrencyLabel}, USDG, …).</span>
                     ) : poolKind !== "v2" && detectedStakingPool ? (
                       <span className="text-green-lite">Staking pool found — this lock will earn yield.</span>
                     ) : poolKind === "creator" ? (
@@ -509,7 +509,7 @@ export default function LockPage() {
                       )}
                     </p>
                     <p className="text-xs text-muted">
-                      One transaction, one {lockFeeQuery.isSuccess ? `${formatUnits(lockFee, 18)} ETH` : ""} fee for the whole schedule
+                      One transaction, one {lockFeeQuery.isSuccess ? `${formatUnits(lockFee, 18)} ${chainConfig.nativeCurrencyLabel}` : ""} fee for the whole schedule
                       {earnsYield ? " — and each part keeps earning yield until its own unlock date, so later parts earn more." : "."}
                     </p>
                   </>
@@ -535,7 +535,7 @@ export default function LockPage() {
                     : lockStage === "mining"
                     ? "Locking… (waiting for confirmation)"
                     : `${vesting ? `Create ${tranches}-part vesting lock` : "Create lock"}${
-                        lockFeeQuery.isSuccess ? ` (+${formatUnits(lockFee, 18)} ETH fee)` : ""
+                        lockFeeQuery.isSuccess ? ` (+${formatUnits(lockFee, 18)} ${chainConfig.nativeCurrencyLabel} fee)` : ""
                       }`}
                 </Button>
               )}

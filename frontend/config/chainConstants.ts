@@ -77,6 +77,9 @@ const CONSTANTS: Record<string, ChainConstants> = {
   bsc: comingSoon("bsc", "bsc"),
   avalanche: comingSoon("avax", "avalanche"),
   polygon: comingSoon("polygon_pos", "polygon"),
+  // Kinetiq's Hyperliquid L2 (gas in HYPE); both ids confirmed against GeckoTerminal and DexScreener on 2026-11-11.
+  // V4 only, so no hub tokens; the rest (fee Safe, keeper, explorer API, graduation in HYPE) is set at go-live.
+  elysium: comingSoon("elysium", "elysium"),
 };
 
 /** The constants for a chain slug. An unknown slug gets the all-empty defaults. */

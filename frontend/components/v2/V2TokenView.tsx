@@ -54,7 +54,8 @@ export function V2TokenView({
   const v2 = getV2Chain(chain.chainId);
   const tokenAddress = row.token_address as `0x${string}`;
   const launchId = row.id > 0 ? row.id : undefined;
-  const pairSymbol = row.pair_symbol ?? "ETH";
+  const nativeLabel = chain.nativeCurrencyLabel;
+  const pairSymbol = row.pair_symbol ?? nativeLabel;
   const pairDecimals = row.pair_decimals ?? 18;
   const tokenIsCurrency0 = !!row.token_is_currency0;
 
@@ -171,7 +172,7 @@ export function V2TokenView({
         v2={{
           pairSymbol,
           pricePair: market.pricePair,
-          ethSourceLabel: pairSymbol !== "ETH" ? marketCapSourceLabel(market.source, pairSymbol) : null,
+          ethSourceLabel: pairSymbol !== nativeLabel ? marketCapSourceLabel(market.source, pairSymbol) : null,
           creatorTaxBps: row.creator_tax_bps ?? 0,
           whitelistCount: safetyData?.whitelist.length ?? 0,
         }}
@@ -212,12 +213,12 @@ export function V2TokenView({
         rangePercent={rangePercent}
       />
       {market.marketCapEth !== null && (
-        <p className="-mt-4 mb-6 text-[11px] text-muted text-right font-mono" title={marketCapSourceNote(market.source, pairSymbol)}>
-          {market.marketCapEth.toLocaleString("en-US", { maximumFractionDigits: 3 })} ETH market cap
+        <p className="-mt-4 mb-6 text-[11px] text-muted text-right font-mono" title={marketCapSourceNote(market.source, pairSymbol, nativeLabel)}>
+          {market.marketCapEth.toLocaleString("en-US", { maximumFractionDigits: 3 })} {nativeLabel} market cap
           {/* For a non-ETH pair the two figures can come from different moments (the ETH value from the last indexed
               trade, the pair value from the live pool), so each says where it is from, inline. */}
-          {pairSymbol !== "ETH" && <> ({marketCapSourceLabel(market.source, pairSymbol)})</>}
-          {pairSymbol !== "ETH" && market.pricePair !== null && (
+          {pairSymbol !== nativeLabel && <> ({marketCapSourceLabel(market.source, pairSymbol)})</>}
+          {pairSymbol !== nativeLabel && market.pricePair !== null && (
             <> · {(market.pricePair * TOTAL_SUPPLY).toLocaleString("en-US", { maximumFractionDigits: pairDecimals <= 6 ? 0 : 4 })} {pairSymbol} (live pool)</>
           )}
         </p>
@@ -277,14 +278,14 @@ function marketCapSourceLabel(source: string | null, pairSymbol: string): string
   }
 }
 
-function marketCapSourceNote(source: string | null, pairSymbol: string): string {
+function marketCapSourceNote(source: string | null, pairSymbol: string, nativeLabel: string): string {
   switch (source) {
     case "pool":
       return "From the live Uniswap V4 pool price.";
     case "candle":
-      return `From the latest indexed trade: the pool price in ${pairSymbol}, valued in ETH at that trade's block.`;
+      return `From the latest indexed trade: the pool price in ${pairSymbol}, valued in ${nativeLabel} at that trade's block.`;
     case "reference-pool":
-      return `From the live pool price in ${pairSymbol}, valued in ETH with ${pairSymbol}'s reference Uniswap V3 pool.`;
+      return `From the live pool price in ${pairSymbol}, valued in ${nativeLabel} with ${pairSymbol}'s reference Uniswap V3 pool.`;
     default:
       return "";
   }

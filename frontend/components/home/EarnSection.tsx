@@ -22,7 +22,7 @@ export function EarnSection({ chain }: { chain: ChainUiConfig }) {
           <div className="p-5 rounded-panel border border-line bg-grad-panel">
             <Gift size={22} className="text-gold mb-2" />
             <h3 className="font-display font-bold uppercase tracking-wide mb-1">Staking</h3>
-            <p className="text-sm text-muted mb-4">Stake a coin and earn its pair currency (ETH, USDG, …) from every trade, on coins whose fees go to stakers.</p>
+            <p className="text-sm text-muted mb-4">Stake a coin and earn its pair currency ({chain.nativeCurrencyLabel}, USDG, …) from every trade, on coins whose fees go to stakers.</p>
             <Button href={featureHref("stake", chain.slug, subdomain)} variant="ghost" size="sm">Stake <ArrowRight size={14} /></Button>
           </div>
           <div className="p-5 rounded-panel border border-line bg-grad-panel">

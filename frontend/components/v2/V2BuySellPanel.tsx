@@ -91,7 +91,7 @@ export function V2BuySellPanel({ row, chain }: { row: LaunchRow; chain: ChainUiC
   const [confirmed, setConfirmed] = useState(false);
 
   const isBuy = side === "buy";
-  const pairSymbol = row.pair_symbol ?? "ETH";
+  const pairSymbol = row.pair_symbol ?? chain.nativeCurrencyLabel;
   const pairDecimals = row.pair_decimals ?? 18;
   const taxBps = row.creator_tax_bps ?? 0;
   const pair = (row.pair_currency ?? zeroAddress) as Address;

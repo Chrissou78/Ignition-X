@@ -180,11 +180,11 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
 
     pushUnique({
       address: NATIVE_ETH_ADDRESS, symbol: chain.nativeCurrencyLabel, name: chain.nativeCurrencyLabel === "ETH" ? "Ether" : chain.nativeCurrencyLabel,
-      decimals: 18, isNative: true, logoURI: "/icons/eth.svg",
+      decimals: 18, isNative: true, logoURI: chain.nativeCurrencyLabel === "ETH" ? "/icons/eth.svg" : undefined,
     });
     pushUnique({
       address: chain.wethAddress, symbol: `W${chain.nativeCurrencyLabel}`, name: `Wrapped ${chain.nativeCurrencyLabel}`,
-      decimals: 18, logoURI: "/icons/weth.svg",
+      decimals: 18, logoURI: chain.nativeCurrencyLabel === "ETH" ? "/icons/weth.svg" : undefined,
     });
     (explorerTokens ?? []).forEach(pushUnique);
     customTokens.forEach(pushUnique);

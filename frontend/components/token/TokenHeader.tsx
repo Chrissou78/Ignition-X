@@ -7,6 +7,7 @@ import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-r
 import { FeeModePill, CtoTag } from "@/components/FeeModePill";
 import type { FeeMode } from "@/lib/feeModePill";
 import { ChainBadge } from "@/components/ChainBadge";
+import { getChainConfigByChainId } from "@/config/chains";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
@@ -81,6 +82,7 @@ export function TokenHeader({
    *  pair is not ETH (the `price` line above it stays in ETH, as on every other token). */
   v2?: { pairSymbol: string; pricePair: number | null; ethSourceLabel?: string | null; creatorTaxBps?: number; whitelistCount?: number };
 }) {
+  const nativeLabel = getChainConfigByChainId(chainId)?.nativeCurrencyLabel ?? "ETH";
   const [copied, setCopied] = useState(false);
   const [addedToWallet, setAddedToWallet] = useState(false);
   const [addToWalletError, setAddToWalletError] = useState<string | null>(null);
@@ -290,11 +292,11 @@ export function TokenHeader({
             )}
             {price !== null && (
               <div className={`font-mono text-muted ${priceUsd !== null ? "text-xs" : "text-3xl font-bold text-cream"}`}>
-                {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH
+                {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} {nativeLabel}
                 {v2?.ethSourceLabel && <span className="text-[10px] text-muted/70"> ({v2.ethSourceLabel})</span>}
               </div>
             )}
-            {v2 && v2.pairSymbol !== "ETH" && v2.pricePair !== null && (
+            {v2 && v2.pairSymbol !== nativeLabel && v2.pricePair !== null && (
               <div className="font-mono text-muted text-xs">
                 {v2.pricePair < 0.001 ? v2.pricePair.toExponential(3) : v2.pricePair.toFixed(6)} {v2.pairSymbol}
                 <span className="text-[10px] text-muted/70"> (live pool)</span>

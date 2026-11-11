@@ -73,6 +73,8 @@ export interface V2SummaryValues {
   tokensOut: bigint;
   ethBalance: bigint | undefined;
   pairBalance: bigint | undefined;
+  /** The chain's native currency symbol (ETH on Robinhood, HYPE on Elysium): the creation fee and gas are paid in it. */
+  nativeLabel: string;
 }
 
 export function V2LaunchSummary({ v }: { v: V2SummaryValues }) {
@@ -92,7 +94,7 @@ export function V2LaunchSummary({ v }: { v: V2SummaryValues }) {
         <Row label="Liquidity">Locked forever</Row>
       </div>
       <div className="space-y-1.5 border-t border-line pt-3">
-        <Row label="Creation fee">{formatEther(v.creationFee)} ETH</Row>
+        <Row label="Creation fee">{formatEther(v.creationFee)} {v.nativeLabel}</Row>
         <Row label="First buy">{pair(v.firstBuy)}</Row>
         {v.tokensOut > 0n && (
           <Row label="Tokens received" className="text-green-lite">≈ {formatNumber(tokens, 0)}</Row>
@@ -104,12 +106,12 @@ export function V2LaunchSummary({ v }: { v: V2SummaryValues }) {
       <div className="flex justify-between gap-3 items-baseline border-t border-line mt-3 pt-3">
         <span className="text-cream font-bold">Total to pay</span>
         <span className="font-mono font-bold text-gold-lite text-base text-right">
-          {formatEther(ethTotal)} ETH
+          {formatEther(ethTotal)} {v.nativeLabel}
           {!v.native && v.firstBuy > 0n && <span className="block">+ {pair(v.firstBuy)}</span>}
         </span>
       </div>
       <div className="space-y-1.5 mt-2 text-xs">
-        <Row label="Your ETH">{v.ethBalance !== undefined ? formatEther(v.ethBalance) : "—"} ETH</Row>
+        <Row label={`Your ${v.nativeLabel}`}>{v.ethBalance !== undefined ? formatEther(v.ethBalance) : "—"} {v.nativeLabel}</Row>
         {!v.native && <Row label={`Your ${v.pairSymbol}`}>{v.pairBalance !== undefined ? pair(v.pairBalance) : "—"}</Row>}
       </div>
     </div>

@@ -12,7 +12,7 @@ const DESTS = {
 } as const;
 type Dest = keyof typeof DESTS;
 
-export function FeeRoutingDiagram() {
+export function FeeRoutingDiagram({ nativeLabel }: { nativeLabel: string }) {
   const [dest, setDest] = useState<Dest>("stakers");
   const s = feeSplit(0);
   return (
@@ -30,7 +30,7 @@ export function FeeRoutingDiagram() {
         <div className="grid md:grid-cols-[1fr_auto_1fr] gap-4 items-stretch">
           <div className="p-5 rounded-panel border border-line bg-grad-panel">
             <div className="font-display font-black text-4xl text-chrome">{bpsToPercent(s.totalBps)}</div>
-            <p className="text-sm text-muted mt-1">of every buy and sell, taken in the pair token (ETH, USDG, …).</p>
+            <p className="text-sm text-muted mt-1">of every buy and sell, taken in the pair token ({nativeLabel}, USDG, …).</p>
           </div>
           <div className="hidden md:grid place-items-center text-muted text-2xl">→</div>
           <div className="grid gap-3">

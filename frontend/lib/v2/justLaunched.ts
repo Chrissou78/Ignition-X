@@ -147,9 +147,9 @@ export function launchRowFromEvent(
   };
 }
 
-/** The pair currency's symbol and decimals from the deployment's pair list (native ETH is the zero address). */
-export function pairInfo(pairs: readonly { symbol: string; address: string; decimals: number }[], pair: string): { symbol: string; decimals: number } | null {
+/** The pair currency's symbol and decimals from the deployment's pair list (the native currency, `native`, is the zero address). */
+export function pairInfo(pairs: readonly { symbol: string; address: string; decimals: number }[], pair: string, native = "ETH"): { symbol: string; decimals: number } | null {
   const p = pairs.find((x) => x.address.toLowerCase() === pair.toLowerCase());
   if (p) return { symbol: p.symbol, decimals: p.decimals };
-  return pair.toLowerCase() === zeroAddress ? { symbol: "ETH", decimals: 18 } : null;
+  return pair.toLowerCase() === zeroAddress ? { symbol: native, decimals: 18 } : null;
 }

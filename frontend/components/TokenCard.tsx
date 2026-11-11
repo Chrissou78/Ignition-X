@@ -121,7 +121,7 @@ export function TokenCard({
             <BadgeCheck size={9} /> Dex Paid
           </span>
         )}
-        {isV2 && <V2StackBadge pairSymbol={launch.pair_symbol ?? "ETH"} />}
+        {isV2 && <V2StackBadge pairSymbol={launch.pair_symbol ?? chain.nativeCurrencyLabel} />}
         {isV2 && <LpFeeStackBadge feeMode={launchFeeMode(launch)} />}
         {isV2 && <TaxStackBadge bps={launch.creator_tax_bps ?? 0} />}
         <FeeModePill feeMode={launchFeeMode(launch)} />

@@ -63,7 +63,7 @@ export default function ChainListingPage() {
   };
 
   const filtered = useMemo(() => filterLaunches(launches, board, Date.now()), [launches, board]);
-  const pairs = useMemo(() => boardPairs(launches), [launches]);
+  const pairs = useMemo(() => boardPairs(launches, chainConfig.nativeCurrencyLabel), [launches, chainConfig.nativeCurrencyLabel]);
   const launchesByAddress = useMemo(() => new Map(launches.map((l) => [l.token_address.toLowerCase(), l])), [launches]);
 
   const [shown, setShown] = useState(PAGE_STEP);
@@ -150,7 +150,7 @@ export default function ChainListingPage() {
         </section>
 
         <LaunchYourWay chain={chainConfig} />
-        <FeeRoutingDiagram />
+        <FeeRoutingDiagram nativeLabel={chainConfig.nativeCurrencyLabel} />
         <EarnSection chain={chainConfig} />
         <ToolsGrid chain={chainConfig} />
 

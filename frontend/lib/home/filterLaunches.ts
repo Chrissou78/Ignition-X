@@ -26,16 +26,17 @@ export interface BoardLaunch {
   totalBurned: number;
 }
 
-/** A launch's pair as the board names it: launches without a pair currency trade against ETH. */
-export function pairOf(l: BoardLaunch): string {
-  return l.version === 2 && l.pair_symbol ? l.pair_symbol : "ETH";
+/** A launch's pair as the board names it: launches without a pair currency trade against the chain's native currency
+ *  (`native`: ETH, or HYPE on Elysium). */
+export function pairOf(l: BoardLaunch, native = "ETH"): string {
+  return l.version === 2 && l.pair_symbol ? l.pair_symbol : native;
 }
 
-/** The pairs used by the given launches, ETH first, then alphabetical (case-insensitive). */
-export function boardPairs(launches: BoardLaunch[]): string[] {
-  const set = new Set(launches.map(pairOf));
-  set.delete("ETH");
-  return ["ETH", ...[...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
+/** The pairs used by the given launches, the native currency first, then alphabetical (case-insensitive). */
+export function boardPairs(launches: BoardLaunch[], native = "ETH"): string[] {
+  const set = new Set(launches.map((l) => pairOf(l, native)));
+  set.delete(native);
+  return [native, ...[...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
 }
 
 const HOUR = 3600_000;

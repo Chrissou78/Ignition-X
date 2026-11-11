@@ -41,7 +41,7 @@ export function JustLaunchedV2({ chain, tokenAddress, txHash }: { chain: ChainUi
       const e = findLaunchedEvent(receipt.logs, { factory: v2.factory, factoryAbi: v2Abis.factory, token: tokenAddress });
       if (!e) return null;
       const token = e.token;
-      const knownPair = pairInfo(v2.pairs, e.pair);
+      const knownPair = pairInfo(v2.pairs, e.pair, chain.nativeCurrencyLabel);
       const [block, name, symbol, key, pairSymbol, pairDecimals] = await Promise.all([
         client.getBlock({ blockNumber: receipt.blockNumber }),
         client.readContract({ address: token, abi: erc20MetaAbi, functionName: "name" }),

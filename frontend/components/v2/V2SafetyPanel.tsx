@@ -41,7 +41,7 @@ export function V2SafetyPanelView({
   safety: V2Safety | null;
   loading?: boolean;
 }) {
-  const pairSymbol = row.pair_symbol ?? "ETH";
+  const pairSymbol = row.pair_symbol ?? chain.nativeCurrencyLabel;
   const pairDecimals = row.pair_decimals ?? 18;
   const taxBps = row.creator_tax_bps ?? 0;
   const baseDest = destLabel((row.base_dest ?? DEST.Stakers) as Dest);

@@ -65,7 +65,7 @@ export function Spotlight({ chain, launches, whitelistCounts, ethUsd }: {
             </div>
             <div className="min-w-0">
               <div className="font-bold text-lg truncate group-hover:underline underline-offset-4">{l.name} <span className="text-muted font-mono text-sm">${l.symbol}</span></div>
-              <div className="text-xs text-muted">Pair {pairOf(l)}</div>
+              <div className="text-xs text-muted">Pair {pairOf(l, chain.nativeCurrencyLabel)}</div>
             </div>
             <div className="ml-auto text-right">
               <div className="font-mono font-black text-xl text-ignite">{l.marketCapUsd != null ? formatCompactUsd(l.marketCapUsd) : "—"}</div>

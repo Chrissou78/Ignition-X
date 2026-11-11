@@ -69,7 +69,7 @@ export function V2LockActions({
     [lock.rewards_claimed],
   );
 
-  // symbol()/decimals() for every non-native currency shown. Native ETH is the zero address.
+  // symbol()/decimals() for every non-native currency shown. Native ETH (the chain's native currency) is the zero address.
   const erc20Currencies = useMemo(() => {
     const set = new Set<string>();
     for (const x of [...pending, ...owed, ...received]) if (x.currency.toLowerCase() !== zeroAddress) set.add(x.currency.toLowerCase());
@@ -83,7 +83,7 @@ export function V2LockActions({
     query: { enabled: erc20Currencies.length > 0 },
   });
   const describe = (currency: `0x${string}`, amount: bigint): string => {
-    if (currency.toLowerCase() === zeroAddress) return `${formatTokenAmount(amount, 18)} ETH`;
+    if (currency.toLowerCase() === zeroAddress) return `${formatTokenAmount(amount, 18)} ${chain.nativeCurrencyLabel}`;
     const i = erc20Currencies.indexOf(currency.toLowerCase() as `0x${string}`);
     const symbol = (metaQuery.data?.[i * 2]?.result as string | undefined) ?? `${currency.slice(0, 6)}…`;
     const decimals = metaQuery.data?.[i * 2 + 1]?.result as number | undefined;

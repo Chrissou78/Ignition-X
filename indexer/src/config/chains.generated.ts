@@ -206,5 +206,23 @@ export const REGISTRY: RegistryChain[] = [
     "rpcUrl": "https://polygon-bor-rpc.publicnode.com",
     "explorerUrl": "https://polygonscan.com",
     "features": []
+  },
+  {
+    "chainId": 99901,
+    "routeSlug": "99901",
+    "slug": "elysium",
+    "name": "Elysium",
+    "shortName": "Elysium",
+    "logo": "/chains/generic.svg",
+    "status": "coming-soon",
+    "isTestnet": false,
+    "native": {
+      "symbol": "HYPE",
+      "decimals": 18
+    },
+    "wrappedNative": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+    "rpcUrl": "https://rpc.elysium.kinetiq.xyz",
+    "explorerUrl": "https://elysium.kinetiq.xyz/explorer",
+    "features": []
   }
 ];

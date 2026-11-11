@@ -17,10 +17,10 @@ const COLS: { key: Col; label: string; narrow?: boolean }[] = [
   { key: "fees", label: "Fees go to", narrow: true }, { key: "tax", label: "Tax" }, { key: "age", label: "Age" }, { key: "bonding", label: "Bonding" },
 ];
 
-function value(l: EnrichedLaunch, c: Col): number | string {
+function value(l: EnrichedLaunch, c: Col, native: string): number | string {
   switch (c) {
     case "token": return l.symbol.toLowerCase();
-    case "pair": return pairOf(l);
+    case "pair": return pairOf(l, native);
     case "mc": return l.marketCapUsd ?? -1;
     case "change": return l.change24h ?? -Infinity;
     case "volume": return l.totalVolume7dWeth;
@@ -43,7 +43,7 @@ export function TokenTable({ chain, launches, limit, ethUsd }: { chain: ChainUiC
   const [sort, setSort] = useState<{ col: Col; desc: boolean } | null>(null);
   const sorted = sort
     ? [...launches].sort((a, b) => {
-        const va = value(a, sort.col), vb = value(b, sort.col);
+        const va = value(a, sort.col, chain.nativeCurrencyLabel), vb = value(b, sort.col, chain.nativeCurrencyLabel);
         const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
         return sort.desc ? -cmp : cmp;
       })
@@ -66,7 +66,7 @@ export function TokenTable({ chain, launches, limit, ethUsd }: { chain: ChainUiC
             return (
               <tr key={l.id} className="border-b border-line/60 hover:bg-white/[0.03]">
                 <td className="px-3 py-2"><a href={tokenHref(chain.slug, l.token_address, subdomain)} className="font-bold hover:underline">{l.name} <span className="text-muted font-mono text-xs">${l.symbol}</span></a></td>
-                <td className="hidden md:table-cell px-3 py-2">{pairOf(l)}</td>
+                <td className="hidden md:table-cell px-3 py-2">{pairOf(l, chain.nativeCurrencyLabel)}</td>
                 <td className="px-3 py-2 font-mono text-ignite">{l.marketCapUsd != null ? formatCompactUsd(l.marketCapUsd) : "—"}</td>
                 <td className={`px-3 py-2 font-bold ${l.change24h == null ? "text-muted" : up ? "text-green" : "text-down"}`}>{l.change24h == null ? "—" : `${up ? "+" : "−"}${Math.abs(l.change24h).toFixed(1)}%`}</td>
                 <td className="hidden md:table-cell px-3 py-2 font-mono">{ethUsd && l.totalVolume7dWeth > 0 ? formatCompactUsd(l.totalVolume7dWeth * ethUsd) : "—"}</td>
