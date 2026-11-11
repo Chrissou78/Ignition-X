@@ -90,6 +90,11 @@ export function preflight(p: Preflight, isAddress: (a: string) => boolean): { cf
   // whose fee cannot be paid reverts; with nothing staked, a native-pair launch's stakers' share is also
   // forwarded to it in ETH. A fee wallet that refuses ETH would therefore stop every launch, so a live
   // deployment refuses it outright. It should be a Safe, which accepts ETH.
+  if (BigInt(cfg.feeWallet) === 0n) {
+    // A placeholder left in scripts/chains.ts: a 1-wei transfer to the zero address "succeeds", so the check
+    // below would not catch it, and every creation fee would be burned.
+    throw new Error(`the fee wallet for chain ${p.chainId} is the zero address: set the chain's fee-wallet Safe in scripts/chains.ts`);
+  }
   if (p.feeWalletAcceptsEth === false) {
     const msg = `the fee wallet ${cfg.feeWallet} does not accept a plain ETH transfer (an eth_call of 1 wei from the deployer reverted); it must be a Safe or another account that accepts ETH`;
     if (p.live) throw new Error(msg);

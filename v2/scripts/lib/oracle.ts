@@ -2,7 +2,7 @@
 // Uniswap V3 pool: the rehearsal and the fork tests compare what the factory did with this, so the
 // expected range never comes from the contract under test. Read-only.
 
-import { ETH_TICK_LOWER, ETH_TICK_UPPER, NATIVE, TWAP_WINDOW, meanTickFromCumulatives, rangeFromMeanTick, type PairEntry } from "../pairs.js";
+import { ETH_TICK_LOWER, NATIVE, RANGE_WIDTH, TWAP_WINDOW, meanTickFromCumulatives, rangeFromMeanTick, type PairEntry } from "../pairs.js";
 import { sameAddress } from "./stack.js";
 
 export const V3_ORACLE_ABI = [
@@ -25,14 +25,14 @@ export type OracleRange = {
 
 /// The range a launch against `p` gets in block `blockTag` (the latest block when omitted): the reference
 /// pool's `observe([1800, 0])` as of that block, its mean tick, and the shifted ETH range.
-export async function oracleRange(ethers: any, p: PairEntry, blockTag?: number): Promise<OracleRange> {
-  if (sameAddress(p.address, NATIVE)) return { tickLower: ETH_TICK_LOWER, tickUpper: ETH_TICK_UPPER, meanTick: 0, pairIsToken0: false };
+export async function oracleRange(ethers: any, p: PairEntry, blockTag?: number, nativeTickLower = ETH_TICK_LOWER): Promise<OracleRange> {
+  if (sameAddress(p.address, NATIVE)) return { tickLower: nativeTickLower, tickUpper: nativeTickLower + RANGE_WIDTH, meanTick: 0, pairIsToken0: false };
   const pool = new ethers.Contract(p.oraclePool, V3_ORACLE_ABI, ethers.provider);
   const overrides = blockTag === undefined ? {} : { blockTag };
   const [cumulatives] = await pool.observe([TWAP_WINDOW, 0], overrides);
   const meanTick = meanTickFromCumulatives(cumulatives[0], cumulatives[1]);
   const pairIsToken0 = sameAddress(await pool.token0(overrides), p.address);
-  return { ...rangeFromMeanTick(meanTick, pairIsToken0), meanTick, pairIsToken0 };
+  return { ...rangeFromMeanTick(meanTick, pairIsToken0, undefined, nativeTickLower), meanTick, pairIsToken0 };
 }
 
 /// The ETH a launched token's whole supply is worth at a pool tick, from the reference pool's mean tick:

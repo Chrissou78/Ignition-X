@@ -9,7 +9,7 @@
 // nothing, or something else, so the deploy script disables every constructor default that is not in the
 // chain's `universalRouters`, and enables the ones that are.
 
-import { PAIRS_4663, type PairEntry } from "./pairs.js";
+import { PAIRS_4663, PAIRS_99901, type PairEntry } from "./pairs.js";
 import { ARACHNID_CREATE2 } from "./lib/stack.js";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
@@ -77,6 +77,36 @@ export const CHAINS: Record<number, ChainConfig> = {
       name: "Robinhood Chain Explorer",
       url: "https://robinhoodchain.blockscout.com",
       apiUrl: "https://robinhoodchain.blockscout.com/api",
+    },
+  },
+  // Elysium mainnet (Kinetiq's Hyperliquid L2; gas in HYPE). V4 only: no V1, and no V3 pair yet (see PAIRS_99901).
+  // Uniswap's addresses from its sdk-core (Uniswap/sdks#782) and universal-router (#534) deployments, each checked
+  // to hold code on 2026-11-11; both routers simulated with the site's V4 swap encoding and expose msgSender().
+  99901: {
+    chainId: 99901,
+    name: "Elysium",
+    poolManager: "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+    // 2.1.2 (Uniswap's SDK's choice) and 2.2.0.
+    universalRouters: ["0xA13f7611115752DEB2B13813BDDE16A5073e4b45", "0x1B341FDD55d56F8E08409A2C25DDFad93Eb03C1a"],
+    v4Quoter: "0x379F556c5a748BD7Cc9baF0F7A344094Ac1814f5",
+    permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    weth: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81", // WHYPE
+    // Not traded through: a constructor argument the factory needs, and what a future pair's reference pool must
+    // come from.
+    v3Factory: "0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f",
+    v1Factory: ZERO_ADDRESS,
+    create2Deployer: ARACHNID_CREATE2,
+    // The fee-wallet Safe on Elysium, still to be created (the deploy refuses the zero address).
+    feeWallet: ZERO_ADDRESS,
+    pairs: PAIRS_99901,
+    // Robinhood's 0.0005 ETH and ETH range at HYPE = 0.034402 ETH ($73.33 / $2,131.54, LI.FI, 2026-11-11), through
+    // scripts/lib/nativeSettings.ts. Recompute from the day's prices just before deploying.
+    creationFee: 15n * 10n ** 15n, // 0.015 HYPE
+    nativeTickLower: 12_200,
+    explorer: {
+      name: "Elysium Explorer",
+      url: "https://elysium.kinetiq.xyz/explorer",
+      apiUrl: "https://elysium.kinetiq.xyz/explorer/api",
     },
   },
 };

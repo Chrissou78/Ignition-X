@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import hre, { network } from "hardhat";
 import { chainConfig } from "./chains.js";
-import { ETH_TICK_UPPER, NATIVE } from "./pairs.js";
+import { NATIVE, RANGE_WIDTH } from "./pairs.js";
 import { OWNED, recordPath, runDeploy, type DeploymentRecord } from "./lib/deploy.js";
 import { oracleRange, supplyValueEth } from "./lib/oracle.js";
 import { MAX_CODE_SIZE, checkDeployment, printResults, type Ownership } from "./lib/check.js";
@@ -163,14 +163,15 @@ async function launch(creator: any, pair: string, symbol: string, firstBuy: bigi
   // block (read here from the V3 pool itself, not from the factory), in whichever orientation the token
   // sorted, and the launch event carries that range and the mean tick.
   const p = cfg.pairs.find((x) => sameAddress(x.address, pair))!;
-  const want = await oracleRange(ethers, p, receipt.blockNumber);
+  const want = await oracleRange(ethers, p, receipt.blockNumber, cfg.nativeTickLower);
   const placed = tokenIsCurrency0 ? [-want.tickUpper, -want.tickLower] : [want.tickLower, want.tickUpper];
   assert.equal(Number(init.args.tick), tokenIsCurrency0 ? placed[0] : placed[1], `${symbol} start tick`);
   assert.deepEqual([Number(ev.args.tickLower), Number(ev.args.tickUpper), Number(ev.args.meanTick)], [...placed, want.meanTick], `${symbol} event range`);
   assert.equal(init.args.id, ev.args.id);
-  // Every pair starts at the ETH launch's value, within one tick spacing (2%).
+  // Every pair starts at the native launch's value, within one tick spacing (2%). Values are in the chain's native
+  // currency (ETH on Robinhood Chain, HYPE on Elysium).
   const startEth = supplyValueEth(want.tickUpper, want);
-  const ethStart = supplyValueEth(ETH_TICK_UPPER, { tickLower: 0, tickUpper: 0, meanTick: 0, pairIsToken0: false });
+  const ethStart = supplyValueEth(cfg.nativeTickLower + RANGE_WIDTH, { tickLower: 0, tickUpper: 0, meanTick: 0, pairIsToken0: false });
   assert.ok(startEth >= ethStart * (1 - 1e-9) && startEth < ethStart * 1.0001 ** 200, `${symbol} starts at ${startEth} ETH, not ${ethStart}`);
   await size(`LaunchToken (${symbol})`, token);
   console.log(

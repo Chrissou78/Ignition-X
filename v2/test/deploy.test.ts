@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { CHAINS, chainConfig, type ChainConfig } from "../scripts/chains.js";
 import { NATIVE, PAIRS_4663, meanTickFromCumulatives, pairConfig, rangeFromMeanTick, type PairEntry } from "../scripts/pairs.js";
+import { nativeAmountFor, nativeTickLowerFor } from "../scripts/lib/nativeSettings.js";
 import {
   acceptsPlainEth,
   liveRecordsForChain,
@@ -190,6 +191,30 @@ describe("deployment scripts", () => {
       // The settings the live factory has: the former constants, 0.0005 ETH and V1's ETH range.
       expect(rh.creationFee).to.equal(5n * 10n ** 14n);
       expect(rh.nativeTickLower).to.equal(46_000);
+    });
+
+    it("native settings: an ETH chain gets Robinhood's values, a cheaper native the same money", () => {
+      expect(nativeTickLowerFor(1)).to.equal(46_000);
+      expect(nativeAmountFor(5n * 10n ** 14n, 1)).to.equal(5n * 10n ** 14n);
+      // HYPE at 0.034402 ETH: log_1.0001 of it is -33,698 ticks, 46,000 - 33,698 = 12,302, floored to 12,200
+      // (a launch starts at most one spacing dearer, never cheaper); 0.0005 ETH is 0.01453 HYPE, 0.001 ETH 0.02907.
+      expect(nativeTickLowerFor(0.034402)).to.equal(12_200);
+      expect(nativeAmountFor(5n * 10n ** 14n, 0.034402)).to.equal(15n * 10n ** 15n);
+      expect(nativeAmountFor(10n ** 15n, 0.034402)).to.equal(29n * 10n ** 15n);
+      expect(() => nativeTickLowerFor(0)).to.throw(/invalid native price/);
+      // The native range shifts every pair's range with it.
+      expect(rangeFromMeanTick(0, false, 200, 12_200)).to.deep.equal({ tickLower: 12_200, tickUpper: 173_000 });
+    });
+
+    it("99901 (Elysium) is V4 only, HYPE paired, with HYPE-sized settings and no fee wallet until its Safe exists", () => {
+      const ely = chainConfig(99901);
+      expect(ely.v1Factory).to.equal(NATIVE);
+      expect(ely.weth).to.equal("0xbA876237B0F021A6c6D852d6c26E107997cC5E81");
+      expect(ely.pairs.map((p) => [p.symbol, p.address])).to.deep.equal([["HYPE", NATIVE]]);
+      expect(ely.creationFee).to.equal(15n * 10n ** 15n);
+      expect(ely.nativeTickLower).to.equal(12_200);
+      expect(ely.nativeTickLower % 200).to.equal(0);
+      expect(BigInt(ely.feeWallet)).to.equal(0n);
     });
 
     it("every configured chain has a matching explorer in hardhat.config.js, which hardhat-verify reads", () => {

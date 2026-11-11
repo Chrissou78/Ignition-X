@@ -60,9 +60,9 @@ export function pairConfig(p: PairEntry) {
 /// per raw unit is the mean tick when the pair is token0 and its negation when it is token1; the ETH
 /// range's lower tick is shifted by that and floored to the spacing, and the upper tick is a whole width
 /// above. A token that sorts before the pair gets [-tickUpper, -tickLower].
-export function rangeFromMeanTick(meanTick: number, pairIsToken0: boolean, spacing = TICK_SPACING) {
+export function rangeFromMeanTick(meanTick: number, pairIsToken0: boolean, spacing = TICK_SPACING, nativeTickLower = ETH_TICK_LOWER) {
   const shift = pairIsToken0 ? meanTick : -meanTick;
-  const tickLower = Math.floor((ETH_TICK_LOWER + shift) / spacing) * spacing;
+  const tickLower = Math.floor((nativeTickLower + shift) / spacing) * spacing;
   return { tickLower, tickUpper: tickLower + RANGE_WIDTH };
 }
 
@@ -209,5 +209,19 @@ export const PAIRS_4663: PairEntry[] = [
     oraclePool: "0xA40D00a55d43bA2d188039DCF88bD68f4F133E78",
     minOracleLiquidity: 262_000_000_000_000_000_000n,
     note: "Robinhood stock token (Invesco QQQ): beacon proxy, issuer can upgrade, pause, block and adminBurn.",
+  },
+];
+
+/// Elysium (99901): native HYPE only. Every other pair needs a deep Uniswap V3 {pair, WHYPE} pool as its price
+/// reference, and on 2026-11-11 the only stablecoin one (USDCe/WHYPE, 1%) held about $0.15, which anyone could move
+/// for cents. The Safe adds a pair later with `setPair` once such a pool exists; no redeploy is needed.
+export const PAIRS_99901: PairEntry[] = [
+  {
+    symbol: "HYPE",
+    address: NATIVE,
+    decimals: 18,
+    oraclePool: NATIVE,
+    minOracleLiquidity: 0n,
+    note: "The chain's native currency (Elysium's gas token); needs no reference pool.",
   },
 ];

@@ -59,6 +59,20 @@ export default defineConfig({
         },
       },
     },
+    // Elysium (Kinetiq's Hyperliquid L2, gas in HYPE), an Arbitrum Orbit chain like Robinhood Chain. Its explorer's
+    // API is unconfirmed; Sourcify (which supports 99901) is the verification that is known to work.
+    99901: {
+      name: "Elysium",
+      chainType: "generic",
+      hardforkHistory: { cancun: { blockNumber: 0 } },
+      blockExplorers: {
+        blockscout: {
+          name: "Elysium Explorer",
+          url: "https://elysium.kinetiq.xyz/explorer",
+          apiUrl: "https://elysium.kinetiq.xyz/explorer/api",
+        },
+      },
+    },
   },
   // Chain-specific addresses for a deployment live in scripts/chains.ts; a chain added there also needs
   // its network below and its descriptor above (for verification), and a test checks the explorer URLs
@@ -73,6 +87,26 @@ export default defineConfig({
       chainId: 4663,
       url: configVariable("RH_MAINNET_RPC_URL"),
       accounts: [configVariable("MAINNET_PRIVATE_KEY")],
+    },
+    // Elysium mainnet, with its own variables: the deployer there is a fresh EOA funded in HYPE. Like the
+    // Robinhood network, nothing is sent without CONFIRM_MAINNET=yes.
+    elysium: {
+      type: "http",
+      chainType: "generic",
+      chainId: 99901,
+      url: configVariable("ELYSIUM_RPC_URL"),
+      accounts: [configVariable("ELYSIUM_PRIVATE_KEY")],
+    },
+    // A local fork of Elysium for the rehearsal. Nothing is sent to the chain.
+    elyfork: {
+      type: "edr-simulated",
+      chainType: "generic",
+      hardfork: "cancun",
+      chainId: 99901,
+      forking: {
+        url: "https://rpc.elysium.kinetiq.xyz",
+        ...(process.env.ELY_FORK_BLOCK ? { blockNumber: Number(process.env.ELY_FORK_BLOCK) } : {}),
+      },
     },
     // A local fork of Robinhood Chain mainnet for test/fork: the real PoolManager, Universal Routers,
     // V4Quoter and USDG, with every transaction mined locally and nothing ever sent to the chain.
