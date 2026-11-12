@@ -14,7 +14,7 @@ export const PAGE_COPY: Record<PageKey, { title: string; description: string }> 
     description: "Launch a token on-chain: choose its pair currency, where trading fees go, an optional creator tax, a whitelist and an optional first buy.",
   },
   swap: {
-    title: "Swap and bridge",
+    title: "Bridge and swap",
     description: "Swap tokens on-chain, or bridge to and from other chains, with the best route across pools, wrapping and multi-hop paths found for you.",
   },
   pool: {

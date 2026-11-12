@@ -116,7 +116,7 @@ export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { acti
       key: "tools",
       label: "Tools",
       items: [
-        { feature: "swap", label: "Swap" },
+        { feature: "swap", label: "Bridge" },
         { feature: "disperse", label: "Disperse" },
         { feature: "lock", label: "Locker" },
         { feature: "pool", label: "Pool" },

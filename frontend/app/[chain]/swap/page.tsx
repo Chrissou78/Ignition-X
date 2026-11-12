@@ -1166,10 +1166,10 @@ export default function SwapPage() {
           <div className="text-center mb-2">
             <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Trade instantly</div>
             <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
-              {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}
+              {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Bridge"}
             </h1>
             <p className="text-muted text-sm mt-2">
-              Best route across every pool, wrap/unwrap and multi-hop handled automatically.
+              Bridge and swap across chains, with the best route found for you.
             </p>
           </div>
         )}
@@ -1183,7 +1183,7 @@ export default function SwapPage() {
               tab === "swap" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:border-silver/50"
             }`}
           >
-            Swap
+            Bridge
           </button>
           <button
             onClick={() => setTab("buy")}
@@ -1658,7 +1658,7 @@ export default function SwapPage() {
               </div>
             ) : (
               <Button variant="ignite" onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
-                {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
+                {lifiQuote.executing ? ccStatusText || "Bridging..." : lifiQuote.loading ? "Refreshing quote..." : "Bridge"}
               </Button>
             )
           ) : v2Launch && !v4Launch && !(hopSide && !hopNoRoute) && chainConfig ? (
