@@ -86,8 +86,19 @@ const elysium = defineChain({
   blockExplorers: { default: { name: "Elysium Explorer", url: "https://elysium.kinetiq.xyz/explorer" } },
   contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
 });
-// HyperEVM and Elysium: where HYPE lives, so a user can bridge into and out of Elysium from the swap page.
-const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad, hyperEvm, elysium];
+// Circle's Arc (gas in USDC, 18 decimals as the native balance). viem's `arc` has no RPC or explorer, so it is defined
+// here; chain id read from its RPC (eth_chainId 0x13b2), the explorer is the one Uniswap's Arc deployment links to.
+const arcMainnet = defineChain({
+  id: 5042,
+  name: "Arc",
+  nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.mainnet.arc.io"] } },
+  blockExplorers: { default: { name: "Arc Explorer", url: "https://explorer.arc.io" } },
+  contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
+});
+// HyperEVM and Elysium: where HYPE lives, so a user can bridge into and out of Elysium from the swap page. Arc: swap and
+// bridge only for now (no launchpad there yet).
+const BRIDGE_EXTERNAL_CHAINS = [ethereumMainnet, arbitrum, base, optimism, polygon, bsc, avalanche, linea, monad, hyperEvm, elysium, arcMainnet];
 
 // The chains the app itself runs on: every live mainnet in the registry (config/chains/registry.json), so a chain
 // that goes live is offered to wallets without touching this file. The testnet is excluded from the wallet's network
