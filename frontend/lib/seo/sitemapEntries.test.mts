@@ -18,7 +18,7 @@ assert.ok(!s.some((u) => u.includes("/robinhood")));
 const soon = staticEntries(base).map((e) => e.url);
 assert.ok(!soon.some((u) => u.includes("8453") || u.includes("lock.")), "coming-soon chain lists no chain page");
 const noLock = staticEntries({ ...robinhood, features: robinhood.features.filter((f) => f !== "lock") }).map((e) => e.url);
-assert.ok(!noLock.includes("https://lock.ignition-x.com") && noLock.includes("https://swap.ignition-x.com"));
+assert.ok(!noLock.includes("https://lock.ignition-x.com") && noLock.includes("https://bridge.ignition-x.com"));
 const noLaunchpad = staticEntries({ ...robinhood, features: robinhood.features.filter((f) => f !== "launchpad") }).map((e) => e.url);
 assert.ok(!noLaunchpad.includes("https://ignition-x.com/4663") && !noLaunchpad.includes("https://create.ignition-x.com"));
 

@@ -8,13 +8,25 @@ export type { FeatureKey, RegistryChain };
  *  button all read it. A chain slug can never equal one of these (validateRegistry). */
 export const FEATURE_SUBDOMAINS = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "rwa", "nft", "lock", "bet"] as const;
 
-/** Other names for a feature subdomain: bridge.ignition-x.com serves the same page as swap.ignition-x.com (the page is
- *  called Bridge). Read once where the host is turned into a subdomain (middleware, root layout), so everything after
- *  that sees "swap". swap.ignition-x.com stays the canonical URL and the Telegram Mini App's. */
-export const SUBDOMAIN_ALIASES: Readonly<Record<string, (typeof FEATURE_SUBDOMAINS)[number]>> = { bridge: "swap" };
+/** Public host names that differ from the feature's internal name. The swap feature (route /[chain]/swap, feature key
+ *  "swap") is called Bridge and lives on bridge.ignition-x.com; swap.ignition-x.com 308-redirects there (middleware).
+ *  Inside the app the subdomain is still "swap": the host is turned back into it once (canonicalSubdomain, in
+ *  middleware and the root layout), and every URL built for a visitor goes through publicSubdomain. */
+export const PUBLIC_SUBDOMAINS: Readonly<Partial<Record<(typeof FEATURE_SUBDOMAINS)[number], string>>> = { swap: "bridge" };
 
+/** Host labels that are another name for a feature subdomain (bridge -> swap). */
+export const SUBDOMAIN_ALIASES: Readonly<Record<string, (typeof FEATURE_SUBDOMAINS)[number]>> = Object.fromEntries(
+  Object.entries(PUBLIC_SUBDOMAINS).map(([feature, host]) => [host, feature]),
+) as Record<string, (typeof FEATURE_SUBDOMAINS)[number]>;
+
+/** The host label a visitor reached -> the app's internal subdomain. */
 export function canonicalSubdomain(label: string): string {
   return Object.hasOwn(SUBDOMAIN_ALIASES, label) ? SUBDOMAIN_ALIASES[label] : label;
+}
+
+/** A feature subdomain -> the host label its public URLs use. */
+export function publicSubdomain(feature: string): string {
+  return Object.hasOwn(PUBLIC_SUBDOMAINS, feature) ? PUBLIC_SUBDOMAINS[feature as keyof typeof PUBLIC_SUBDOMAINS]! : feature;
 }
 
 /** Top-level paths that are not chains. A chain slug or routeSlug equal to one would shadow the page. */

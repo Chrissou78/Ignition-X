@@ -3,6 +3,7 @@
 // reaches this app is closed.
 import type { MetadataRoute } from "next";
 import { FEATURE_SUBDOMAINS, ROOT_DOMAIN } from "./canonical";
+import { canonicalSubdomain } from "../chainRegistry";
 
 export function robotsFor(host: string): MetadataRoute.Robots {
   const name = host.split(":")[0].toLowerCase();
@@ -10,7 +11,7 @@ export function robotsFor(host: string): MetadataRoute.Robots {
   const open =
     name === ROOT_DOMAIN ||
     sub === "www" ||
-    (sub !== null && (FEATURE_SUBDOMAINS as readonly string[]).includes(sub)) ||
+    (sub !== null && (FEATURE_SUBDOMAINS as readonly string[]).includes(canonicalSubdomain(sub))) ||
     name === "localhost" ||
     name.startsWith("127.");
   if (!open) return { rules: { userAgent: "*", disallow: "/" } };

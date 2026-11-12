@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { REGISTRY } from "@/config/chains.generated";
-import { FEATURE_SUBDOMAINS, canonicalSubdomain, defaultLiveChain, isLegacyChainSlug, routeSlugFor } from "@/lib/chainRegistry";
+import { FEATURE_SUBDOMAINS, canonicalSubdomain, defaultLiveChain, isLegacyChainSlug, publicSubdomain, routeSlugFor } from "@/lib/chainRegistry";
 
 // Chain identifiers come from the registry (lib/chainRegistry.ts), so coming-soon chains are routable too
 // (lock.ignition-x.com/8453 reaches the coming-soon page). The legacy name slug ("base") is redirected to the numeric
@@ -78,8 +78,16 @@ export function middleware(req: NextRequest) {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
   const { pathname } = req.nextUrl;
-  // bridge.ignition-x.com is swap.ignition-x.com under another name (SUBDOMAIN_ALIASES).
-  const subdomain = canonicalSubdomain(hostname.split(".")[0]);
+  const label = hostname.split(".")[0];
+  // The app's name for the host: bridge.ignition-x.com is the swap feature (PUBLIC_SUBDOMAINS).
+  const subdomain = canonicalSubdomain(label);
+
+  // A feature whose public host is another name (swap -> bridge): the old host 308s to the same path there, so links,
+  // bookmarks and the Telegram Mini App keep working.
+  if (hostname.endsWith(".ignition-x.com") && CHAIN_FEATURES[label] && publicSubdomain(label) !== label) {
+    const moved = new URL(`https://${publicSubdomain(label)}.ignition-x.com${pathname}${req.nextUrl.search}`);
+    return applyFrameHeaders(NextResponse.redirect(moved, 308), subdomain);
+  }
 
   // Case 1: root domain hit with a path that belongs on a subdomain -> redirect out
   if (ROOT_DOMAINS.includes(hostname)) {
@@ -112,7 +120,7 @@ export function middleware(req: NextRequest) {
       const chainSegment = routeSlugFor(chain) === DEFAULT_ROUTE_SLUG ? "" : `/${routeSlugFor(chain)}`;
       const restSegment = rest.length ? `/${rest.join("/")}` : "";
       const redirectUrl = new URL(
-        `https://${feature}.ignition-x.com${chainSegment}${restSegment}`,
+        `https://${publicSubdomain(feature)}.ignition-x.com${chainSegment}${restSegment}`,
         req.url
       );
       return NextResponse.redirect(redirectUrl, 308);

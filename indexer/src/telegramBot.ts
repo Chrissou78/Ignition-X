@@ -14,7 +14,7 @@ import "dotenv/config";
 import { Bot, InlineKeyboard } from "grammy";
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const SWAP_APP_URL = process.env.TELEGRAM_SWAP_APP_URL ?? "https://swap.ignition-x.com";
+const SWAP_APP_URL = process.env.TELEGRAM_SWAP_APP_URL ?? "https://bridge.ignition-x.com";
 
 if (!BOT_TOKEN) {
   console.error(
@@ -27,7 +27,7 @@ if (!BOT_TOKEN) {
 const bot = new Bot(BOT_TOKEN);
 
 bot.command("start", async (ctx) => {
-  const keyboard = new InlineKeyboard().webApp("Open Swap", SWAP_APP_URL);
+  const keyboard = new InlineKeyboard().webApp("Open Bridge", SWAP_APP_URL);
   await ctx.reply(
     "Swap any token, cross-chain (EVM, Solana, Sui) — straight from Telegram. " +
       "Tap below to open it; connecting and signing works exactly like the website, " +
@@ -37,7 +37,7 @@ bot.command("start", async (ctx) => {
 });
 
 bot.command("swap", async (ctx) => {
-  const keyboard = new InlineKeyboard().webApp("Open Swap", SWAP_APP_URL);
+  const keyboard = new InlineKeyboard().webApp("Open Bridge", SWAP_APP_URL);
   await ctx.reply("Open the swap:", { reply_markup: keyboard });
 });
 

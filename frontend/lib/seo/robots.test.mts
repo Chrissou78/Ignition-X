@@ -7,6 +7,7 @@ assert.deepEqual(robotsFor("ignition-x.com"), open);
 assert.deepEqual(robotsFor("www.ignition-x.com"), open);
 assert.deepEqual(robotsFor("lock.ignition-x.com"), open);
 assert.deepEqual(robotsFor("swap.ignition-x.com:443"), open);
+assert.deepEqual(robotsFor("bridge.ignition-x.com"), open);
 assert.deepEqual(robotsFor("localhost:3000"), open);
 assert.deepEqual(robotsFor("monitor.ignition-x.com"), closed);
 assert.deepEqual(robotsFor("evil.example.com"), closed);

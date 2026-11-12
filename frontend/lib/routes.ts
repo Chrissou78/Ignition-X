@@ -1,4 +1,4 @@
-import { FEATURE_SUBDOMAINS, defaultLiveChain, routeSlugFor } from "@/lib/chainRegistry";
+import { FEATURE_SUBDOMAINS, defaultLiveChain, publicSubdomain, routeSlugFor } from "@/lib/chainRegistry";
 
 // Every path below is built from `seg(chainSlug)`, never from chainSlug
 // directly. Callers pass the INTERNAL slug (chain.slug, which is also the
@@ -32,7 +32,7 @@ export function featureHref(feature: string, chainSlug: string, currentSubdomain
   }
 
   const chainSegment = seg(chainSlug) === DEFAULT_CHAIN ? "" : `/${seg(chainSlug)}`;
-  return `https://${feature}.${ROOT_DOMAIN}${chainSegment}`;
+  return `https://${publicSubdomain(feature)}.${ROOT_DOMAIN}${chainSegment}`;
 }
 
 export function tokenHref(chainSlug: string, tokenAddress: string, currentSubdomain: string): string {

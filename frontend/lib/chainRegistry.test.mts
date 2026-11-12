@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { REGISTRY } from "../config/chains.generated.js";
-import { validateRegistry, registryBySegment, liveChains, pickerChains, routeSlugFor, isLegacyChainSlug, featureForSegment, canonicalSubdomain, FEATURE_SUBDOMAINS, SUBDOMAIN_ALIASES } from "./chainRegistry.js";
+import { validateRegistry, registryBySegment, liveChains, pickerChains, routeSlugFor, isLegacyChainSlug, featureForSegment, canonicalSubdomain, publicSubdomain, FEATURE_SUBDOMAINS, SUBDOMAIN_ALIASES } from "./chainRegistry.js";
 
 assert.deepEqual(validateRegistry(REGISTRY), [], "registry is valid");
 
@@ -77,4 +77,8 @@ for (const [alias, target] of Object.entries(SUBDOMAIN_ALIASES)) {
   assert.ok(!(FEATURE_SUBDOMAINS as readonly string[]).includes(alias), `${alias} is not itself a feature subdomain`);
   assert.ok(!REGISTRY.some((c) => c.slug === alias || c.routeSlug === alias), `${alias} is not a chain slug`);
 }
+// The swap feature's public host is bridge; every other feature keeps its own name, and the two maps are inverse.
+assert.equal(publicSubdomain("swap"), "bridge");
+assert.equal(publicSubdomain("lock"), "lock");
+for (const f of FEATURE_SUBDOMAINS) assert.equal(canonicalSubdomain(publicSubdomain(f)), f);
 console.log("subdomain aliases ok");
