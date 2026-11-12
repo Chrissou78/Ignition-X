@@ -8,6 +8,15 @@ export type { FeatureKey, RegistryChain };
  *  button all read it. A chain slug can never equal one of these (validateRegistry). */
 export const FEATURE_SUBDOMAINS = ["swap", "disperse", "create", "pool", "leaderboard", "stake", "rwa", "nft", "lock", "bet"] as const;
 
+/** Other names for a feature subdomain: bridge.ignition-x.com serves the same page as swap.ignition-x.com (the page is
+ *  called Bridge). Read once where the host is turned into a subdomain (middleware, root layout), so everything after
+ *  that sees "swap". swap.ignition-x.com stays the canonical URL and the Telegram Mini App's. */
+export const SUBDOMAIN_ALIASES: Readonly<Record<string, (typeof FEATURE_SUBDOMAINS)[number]>> = { bridge: "swap" };
+
+export function canonicalSubdomain(label: string): string {
+  return Object.hasOwn(SUBDOMAIN_ALIASES, label) ? SUBDOMAIN_ALIASES[label] : label;
+}
+
 /** Top-level paths that are not chains. A chain slug or routeSlug equal to one would shadow the page. */
 export const RESERVED_SEGMENTS = ["admin", "api", "docs", "kyc", "disclaimer", "_next"] as const;
 

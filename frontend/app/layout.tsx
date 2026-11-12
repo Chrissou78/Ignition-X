@@ -4,6 +4,7 @@ import { Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
 import { SubdomainProvider } from "@/lib/subdomain-context";
+import { canonicalSubdomain } from "@/lib/chainRegistry";
 import { siteJsonLd } from "@/lib/seo/jsonLd";
 
 const spaceGrotesk = Space_Grotesk({
@@ -74,7 +75,7 @@ function resolveSubdomain(host: string): string {
   const firstLabel = hostname.split(".")[0];
   if (NON_FEATURE_PREFIXES.has(firstLabel)) return DEFAULT_SUBDOMAIN;
 
-  return firstLabel;
+  return canonicalSubdomain(firstLabel);
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

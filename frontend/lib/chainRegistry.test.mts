@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { REGISTRY } from "../config/chains.generated.js";
-import { validateRegistry, registryBySegment, liveChains, pickerChains, routeSlugFor, isLegacyChainSlug, featureForSegment } from "./chainRegistry.js";
+import { validateRegistry, registryBySegment, liveChains, pickerChains, routeSlugFor, isLegacyChainSlug, featureForSegment, canonicalSubdomain, FEATURE_SUBDOMAINS, SUBDOMAIN_ALIASES } from "./chainRegistry.js";
 
 assert.deepEqual(validateRegistry(REGISTRY), [], "registry is valid");
 
@@ -66,3 +66,15 @@ assert.equal(isLegacyChainSlug("nope"), false);
 assert.equal(featureForSegment("create"), "launchpad");
 assert.equal(featureForSegment("constructor"), undefined);
 console.log("chainRegistry: all ok");
+
+// bridge.ignition-x.com serves the swap page; other labels pass through unchanged.
+assert.equal(canonicalSubdomain("bridge"), "swap");
+assert.equal(canonicalSubdomain("swap"), "swap");
+assert.equal(canonicalSubdomain("lock"), "lock");
+assert.equal(canonicalSubdomain("constructor"), "constructor");
+for (const [alias, target] of Object.entries(SUBDOMAIN_ALIASES)) {
+  assert.ok((FEATURE_SUBDOMAINS as readonly string[]).includes(target), `${alias} points at a feature subdomain`);
+  assert.ok(!(FEATURE_SUBDOMAINS as readonly string[]).includes(alias), `${alias} is not itself a feature subdomain`);
+  assert.ok(!REGISTRY.some((c) => c.slug === alias || c.routeSlug === alias), `${alias} is not a chain slug`);
+}
+console.log("subdomain aliases ok");

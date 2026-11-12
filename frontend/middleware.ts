@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { REGISTRY } from "@/config/chains.generated";
-import { FEATURE_SUBDOMAINS, defaultLiveChain, isLegacyChainSlug, routeSlugFor } from "@/lib/chainRegistry";
+import { FEATURE_SUBDOMAINS, canonicalSubdomain, defaultLiveChain, isLegacyChainSlug, routeSlugFor } from "@/lib/chainRegistry";
 
 // Chain identifiers come from the registry (lib/chainRegistry.ts), so coming-soon chains are routable too
 // (lock.ignition-x.com/8453 reaches the coming-soon page). The legacy name slug ("base") is redirected to the numeric
@@ -78,7 +78,8 @@ export function middleware(req: NextRequest) {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
   const { pathname } = req.nextUrl;
-  const subdomain = hostname.split(".")[0];
+  // bridge.ignition-x.com is swap.ignition-x.com under another name (SUBDOMAIN_ALIASES).
+  const subdomain = canonicalSubdomain(hostname.split(".")[0]);
 
   // Case 1: root domain hit with a path that belongs on a subdomain -> redirect out
   if (ROOT_DOMAINS.includes(hostname)) {
