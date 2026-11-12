@@ -5,7 +5,7 @@ import { Panel } from "@/components/ui/Panel";
 import { defaultLiveChain, type FeatureKey, type RegistryChain } from "@/lib/chainRegistry";
 import { FEATURE_LABEL } from "@/lib/featureLabels";
 
-const LIVE_TODAY = ["Launch a token", "Swap and bridge", "Stake and earn", "Lock tokens and LP positions", "Provide liquidity", "Multi-sender"];
+const LIVE_TODAY = ["Launch a token", "Bridge and swap", "Stake and earn", "Lock tokens and LP positions", "Provide liquidity", "Multi-sender"];
 
 /** Shown instead of a page when its chain is not live yet, or the chain does not offer that feature yet. A server
  *  component; only the Nav and the button are client components. */

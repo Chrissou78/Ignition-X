@@ -7,7 +7,7 @@ import { featureHref } from "@/lib/routes";
 import { useSubdomain } from "@/lib/subdomain-context";
 
 const TOOLS: { icon: LucideIcon; title: string; desc: string; feature?: string }[] = [
-  { icon: Landmark, title: "Swap & bridge", desc: "Bridge and swap from any chain, straight into any coin.", feature: "swap" },
+  { icon: Landmark, title: "Bridge & swap", desc: "Bridge and swap from any chain, straight into any coin.", feature: "swap" },
   { icon: Send, title: "Multi-sender", desc: "Send tokens to many wallets in one transaction.", feature: "disperse" },
   { icon: Droplet, title: "LP pool", desc: "Add or remove liquidity and earn fees.", feature: "pool" },
   { icon: ImageIcon, title: "NFT launchpad", desc: "Mint fixed-price collections and trade them.", feature: "nft" },
