@@ -71,12 +71,34 @@ async function forward(req: NextRequest, path: string[]) {
   const url = `${UPSTREAM}/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
   try {
     const upstream = await fetch(url, { method: req.method, headers, body, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
-    return new NextResponse(await upstream.text(), {
+    const text = await upstream.text();
+    if (upstream.status >= 400 && path[0] === "advanced") logRefusedStep(path.join("/"), upstream.status, body, text);
+    return new NextResponse(text, {
       status: upstream.status,
       headers: { "content-type": upstream.headers.get("content-type") ?? "application/json", "cache-control": "no-store" },
     });
   } catch {
     return NextResponse.json({ message: "LI.FI unavailable" }, { status: 502 });
+  }
+}
+
+// A step LI.FI refused (a failed simulation, an expired quote) is otherwise only seen in the visitor's browser. One
+// line in the server log with what the step was, so a reported failure can be traced to its route. No wallet address.
+function logRefusedStep(path: string, status: number, body: string | undefined, response: string) {
+  try {
+    const s = body ? JSON.parse(body) : {};
+    const a = s.action ?? {};
+    const sym = (t: { symbol?: string; address?: string } | undefined) => t?.symbol ?? t?.address ?? "?";
+    let message = response.slice(0, 300);
+    try {
+      message = JSON.parse(response).message ?? message;
+    } catch {}
+    console.warn(
+      `[lifi] ${path} refused ${status}: ${message} | ${a.fromChainId}:${sym(a.fromToken)} -> ${a.toChainId}:${sym(a.toToken)}` +
+        ` amount ${a.fromAmount} via ${s.tool ?? "?"} (${(s.includedSteps ?? []).map((x: { tool?: string }) => x.tool).join(" > ")}) slippage ${a.slippage}`,
+    );
+  } catch {
+    console.warn(`[lifi] ${path} refused ${status}`);
   }
 }
 
