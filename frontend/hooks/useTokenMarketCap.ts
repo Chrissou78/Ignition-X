@@ -1,5 +1,8 @@
 import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useReadContracts } from "wagmi";
+import { zeroAddress } from "viem";
+import { supabase } from "@/lib/supabase";
 import { ChainUiConfig } from "@/config/chains";
 import { poolAbi } from "@/config/abis";
 import { tickToPrice } from "@/lib/uniswapMath";
@@ -48,6 +51,34 @@ export function useTokenMarketCaps(
     query: { enabled: !!chain && poolAddresses.length > 0 },
   });
 
+  // The pool's price from the last trade the indexer recorded, for when the browser cannot read the pool itself: the
+  // chain's public RPC refusing (429) or unreachable from the visitor's network (a DNS filter blocking the chain's
+  // domain). Without it every V1 card showed no market cap while V2 cards, priced from the indexer, still did.
+  const v1Ids = useMemo(() => (launches ?? []).filter((l) => l.pool_address).map((l) => l.id), [launches]);
+  const { data: lastTicks } = useQuery({
+    queryKey: ["v1LastTicks", chain?.chainId, v1Ids.join(",")],
+    queryFn: async () => {
+      const rows = await Promise.all(
+        v1Ids.map(async (id) => {
+          const { data, error } = await supabase
+            .from("swaps")
+            .select("tick")
+            .eq("launch_id", id)
+            .order("block_number", { ascending: false })
+            .order("log_index", { ascending: false })
+            .limit(1);
+          if (error) throw error;
+          const tick = data?.[0]?.tick;
+          return [id, typeof tick === "number" ? tick : null] as const;
+        }),
+      );
+      return new Map<number, number | null>(rows);
+    },
+    enabled: !!chain && v1Ids.length > 0,
+    staleTime: 30000,
+    refetchInterval: 30000,
+  });
+
   return useMemo(() => {
     const map = new Map<string, MarketCapInfo>();
     if (!launches) return map;
@@ -56,16 +87,24 @@ export function useTokenMarketCaps(
       const slot0Result = resultIndex[i] >= 0 ? slot0Results?.[resultIndex[i]] : undefined;
       const token0Result = resultIndex[i] >= 0 ? token0Results?.[resultIndex[i]] : undefined;
 
-      if (slot0Result?.status !== "success" || token0Result?.status !== "success") {
-        map.set(launch.token_address.toLowerCase(), {
-          priceWeth: null, marketCapWeth: null, marketCapUsd: null, tick: null, projectTokenIsToken0: null,
-        });
-        return;
+      let tick: number;
+      let projectTokenIsToken0: boolean;
+      if (slot0Result?.status === "success" && token0Result?.status === "success") {
+        tick = (slot0Result.result as unknown as [bigint, number])[1];
+        projectTokenIsToken0 = (token0Result.result as string).toLowerCase() === launch.token_address.toLowerCase();
+      } else {
+        const indexed = lastTicks?.get(launch.id);
+        if (indexed == null || !chain) {
+          map.set(launch.token_address.toLowerCase(), {
+            priceWeth: null, marketCapWeth: null, marketCapUsd: null, tick: null, projectTokenIsToken0: null,
+          });
+          return;
+        }
+        tick = indexed;
+        // A pool's token0 is the lower address. A V1 launch pairs with WETH unless it recorded another pair token.
+        const pair = launch.pair_currency && launch.pair_currency.toLowerCase() !== zeroAddress ? launch.pair_currency : chain.wethAddress;
+        projectTokenIsToken0 = launch.token_address.toLowerCase() < pair.toLowerCase();
       }
-
-      const [, tick] = slot0Result.result as unknown as [bigint, number];
-      const token0 = token0Result.result as string;
-      const projectTokenIsToken0 = token0.toLowerCase() === launch.token_address.toLowerCase();
 
       const priceWeth = tickToPrice(tick, projectTokenIsToken0);
       const marketCapWeth = priceWeth * PROJECT_SUPPLY;
@@ -74,5 +113,5 @@ export function useTokenMarketCaps(
     });
 
     return map;
-  }, [launches, resultIndex, slot0Results, token0Results, wethUsdPrice]);
+  }, [launches, resultIndex, slot0Results, token0Results, lastTicks, chain, wethUsdPrice]);
 }
