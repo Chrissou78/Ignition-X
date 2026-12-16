@@ -49,10 +49,15 @@ function PairRow({ p, nativeLabel }: { p: V2PairInfo; nativeLabel: string }) {
 // reference the factory cannot read at the moment refuses launches, so it cannot be chosen; it comes back on
 // its own (the hook re-reads every 30 seconds).
 export function PairChoice({
-  pairs, loading, selected, onChange, disabled, nativeLabel,
+  pairs, loading, unreadable, retrying, onRetry, chainName, selected, onChange, disabled, nativeLabel,
 }: {
   pairs: V2PairInfo[];
   loading: boolean;
+  /** The factory could not be read at all, which is not the same as having no open pair. */
+  unreadable: boolean;
+  retrying: boolean;
+  onRetry: () => void;
+  chainName: string;
   selected: string | undefined;
   onChange: (pair: V2PairInfo) => void;
   disabled?: boolean;
@@ -72,6 +77,24 @@ export function PairChoice({
 
   if (loading && pairs.length === 0) {
     return <p className="text-sm text-muted">Reading the pairs from the factory…</p>;
+  }
+  if (pairs.length === 0 && unreadable) {
+    return (
+      <div className="text-sm text-muted space-y-2" role="alert">
+        <p>
+          Can&apos;t reach {chainName} from your browser, so the pairs can&apos;t be loaded. The network may be busy, or
+          your connection (a DNS filter, VPN or ad blocker) may be blocking it.
+        </p>
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="rounded-lg border border-line px-3 py-1.5 font-bold text-cream transition-colors hover:border-ignite/40 disabled:opacity-60"
+        >
+          {retrying ? "Trying…" : "Try again"}
+        </button>
+      </div>
+    );
   }
   if (pairs.length === 0) {
     return <p className="text-sm text-muted">No pair is open for launches right now.</p>;

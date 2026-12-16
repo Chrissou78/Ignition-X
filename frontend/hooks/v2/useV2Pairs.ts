@@ -48,7 +48,7 @@ export function useV2Pairs(chainId: number | undefined) {
     [chain],
   );
 
-  const { data, isLoading, refetch } = useReadContracts({ contracts, query: { enabled: !!chain, refetchInterval: 30000 } });
+  const { data, isLoading, isFetching, refetch } = useReadContracts({ contracts, query: { enabled: !!chain, refetchInterval: 30000 } });
 
   const pairs = useMemo<V2PairInfo[]>(() => {
     if (!chain) return [];
@@ -66,5 +66,9 @@ export function useV2Pairs(chainId: number | undefined) {
     });
   }, [chain, data]);
 
-  return { pairs, enabledPairs: pairs.filter((p) => p.enabled), isLoading, refetch };
+  // True when not one pair's settings could be read: the chain's RPC refused or is unreachable from the visitor's
+  // network. That says nothing about the pairs, so the form must not report them as closed.
+  const unreadable = !!chain && !isLoading && chain.pairs.length > 0 && chain.pairs.every((_, i) => data?.[i * 2]?.status !== "success");
+
+  return { pairs, enabledPairs: pairs.filter((p) => p.enabled), isLoading, isFetching, unreadable, refetch };
 }

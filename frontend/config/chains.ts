@@ -315,7 +315,7 @@ export function musicRwaPaymentTokenAddress(chain: ChainUiConfig): `0x${string}`
  * browser bundle, so the client keeps using the public URL and a private
  * endpoint is never shipped to visitors.
  */
-function serverRpcOverride(slug: string): string | undefined {
+export function serverRpcOverride(slug: string): string | undefined {
   if (typeof window !== "undefined") return undefined;
   const key = `RPC_URL_${slug.toUpperCase().replace(/-/g, "_")}`;
   const value = process.env[key]?.trim();

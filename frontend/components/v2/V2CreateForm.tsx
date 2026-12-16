@@ -129,7 +129,7 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
   const [walletCheck, setWalletCheck] = useState<Record<string, boolean>>({});
 
   const tx = useV2Tx(chainId);
-  const { enabledPairs, isLoading: pairsLoading } = useV2Pairs(chainId);
+  const { enabledPairs, isLoading: pairsLoading, isFetching: pairsFetching, unreadable: pairsUnreadable, refetch: refetchPairs } = useV2Pairs(chainId);
   // Until the creator picks, the first pair the factory can price is selected (ETH, as the factory lists it).
   const pair = enabledPairs.find((p) => p.address.toLowerCase() === pairAddress?.toLowerCase()) ?? enabledPairs.find((p) => p.previewRange !== null);
   const native = pair ? isNativePair(pair.address) : true;
@@ -462,6 +462,10 @@ export function V2CreateForm({ chainConfig, v2 }: { chainConfig: ChainUiConfig; 
               <PairChoice
                 pairs={enabledPairs}
                 loading={pairsLoading}
+                unreadable={pairsUnreadable}
+                retrying={pairsFetching}
+                onRetry={() => void refetchPairs()}
+                chainName={chainConfig.name}
                 selected={pair?.address}
                 nativeLabel={chainConfig.nativeCurrencyLabel}
                 onChange={(p) => {

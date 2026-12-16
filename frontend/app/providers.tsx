@@ -3,7 +3,7 @@
 import { useMemo, useState, useCallback, useEffect } from "react";
 import { X } from "lucide-react";
 import type { WalletError } from "@solana/wallet-adapter-base";
-import { WagmiProvider, createConfig, createStorage, http } from "wagmi";
+import { WagmiProvider, createConfig, createStorage, fallback, http } from "wagmi";
 import {
   mainnet as ethereumMainnet,
   arbitrum,
@@ -31,6 +31,7 @@ import { WalletAdapterNetwork } from "@solana/wallet-adapter-base";
 import { WalletConnectWalletAdapter } from "@walletconnect/solana-adapter";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { getChainConfig, toViemChain } from "@/config/chains";
+import { BACKUP_RPC_CHAIN_IDS } from "@/lib/evmRpcProxy";
 import { liveChains } from "@/lib/chainRegistry";
 import { rhWalletTheme } from "@/config/walletTheme";
 import { setConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
@@ -133,6 +134,14 @@ function isTelegramMiniApp(): boolean {
   return window.location.hash.includes("tgWebAppData");
 }
 
+// A chain's public RPC first, then (where there is one) this site's own /api/rpc/evm route when that fails: the RPC
+// refused, or the visitor's network blocks the chain's domain, which used to leave every on-chain read on the page
+// empty. A call that reverted is an answer, not a failure, and is not sent twice.
+function appTransport(chainId: number, publicUrl: string) {
+  if (typeof window === "undefined" || !BACKUP_RPC_CHAIN_IDS.has(chainId)) return http(publicUrl);
+  return fallback([http(publicUrl), http(`${window.location.origin}/api/rpc/evm/${chainId}`)]);
+}
+
 export const wagmiConfig = getDefaultConfig({
   appName: "Ignition X",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "",
@@ -148,7 +157,7 @@ export const wagmiConfig = getDefaultConfig({
       ],
   chains: walletChains as any,
   transports: {
-    ...Object.fromEntries(walletChains.map((c) => [c.id, http(appChains.some((a) => a.id === c.id) ? c.rpcUrls.default.http[0] : undefined)])),
+    ...Object.fromEntries(walletChains.map((c) => [c.id, appChains.some((a) => a.id === c.id) ? appTransport(c.id, c.rpcUrls.default.http[0]) : http()])),
     // Override mainnet specifically: RainbowKit/wagmi resolve ENS name/avatar
     // lookups via mainnet regardless of the dApp's active chain, on every
     // page load. With no explicit URL, http() falls back to viem's built-in
