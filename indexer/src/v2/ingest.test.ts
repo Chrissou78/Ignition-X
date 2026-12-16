@@ -16,7 +16,7 @@ import {
 } from "./ingest.js";
 import { healSkippedRanges, reportSkippedV2Range, type SkippedRange } from "./skipped.js";
 import { resetPairPriceCache } from "./pricing.js";
-import { GRADUATION_ETH_THRESHOLD, memoryV2Store, supabaseV2Store, type V2LaunchRef, type V2Store } from "./store.js";
+import { GRADUATION_ETH_THRESHOLD, graduationThreshold, memoryV2Store, supabaseV2Store, type V2LaunchRef, type V2Store } from "./store.js";
 
 let failures = 0;
 const check = (n: string, c: boolean, detail = "") => { console.log(`${c ? "ok  " : "FAIL"} ${n}${!c && detail ? ` (${detail})` : ""}`); if (!c) failures++; };
@@ -251,6 +251,22 @@ check("a buy adds to the running total, a sell takes away", (() => {
 })());
 check("ETH-paired graduation deltas are exact decimal strings", [...s.graduation.values()].filter((g) => g.launchId === launchId("A")).every((g) => /^-?[0-9]+(\.[0-9]+)?$/.test(g.ethValueDelta)));
 check("the graduation threshold is 4.2 ETH", GRADUATION_ETH_THRESHOLD === 4.2);
+check("Robinhood graduates at 4.2 ETH, Elysium at 118 HYPE", graduationThreshold(4663) === 4.2 && graduationThreshold(99901) === 118);
+check("every swap is applied with its chain's threshold", [...s.graduation.values()].every((g) => g.threshold === graduationThreshold(f.chain.chainId)));
+{
+  const st = memoryV2Store();
+  // The fixture's pairs are not in Elysium's deployment record, so their symbol is read from the token.
+  const base = fakeClient().client;
+  const client: V2Client = { ...base, readContract: async (a: any) => (a.functionName === "symbol" && a.address.toLowerCase() in DECIMALS ? "PAIR" : base.readContract(a)) };
+  await indexV2Range({ client, store: st, chain: { ...f.chain, chainId: 99901 }, chainDbId: CHAIN_DB_ID }, FROM, TO);
+  check("the same swaps on Elysium are applied with 118", st.state.graduation.size > 0 && [...st.state.graduation.values()].every((g) => g.threshold === 118));
+}
+{
+  let sent: any;
+  const st = supabaseV2Store({ rpc: async (_: string, args: any) => { sent = args; return { error: null }; } } as any);
+  await st.applyGraduation({ launchId: 1, ethValueDelta: "5", threshold: 118, txHash: "0x01", logIndex: 0 });
+  check("the database is given that threshold", sent.p_threshold === 118);
+}
 
 // ---- Staking rewards ----
 const rewards = [...s.stakingRewards.values()];

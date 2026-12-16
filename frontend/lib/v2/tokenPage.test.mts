@@ -4,10 +4,11 @@ import { bondingPercent, feeBreakdown, snipeBpsAt } from "./math.js";
 import {
   effectiveBuyAnyway, isCompleteV2Row, isNativePair, mapV2Swap, marketCapEthAtTick, resolveMarketCapEth, snipeAwareMinOut,
   snipeBpsAtBlock, snipeWindowAt, startEdgeTick, untaxedOutput,
-  startMarketCapEth, summarizeSafety, tradeFeePreview, v2GraduationProgress, v2ListBonding, v2TokenRefetchInterval, V2_GRADUATION_ETH,
+  graduationMarketCapEth, startMarketCapEth, summarizeSafety, tradeFeePreview, v2GraduationProgress, v2ListBonding, v2TokenRefetchInterval, V2_GRADUATION_ETH,
   V2_TOKEN_REFETCH_MS, type V2SwapDbRow,
 } from "./tokenPage.js";
 import { readFileSync } from "node:fs";
+import { graduationThreshold } from "../launchConstants.js";
 import { PREVIEW_LAUNCH_A as A, PREVIEW_SWAPS_A as SWAPS, PREVIEW_TICK_A, PREVIEW_WHITELIST_A as WL } from "./previewFixture.js";
 
 let failures = 0;
@@ -32,6 +33,22 @@ check("start edge: lower tick when the token is currency0", startEdgeTick(usdgRo
 check("launch A started at about 1.045 ETH", near(startMarketCapEth(A, WETH), 1.0453, 0.0005), String(startMarketCapEth(A, WETH)));
 check("a V1 row has no V2 start market cap", startMarketCapEth(V1, WETH) === null);
 {
+  // Live launches on 2026-12-16: the total the indexer had collected, and the pool tick it was reached at.
+  const ethRow: LaunchRow = { ...A, token_is_currency0: false, range_tick_lower: 46000, range_tick_upper: 206800 };
+  for (const [name, collected, tick] of [["POLE", 3.0740627589344722, 179375], ["Hood", 9.057301131216946, 161433]] as const) {
+    const got = graduationMarketCapEth(ethRow, collected, WETH), want = marketCapEthAtTick(tick, ethRow, 1);
+    check(`${name}: the market cap at what its pool collected is its market cap`, near(got, want, want * 2e-4), `${got} vs ${want}`);
+  }
+  const eth = graduationMarketCapEth(ethRow, 4.2, WETH);
+  check("4.2 ETH collected is about a 26.3 ETH market cap", near(eth, 26.3, 0.05), String(eth));
+  const mirrored: LaunchRow = { ...ethRow, token_is_currency0: true, range_tick_lower: -206800, range_tick_upper: -46000 };
+  check("the same whichever side the token is on", near(graduationMarketCapEth(mirrored, 4.2, WETH), eth as number, 1e-6));
+  const usdg: LaunchRow = { ...ethRow, pair_currency: USDG, pair_decimals: 6, range_tick_lower: 244400, range_tick_upper: 405200, oracle_mean_tick: -198513 };
+  const viaUsdg = graduationMarketCapEth(usdg, 4.2, "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73");
+  check("a USDG pair lands near the same ETH market cap", near(viaUsdg, eth as number, 0.5), String(viaUsdg));
+  check("no line for a V1 row, or past the end of the range", graduationMarketCapEth(V1, 4.2, WETH) === null && graduationMarketCapEth(ethRow, 1e6, WETH) === null);
+}
+{
   const mcap = marketCapEthAtTick(PREVIEW_TICK_A, A, 1);
   // 1.0001^-205103 * 1e9; the price rose as the tick fell from 206800.
   check("market cap at the fixture's last tick", near(mcap, Math.pow(1.0001, -205103) * 1e9, 1e-9) && mcap > 1.0453, String(mcap));
@@ -44,6 +61,8 @@ check("a V1 row has no V2 start market cap", startMarketCapEth(V1, WETH) === nul
   const store = readFileSync(new URL("../../../indexer/src/v2/store.ts", import.meta.url), "utf8");
   const indexerThreshold = Number(store.match(/export const GRADUATION_ETH_THRESHOLD = ([0-9.]+);/)?.[1]);
   check("the threshold is the indexer's (4.2 ETH), the one it sets graduated with", V2_GRADUATION_ETH === 4.2 && indexerThreshold === V2_GRADUATION_ETH, String(indexerThreshold));
+  const elysium = Number(store.match(/GRADUATION_NATIVE_BY_CHAIN[^=]*= \{[^}]*99901: ([0-9.]+)/)?.[1]);
+  check("Elysium's threshold is the same on the site and in the indexer (118 HYPE)", graduationThreshold("elysium") === 118 && elysium === 118, String(elysium));
   check("nothing collected: 0%", g(0).percent === 0 && g(0).ethValue === 0 && !g(0).graduated);
   check("2.1 ETH of value: 50%", near(g(2.1).percent, 50, 1e-9));
   check("4.2 ETH of value: 100% (the bar is full exactly at graduation, not at ~20%)", near(g(4.2).percent, 100, 1e-9));

@@ -15,8 +15,14 @@ import type { BurnRow, LaunchV2Row, StakingRewardRow, SwapV2Row, WhitelistRow } 
 
 type Hex = `0x${string}`;
 
-/** Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD and V1's (indexer.ts); a V2 launch graduates at the same 4.2 ETH of value. */
+/** The default, and Robinhood's. Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD and V1's (indexer.ts); a V2 launch graduates at the same 4.2 ETH of value. */
 export const GRADUATION_ETH_THRESHOLD = 4.2;
+
+/** Chains whose native currency is not ETH have their own, in that currency, by chain id: the site's graduationNative
+ *  (frontend/config/chainConstants.ts; frontend/lib/v2/tokenPage.test.mts checks they agree). Elysium: 118 HYPE. */
+export const GRADUATION_NATIVE_BY_CHAIN: Record<number, number> = { 99901: 118 };
+
+export const graduationThreshold = (chainId: number): number => GRADUATION_NATIVE_BY_CHAIN[chainId] ?? GRADUATION_ETH_THRESHOLD;
 
 /** What ingestion needs to know about a V2 launch already in the database. */
 export type V2LaunchRef = {
@@ -52,8 +58,8 @@ export interface V2Store {
     logIndex: number;
     buckets: CandleBucket[];
   }): Promise<void>;
-  /** apply_graduation_tracking: the pool's pair-side change in whole ETH (a decimal string), threshold 4.2. */
-  applyGraduation(p: { launchId: number; ethValueDelta: string; txHash: Hex; logIndex: number }): Promise<void>;
+  /** apply_graduation_tracking: the pool's pair-side change in whole native currency (a decimal string), and the chain's threshold. */
+  applyGraduation(p: { launchId: number; ethValueDelta: string; threshold: number; txHash: Hex; logIndex: number }): Promise<void>;
   insertStakingRewards(rows: StakingRewardRow[]): Promise<void>;
   insertBurns(rows: (BurnRow | SpontaneousBurnRow)[]): Promise<void>;
   applyStakeDelta(p: { chainId: number; launchId: number; wallet: Address; delta: bigint; txHash: Hex; logIndex: number }): Promise<void>;
@@ -141,7 +147,7 @@ export function supabaseV2Store(supabase: SupabaseClient): V2Store & { writeErro
       const { error } = await supabase.rpc("apply_graduation_tracking", {
         p_launch_id: p.launchId,
         p_weth_delta: p.ethValueDelta,
-        p_threshold: GRADUATION_ETH_THRESHOLD,
+        p_threshold: p.threshold,
         p_tx_hash: p.txHash,
         p_log_index: p.logIndex,
       });

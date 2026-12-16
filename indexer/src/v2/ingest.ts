@@ -20,7 +20,7 @@ import {
   burnRow, DEFAULT_TICK_SPACING, launchRow, stakingRewardRow, swapRow, tickSpacingFromPoolKey, whitelistRows,
   type LaunchV2Row, type PoolKeyRead, type StakingRewardRow, type SwapV2Row, type WhitelistRow,
 } from "./rows.js";
-import { supabaseV2Store, type SpontaneousBurnRow, type V2LaunchRef, type V2Store } from "./store.js";
+import { graduationThreshold, supabaseV2Store, type SpontaneousBurnRow, type V2LaunchRef, type V2Store } from "./store.js";
 import { healCommand, type SkippedRange } from "./skipped.js";
 
 /** The RPC methods ingestion uses; viem's PublicClient satisfies it. */
@@ -357,6 +357,7 @@ export async function indexV2Range(ctx: V2Context, fromBlock: bigint, toBlock: b
       await store.applyGraduation({
         launchId: l.id,
         ethValueDelta: BigInt(l.pair_currency) === 0n ? poolDelta : String(Number(poolDelta) * twap),
+        threshold: graduationThreshold(chain.chainId),
         txHash: row.tx_hash,
         logIndex: row.log_index,
       });
