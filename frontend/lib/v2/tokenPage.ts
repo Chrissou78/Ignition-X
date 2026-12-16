@@ -62,6 +62,30 @@ export function startMarketCapEth(row: LaunchRow, weth: string): number | null {
 /// tokenPage.test.mts checks they agree), and PROBETS settles on that sticky flag.
 export const V2_GRADUATION_ETH = GRADUATION_ETH_THRESHOLD;
 
+/// The ETH market cap at which the pool has collected `thresholdEth`, for the chart's graduation line. The hook accepts
+/// exactly one liquidity position per pool (the launch's own, the whole supply over the launch range), so the pair
+/// amount in the pool fixes the price: sqrtP = sqrtP_start + collected / L. Exact for a pair that is the native
+/// currency. Any other pair is converted with the reference price recorded at launch, so the line stays put, and is
+/// approximate once the pair has moved against ETH. Null when the row is incomplete or the range ends first.
+export function graduationMarketCapEth(row: LaunchRow, thresholdEth: number, weth: string): number | null {
+  if (!isCompleteV2Row(row) || !(thresholdEth > 0)) return null;
+  const decimals = row.pair_decimals as number;
+  const ethPerPair = isNativePair(row.pair_currency)
+    ? 1
+    : row.oracle_mean_tick == null
+      ? null
+      : ethPerPairFromMeanTick(row.oracle_mean_tick, row.pair_currency as string, weth, decimals);
+  if (!ethPerPair) return null;
+  const isC0 = !!row.token_is_currency0;
+  const sqrtAt = (tick: number) => Math.sqrt(pairPerTokenFromTick(tick, isC0, decimals));
+  const start = sqrtAt(startEdgeTick(row));
+  const end = sqrtAt((isC0 ? row.range_tick_upper : row.range_tick_lower) as number);
+  if (!(end > start)) return null;
+  const liquidity = (TOTAL_SUPPLY * start * end) / (end - start);
+  const sqrtP = start + thresholdEth / ethPerPair / liquidity;
+  return sqrtP > end ? null : sqrtP * sqrtP * ethPerPair * TOTAL_SUPPLY;
+}
+
 export type V2GraduationProgress = {
   /** 0 to 100 toward graduation; 100 once graduated; null while the running total is unknown. */
   percent: number | null;

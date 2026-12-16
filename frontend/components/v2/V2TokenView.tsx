@@ -12,7 +12,7 @@ import { useMoontok } from "@/hooks/useMoontok";
 import { useCandles } from "@/hooks/useCandles";
 import { useV2MarketCap } from "@/hooks/v2/useV2MarketCap";
 import { bondingPercent, TOTAL_SUPPLY } from "@/lib/v2/math";
-import { startMarketCapEth, v2GraduationProgress } from "@/lib/v2/tokenPage";
+import { graduationMarketCapEth, startMarketCapEth, v2GraduationProgress } from "@/lib/v2/tokenPage";
 import { graduationThreshold } from "@/lib/launchConstants";
 import { TokenHeader } from "@/components/token/TokenHeader";
 import { MarketCapBar } from "@/components/token/MarketCapBar";
@@ -73,6 +73,7 @@ export function V2TokenView({
   // The bar is graduation progress, the figure PROBETS settles on (see v2GraduationProgress). The pool tick's
   // position in the whole launch range is shown under it, labelled, as it is a different and slower measure.
   const graduation = v2GraduationProgress(row, graduationThreshold(chain.slug));
+  const graduationMcap = v2 ? graduationMarketCapEth(row, graduation.thresholdEth, v2.weth) : null;
   const rangePercent =
     market.tick !== undefined && row.range_tick_lower != null && row.range_tick_upper != null
       ? bondingPercent(market.tick, row.range_tick_lower, row.range_tick_upper, tokenIsCurrency0)
@@ -235,7 +236,7 @@ export function V2TokenView({
               minute or two, and this page switches over by itself.
             </div>
           ) : launchId !== undefined ? (
-            <PriceChart chain={chain} launchId={launchId} wethUsdPrice={wethUsdPrice} graduated={row.graduated} graduationLine={false} />
+            <PriceChart chain={chain} launchId={launchId} wethUsdPrice={wethUsdPrice} graduated={row.graduated} graduationMcapEth={graduationMcap} />
           ) : (
             <div className="rounded-panel border border-line bg-grad-panel p-6 text-sm text-muted">No chart for this launch yet.</div>
           )}

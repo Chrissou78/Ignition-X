@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createChart, ColorType, CandlestickSeries, HistogramSeries, LineStyle,
-  type IChartApi, type CandlestickData, type HistogramData, type Time,
+  type AutoscaleInfo, type IChartApi, type CandlestickData, type HistogramData, type Time,
 } from "lightweight-charts";
 import { Copy, Check } from "lucide-react";
 import { GRADUATION_MARKET_CAP_ETH } from "@/lib/launchConstants";
@@ -16,7 +16,7 @@ import type { ChainUiConfig } from "@/config/chains";
 const SKELETON_BAR_HEIGHTS = [35, 55, 42, 68, 50, 74, 60, 45, 80, 58, 66, 40, 52, 70, 48, 62, 38, 56, 72, 44];
 
 export function PriceChart({
-  chain, launchId, wethUsdPrice, graduated, graduationLine = true,
+  chain, launchId, wethUsdPrice, graduated, graduationMcapEth = GRADUATION_MARKET_CAP_ETH,
 }: {
   chain: ChainUiConfig;
   launchId: number;
@@ -27,10 +27,11 @@ export function PriceChart({
   // existing callers that haven't been updated yet still compile; treated
   // as "not graduated" (i.e. still draws the line) when omitted.
   graduated?: boolean;
-  // The dashed line marks V1's graduation market cap. An Ignition X V2 launch
-  // graduates on 4.2 ETH of value traded, not at a market cap, so its page
-  // turns the line off rather than draw a threshold that does not apply.
-  graduationLine?: boolean;
+  // The market cap (in the chain's native currency) the dashed line marks:
+  // V1's by default; a V2 launch's comes from its own range and threshold
+  // (lib/v2/tokenPage.ts graduationMarketCapEth). Null draws no line. Keep it
+  // a fixed number per launch: a change rebuilds the chart and its zoom.
+  graduationMcapEth?: number | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -138,9 +139,21 @@ export function PriceChart({
     // sticky reasoning as MarketCapBar's own graduated gate — so the line
     // no longer marks anything upcoming and just gets in the way of a
     // token that may have long since traded well past it either direction.
-    if (!graduated && graduationLine) {
+    if (!graduated && graduationMcapEth) {
+      const line = graduationMcapEth * wethUsdPrice;
+      // A price line does not stretch the chart's scale by itself, so one just
+      // above the candles would sit off screen. Make room for it once the
+      // price is within reach (a third of the way); before that, doing so
+      // would flatten the candles.
+      series.applyOptions({
+        autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => {
+          const info = base();
+          if (!info?.priceRange || line <= info.priceRange.maxValue || line > info.priceRange.maxValue * 3) return info;
+          return { ...info, priceRange: { ...info.priceRange, maxValue: line } };
+        },
+      });
       series.createPriceLine({
-        price: GRADUATION_MARKET_CAP_ETH * wethUsdPrice,
+        price: line,
         color: "#FF5A6E",
         lineWidth: 2,
         lineStyle: LineStyle.Dashed,
@@ -158,7 +171,7 @@ export function PriceChart({
       chart.remove();
       chartRef.current = null;
     };
-  }, [candles, wethUsdPrice, graduated, graduationLine]);
+  }, [candles, wethUsdPrice, graduated, graduationMcapEth]);
 
   if (!wethUsdPrice || !candles) {
     return (
