@@ -11,6 +11,11 @@ export const ALLOWED_EVM_METHODS: ReadonlySet<string> = new Set([
 /** The chains whose browser reads have the backup route. Each needs RPC_URL_<CHAIN> in the server's env. */
 export const BACKUP_RPC_CHAIN_IDS: ReadonlySet<number> = new Set([4663]);
 
+/** Where a browser reads this chain, in order: its public RPC, then this site's backup route where there is one. */
+export function browserRpcUrls(chainId: number, publicUrl: string, origin: string | undefined): string[] {
+  return origin && BACKUP_RPC_CHAIN_IDS.has(chainId) ? [publicUrl, `${origin}/api/rpc/evm/${chainId}`] : [publicUrl];
+}
+
 export const MAX_EVM_BATCH = 20;
 
 /** The number of calls in a JSON-RPC body, or why it is refused. */

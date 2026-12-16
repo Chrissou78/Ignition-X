@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkEvmRpcBody, createRpcBudget, MAX_EVM_BATCH } from "./evmRpcProxy.js";
+import { browserRpcUrls, checkEvmRpcBody, createRpcBudget, MAX_EVM_BATCH } from "./evmRpcProxy.js";
 
 const call = (method: string) => ({ jsonrpc: "2.0", id: 1, method, params: [] });
 assert.deepEqual(checkEvmRpcBody(call("eth_call")), { ok: true, calls: 1 });
@@ -8,6 +8,11 @@ for (const bad of ["eth_sendRawTransaction", "eth_getLogs", "debug_traceCall", "
 assert.equal(checkEvmRpcBody([call("eth_call"), call("eth_getLogs")]).ok, false, "one refused call refuses the batch");
 for (const bad of [null, [], "x", {}, [null]]) assert.equal(checkEvmRpcBody(bad).ok, false);
 assert.equal(checkEvmRpcBody(Array(MAX_EVM_BATCH + 1).fill(call("eth_call"))).ok, false);
+
+const site = "https://bridge.ignition-x.com";
+assert.deepEqual(browserRpcUrls(4663, "https://pub", site), ["https://pub", `${site}/api/rpc/evm/4663`], "public first, then the backup");
+assert.deepEqual(browserRpcUrls(99901, "https://pub", site), ["https://pub"], "no backup for this chain");
+assert.deepEqual(browserRpcUrls(4663, "https://pub", undefined), ["https://pub"], "no origin on the server");
 
 const take = createRpcBudget(3, 5);
 assert.ok(take("a", 3, 100_000));

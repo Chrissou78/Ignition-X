@@ -31,6 +31,8 @@ import { getWallets } from "@wallet-standard/app";
 import type { Wallet } from "@wallet-standard/base";
 import { getWalletClient, switchChain } from "wagmi/actions";
 import { wagmiConfig } from "@/app/providers";
+import { getChainConfigByChainId } from "@/config/chains";
+import { BACKUP_RPC_CHAIN_IDS, browserRpcUrls } from "@/lib/evmRpcProxy";
 import { getConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
 import { getConnectedSuiWallet } from "@/lib/lifiSuiWallet";
 import { WalletStandardSuiSigner } from "@/lib/suiSigner";
@@ -86,6 +88,16 @@ function getSuiClient(): SuiJsonRpcClient {
   return suiClient;
 }
 
+// LI.FI reads EVM chains through its own clients, not wagmi's, so the backup route in app/providers.tsx does not cover
+// it: with a chain's public RPC unreachable (domain blocked on the visitor's network, or 429) the balance check before
+// every bridge failed with "Could not read wallet balance.". LI.FI appends its own list to whatever is set here.
+const EVM_RPC_URLS: Record<number, string[]> = Object.fromEntries(
+  [...BACKUP_RPC_CHAIN_IDS].flatMap((id) => {
+    const chain = getChainConfigByChainId(id);
+    return chain && typeof window !== "undefined" ? [[id, browserRpcUrls(id, chain.rpcUrl, window.location.origin)]] : [];
+  })
+);
+
 export const lifi = createClient({
   integrator: process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "hoodxchange",
   // The LI.FI API key stays on the server: requests go to this site's /api/lifi proxy, which adds it.
@@ -95,6 +107,7 @@ export const lifi = createClient({
     integrator: process.env.NEXT_PUBLIC_LIFI_INTEGRATOR || "hoodxchange",
   },
   rpcUrls: {
+    ...EVM_RPC_URLS,
     [ChainId.SOL]: [SOLANA_RPC_URL],
     [ChainId.SUI]: [SUI_RPC_URL],
   },

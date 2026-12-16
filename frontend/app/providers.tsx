@@ -31,7 +31,7 @@ import { WalletAdapterNetwork } from "@solana/wallet-adapter-base";
 import { WalletConnectWalletAdapter } from "@walletconnect/solana-adapter";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { getChainConfig, toViemChain } from "@/config/chains";
-import { BACKUP_RPC_CHAIN_IDS } from "@/lib/evmRpcProxy";
+import { browserRpcUrls } from "@/lib/evmRpcProxy";
 import { liveChains } from "@/lib/chainRegistry";
 import { rhWalletTheme } from "@/config/walletTheme";
 import { setConnectedSolanaWalletName } from "@/lib/lifiSolanaWallet";
@@ -138,8 +138,8 @@ function isTelegramMiniApp(): boolean {
 // refused, or the visitor's network blocks the chain's domain, which used to leave every on-chain read on the page
 // empty. A call that reverted is an answer, not a failure, and is not sent twice.
 function appTransport(chainId: number, publicUrl: string) {
-  if (typeof window === "undefined" || !BACKUP_RPC_CHAIN_IDS.has(chainId)) return http(publicUrl);
-  return fallback([http(publicUrl), http(`${window.location.origin}/api/rpc/evm/${chainId}`)]);
+  const urls = browserRpcUrls(chainId, publicUrl, typeof window === "undefined" ? undefined : window.location.origin);
+  return urls.length === 1 ? http(publicUrl) : fallback(urls.map((u) => http(u)));
 }
 
 export const wagmiConfig = getDefaultConfig({
