@@ -3,7 +3,7 @@
 import { useCallback, useMemo } from "react";
 import { useAccount, useReadContracts } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatUnits, type Address, type Hex } from "viem";
+import { formatUnits, parseEventLogs, type Address, type Hex } from "viem";
 import type { LaunchRow } from "@/lib/api";
 import { erc20Abi } from "@/config/abis";
 import { getV2Chain, v2Abis } from "@/config/v2";
@@ -299,6 +299,69 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
     [hasVault, vault, tx, checked, refetch],
   );
 
+  // The creator's two steps in one press: distribute (which also pays the stakers and the buy-back their shares), then
+  // claim the vault. A wallet that batches (EIP-5792) confirms once and gets both or neither; any other confirms the
+  // claim after the distribution is mined, and if that second step does not happen the share is simply in the vault.
+  // Resolves to what was claimed, from the vault's own event (null when the receipt could not be read).
+  const distributeAndClaim = useCallback(
+    () =>
+      tx.run(async (): Promise<{ claimed: bigint | null }> => {
+        if (keyError) throw new Error(keyError);
+        if (!chain || !key) throw new Error("Ignition X is not available for this token.");
+        if (!hasVault) throw new Error("This token has no creator vault.");
+        const client = tx.publicClient;
+        if (!client || !account) throw new Error("Wallet not connected.");
+        const distributeWrite: V2Write = { address: chain.escrow, abi: v2EscrowAbi, functionName: "distribute", args: [key] };
+        const claimWrite: V2Write = { address: vault!, abi: v2CreatorVaultAbi, functionName: "claim", args: [] };
+        // Both must pass before anything is signed: a claim by a wallet that is not the vault's creator is refused
+        // here, not after the distribution has been paid for.
+        const simulate = async (blockNumber?: bigint) => {
+          await simulator(distributeWrite)(blockNumber);
+          await simulator(claimWrite)(blockNumber);
+        };
+        try {
+          await simulate();
+        } catch (e) {
+          throw readable(e);
+        }
+
+        let hash: string;
+        if (await tx.canBatch()) {
+          try {
+            hash = await tx.sendBatch("Distribute and claim", [distributeWrite, claimWrite]);
+          } catch (e) {
+            if (e instanceof V2TxRevertedError) throw new Error(`The distribution and claim reverted on chain (${e.hash.slice(0, 10)}…). Nothing was moved.`);
+            throw readable(e);
+          }
+        } else {
+          const distributed = await sendChecked("Distribute (1 of 2)", distributeWrite, "distribution", simulator(distributeWrite));
+          refetch();
+          // The escrow keeps a share it could not pay for a later call, without reverting. Read at the receipt's block,
+          // as a node behind it would still say zero; if the read fails the claim goes ahead.
+          const inVault = await client
+            .getTransactionReceipt({ hash: distributed as Hex })
+            .then((r) => client.readContract({ address: vault!, abi: v2Abis.creatorVault, functionName: "claimable", blockNumber: r.blockNumber }) as Promise<bigint>)
+            .catch(() => null);
+          if (inVault === 0n) throw new Error("The fees were distributed, but the creator's share could not be paid into the vault yet. It is still held for you; try again later.");
+          try {
+            hash = await sendChecked("Claim (2 of 2)", claimWrite, "claim", simulator(claimWrite));
+          } catch (e) {
+            throw new Error(`The fees are distributed and your share is in the vault, but it was not claimed: ${(e as Error).message} Claim it from the vault whenever you like.`);
+          }
+        }
+        refetch();
+        const claimed = await client
+          .getTransactionReceipt({ hash: hash as Hex })
+          .then((r) =>
+            (parseEventLogs({ abi: v2Abis.creatorVault, eventName: "Claimed", logs: r.logs.filter((l) => l.address.toLowerCase() === vault!.toLowerCase()) }) as unknown as { args: { amount: bigint } }[])
+              .reduce((sum, e) => sum + e.args.amount, 0n),
+          )
+          .catch(() => null);
+        return { claimed };
+      }),
+    [chain, key, keyError, hasVault, vault, account, tx, simulator, sendChecked, readable, refetch],
+  );
+
   // One step, and the vault's unclaimed balance goes with it (CreatorVaultV2.setCreator), so the page asks
   // the creator to confirm before calling this.
   const setVaultCreator = useCallback(
@@ -313,7 +376,7 @@ export function useV2Staking(row: LaunchRow | null | undefined, chainId: number 
   );
 
   return {
-    stake, unstake, claim, distribute, claimVault, setVaultCreator,
+    stake, unstake, claim, distribute, claimVault, distributeAndClaim, setVaultCreator,
     earned, balance, totalStaked, walletBalance, vaultClaimable, vaultCreator, waiting, maxBuyback, ctoDone,
     step: tx.step, isPending: tx.isPending, error: tx.error, reset: tx.reset, refetch,
   };

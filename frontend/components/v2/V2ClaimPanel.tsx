@@ -25,9 +25,11 @@ export function V2ClaimPanel({ row, chain }: { row: LaunchRow; chain: ChainUiCon
       row={row}
       takenOver={!!row.cto_at || vault.ctoDone === true}
       claimable={vault.vaultClaimable ?? 0n}
+      waiting={vault.waiting?.creator ?? 0n}
       tx={{ busy: vault.isPending, step: vault.step, error: vault.error }}
       actions={{
         claim: async () => !!(await vault.claimVault()),
+        distributeAndClaim: async () => (await vault.distributeAndClaim()) ?? null,
         handOver: async (to) => !!(await vault.setVaultCreator(to)),
       }}
     />
@@ -38,22 +40,33 @@ export function V2ClaimPanel({ row, chain }: { row: LaunchRow; chain: ChainUiCon
 export function V2ClaimPanelView({
   row,
   claimable,
+  waiting = 0n,
   takenOver = false,
   tx,
   actions,
 }: {
   row: LaunchRow;
   claimable: bigint;
+  /** The creator's share not yet in the vault: a distribution has to pay it in first. */
+  waiting?: bigint;
   /** The launch was taken over by the community: its fees no longer go to the creator, but what was booked to it before is still its to claim. */
   takenOver?: boolean;
   tx: { busy: boolean; step: string | null; error: string | null };
-  actions: { claim: () => Promise<boolean>; handOver: (to: Address) => Promise<boolean> };
+  actions: {
+    claim: () => Promise<boolean>;
+    /** Null when it failed (the error is in tx.error); claimed is null when the amount could not be read back. */
+    distributeAndClaim: () => Promise<{ claimed: bigint | null } | null>;
+    handOver: (to: Address) => Promise<boolean>;
+  };
 }) {
   const { address: account } = useAccount();
   const pairSymbol = row.pair_symbol ?? "ETH";
   const pairDecimals = row.pair_decimals ?? 18;
   const fraction = Math.min(pairDecimals, 6);
-  const busy = tx.busy;
+  // `starting` covers the checks before the first wallet prompt, when tx has no step yet.
+  const [starting, setStarting] = useState(false);
+  const busy = tx.busy || starting;
+  const fmt = (raw: bigint) => `${formatTokenAmount(raw, pairDecimals, fraction)} ${pairSymbol}`;
 
   const [to, setTo] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -67,6 +80,16 @@ export function V2ClaimPanelView({
   const claim = async () => {
     setDone(null);
     if (await actions.claim()) setDone(`Claimed ${formatTokenAmount(claimable, pairDecimals, fraction)} ${pairSymbol}`);
+  };
+  const distributeAndClaim = async () => {
+    setDone(null);
+    setStarting(true);
+    try {
+      const r = await actions.distributeAndClaim();
+      if (r) setDone(r.claimed === null ? "Claimed to your wallet" : `Claimed ${fmt(r.claimed)} to your wallet`);
+    } finally {
+      setStarting(false);
+    }
   };
   const handOver = async () => {
     if (!target || targetError) return;
@@ -92,15 +115,37 @@ export function V2ClaimPanelView({
         <div className="font-mono text-text text-base">
           {formatTokenAmount(claimable, pairDecimals, fraction)} {pairSymbol}
         </div>
+        {waiting > 0n && (
+          <div className="mt-2">
+            <div className="text-muted">Your share still to be distributed</div>
+            <div className="font-mono text-text text-base">{fmt(waiting)}</div>
+          </div>
+        )}
         <p className="text-[11px] text-muted mt-1 leading-relaxed">
-          Paid in {pairSymbol}. Fees reach the vault when anyone distributes them (the button below), so the vault can read zero while fees are
-          still waiting.
+          {waiting > 0n
+            ? `Distribute and claim pays your share into the vault and sends everything in it to your wallet. It also pays the stakers and the buy-back their shares. Your wallet asks once or twice, depending on the wallet.`
+            : `Paid in ${pairSymbol}. Fees reach the vault when they are distributed, so it can read zero between distributions.`}
         </p>
       </div>
 
-      <Button variant="gold" onClick={claim} disabled={claimable === 0n || busy}>
-        {busy && tx.step === "Claim creator fees" ? "Claiming…" : "Claim"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {waiting > 0n && (
+          <Button variant="gold" onClick={distributeAndClaim} disabled={busy}>
+            {tx.step === "Distribute (1 of 2)"
+              ? "Distributing… (1 of 2)"
+              : tx.step === "Claim (2 of 2)"
+                ? "Claiming… (2 of 2)"
+                : starting
+                  ? "Confirm in your wallet…"
+                  : "Distribute and claim"}
+          </Button>
+        )}
+        {(waiting === 0n || claimable > 0n) && (
+          <Button variant={waiting > 0n ? "ghost" : "gold"} onClick={claim} disabled={claimable === 0n || busy}>
+            {busy && tx.step === "Claim creator fees" ? "Claiming…" : waiting > 0n ? "Claim vault only" : "Claim"}
+          </Button>
+        )}
+      </div>
 
       <div className="border-t border-line pt-3">
         <label className="block text-xs text-muted mb-1" htmlFor={`v2-handover-${row.id}`}>Hand the vault to another wallet</label>

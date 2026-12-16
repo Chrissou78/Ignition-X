@@ -44,7 +44,7 @@ export function V2DistributeBoxView({
   const pairSymbol = row.pair_symbol ?? "ETH";
   const pairDecimals = row.pair_decimals ?? 18;
   const fraction = Math.min(pairDecimals, 6);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const busy = tx.busy;
   const fmt = (raw: bigint) => `${formatTokenAmount(raw, pairDecimals, fraction)} ${pairSymbol}`;
 
@@ -57,8 +57,9 @@ export function V2DistributeBoxView({
   const blocked = w ? distributeBlockReason(w, burnNow) : null;
 
   const distribute = async () => {
-    setDone(false);
-    if (await onDistribute()) setDone(true);
+    setDone(null);
+    const creatorPaid = (w?.creator ?? 0n) > 0n;
+    if (await onDistribute()) setDone(creatorPaid ? "Fees distributed. The creator's share is in the creator vault, where the creator claims it." : "Fees distributed");
   };
 
   return (
@@ -95,7 +96,7 @@ export function V2DistributeBoxView({
       {tx.error && <p className="text-red-400 text-xs" role="alert">{tx.error}</p>}
       {done && !tx.error && (
         <p className="text-green-lite text-xs inline-flex items-center gap-1">
-          <Check size={12} /> Fees distributed
+          <Check size={12} className="shrink-0" /> {done}
         </p>
       )}
     </div>

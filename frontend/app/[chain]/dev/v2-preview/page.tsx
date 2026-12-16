@@ -192,7 +192,7 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
             />
           </div>
           <div>
-            <V2ClaimPanelView row={usdgStakeRow} claimable={7_250_000n} tx={{ busy: false, step: null, error: null }} actions={{ claim: async () => true, handOver: async () => true }} />
+            <V2ClaimPanelView row={usdgStakeRow} claimable={7_250_000n} waiting={1_550_000n} tx={{ busy: false, step: null, error: null }} actions={{ claim: async () => true, distributeAndClaim: async () => ({ claimed: 8_800_000n }), handOver: async () => true }} />
             <V2DistributeBoxView
               row={usdgStakeRow}
               waiting={{ stakers: 3_100_000n, creator: 1_550_000n, burn: 900_000n, total: 5_550_000n }}
@@ -200,7 +200,7 @@ function Preview({ chain }: { chain: NonNullable<ReturnType<typeof getChainConfi
               tx={{ busy: false, error: null }}
               onDistribute={async () => true}
             />
-            <V2ClaimPanelView row={usdgStakeRow} claimable={2_000_000n} takenOver tx={{ busy: false, step: null, error: null }} actions={{ claim: async () => true, handOver: async () => true }} />
+            <V2ClaimPanelView row={usdgStakeRow} claimable={2_000_000n} takenOver tx={{ busy: false, step: null, error: null }} actions={{ claim: async () => true, distributeAndClaim: async () => ({ claimed: 8_800_000n }), handOver: async () => true }} />
             <V2DistributeBoxView
               row={usdgStakeRow}
               waiting={{ stakers: 0n, creator: 0n, burn: 900_000n, total: 900_000n }}
