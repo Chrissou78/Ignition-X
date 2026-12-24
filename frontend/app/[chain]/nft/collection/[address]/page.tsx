@@ -10,7 +10,8 @@ import { notFound, useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import { formatEther, parseEther } from "viem";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { launchNFTAbi } from "@/config/abis";
 import { getNftCollection, getNftTokens, NftTokenRow } from "@/lib/nftApi";
@@ -83,7 +84,7 @@ export default function NFTCollectionPage() {
   const isCreator = Boolean(sender && collection?.creator && sender.toLowerCase() === collection.creator.toLowerCase());
 
   const [quantity, setQuantity] = useState(1);
-  const { writeContractAsync, isPending: isMinting } = useWriteContract();
+  const { writeContractAsync, isPending: isMinting } = useWriteContractOnChain();
   const [mintHash, setMintHash] = useState<`0x${string}` | undefined>();
   const mintReceipt = useWaitForTransactionReceipt({ hash: mintHash, query: { enabled: !!mintHash } });
   const [mintError, setMintError] = useState<string | null>(null);
@@ -178,7 +179,7 @@ export default function NFTCollectionPage() {
                   {collection.cover_image_url ? (
                     <Image src={collection.cover_image_url} alt={collection.symbol} width={80} height={80} className="object-cover w-full h-full" />
                   ) : (
-                    <span className="font-display font-black text-lg text-green">{collection.symbol.slice(0, 2)}</span>
+                    <span className="font-display font-black text-lg text-ignite">{collection.symbol.slice(0, 2)}</span>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -191,10 +192,10 @@ export default function NFTCollectionPage() {
                   {collection.description && <p className="text-sm text-cream/80 mt-2">{collection.description}</p>}
                   <div className="flex gap-3 mt-2 text-xs">
                     {collection.nft_collection_metadata?.website_url && (
-                      <a href={withProtocol(collection.nft_collection_metadata.website_url)} target="_blank" rel="noreferrer" className="text-green hover:underline">Website</a>
+                      <a href={withProtocol(collection.nft_collection_metadata.website_url)} target="_blank" rel="noreferrer" className="text-ignite hover:underline">Website</a>
                     )}
                     {collection.nft_collection_metadata?.twitter_url && (
-                      <a href={withProtocol(collection.nft_collection_metadata.twitter_url)} target="_blank" rel="noreferrer" className="text-green hover:underline">X</a>
+                      <a href={withProtocol(collection.nft_collection_metadata.twitter_url)} target="_blank" rel="noreferrer" className="text-ignite hover:underline">X</a>
                     )}
                   </div>
                 </div>
@@ -281,7 +282,7 @@ export default function NFTCollectionPage() {
                     href={`${chainConfig.explorerUrl}/address/${collectionAddress}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs font-mono text-green hover:underline break-all"
+                    className="text-xs font-mono text-ignite hover:underline break-all"
                   >
                     {collectionAddress}
                   </a>

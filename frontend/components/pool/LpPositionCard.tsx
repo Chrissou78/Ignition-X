@@ -1,6 +1,7 @@
 "use client";
 
-import { useAccount, useReadContract, useSimulateContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useSimulateContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { CheckCircle2, AlertCircle, ExternalLink } from "lucide-react";
 import { factoryAbi, poolAbi, positionManagerAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -99,7 +100,7 @@ export function LpPositionCard({
   const tokenOwed = wethIsToken0 ? owed1 : owed0;
   const hasFees = owed0 > 0n || owed1 > 0n;
 
-  const { writeContract: collect, data: collectHash, isPending: isCollecting } = useWriteContract();
+  const { writeContract: collect, data: collectHash, isPending: isCollecting } = useWriteContractOnChain();
   const { isSuccess: collectSucceeded } = useWaitForTransactionReceipt({ hash: collectHash, query: { enabled: !!collectHash } });
   if (collectSucceeded) onCollected?.();
 
@@ -142,7 +143,7 @@ export function LpPositionCard({
         Range: {formatNumber(priceLo, 6)} – {formatNumber(priceHi, 6)} {projectSymbol} per {chain.nativeCurrencyLabel}
       </p>
       <p className="text-xs text-muted">
-        MC range: <span className="text-green-lite">{formatMcValue(mcLow)}</span> – <span className="text-green-lite">{formatMcValue(mcHigh)}</span>
+        MC range: <span className="text-ignite-lite">{formatMcValue(mcLow)}</span> – <span className="text-ignite-lite">{formatMcValue(mcHigh)}</span>
       </p>
 
       <div className="flex items-center justify-between text-xs">

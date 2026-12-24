@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
+import { isStaleBuildError, reloadOnStaleBuild } from "@/lib/staleBuild";
+
 // Temporary diagnostic boundary — same reasoning as
 // app/[chain]/swap/error.tsx, but for crashes that escape the segment-level
 // boundary entirely (root layout/providers, hydration). Next.js only
@@ -8,6 +11,11 @@
 // the underlying Telegram/wallet-connect crash is actually fixed — this is
 // not something end users should ever see.
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  // A tab left open across a deploy: reload into the new build rather than show this (lib/staleBuild.ts).
+  useEffect(() => {
+    reloadOnStaleBuild(error);
+  }, [error]);
+  if (isStaleBuildError(error)) return <html lang="en"><body style={{ background: "#0A0D11" }} /></html>;
   return (
     <html lang="en">
       <body>

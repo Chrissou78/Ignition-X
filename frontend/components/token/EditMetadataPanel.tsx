@@ -4,7 +4,7 @@
 // (launch_metadata: description/logo_url/banner_url/socials) after launch —
 // closes a real gap: /api/save-metadata already existed, signature-verified
 // against the on-chain deployer, but nothing in the UI ever called it. If
-// the initial post-launch save (create/page.tsx's plain client-side insert)
+// the initial post-launch save (the create flow's sync from the chain, and its signed banner save)
 // ever fails silently — closed tab, network blip, whatever — there was previously no way to fix it short of
 // a direct DB edit. Confirmed live: a real launch ended up with NO
 // launch_metadata row at all, which is exactly why its logo/banner were
@@ -23,6 +23,8 @@ import { ExtraSocialsEditor, cleanExtraSocials } from "@/components/ExtraSocials
 import { parseExtraSocials, ExtraSocial } from "@/lib/socialPlatforms";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { normalizeUrl } from "@/lib/url-safety";
+import { buildMetadataSignPayload } from "@/lib/launchMetadata";
 
 interface ExistingMetadata {
   description: string | null;
@@ -91,7 +93,7 @@ export function EditMetadataPanel({
     setAdminError(null);
     try {
       const timestamp = Date.now();
-      const message = `HoodXchange admin access\ntimestamp:${timestamp}`;
+      const message = `Ignition X admin access\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
       setAdminAuth({ wallet: address, signature, timestamp });
     } catch (err: any) {
@@ -120,10 +122,10 @@ export function EditMetadataPanel({
         description: description || undefined,
         logoUrl,
         bannerUrl,
-        websiteUrl: website || undefined,
-        twitterUrl: twitter || undefined,
-        telegramUrl: telegram || undefined,
-        discordUrl: discord || undefined,
+        websiteUrl: normalizeUrl(website) || undefined,
+        twitterUrl: normalizeUrl(twitter) || undefined,
+        telegramUrl: normalizeUrl(telegram) || undefined,
+        discordUrl: normalizeUrl(discord) || undefined,
         // /api/save-metadata replaces the whole array on every call, so this
         // must always send the full intended set — omitting it wipes them.
         extraSocials: cleanExtraSocials(extraSocials),
@@ -131,9 +133,9 @@ export function EditMetadataPanel({
 
       if (isDeployer) {
         const timestamp = Date.now();
-        // Must match /api/save-metadata's buildSignPayload exactly, or
+        // The same builder /api/save-metadata verifies against, or
         // verifyMessage() will never recover the deployer's own address.
-        const message = `HoodXchange metadata update\nchainId:${chain.chainId}\ntoken:${tokenAddress.toLowerCase()}\ntimestamp:${timestamp}`;
+        const message = buildMetadataSignPayload(chain.chainId, tokenAddress, timestamp);
         payload.signature = await signMessageAsync({ message });
         payload.timestamp = timestamp;
       } else if (adminAuth) {
@@ -198,7 +200,7 @@ export function EditMetadataPanel({
         </button>
       </div>
       <p className="text-[11px] text-muted mb-3">
-        {isDeployer ? "Only you (the deployer) can do this" : "Only a HoodXchange admin can do this"} — saving signs a message with your wallet to prove it. Logo/description/
+        {isDeployer ? "Only you (the deployer) can do this" : "Only an Ignition X admin can do this"} — saving signs a message with your wallet to prove it. Logo/description/
         website/X/Telegram/Discord shown on this page itself always come from what was set on-chain at launch and
         can&rsquo;t change here — this fixes what shows on the main page&rsquo;s project cards (and the banner, which has no
         on-chain form at all) if the original save ever failed.

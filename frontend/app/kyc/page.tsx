@@ -7,12 +7,13 @@
 // needs two tiers), but reuses its actual OCR/liveness engines verbatim
 // (lib/documentValidation.ts, lib/livenessCheck.ts).
 import { useState } from "react";
-import { useAccount, useChainId, useSignMessage } from "wagmi";
+import { useAccount, useSignMessage } from "wagmi";
 import { UserCheck, Mic, ImageIcon } from "lucide-react";
 import { validateIdDocument, fileToDataUrl, DocumentType } from "@/lib/documentValidation";
 import { COUNTRIES, RESTRICTED_COUNTRY_CODES } from "@/lib/isoCountries";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
+import { defaultLiveChain } from "@/lib/chainRegistry";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
@@ -26,7 +27,9 @@ type Step = "tier" | "form" | "documents" | "liveness" | "review" | "done";
 
 export default function KYCPage() {
   const { address: sender } = useAccount();
-  const chainId = useChainId();
+  // KYC is per wallet, not per chain: the submission is recorded against the default chain (the one the nav links to),
+  // never against whichever chain the wallet happens to be on.
+  const chainId = defaultLiveChain().chainId;
   const { signMessageAsync } = useSignMessage();
 
   const [step, setStep] = useState<Step>("tier");
@@ -78,7 +81,7 @@ export default function KYCPage() {
   async function createDraftApplication(): Promise<number> {
     if (!sender) throw new Error("Not connected");
     const timestamp = Date.now();
-    const message = `HoodXchange KYC submission\ntimestamp:${timestamp}`;
+    const message = `Ignition X KYC submission\ntimestamp:${timestamp}`;
     const signature = await signMessageAsync({ message });
 
     const res = await fetch("/api/kyc/submit", {
@@ -97,7 +100,7 @@ export default function KYCPage() {
   async function uploadDocument(appId: number, file: File, documentTypeLabel: string) {
     if (!sender) return;
     const timestamp = Date.now();
-    const message = `HoodXchange KYC document upload\napplicationId:${appId}\ntimestamp:${timestamp}`;
+    const message = `Ignition X KYC document upload\napplicationId:${appId}\ntimestamp:${timestamp}`;
     const signature = await signMessageAsync({ message });
 
     const formData = new FormData();
@@ -136,7 +139,7 @@ export default function KYCPage() {
       }
 
       const timestamp = Date.now();
-      const message = `HoodXchange KYC submission\ntimestamp:${timestamp}`;
+      const message = `Ignition X KYC submission\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
 
       const res = await fetch("/api/kyc/submit", {
@@ -161,10 +164,10 @@ export default function KYCPage() {
 
   return (
     <PageChrome>
-      <Nav activeChainSlug="robinhood" />
+      <Nav activeChainSlug={defaultLiveChain().slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Identity verification</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Identity verification</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">KYC</h1>
           <p className="text-muted text-sm mt-2">
             Required to invest in or launch a Music RWA campaign. Documents are stored privately and reviewed by the
@@ -187,7 +190,7 @@ export default function KYCPage() {
               onClick={() => { setLevel(LEVEL_INVESTOR); setStep("form"); }}
               className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-silver transition-colors text-left"
             >
-              <UserCheck className="text-green" size={22} />
+              <UserCheck className="text-ignite" size={22} />
               <div>
                 <div className="font-bold text-sm">Investor</div>
                 <div className="text-xs text-muted">Basic ID verification — lets you invest in campaigns.</div>
@@ -198,7 +201,7 @@ export default function KYCPage() {
               onClick={() => { setLevel(LEVEL_ARTIST); setStep("form"); }}
               className="w-full flex items-center gap-3 p-4 rounded-panel border border-line hover:border-silver transition-colors text-left"
             >
-              <Mic className="text-green" size={22} />
+              <Mic className="text-ignite" size={22} />
               <div>
                 <div className="font-bold text-sm">Artist</div>
                 <div className="text-xs text-muted">ID + liveness check — required to launch a campaign.</div>

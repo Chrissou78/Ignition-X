@@ -1,6 +1,7 @@
-import { redirect } from "next/navigation";
-import { chains } from "@/config/chains";
+import { permanentRedirect } from "next/navigation";
+import { defaultLiveChain } from "@/lib/chainRegistry";
 
+// One hop to the canonical board URL of the registry's default live chain (/4663), never through the name slug.
 export default function RootPage() {
-  redirect(`/${chains[0].slug}`);
+  permanentRedirect(`/${defaultLiveChain().routeSlug}`);
 }

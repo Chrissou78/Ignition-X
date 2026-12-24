@@ -11,7 +11,8 @@
 // scale (one shared contract, few distributions per collection).
 import { useEffect, useMemo, useState } from "react";
 import { formatUnits, parseUnits } from "viem";
-import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { ChainUiConfig } from "@/config/chains";
 import { erc20Abi, nftRevenueDistributorAbi } from "@/config/abis";
 import { formatTokenAmount } from "@/lib/format";
@@ -144,8 +145,8 @@ function DepositRewardForm({
 
   const needsApproval = !isEth && amount > 0n && allowance < amount;
 
-  const { writeContractAsync: writeApprove, isPending: isApproving } = useWriteContract();
-  const { writeContractAsync: writeDeposit, isPending: isDepositing } = useWriteContract();
+  const { writeContractAsync: writeApprove, isPending: isApproving } = useWriteContractOnChain();
+  const { writeContractAsync: writeDeposit, isPending: isDepositing } = useWriteContractOnChain();
   const [hash, setHash] = useState<`0x${string}` | undefined>();
   const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
 
@@ -323,7 +324,7 @@ function DistributionRow({
   const claimableTokenIds = ownedTokenIds.filter((_, i) => ((claimableQuery.data?.[i]?.result as bigint | undefined) ?? 0n) > 0n);
   const totalClaimable = ownedTokenIds.reduce((sum, _, i) => sum + ((claimableQuery.data?.[i]?.result as bigint | undefined) ?? 0n), 0n);
 
-  const { writeContractAsync, isPending, data: hash } = useWriteContract();
+  const { writeContractAsync, isPending, data: hash } = useWriteContractOnChain();
   const receipt = useWaitForTransactionReceipt({ hash, query: { enabled: Boolean(hash) } });
   const [error, setError] = useState<string | null>(null);
 

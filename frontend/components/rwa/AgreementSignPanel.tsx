@@ -10,6 +10,7 @@ import { useAccount, useSignMessage, useSignTypedData } from "wagmi";
 import { ChainUiConfig } from "@/config/chains";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
+import { useEnsureChain } from "@/hooks/useWriteOnChain";
 
 export interface SignedAgreement {
   agreementId: number;
@@ -38,6 +39,7 @@ export function AgreementSignPanel({
   const { address: sender } = useAccount();
   const { signMessageAsync } = useSignMessage();
   const { signTypedDataAsync } = useSignTypedData();
+  const ensureChain = useEnsureChain();
 
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [agreementId, setAgreementId] = useState<number | null>(null);
@@ -53,7 +55,7 @@ export function AgreementSignPanel({
     setError(null);
     try {
       const timestamp = Date.now();
-      const message = `HoodXchange agreement generation request\ncampaign:${campaignName}\ntimestamp:${timestamp}`;
+      const message = `Ignition X agreement generation request\ncampaign:${campaignName}\ntimestamp:${timestamp}`;
       const signature = await signMessageAsync({ message });
 
       const res = await fetch("/api/music-rwa/agreement/generate", {
@@ -83,6 +85,9 @@ export function AgreementSignPanel({
     setError(null);
     try {
       const timestamp = Math.floor(Date.now() / 1000);
+
+      // The wallet refuses typed data whose domain chain differs from its own, and the nav no longer switches it.
+      await ensureChain(chain.chainId);
 
       // Must match MusicCampaignFactory.sol's ArtistCommitment struct
       // exactly (Phase 3.6) — this is the actual on-chain enforcement
@@ -145,7 +150,7 @@ export function AgreementSignPanel({
         </Button>
       ) : (
         <div className="space-y-2">
-          <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-green hover:underline text-sm inline-block">
+          <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-ignite hover:underline text-sm inline-block">
             Review agreement PDF ↗
           </a>
           {!signed ? (

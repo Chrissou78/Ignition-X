@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   try {
     recovered = await verifyMessage({
       address: wallet as `0x${string}`,
-      message: `HoodXchange KYC proof request\napplicationId:${applicationId}\ntimestamp:${timestamp}`,
+      message: `Ignition X KYC proof request\napplicationId:${applicationId}\ntimestamp:${timestamp}`,
       signature: signature as `0x${string}`,
     });
   } catch {

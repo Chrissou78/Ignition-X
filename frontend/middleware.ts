@@ -1,42 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { chains, routeSlugFor, isLegacyChainSlug } from "@/config/chains";
+import { REGISTRY } from "@/config/chains.generated";
+import { FEATURE_SUBDOMAINS, canonicalSubdomain, defaultLiveChain, isLegacyChainSlug, publicSubdomain, routeSlugFor } from "@/lib/chainRegistry";
 
-// "stake" now means the actual token-staking wallet page (formerly
-// "profile") — the Uniswap V3 liquidity-provision page (formerly "stake")
-// moved to "pool", since that's what it actually does.
-const CHAIN_FEATURES: Record<string, string> = {
-  swap: "swap",
-  disperse: "disperse",
-  create: "create",
-  pool: "pool",
-  leaderboard: "leaderboard",
-  stake: "stake",
-  rwa: "rwa",
-  nft: "nft",
-  lock: "lock",
-  // PROBETS lives on bet.hoodxchange.com. Without an entry here the
-  // subdomain resolves to the root app and never reaches /[chain]/bet —
-  // registering it in lib/routes.ts alone only fixes the links pointing AT
-  // it, not the routing once you arrive.
-  bet: "bet",
-};
+// Chain identifiers come from the registry (lib/chainRegistry.ts), so coming-soon chains are routable too
+// (lock.ignition-x.com/8453 reaches the coming-soon page). The legacy name slug ("base") is redirected to the numeric
+// one ("8453") for coming-soon chains too: the coming-soon page resolves both, and one canonical URL per chain keeps
+// links and crawlers consistent. Deliberately NOT config/chains.ts: it only knows live chains and would pull every
+// contract address into the middleware bundle.
+
+// Feature subdomain -> the feature segment it serves under /[chain]/. They are the same names; PROBETS lives on
+// bet.ignition-x.com, and without an entry here a subdomain resolves to the root app and never reaches /[chain]/bet.
+const CHAIN_FEATURES: Record<string, string> = Object.fromEntries(FEATURE_SUBDOMAINS.map((f) => [f, f]));
 
 // Internal rewrite target — app/[chain] resolves either identifier via
 // getChainConfig, so this stays the name slug and no internal path changes.
-const DEFAULT_CHAIN = "robinhood";
+const DEFAULT_CHAIN = defaultLiveChain().slug;
 // Public-URL comparison. Distinct from the above because the two now live in
 // different namespaces: what appears in a URL is the numeric routeSlug.
 const DEFAULT_ROUTE_SLUG = routeSlugFor(DEFAULT_CHAIN);
-const ROOT_DOMAINS = ["hoodxchange.com", "www.hoodxchange.com"];
+const ROOT_DOMAINS = ["ignition-x.com", "www.ignition-x.com"];
 
 // Single source of truth for "is this segment a chain, not a resource id" —
-// pulled from config/chains.ts so this list can never drift out of sync
+// pulled from the chain registry so this list can never drift out of sync
 // with the chains the rest of the app actually supports (includes
-// robinhood-testnet intentionally, since it's a real routable chain).
+// robinhood-testnet intentionally, since it's a real routable chain, and every coming-soon chain).
 // BOTH identifiers. The numeric routeSlug is what public URLs now carry; the
 // name slug stays recognised so an existing link is still routable long
 // enough to be redirected rather than 404-ing.
-const KNOWN_CHAIN_SLUGS = new Set(chains.flatMap((c) => [c.slug, c.routeSlug]));
+const KNOWN_CHAIN_SLUGS = new Set(REGISTRY.flatMap((c) => [c.slug, c.routeSlug]));
 
 // X-Frame-Options/CSP frame-ancestors live here rather than next.config.js's
 // headers() — that config only supports path-to-regexp's `:param(regex)`
@@ -87,13 +78,22 @@ export function middleware(req: NextRequest) {
   const host = req.headers.get("host") || "";
   const hostname = host.split(":")[0];
   const { pathname } = req.nextUrl;
-  const subdomain = hostname.split(".")[0];
+  const label = hostname.split(".")[0];
+  // The app's name for the host: bridge.ignition-x.com is the swap feature (PUBLIC_SUBDOMAINS).
+  const subdomain = canonicalSubdomain(label);
+
+  // A feature whose public host is another name (swap -> bridge): the old host 308s to the same path there, so links,
+  // bookmarks and the Telegram Mini App keep working.
+  if (hostname.endsWith(".ignition-x.com") && CHAIN_FEATURES[label] && publicSubdomain(label) !== label) {
+    const moved = new URL(`https://${publicSubdomain(label)}.ignition-x.com${pathname}${req.nextUrl.search}`);
+    return applyFrameHeaders(NextResponse.redirect(moved, 308), subdomain);
+  }
 
   // Case 1: root domain hit with a path that belongs on a subdomain -> redirect out
   if (ROOT_DOMAINS.includes(hostname)) {
     const segments = pathname.split("/").filter(Boolean);
 
-    // chain-scoped features -> feature.hoodxchange.com[/chain]/[...rest]
+    // chain-scoped features -> feature.ignition-x.com[/chain]/[...rest]
     // segments[0] being a known feature is unambiguous (chain implied as
     // default). Otherwise, segments[0] is only treated as a chain if it's
     // actually one of ours — this is what stops arbitrary paths like
@@ -120,7 +120,7 @@ export function middleware(req: NextRequest) {
       const chainSegment = routeSlugFor(chain) === DEFAULT_ROUTE_SLUG ? "" : `/${routeSlugFor(chain)}`;
       const restSegment = rest.length ? `/${rest.join("/")}` : "";
       const redirectUrl = new URL(
-        `https://${feature}.hoodxchange.com${chainSegment}${restSegment}`,
+        `https://${publicSubdomain(feature)}.ignition-x.com${chainSegment}${restSegment}`,
         req.url
       );
       return NextResponse.redirect(redirectUrl, 308);
@@ -172,7 +172,7 @@ export const config = {
   // The trailing `|.*\..*` exclusion is the important addition: any path
   // segment containing a dot (icons/eth.svg, token-fallback.svg, manifest
   // files, etc.) is a static asset request, not a page route — without it,
-  // hitting a feature subdomain (swap.hoodxchange.com/icons/eth.svg) got
+  // hitting a feature subdomain (swap.ignition-x.com/icons/eth.svg) got
   // rewritten into a nonexistent page path (/robinhood/swap/icons/eth.svg)
   // by the same subdomain logic that rewrites real page routes, 404-ing
   // every local static asset referenced from any feature subdomain.

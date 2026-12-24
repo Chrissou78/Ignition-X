@@ -23,7 +23,7 @@ function isSafeOptionalUrl(url: unknown): boolean {
 }
 
 function buildSignPayload(chainId: number, collectionAddress: string, nonceTimestamp: number) {
-  return `HoodXchange NFT collection metadata update\nchainId:${chainId}\ncollection:${collectionAddress.toLowerCase()}\ntimestamp:${nonceTimestamp}`;
+  return `Ignition X NFT collection metadata update\nchainId:${chainId}\ncollection:${collectionAddress.toLowerCase()}\ntimestamp:${nonceTimestamp}`;
 }
 
 export async function POST(req: NextRequest) {

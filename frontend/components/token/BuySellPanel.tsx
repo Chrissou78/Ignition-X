@@ -4,17 +4,21 @@ import { useEffect, useState } from "react";
 import {
   useAccount,
   useBalance,
-  useChainId,
+  useConfig,
   useSwitchChain,
   useReadContract,
   useWriteContract,
   useWaitForTransactionReceipt,
+  usePublicClient,
 } from "wagmi";
+import { getAccount } from "wagmi/actions";
 import { parseEther, formatEther } from "viem";
 import { Check, Pencil } from "lucide-react";
 import { erc20Abi, swapRouter02Abi, quoterAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { Button } from "@/components/ui/Button";
+import { useRecordOwnTrade } from "@/hooks/useOwnActivity";
+import { v1TradeFromReceipt } from "@/lib/ownTrades";
 
 const POOL_FEE = 10000;
 const DEFAULT_PERCENTAGES = [10, 25, 50, 100];
@@ -27,11 +31,14 @@ export function BuySellPanel({
   tokenAddress,
   price,
   wethUsdPrice,
+  poolAddress,
 }: {
   chain: ChainUiConfig;
   tokenAddress: `0x${string}`;
   price: number | null;
   wethUsdPrice: number | undefined;
+  // The launch's V3 pool (launches.pool_address): only its Swap counts when the own-trade overlay reads a receipt.
+  poolAddress?: string | null;
 }) {
   const { address, isConnected } = useAccount();
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -47,10 +54,11 @@ export function BuySellPanel({
   const tokenIn = isBuy ? chain.wethAddress : tokenAddress;
   const tokenOut = isBuy ? tokenAddress : chain.wethAddress;
 
-  const walletChainId = useChainId();
+  const wagmiConfig = useConfig();
   const { switchChainAsync } = useSwitchChain();
   const ensureCorrectChain = async () => {
-    if (walletChainId !== chain.chainId) {
+    // The wallet's chain at call time (useChainId ignores chains outside the wagmi config).
+    if (getAccount(wagmiConfig).chainId !== chain.chainId) {
       await switchChainAsync({ chainId: chain.chainId });
     }
   };
@@ -180,10 +188,12 @@ export function BuySellPanel({
     error: swapError,
     reset: resetSwap,
   } = useWriteContract();
-  const { isLoading: isSwapConfirming, isSuccess: swapSucceeded } = useWaitForTransactionReceipt({
+  const { isLoading: isSwapConfirming, isSuccess: swapSucceeded, data: swapReceipt } = useWaitForTransactionReceipt({
     hash: swapHash,
     query: { enabled: !!swapHash },
   });
+  const publicClient = usePublicClient({ chainId: chain.chainId });
+  const recordOwnTrade = useRecordOwnTrade();
 
   useEffect(() => {
     if (approveError) setErrorMsg(approveError.message.split("\n")[0]);
@@ -207,6 +217,40 @@ export function BuySellPanel({
 
   useEffect(() => {
     if (swapSucceeded) {
+      // The trade just confirmed goes into this session's own-activity store from its receipt, so the trades list
+      // shows it and the holders list shows the wallet's new balance now rather than when the indexer has them
+      // (see hooks/useOwnActivity.ts). Best effort: if anything here fails the trade appears when indexed.
+      if (swapReceipt && swapReceipt.status === "success" && address) {
+        const trade = poolAddress
+          ? v1TradeFromReceipt(swapReceipt, {
+              token: tokenAddress,
+              weth: chain.wethAddress,
+              pool: poolAddress,
+              router: chain.platformFeeRouterV2Address,
+              side,
+              wallet: address,
+            })
+          : null;
+        // The balance at the trade's own block, never "latest": a node a block behind would answer with the balance
+        // from before the trade, which the overlay would then hold over the indexed figure.
+        const readBalance = publicClient
+          ? (publicClient.readContract({
+              address: tokenAddress, abi: erc20Abi, functionName: "balanceOf", args: [address], blockNumber: swapReceipt.blockNumber,
+            }) as Promise<bigint>)
+          : Promise.reject(new Error("no client"));
+        const chainId = chain.chainId;
+        readBalance
+          .then((bal) =>
+            recordOwnTrade(chainId, tokenAddress, trade, {
+              wallet: address,
+              amount: Number(formatEther(bal)),
+              at: Date.now(),
+              txHash: swapReceipt.transactionHash,
+              blockNumber: swapReceipt.blockNumber.toString(),
+            }),
+          )
+          .catch(() => recordOwnTrade(chainId, tokenAddress, trade, null));
+      }
       refetchAllowance();
       refetchTokenBalance();
       nativeBalance.refetch();
@@ -380,7 +424,7 @@ export function BuySellPanel({
 
       {isConnected && !needsApproval && (
         <div onClick={handleSwap}>
-          <Button variant={isBuy ? "green" : "danger"} disabled={isSwapping || isSwapConfirming || !canSwap}>
+          <Button variant={isBuy ? "signal" : "danger"} disabled={isSwapping || isSwapConfirming || !canSwap}>
             {isSwapping || isSwapConfirming ? "Swapping…" : side === "buy" ? "Buy" : "Sell"}
           </Button>
         </div>

@@ -16,7 +16,8 @@ import { useQuery } from "@tanstack/react-query";
 import { notFound, useParams } from "next/navigation";
 import { useAccount, useSignMessage } from "wagmi";
 import { getChainConfig, ChainUiConfig } from "@/config/chains";
-import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
+import { buildAdminSignPayload } from "@/lib/adminAuth";
+import { useIsAdminWallet } from "@/hooks/useIsAdminWallet";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
@@ -43,6 +44,7 @@ export default function ProbetsAdminPage() {
   if (!chainConfig) return notFound();
 
   const { address, status } = useAccount();
+  const isAdmin = useIsAdminWallet(address);
   const { signMessageAsync } = useSignMessage();
   const [auth, setAuth] = useState<Auth | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export default function ProbetsAdminPage() {
     // plain object restored from storage, and signing throws
     // "connector.getChainId is not a function".
     if (status !== "connected") return;
-    if (!address || !isPublicAdminWallet(address)) return;
+    if (!address || !isAdmin) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
     attemptedFor.current = address;
@@ -71,7 +73,7 @@ export default function ProbetsAdminPage() {
         attemptedFor.current = null;
       }
     })();
-  }, [address, status, auth, signMessageAsync]);
+  }, [address, status, auth, signMessageAsync, isAdmin]);
 
   return (
     <PageChrome>
@@ -87,7 +89,7 @@ export default function ProbetsAdminPage() {
           </div>
         ) : !auth ? (
           <div className="rounded-panel border p-5 text-sm" style={{ ...panelStyle, color: PB.ink }}>
-            {isPublicAdminWallet(address) ? "Confirming access…" : "This wallet doesn't have ops access."}
+            {isAdmin ? "Confirming access…" : "This wallet doesn't have ops access."}
             {authError && <p className="text-xs text-red-400 mt-2">{authError}</p>}
           </div>
         ) : (

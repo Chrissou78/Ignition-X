@@ -1,4 +1,6 @@
 import { defineChain, type Chain } from "viem";
+import { REGISTRY } from "./chains.generated";
+import { chainConstants } from "./chainConstants";
 
 export interface ChainUiConfig {
   /** INTERNAL identity. This is the `chains.slug` value in Postgres and the
@@ -69,19 +71,37 @@ export interface ChainUiConfig {
   usdgAddress?: `0x${string}`;
   testnetMockUsdgAddress?: `0x${string}`;
   musicCampaignFactoryAddress?: `0x${string}`;
-  // Token Locker (lock.hoodxchange.com) — one fixed contract per chain.
+  // Token Locker (lock.ignition-x.com) — one fixed contract per chain.
   tokenLockerAddress?: `0x${string}`;
+  // TokenLockerV2 (v2/contracts/TokenLockerV2.sol). Unset until deployed; once set, new locks go here and the
+  // original locker stays managed for the locks it already holds.
+  tokenLockerV2Address?: `0x${string}`;
 }
 
 
+/** Identity fields (slug, routeSlug, name, chainId, rpcUrl, explorerUrl, isTestnet, native symbol) come from the chain
+ *  registry (config/chains/registry.json), never restated here, plus the DexScreener chain id
+ *  (config/chainConstants.ts). Everything else below is operational config. */
+function identity(slug: string) {
+  const r = REGISTRY.find((c) => c.slug === slug);
+  if (!r) throw new Error(`chains.ts: "${slug}" is not in the chain registry`);
+  return {
+    slug: r.slug,
+    routeSlug: r.routeSlug,
+    name: r.name,
+    chainId: r.chainId,
+    rpcUrl: r.rpcUrl,
+    explorerUrl: r.explorerUrl,
+    isTestnet: r.isTestnet,
+    nativeCurrencyLabel: r.native.symbol,
+    // DexScreener's chain id lives in config/chainConstants.ts; unset (not null) where it does not index the chain.
+    dexscreenerSlug: chainConstants(slug).dexscreenerSlug ?? undefined,
+  };
+}
+
 export const chains: ChainUiConfig[] = [
   {
-    slug: "robinhood",
-    routeSlug: "4663",
-    name: "Robinhood",
-    chainId: 4663,
-    rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
-    nativeCurrencyLabel: "ETH",
+    ...identity("robinhood"),
     wethAddress: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
     // CreatorFeeUpgrade (2026-09-06). Launches now choose at creation whether
     // LP fees fund a StakingPool or accrue to the creator in a CreatorFeeVault
@@ -113,7 +133,6 @@ export const chains: ChainUiConfig[] = [
     positionManagerAddress: "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3",
     liquidityFeeRouterAddress: "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
     quoterV2Address: "0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7",
-    explorerUrl: "https://robinhoodchain.blockscout.com",
     v4PoolManager: "0x8366a39CC670B4001A1121B8F6A443A643e40951",
     v4PositionManager: "0x58daec3116aae6D93017bAAea7749052E8a04fA7",
     v4StateView: "0xF3334192D15450CdD385c8B70e03f9A6bD9E673b",
@@ -121,15 +140,10 @@ export const chains: ChainUiConfig[] = [
     permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     platformFeeRecipient: "0x72388d2b7ABaC743107a3251C6652B9d49C215C4",
-    isTestnet: false,
-    // Already live and used as a swap-routing hub (see [chain]/swap/page.tsx's
-    // HUB_TOKENS) — the Music RWA plan's chosen investment/payout currency.
+    // Already live and used as a swap-routing hub (see hubTokens in
+    // config/chainConstants.ts) — the Music RWA plan's chosen investment/payout currency.
     usdgAddress: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
-    // Dexscreener indexes this chain under its own slug "robinhood" —
-    // confirmed directly against api.dexscreener.com. Without this set,
-    // useDexPaid's `enabled` check never fires and every token on this
-    // chain reports as unpaid regardless of actual Dexscreener status.
-    dexscreenerSlug: "robinhood",
+    // dexscreenerSlug comes from config/chainConstants.ts (via identity() above).
     moontokSlug: "robinhood",
     // NFT launchpad + marketplace + holder rewards — mainnet's first
     // deployment, carrying every audit fix made on testnet (V2 factory/
@@ -150,7 +164,7 @@ export const chains: ChainUiConfig[] = [
     nftFactoryAddress: "0x271baFcC798EAEe64F4FE3603A33261afe02570a",
     nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
-    // TokenLocker (lock.hoodxchange.com) — mainnet's first and only
+    // TokenLocker (lock.ignition-x.com) — mainnet's first and only
     // TokenLocker deployment. This comment used to say "V3"; it is in fact
     // V5, confirmed on 2026-08-15 by diffing Blockscout's verified source
     // against contracts/TokenLocker.sol — byte-identical, 31,294 characters
@@ -158,25 +172,52 @@ export const chains: ChainUiConfig[] = [
     // the 10%-on-any-reward-withdrawal rule included. See the testnet entry
     // below for the version history.
     tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
+    // TokenLockerV2: every new lock goes here (v2/scripts/deployed-locker.robinhood.json).
+    tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
+  },
+
+  // Elysium (Kinetiq's Hyperliquid L2, gas in HYPE): V2 launches on Uniswap V4 only. Every V1/V3 address is the zero
+  // address: no V1 factory, fee locker, V3 router or platform fee router (the swap page routes through LI.FI there,
+  // lib/swapRouting.ts). Deployed 2026-11-12 (v2/scripts/deployed*.elysium.json); Uniswap's V4 periphery from its SDK.
+  {
+    ...identity("elysium"),
+    wethAddress: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81", // WHYPE
+    factoryAddress: "0x0000000000000000000000000000000000000000",
+    feeLockerAddress: "0x0000000000000000000000000000000000000000",
+    disperseAddress: "0x7db80640948252c7cd340790e1fc1c46fc79d2c0",
+    swapRouterAddress: "0x0000000000000000000000000000000000000000",
+    uniswapFactoryAddress: "0x0000000000000000000000000000000000000000",
+    // Uniswap's V3 position manager: TokenLockerV2 accepts its positions, so the lock page can list them.
+    positionManagerAddress: "0xF025e0Fe9E331A0eF05c2ad3C4E9C64b625cda6f",
+    liquidityFeeRouterAddress: "0x0000000000000000000000000000000000000000",
+    quoterV2Address: "0x0000000000000000000000000000000000000000",
+    v4PoolManager: "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+    v4PositionManager: "0x1d1C51b9d07fD27d36412A2b66CC23D19Eb3E518",
+    v4StateView: "0x27eD73aE0652fdCf71d6793412A7525f32bE9dfE",
+    v4Quoter: "0x379F556c5a748BD7Cc9baF0F7A344094Ac1814f5",
+    permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    platformFeeRouterV2Address: "0x0000000000000000000000000000000000000000",
+    // The interim fee wallet until safe.global supports Elysium (v2/scripts/chains.ts).
+    platformFeeRecipient: "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+    tokenLockerV2Address: "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
   },
 
   {
-    slug: "robinhood-testnet",
-    routeSlug: "46630",
-    name: "Robinhood Testnet",
-    chainId: 46630,
-    rpcUrl: "https://rpc.testnet.chain.robinhood.com",
-    nativeCurrencyLabel: "ETH",
+    ...identity("robinhood-testnet"),
     wethAddress: "0x6Eb06592E88B1E11c6c4fdA0b595d00D79Ae06A9",
-    factoryAddress: "0x8D2b7C51402ea42456a5bd3F8a0A78655aFb8698",
-    feeLockerAddress: "0xE60D3dC16c633ac150Aa7e9d1d45F9d7A8277C89",
+    // The factory the indexer watches and the one that has launched tokens (nextPositionId 2, checked on-chain
+    // 2026-10-21). This file used to say 0x8D2b7C51402ea42456a5bd3F8a0A78655aFb8698, a LaunchFactory that is
+    // deployed but has never launched anything (nextPositionId 0); tokens created through it would not have been
+    // indexed. feeLockerAddress is the locker THIS factory owns (factory.feeLocker()); the old value,
+    // 0xE60D3dC16c633ac150Aa7e9d1d45F9d7A8277C89, belonged to the unused factory.
+    factoryAddress: "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd",
+    feeLockerAddress: "0x5359Fc85bbE1C5d79FbAE0707FEd89788aa650c5",
     disperseAddress: "0x2f97b69b60c279C0BbaE5682352Dc2610882FB1c",
     swapRouterAddress: "0x11B486c5cA62331F06C21cc84AB15Fd2676035d0",
     uniswapFactoryAddress: "0x19af36108D7c16026e37e7973274a0Ba1FD46380",
     positionManagerAddress: "0x7C9A1a734CC321B2fA96064733a2b74d748EFa2e",
     liquidityFeeRouterAddress: "0x8D5b95E3C9cA9D20A0b78992c039E625bB0A17Ae",
     quoterV2Address: "0x5d5704D1aA18e1CE570cA697BE6230b47b9f65De",
-    explorerUrl: "https://explorer.testnet.chain.robinhood.com",
     v4PoolManager: "0x0000000000000000000000000000000000000000",
     v4PositionManager: "0x0000000000000000000000000000000000000000",
     v4StateView: "0x0000000000000000000000000000000000000000",
@@ -184,7 +225,6 @@ export const chains: ChainUiConfig[] = [
     permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     platformFeeRecipient: "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
-    isTestnet: true,
     // V4 (mint modes: Ordered / Random / Premint). Deployed via
     // ignition/modules/DeployNFTV4.ts, together with a new LaunchNFT clone
     // implementation (0x9a041467Cc2d6788130E4B6ed6533ab3df4f5209) — a
@@ -230,6 +270,22 @@ export const chains: ChainUiConfig[] = [
   },
 ];
 
+// Every live registry chain must have an operational config here, and every config here must be in the registry, so a
+// chain cannot be marked live without its addresses (or the reverse) and slip through.
+{
+  const live = REGISTRY.filter((c) => c.status === "live").map((c) => c.slug).sort().join(",");
+  const configured = chains.map((c) => c.slug).sort().join(",");
+  if (live !== configured) {
+    throw new Error(`chains.ts: live registry chains [${live}] do not match configured chains [${configured}]`);
+  }
+  for (const c of chains) {
+    const wrapped = REGISTRY.find((r) => r.slug === c.slug)?.wrappedNative;
+    if (wrapped?.toLowerCase() !== c.wethAddress.toLowerCase()) {
+      throw new Error(`chains.ts: ${c.slug} wethAddress ${c.wethAddress} does not match the registry's wrappedNative ${wrapped}`);
+    }
+  }
+}
+
 // The one place allowed to conflate real USDG with the testnet mock — every
 // Music RWA page/hook that needs "the token MusicRevenueSale/
 // DividendDistributor actually deal in on this chain" should call this
@@ -259,7 +315,7 @@ export function musicRwaPaymentTokenAddress(chain: ChainUiConfig): `0x${string}`
  * browser bundle, so the client keeps using the public URL and a private
  * endpoint is never shipped to visitors.
  */
-function serverRpcOverride(slug: string): string | undefined {
+export function serverRpcOverride(slug: string): string | undefined {
   if (typeof window !== "undefined") return undefined;
   const key = `RPC_URL_${slug.toUpperCase().replace(/-/g, "_")}`;
   const value = process.env[key]?.trim();
@@ -276,19 +332,8 @@ export function getChainConfig(slugOrRouteSlug: string | undefined): ChainUiConf
   return chains.find((c) => c.slug === slugOrRouteSlug || c.routeSlug === slugOrRouteSlug);
 }
 
-/** The public URL segment for a chain, given either identifier. Returns the
- *  input unchanged for an unknown value so callers cannot silently drop a
- *  path segment. */
-export function routeSlugFor(slugOrRouteSlug: string): string {
-  return getChainConfig(slugOrRouteSlug)?.routeSlug ?? slugOrRouteSlug;
-}
-
-/** True when this is the legacy name-based slug rather than the canonical
- *  numeric one — the condition middleware redirects on. */
-export function isLegacyChainSlug(segment: string): boolean {
-  const c = getChainConfig(segment);
-  return Boolean(c && c.routeSlug !== segment);
-}
+// The registry-aware routeSlugFor / isLegacyChainSlug live in lib/chainRegistry.ts (they must also know coming-soon
+// chains; getChainConfig above only knows live ones).
 
 export function getChainConfigByChainId(chainId: number | undefined): ChainUiConfig | undefined {
   return chains.find((c) => c.chainId === chainId);

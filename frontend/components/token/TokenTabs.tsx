@@ -15,6 +15,7 @@ export function TokenTabs({
   symbol,
   projectTokenIsToken0,
   wethUsdPrice,
+  v2,
 }: {
   chain: ChainUiConfig;
   launchId: number | undefined;
@@ -22,6 +23,8 @@ export function TokenTabs({
   symbol: string;
   projectTokenIsToken0: boolean;
   wethUsdPrice?: number;
+  /** An Ignition X V2 launch's pair, for its trades (see TradesTable). */
+  v2?: { pairSymbol: string; pairDecimals: number; tokenIsCurrency0: boolean };
 }) {
   const [tab, setTab] = useState<Tab>("trades");
   const tabs: { key: Tab; label: string }[] = [
@@ -48,9 +51,9 @@ export function TokenTabs({
       </div>
 
       {tab === "trades" && launchId !== undefined && (
-        <TradesTable chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} symbol={symbol} wethUsdPrice={wethUsdPrice} />
+        <TradesTable chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} symbol={symbol} wethUsdPrice={wethUsdPrice} v2={v2} tokenAddress={tokenAddress} />
       )}
-      {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} />}
+      {tab === "holders" && <HoldersList chain={chain} launchId={launchId} projectTokenIsToken0={projectTokenIsToken0} tokenAddress={tokenAddress} />}
       {tab === "chat" && <ChatPanel chain={chain} tokenAddress={tokenAddress} />}
       {tab === "burns" && <BurnHistoryList chain={chain} launchId={launchId} />}
     </div>

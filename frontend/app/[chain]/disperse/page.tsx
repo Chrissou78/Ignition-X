@@ -1,19 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { parseUnits, formatUnits, isAddress } from "viem";
 import {
   useAccount,
   useReadContract,
-  useWriteContract,
   useWaitForTransactionReceipt,
 } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { getChainConfig } from "@/config/chains";
 import { disperseAbi } from "@/config/abis";
 import { disperseProgress } from "@/lib/disperseProgress";
 import { erc20Abi } from "@/config/abis";
-import { claimDisperseFee } from "@/lib/feeClaim";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Panel } from "@/components/ui/Panel";
@@ -131,7 +130,7 @@ export default function DisperseTokensPage() {
   // chain and then reverted. Neither was read before, so a failed batch left
   // the page looking idle and the only symptom was recipients not being paid
   // — which is how two separate incidents went unnoticed until afterwards.
-  const { writeContract, data: txHash, isPending, error: writeError, reset: resetWrite } = useWriteContract();
+  const { writeContract, data: txHash, isPending, error: writeError, reset: resetWrite } = useWriteContractOnChain();
   const {
     isLoading: isConfirming,
     isSuccess,
@@ -225,35 +224,16 @@ export default function DisperseTokensPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSuccess, txHash]);
 
-  // Claim the accrued disperse fee ONCE, after the last batch confirms.
+  // The platform's disperse fee is swept by the server's keeper (indexer/src/feeClaimer.ts), never by the user's
+  // wallet: asking the user to sign that housekeeping transaction after their own send is what put extra wallet
+  // prompts in front of them.
   //
-  // This used to run after every batch. On a multi-batch send that was a
-  // second wallet prompt the user never asked for, appearing the instant
-  // batch 1 confirmed — competing for the same wallet, and racing the batch
-  // they were about to send for the same nonce. Reported twice: 36
-  // recipients where the tail never went out, and 58 where the second
-  // transaction failed and had to be redone by hand.
-  //
-  // The claim is permissionless and the fee sits safely in the contract
-  // until someone calls it, so deferring it to the end costs nothing.
-  // A failure must clear `action`, or the page stays convinced a transaction
-  // is still in flight. batchIndex is deliberately NOT advanced: the same
-  // batch is what needs retrying, and the button already re-sends
+  // A failed transaction must clear `action`, or the page stays convinced one is still in flight. batchIndex is
+  // deliberately NOT advanced: the same batch is what needs retrying, and the button already re-sends
   // batches[batchIndex].
   useEffect(() => {
     if (writeError || receiptFailed) setAction(null);
   }, [writeError, receiptFailed]);
-
-  const feeClaimedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!allBatchesSent || !chainConfig) return;
-    // Keyed on the list, so a fresh disperse claims again but a re-render
-    // of a finished one does not.
-    const key = `${chainConfig.chainId}:${raw}:${mode}:${tokenAddress}`;
-    if (feeClaimedFor.current === key) return;
-    feeClaimedFor.current = key;
-    claimDisperseFee(chainConfig);
-  }, [allBatchesSent, chainConfig, raw, mode, tokenAddress]);
 
   if (!chainConfig) return notFound();
 
@@ -283,7 +263,7 @@ export default function DisperseTokensPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-3xl mx-auto px-4 pt-28 pb-16 space-y-6">
         <div className="text-center">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Batch send</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Batch send</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Disperse tokens</h1>
           <p className="text-muted text-sm mt-2">
             Send {chainConfig.nativeCurrencyLabel} or any ERC-20 token to many addresses.
@@ -389,7 +369,7 @@ export default function DisperseTokensPage() {
           )}
 
           {isSuccess && allBatchesSent && (
-            <p className="text-green-400 text-sm mt-2">
+            <p className="text-green-lite text-sm mt-2">
               {batches.length > 1 ? `All ${batches.length} batches confirmed.` : "Disperse transaction confirmed."}
             </p>
           )}

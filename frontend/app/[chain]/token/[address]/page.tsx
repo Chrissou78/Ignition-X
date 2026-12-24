@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { useReadContract, useReadContracts } from "wagmi";
 import { formatEther } from "viem";
@@ -10,6 +10,7 @@ import { useSubdomain } from "@/lib/subdomain-context";
 import { homeHref } from "@/lib/routes";
 import { erc20Abi, launchTokenAbi } from "@/config/abis";
 import { useToken } from "@/hooks/useToken";
+import { useEnsureLaunchMetadata } from "@/hooks/useEnsureLaunchMetadata";
 import { usePoolPrice } from "@/hooks/usePoolPrice";
 import { usePoolTokenOrder } from "@/hooks/usePoolTokenOrder";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
@@ -34,6 +35,11 @@ import { TokenTabs } from "@/components/token/TokenTabs";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { getV2Chain } from "@/config/v2";
+import { V2TokenView } from "@/components/v2/V2TokenView";
+import { JustLaunchedV2 } from "@/components/v2/JustLaunchedV2";
+import { launchedTxFromSearch } from "@/lib/v2/justLaunched";
+import type { TokenDetailRow } from "@/lib/api";
 
 // Mirrors the loaded page's shape (header, market cap bar, chart + side
 // panels) so the layout doesn't jump once the token finishes loading.
@@ -70,7 +76,95 @@ function TokenDetailSkeleton() {
   );
 }
 
+// One route, two launchpads. A V2 row (Ignition X on Uniswap V4) has no pool contract, no position NFT and no
+// FeeLocker entry, and every one of the V1 body's reads assumes them, so the row's version picks which body
+// renders: separate components rather than conditional hooks, so each keeps a fixed hook order and no V1 hook is
+// ever handed a V2 row. Both bodies read the same cached token query. While it loads, and for every V1 row, the
+// V1 body renders exactly as before.
 export default function TokenDetailPage() {
+  const params = useParams<{ chain: string; address: string }>();
+  const chainConfig = getChainConfig(params.chain);
+  if (!chainConfig) return notFound();
+  // Set when the launched pop-up sent the creator here (?launched=<tx hash>): until the indexer has the launch,
+  // the page is rebuilt from that receipt and the token query is polled so the full view takes over by itself.
+  // Read from window.location once mounted rather than useSearchParams, which needs a Suspense boundary.
+  const [launchedTx, setLaunchedTx] = useState<`0x${string}` | null>(null);
+  useEffect(() => setLaunchedTx(launchedTxFromSearch(window.location.search)), []);
+  const { data: token, refetch } = useToken(chainConfig, params.address, { pollWhileMissing: launchedTx !== null });
+  if (token?.version === 2) return <V2TokenDetailPage chainConfig={chainConfig} token={token} onSaved={() => refetch()} launchedTx={launchedTx} />;
+  if (token === null && launchedTx && getV2Chain(chainConfig.chainId)) {
+    return <JustLaunchedV2Page chainConfig={chainConfig} tokenAddress={params.address} txHash={launchedTx} />;
+  }
+  return <V1TokenDetailPage />;
+}
+
+// A V2 launch the indexer has not written yet, for the creator who just launched it (see JustLaunchedV2).
+function JustLaunchedV2Page({
+  chainConfig,
+  tokenAddress,
+  txHash,
+}: {
+  chainConfig: NonNullable<ReturnType<typeof getChainConfig>>;
+  tokenAddress: string;
+  txHash: `0x${string}`;
+}) {
+  const subdomain = useSubdomain();
+  return (
+    <PageChrome>
+      <Nav activeChainSlug={chainConfig.slug} />
+      <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
+        <a
+          href={homeHref(chainConfig.slug, subdomain)}
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-chrome transition-colors mb-4"
+        >
+          <ArrowLeft size={15} /> Back
+        </a>
+        <JustLaunchedV2 chain={chainConfig} tokenAddress={tokenAddress} txHash={txHash} />
+      </main>
+    </PageChrome>
+  );
+}
+
+function V2TokenDetailPage({
+  chainConfig,
+  token,
+  onSaved,
+  launchedTx,
+}: {
+  chainConfig: NonNullable<ReturnType<typeof getChainConfig>>;
+  token: TokenDetailRow;
+  onSaved: () => void;
+  /** The launch transaction, when the launched pop-up sent the creator here: it carries the banner and extra links. */
+  launchedTx: `0x${string}` | null;
+}) {
+  const subdomain = useSubdomain();
+  // The creator may have left the launched pop-up before the metadata sync finished: do it here, then re-read the row.
+  // With the launch transaction known, the sync also attaches the banner and extra links it carries.
+  useEnsureLaunchMetadata(chainConfig.chainId, token.token_address, Boolean(token.launch_metadata) || Boolean(token.cto_at), onSaved, launchedTx);
+  // With V2 switched off the site behaves as it did before V2 existed, when such a row was not in the database
+  // at all: nothing about the token is shown, only that this site does not trade it.
+  const enabled = !!getV2Chain(chainConfig.chainId);
+  return (
+    <PageChrome>
+      <Nav activeChainSlug={chainConfig.slug} />
+      <main className="max-w-6xl mx-auto px-4 pt-32 pb-16">
+        <a
+          href={homeHref(chainConfig.slug, subdomain)}
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-chrome transition-colors mb-4"
+        >
+          <ArrowLeft size={15} /> Back
+        </a>
+        {enabled ? (
+          <V2TokenView row={token} chain={chainConfig} onMetadataSaved={onSaved} />
+        ) : (
+          <p role="alert" className="text-muted">This token is not available on this site.</p>
+        )}
+      </main>
+    </PageChrome>
+  );
+}
+
+function V1TokenDetailPage() {
   const params = useParams<{ chain: string; address: string }>();
   const chainConfig = getChainConfig(params.chain);
   if (!chainConfig) return notFound();
@@ -78,6 +172,9 @@ export default function TokenDetailPage() {
   const tokenAddress = params.address as `0x${string}`;
   const subdomain = useSubdomain();
   const { data: token, isLoading, isError, refetch: refetchToken } = useToken(chainConfig, tokenAddress);
+  // The creator may have left the launched pop-up before the metadata sync finished: do it here, then re-read the row.
+  // True while the launch itself has not loaded (or does not exist), as the sync needs a launch the indexer recorded.
+  useEnsureLaunchMetadata(chainConfig.chainId, tokenAddress, !token || Boolean(token.launch_metadata) || Boolean(token.cto_at), () => refetchToken());
 
   const { projectTokenIsToken0 } = usePoolTokenOrder(tokenAddress, chainConfig.wethAddress);
 
@@ -140,7 +237,7 @@ export default function TokenDetailPage() {
   // token.swaps (capped at the 5000 most recent) on every render — one
   // small, fast, already-cached query instead of client-side math over a
   // potentially large raw array.
-  const { data: hourlyCandles } = useCandles(token?.id, "1h");
+  const { data: hourlyCandles } = useCandles(chainConfig, token?.id, "1h");
 
   const change24h = useMemo(() => {
     if (!token || !hourlyCandles || price === null) return null;
@@ -295,7 +392,7 @@ export default function TokenDetailPage() {
               <>
                 <p className="mb-3 -mt-4 text-xs text-muted">
                   Community takeover on {new Date(token.cto_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })} — this
-                  project&rsquo;s info is managed by HoodXchange for its community.
+                  project&rsquo;s info is managed by Ignition X for its community.
                 </p>
                 <div className="mb-6">
                   <EditMetadataPanel
@@ -325,6 +422,7 @@ export default function TokenDetailPage() {
               ethCollected={ethCollected}
               symbol={token.symbol}
               graduated={token.graduated}
+              nativeLabel={chainConfig.nativeCurrencyLabel}
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
@@ -335,7 +433,7 @@ export default function TokenDetailPage() {
                   change24h={change24h}
                   volume24hUsd={volume24hUsd}
                 />
-                <PriceChart launchId={token.id} wethUsdPrice={wethUsdPrice} graduated={token.graduated} />
+                <PriceChart chain={chainConfig} launchId={token.id} wethUsdPrice={wethUsdPrice} graduated={token.graduated} />
                 {/* Trades/Holders/Chat/Burns sit directly under the chart,
                     in the same column — mirrors the mockup's layout instead
                     of running full-width below the whole grid. */}
@@ -353,7 +451,7 @@ export default function TokenDetailPage() {
               <div>
                 {/* Buy / Sell / Burn — spontaneous burning is available to
                     any holder, not just the creator. */}
-                <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} />
+                <BuySellPanel chain={chainConfig} tokenAddress={tokenAddress} price={price} wethUsdPrice={wethUsdPrice} poolAddress={token.pool_address} />
                 <TokenTvlStats
                   stakingTvlUsd={tokenTvl?.stakingTvlUsd ?? null}
                   poolTvlUsd={tokenTvl?.poolTvlUsd ?? null}
@@ -362,7 +460,7 @@ export default function TokenDetailPage() {
                   tokenInPool={tokenTvl?.tokenInPool ?? null}
                   nativeLabel={chainConfig.nativeCurrencyLabel}
                 />
-                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} />
+                <TopHoldersMini launchId={token.id} projectTokenIsToken0={projectTokenIsToken0} tokenAddress={tokenAddress} chainId={chainConfig.chainId} />
                 {/* Fee claiming is permissionless under the current
                     FeeLocker.sol — anyone can trigger collectAndDistribute,
                     which routes fees to staking/burn per protocol-level

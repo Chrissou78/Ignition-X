@@ -3,11 +3,13 @@
 // Chain-agnostic user documentation — how the whole app works, not one
 // chain's data, so this lives at the root domain's /docs (see
 // lib/routes.ts's docsHref) rather than under a [chain] segment or its own
-// feature subdomain. "robinhood" is just the default chain Nav needs
+// feature subdomain. The registry's default live chain is just what Nav needs
 // something to build its feature links against.
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
+import { defaultLiveChain } from "@/lib/chainRegistry";
 import { Panel } from "@/components/ui/Panel";
+import { isV2EnabledAnywhere } from "@/lib/v2/listing";
 
 const SECTIONS = [
   { id: "overview", label: "Overview" },
@@ -17,9 +19,10 @@ const SECTIONS = [
   { id: "pool", label: "LP Pool" },
   { id: "disperse", label: "Disperse" },
   { id: "stake", label: "Staking & rewards" },
-  { id: "leaderboard", label: "King of the Hood & leaderboard" },
+  { id: "leaderboard", label: "Top Ignitor & leaderboard" },
   { id: "rugged", label: "Rugged projects & CTOs" },
   { id: "fees", label: "Where fees go" },
+  { id: "v2", label: "Ignition X V2" },
   { id: "calculator", label: "Profit calculator" },
   { id: "nft", label: "NFT Launchpad" },
   { id: "rwa", label: "RWA" },
@@ -30,7 +33,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
   return (
     <section id={id} className="scroll-mt-24">
       <Panel>
-        <h2 className="font-display font-black uppercase text-xl mb-3 text-green">{title}</h2>
+        <h2 className="font-display font-black uppercase text-xl mb-3 text-ignite">{title}</h2>
         <div className="space-y-3 text-sm text-cream/90 leading-relaxed">{children}</div>
       </Panel>
     </section>
@@ -38,14 +41,17 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 
 export default function DocsPage() {
+  // Nothing about Ignition X V2 is published while the V2 switch is off: not the section and not its nav entry.
+  const v2On = isV2EnabledAnywhere();
+  const sections = SECTIONS.filter((s) => s.id !== "v2" || v2On);
   return (
     <PageChrome>
-      <Nav activeChainSlug="robinhood" />
+      <Nav activeChainSlug={defaultLiveChain().slug} />
       <main className="max-w-6xl mx-auto px-4 pt-28 pb-20">
         <div className="mb-10">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Docs</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Docs</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98] mb-3">
-            How HoodXchange works
+            How Ignition X works
           </h1>
           <p className="text-muted max-w-2xl">
             A launchpad and DEX built on Robinhood Chain — fair-launch tokens with a bonding curve seeded straight
@@ -57,7 +63,7 @@ export default function DocsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-8">
           <nav className="hidden lg:block">
             <div className="sticky top-24 space-y-1 text-sm">
-              {SECTIONS.map((s) => (
+              {sections.map((s) => (
                 <a
                   key={s.id}
                   href={`#${s.id}`}
@@ -72,7 +78,7 @@ export default function DocsPage() {
           <div className="space-y-6 min-w-0">
             <Section id="overview" title="Overview">
               <p>
-                HoodXchange lets anyone launch a token with no presale and no team allocation — every token starts on
+                Ignition X lets anyone launch a token with no presale and no team allocation — every token starts on
                 a bonding curve, and as people buy, the price rises along a fixed curve until the launch
                 &ldquo;graduates&rdquo; into a fully-formed, permanently-locked Uniswap V3 liquidity position. There&rsquo;s no
                 separate migration step: the pool is live and tradeable from the very first block.
@@ -198,9 +204,9 @@ export default function DocsPage() {
               </p>
             </Section>
 
-            <Section id="leaderboard" title="King of the Hood & leaderboard">
+            <Section id="leaderboard" title="Top Ignitor & leaderboard">
               <p>
-                <strong className="text-cream">King of the Hood</strong> (shown at the top of the main page&rsquo;s board) is
+                <strong className="text-cream">Top Ignitor</strong> (shown at the top of the main page&rsquo;s board) is
                 whichever launch currently has the single highest trending score on the platform. Half the score is
                 the last seven days and half is the lifetime record, so the crown is something a new launch can win
                 rather than a title the first big project keeps forever. The five parts are 7-day volume (30%),
@@ -306,6 +312,88 @@ export default function DocsPage() {
                 either way.
               </p>
             </Section>
+
+            {v2On && (
+            <Section id="v2" title="Ignition X V2">
+              <p>
+                Ignition X V2 is the second kind of launch, built on Uniswap V4. A V2 token is marked with a blue
+                <strong className="text-cream"> V2</strong> badge and the currency it trades against, wherever it is listed.
+                The sections above describe the original launches, which are unchanged.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Pairs and pricing</p>
+              <p>
+                A V2 token is paired with ETH, USDG or cbBTC, chosen at launch. Amounts of the pair are always shown in
+                that currency&rsquo;s own symbol and decimals — a USDG pair is quoted in USDG, never in ETH. A pair other
+                than ETH is priced from a 30-minute on-chain average of its price against ETH, read when the launch is
+                created, so the token starts at the same value in ETH terms whichever pair is picked. The full supply
+                (1,000,000,000 tokens) starts in a single-sided position, and the launch graduates at 4.2 ETH of value.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Cost of launching</p>
+              <p>
+                A launch costs a 0.0005 ETH creation fee plus gas, and a wallet can launch once an hour. The creator can add a
+                first buy in the same transaction as the launch.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Fees and where they go</p>
+              <ul className="list-disc list-inside space-y-1 text-muted">
+                <li>
+                  <strong className="text-cream">1% on every trade</strong> — half of it (0.5%) goes to the platform and the other
+                  half (0.5%) to the destination the creator chose at launch: the token&rsquo;s stakers, the creator, or a
+                  buy-back that burns the token.
+                </li>
+                <li>
+                  <strong className="text-cream">Creator tax, 0–3%</strong> — an optional extra fee on every trade, set at launch,
+                  paid to a destination the creator chooses (stakers, the creator or burn). It is shown on the token&rsquo;s page.
+                </li>
+                <li>
+                  Fees wait in escrow until someone pays them out: anyone can press <strong className="text-cream">Distribute fees</strong> on
+                  a token&rsquo;s page, and it only ever pays what is owed to where it is owed. A buy-back burn can spend only a capped
+                  amount per call, so a large balance is burned over several calls.
+                </li>
+                <li>
+                  A community takeover (CTO) moves a V2 launch&rsquo;s fees to its stakers for good. The V2 contracts are owned
+                  by a multisig, so a takeover is executed there, not from the website. Fees already booked to the creator
+                  before the takeover stay claimable by them.
+                </li>
+              </ul>
+
+              <p className="pt-1 text-cream font-bold">Snipe tax</p>
+              <p>
+                To blunt bots that buy in the first block, a buy during the first 3 seconds after launch pays a stepped tax,
+                taken in the launched token and sent to the platform: <strong className="text-cream">99%</strong> in the first second,{" "}
+                <strong className="text-cream">66%</strong> in the second, <strong className="text-cream">33%</strong> in the third,
+                and <strong className="text-cream">0%</strong> after that. It applies to buys only — selling is never taxed this way.
+                The token page warns you while the window is open and lets you set a floor for what you will accept.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Whitelist</p>
+              <p>
+                A creator can whitelist up to 10 wallets that skip the snipe tax. The list is public — it is shown on the
+                token&rsquo;s page and recorded on-chain — because it is a real advantage and holders should be able to see who
+                has it. A whitelisted wallet can buy on behalf of other wallets, so check the list before you rely on a
+                launch&rsquo;s opening trades being evenly spread.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Stealth launch</p>
+              <p>
+                A creator can keep a launch in stealth for up to 60 minutes. While it lasts the token is hidden from every list —
+                the main page, the leaderboard, the token pickers and the creator&rsquo;s own lists too — but it is live and
+                tradeable, and its direct link works from the first second, so a creator can share it with chosen people first.
+                When the window ends it appears in the lists like any other launch.
+              </p>
+
+              <p className="pt-1 text-cream font-bold">Staking a V2 token</p>
+              <p>
+                Stake, unstake and claim all work like the original staking pools with one rule worth knowing: every one of
+                them pays out the fees already waiting <em>before</em> it changes anything (harvest first), so a new staker
+                cannot take a share of fees earned before they arrived. That is why the first stake into a pool with a
+                backlog costs more gas. If a payout to the pool is blocked, staking pauses with a clear message until it
+                clears, while unstake and claim keep working so you can always get out.
+              </p>
+            </Section>
+            )}
 
             <Section id="calculator" title="Profit calculator">
               <p className="text-muted">

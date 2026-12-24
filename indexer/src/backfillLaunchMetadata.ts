@@ -3,7 +3,7 @@
 // — LaunchToken.sol stores logo/description/socials on-chain at construction
 // time (see contracts/LaunchToken.sol's own doc comment: "metadata is
 // portable and doesn't depend on any off-chain database"), but the main
-// page's TokenCard/KingOfTheHood cards only ever read launch_metadata.logo_url
+// page's TokenCard/TopIgnitor cards only ever read launch_metadata.logo_url
 // from Supabase, with no on-chain fallback the way the token detail page has
 // (app/[chain]/token/[address]/page.tsx's mergedMetadata always prefers
 // getTokenInfo() over the DB row). If the optimistic save-metadata call after
@@ -14,12 +14,16 @@
 // entirely) and heals them by reading the token's own on-chain truth —
 // covers both new failures going forward and every already-broken launch
 // today in one pass. banner_url/extra_socials are untouched (no on-chain
-// equivalent, see the token page's own comment on the same point) —
-// Supabase upsert only ever SETs the columns passed here, never clobbering
-// columns it doesn't mention on an existing row.
-import { createPublicClient, http, getAddress } from "viem";
+// equivalent, see the token page's own comment on the same point).
+//
+// It only ever FILLS GAPS: a missing row is inserted (ON CONFLICT DO NOTHING), and on an existing row only the
+// columns that are still null are set, each with a "where that column is null" guard. A description or link a
+// creator (or an admin) saved later is never overwritten. Every URL is https-only (lib/launchMetadataFill.ts).
+import { createPublicClient, getAddress } from "viem";
+import { rpcTransport } from "./lib/rpcTransport.js";
 import { chains } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
+import { fillPatch, onChainColumns, type FillableColumn } from "./lib/launchMetadataFill.js";
 
 const launchTokenGetInfoAbi = [
   {
@@ -58,7 +62,7 @@ export async function backfillMissingLogos() {
 
     const firstRead = await supabase
       .from("launches")
-      .select("id, token_address, cto_at, launch_metadata (logo_url)")
+      .select("id, token_address, cto_at, launch_metadata (logo_url, description, website_url, twitter_url, telegram_url, discord_url)")
       .eq("chain_id", chainRow.id);
     let launches: any[] | null = firstRead.data;
     let launchesError: { code?: string } | null = firstRead.error;
@@ -68,7 +72,7 @@ export async function backfillMissingLogos() {
     if (launchesError?.code === "42703") {
       ({ data: launches, error: launchesError } = await supabase
         .from("launches")
-        .select("id, token_address, launch_metadata (logo_url)")
+        .select("id, token_address, launch_metadata (logo_url, description, website_url, twitter_url, telegram_url, discord_url)")
         .eq("chain_id", chainRow.id));
     }
     if (launchesError) {
@@ -88,7 +92,7 @@ export async function backfillMissingLogos() {
     const broken = launches.filter((l) => !(l as any).cto_at && !(l as any).launch_metadata?.logo_url);
     if (broken.length === 0) continue;
 
-    const client = createPublicClient({ transport: http(cfg.rpcUrl) });
+    const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
 
     for (const launch of broken) {
       let info;
@@ -103,23 +107,32 @@ export async function backfillMissingLogos() {
         continue;
       }
 
-      if (!info.logo) continue; // token itself was launched with no logo — nothing to heal
-
-      const { error } = await supabase.from("launch_metadata").upsert(
-        {
-          chain_id: chainRow.id,
-          token_address: getAddress(launch.token_address),
-          logo_url: info.logo,
-          description: info.description || null,
-          website_url: info.socials.website || null,
-          twitter_url: info.socials.twitter || null,
-          telegram_url: info.socials.telegram || null,
-          discord_url: info.socials.discord || null,
-        },
-        { onConflict: "chain_id,token_address" }
-      );
-      if (error) console.error(`[${cfg.slug}] backfillMissingLogos: launch_metadata upsert error for ${launch.token_address}:`, error);
-      else console.log(`[${cfg.slug}] backfillMissingLogos: healed logo for ${launch.token_address}`);
+      const tokenAddress = getAddress(launch.token_address);
+      const embedded = (launch as any).launch_metadata;
+      const existing = (Array.isArray(embedded) ? embedded[0] ?? null : embedded) as Partial<Record<FillableColumn, string | null>> | null;
+      if (!existing) {
+        // No row at all: insert one, unless another writer got there first (then that row stands untouched).
+        const { error } = await supabase.from("launch_metadata").upsert(
+          { chain_id: chainRow.id, token_address: tokenAddress, ...onChainColumns(info) },
+          { onConflict: "chain_id,token_address", ignoreDuplicates: true },
+        );
+        if (error) console.error(`[${cfg.slug}] backfillMissingLogos: launch_metadata insert error for ${launch.token_address}:`, error);
+        else console.log(`[${cfg.slug}] backfillMissingLogos: created metadata row for ${launch.token_address}`);
+        continue;
+      }
+      // A row exists without a logo (a token launched with none leaves nothing to set): set only the columns that are still null. Each update repeats the null test in
+      // its WHERE clause, so a save that lands between the read above and this write still wins.
+      const patch = fillPatch(existing, info);
+      for (const [col, value] of Object.entries(patch)) {
+        const { error } = await supabase
+          .from("launch_metadata")
+          .update({ [col]: value })
+          .eq("chain_id", chainRow.id)
+          .eq("token_address", tokenAddress)
+          .is(col, null);
+        if (error) console.error(`[${cfg.slug}] backfillMissingLogos: launch_metadata update (${col}) error for ${launch.token_address}:`, error);
+      }
+      if (patch.logo_url) console.log(`[${cfg.slug}] backfillMissingLogos: healed logo for ${launch.token_address}`);
     }
   }
 }

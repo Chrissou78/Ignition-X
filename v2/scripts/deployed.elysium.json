@@ -1,0 +1,174 @@
+{
+  "status": "ownership-pending",
+  "network": "elysium",
+  "live": true,
+  "chainId": 99901,
+  "buildProfile": "production",
+  "deployer": "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+  "ownerSafe": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+  "feeWallet": "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9",
+  "poolManager": "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+  "weth": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+  "v3Factory": "0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f",
+  "v1Factory": "0x0000000000000000000000000000000000000000",
+  "creationFee": "14000000000000000",
+  "nativeTickLower": 12600,
+  "universalRouters": [
+    "0xA13f7611115752DEB2B13813BDDE16A5073e4b45",
+    "0x1B341FDD55d56F8E08409A2C25DDFad93Eb03C1a"
+  ],
+  "contracts": {
+    "IgnitionXHook": {
+      "address": "0x00D049b47Ef1f688113f8771AA24C4BbBF79AacC",
+      "salt": "0x0000000000000000000000000000000000000000000000000000000000013fd0",
+      "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+      "constructorArgs": [
+        "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+        "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e"
+      ]
+    },
+    "FeeEscrowV2": {
+      "address": "0xaC8e139797dDa791Ee41626Db0c710d8F8D2DF1a",
+      "constructorArgs": [
+        "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+        "0x00D049b47Ef1f688113f8771AA24C4BbBF79AacC",
+        "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+        "0x25f39aE9329bA372D13b09E2Ae31A862dfB72be9"
+      ]
+    },
+    "TokenDeployerV2": {
+      "address": "0x428F2Bc7eB245EAFe2796943B4623A454F144337",
+      "constructorArgs": []
+    },
+    "LaunchFactoryV2": {
+      "address": "0xc6eB200f91A58C4b5Ef25Ee0cD9C67e7a6953761",
+      "constructorArgs": [
+        "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
+        "0x00D049b47Ef1f688113f8771AA24C4BbBF79AacC",
+        "0xaC8e139797dDa791Ee41626Db0c710d8F8D2DF1a",
+        "0x428F2Bc7eB245EAFe2796943B4623A454F144337",
+        "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+        "0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f",
+        "0x0000000000000000000000000000000000000000",
+        "0x620f1934A9106FaA21878C05Fe9cb518B94E7a1e",
+        "14000000000000000",
+        12600
+      ]
+    },
+    "StakingPoolV2": {
+      "address": "0xfC8DF4251118Dfa9562368f93d0A891BC7F2a500",
+      "constructorArgs": [
+        "0xc6eB200f91A58C4b5Ef25Ee0cD9C67e7a6953761",
+        "0xaC8e139797dDa791Ee41626Db0c710d8F8D2DF1a"
+      ]
+    },
+    "CreatorVaultV2": {
+      "address": "0x743B704612d6437A740c446ccbf016999301C2c3",
+      "constructorArgs": [
+        "0xc6eB200f91A58C4b5Ef25Ee0cD9C67e7a6953761",
+        "0xaC8e139797dDa791Ee41626Db0c710d8F8D2DF1a"
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "symbol": "HYPE",
+      "address": "0x0000000000000000000000000000000000000000",
+      "decimals": 18,
+      "oraclePool": "0x0000000000000000000000000000000000000000",
+      "minOracleLiquidity": "0"
+    }
+  ],
+  "steps": [
+    {
+      "step": "deploy IgnitionXHook (CREATE2)",
+      "tx": "0xe14676aee40b54fe96806d239a6194514911fc1f015fcc06befbae3cb39f71ab",
+      "block": 4904178,
+      "gasUsed": "2585094",
+      "address": "0x00D049b47Ef1f688113f8771AA24C4BbBF79AacC"
+    },
+    {
+      "step": "deploy FeeEscrowV2",
+      "tx": "0xd04b7171858cf56f9eaa372bae6fb15fa377229cf94a067cf238b89bf1c59c8c",
+      "block": 4904231,
+      "gasUsed": "1950679",
+      "address": "0xaC8e139797dDa791Ee41626Db0c710d8F8D2DF1a"
+    },
+    {
+      "step": "deploy TokenDeployerV2",
+      "tx": "0x1b94415848fc9dffffa02cab1aefa30e8a3cfb5eaf9b2f197071ea920ce17ceb",
+      "block": 4904266,
+      "gasUsed": "2100581",
+      "address": "0x428F2Bc7eB245EAFe2796943B4623A454F144337"
+    },
+    {
+      "step": "deploy LaunchFactoryV2",
+      "tx": "0xeb9040b901a42ceb3f99a00edfd2799fb10848eab62b37c6f0345daa430a8995",
+      "block": 4904309,
+      "gasUsed": "4580862",
+      "address": "0xc6eB200f91A58C4b5Ef25Ee0cD9C67e7a6953761"
+    },
+    {
+      "step": "tokenDeployer.setFactory",
+      "tx": "0x94a95c4e7e3403025f8384aafb6dd3c6c90f37368c1d7ba58a937b8e7668bcd3",
+      "block": 4904358,
+      "gasUsed": "44982"
+    },
+    {
+      "step": "hook.initialize",
+      "tx": "0xebc8bcedc25b5b964922a001c4c4337250e49807dc9ae7aa11abb08a99f0fe8a",
+      "block": 4904384,
+      "gasUsed": "73741"
+    },
+    {
+      "step": "hook.setRouter 0x8876789976dEcBfCbBbe364623C63652db8C0904 false",
+      "tx": "0xe431dc2273ebfa2ebabc85055d9f058347f84fa4dc2762e3c7d834d6d1486070",
+      "block": 4904432,
+      "gasUsed": "26277"
+    },
+    {
+      "step": "hook.setRouter 0x204FAca1764B154221e35c0d20aBb3c525710498 false",
+      "tx": "0x05a542e0e98840c4e045023fc7debbf516b1f4da70d91d3f1db81e11637d3498",
+      "block": 4904461,
+      "gasUsed": "26277"
+    },
+    {
+      "step": "hook.setRouter 0xA13f7611115752DEB2B13813BDDE16A5073e4b45 true",
+      "tx": "0x30a95bd0449fa7ff946655f7216b09381f3ace143a2dc85d3bdafb0f5577ba56",
+      "block": 4904488,
+      "gasUsed": "48189"
+    },
+    {
+      "step": "hook.setRouter 0x1B341FDD55d56F8E08409A2C25DDFad93Eb03C1a true",
+      "tx": "0x1bb621d294857b618d6391eee596202ebdc9a6b3ad881c6892f71472d0ca611e",
+      "block": 4904516,
+      "gasUsed": "48189"
+    },
+    {
+      "step": "factory.setPair HYPE",
+      "tx": "0x584a88c964d142570e7b05d7c79905a25863e7083aeff7e21c7e79bf4789c253",
+      "block": 4904560,
+      "gasUsed": "53045"
+    },
+    {
+      "step": "hook.transferOwnership",
+      "tx": "0xb64da7c3c8d36ddacebdcd1075786d7fa44782686a6361880628cf451cf35088",
+      "block": 4904593,
+      "gasUsed": "48496"
+    },
+    {
+      "step": "escrow.transferOwnership",
+      "tx": "0x99c7eb7f01aa2c7e345f92226051a7fe556ee7bb259bf2a6af32ef21da3c4144",
+      "block": 4904621,
+      "gasUsed": "47990"
+    },
+    {
+      "step": "factory.transferOwnership",
+      "tx": "0x769cac62b52db72ec46d70a184812de015a6c688a064fbcbd6e681043b8994cc",
+      "block": 4904649,
+      "gasUsed": "48315"
+    }
+  ],
+  "totalGas": "11682717",
+  "writtenAt": "2026-11-11T19:11:57.916Z"
+}

@@ -4,10 +4,10 @@
 // wallet below both take a raw SignClientTypes.Options-shaped metadata
 // object directly, so this is the one place that shape needs to live).
 export const WC_METADATA = {
-  name: "HoodXchange",
+  name: "Ignition X",
   description: "Multi-chain token launchpad and swap",
-  url: "https://hoodxchange.com",
-  icons: ["https://hoodxchange.com/logo.png"],
+  url: "https://ignition-x.com",
+  icons: ["https://ignition-x.com/brand/ignitionx-logo-512.png"],
 };
 
 export const WALLETCONNECT_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "";

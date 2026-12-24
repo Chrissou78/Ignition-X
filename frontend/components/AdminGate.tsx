@@ -2,15 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAccount, useSignMessage } from "wagmi";
-import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
+import { buildAdminSignPayload } from "@/lib/adminAuth";
+import { useIsAdminWallet } from "@/hooks/useIsAdminWallet";
 import { Panel } from "@/components/ui/Panel";
 import { ConnectWalletButton } from "@/components/ConnectWalletButton";
 
 // Shared client-side gate for features that are admin-only for now (dev/test
 // mode) — same signed-message pattern as app/admin/page.tsx, but
 // with two differences:
-//   - Auto-authenticates: a recognized admin wallet (isPublicAdminWallet,
-//     checked against NEXT_PUBLIC_ADMIN_WALLETS) gets signed in the moment
+//   - Auto-authenticates: a recognized admin wallet (useIsAdminWallet,
+//     asked of the server's ADMIN_WALLETS) gets signed in the moment
 //     it connects, no "Unlock" button to notice and click. Everyone else
 //     sees no admin UI at all — no button that would just fail anyway.
 //   - Actually enforces it server-side too: those other admin-gated pages
@@ -28,6 +29,7 @@ export function AdminGate({
   children: React.ReactNode;
 }) {
   const { address: sender, status } = useAccount();
+  const isAdmin = useIsAdminWallet(sender);
   const { signMessageAsync } = useSignMessage();
   const [adminAuth, setAdminAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
   const [unlocking, setUnlocking] = useState(false);
@@ -43,7 +45,7 @@ export function AdminGate({
     // plain object restored from storage, and signing throws
     // "connector.getChainId is not a function".
     if (status !== "connected") return;
-    if (!sender || !isPublicAdminWallet(sender)) return;
+    if (!sender || !isAdmin) return;
     if (adminAuth?.wallet === sender) return;
     if (attemptedFor.current === sender) return;
     attemptedFor.current = sender;
@@ -73,7 +75,7 @@ export function AdminGate({
         setUnlocking(false);
       }
     })();
-  }, [sender, status, adminAuth, signMessageAsync]);
+  }, [sender, status, adminAuth, signMessageAsync, isAdmin]);
 
   if (!sender) {
     return (
@@ -96,7 +98,7 @@ export function AdminGate({
     <Panel>
       <div className="flex flex-col items-center gap-3 py-2">
         <p className="text-sm text-amber-400 text-center">
-          {isPublicAdminWallet(sender) ? "Confirming access…" : message}
+          {isAdmin ? "Confirming access…" : message}
         </p>
         {unlockError && <p className="text-xs text-red-400">{unlockError}</p>}
       </div>

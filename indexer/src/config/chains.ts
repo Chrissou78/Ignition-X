@@ -1,3 +1,5 @@
+import { REGISTRY } from "./chains.generated.js";
+
 export interface ChainConfig {
   slug: string;
   chainId: number;
@@ -28,18 +30,24 @@ export interface ChainConfig {
   // KYCVerifier itself needs no indexing (no on-chain events worth
   // mirroring beyond what the frontend already writes to kyc_applications).
   musicCampaignFactoryAddress?: `0x${string}`;
-  // Token Locker (lock.hoodxchange.com) — deployed via
+  // Token Locker (lock.ignition-x.com) — deployed via
   // ignition/modules/DeployTokenLocker.ts. One fixed contract per chain,
   // never redeployed per lock, same pattern as nftMarketplaceAddress.
   tokenLockerAddress?: `0x${string}`;
+  tokenLockerV2Address?: `0x${string}`;
+}
+
+/** Identity fields (slug, chainId, name, rpcUrl, explorerUrl) come from the chain registry
+ *  (config/chains/registry.json), never restated here. Everything else below is operational config. */
+function identity(slug: string) {
+  const r = REGISTRY.find((c) => c.slug === slug);
+  if (!r) throw new Error(`chains.ts: "${slug}" is not in the chain registry`);
+  return { slug: r.slug, chainId: r.chainId, name: r.name, rpcUrl: r.rpcUrl, explorerUrl: r.explorerUrl };
 }
 
 const CHAIN_DEFS: ChainConfig[] = [
   {
-    slug: "robinhood",
-    chainId: 4663,
-    name: "Robinhood Chain",
-    rpcUrl: "https://rpc.mainnet.chain.robinhood.com",
+    ...identity("robinhood"),
     // BondingCurveUpgrade redeploy (2026-07-28) — recalibrated bonding-curve
     // tick bounds (owner-adjustable now via setBondingCurveTicks) so 80% of
     // PROJECT_SUPPLY sold lines up with the 4.2 ETH graduation threshold.
@@ -79,7 +87,6 @@ const CHAIN_DEFS: ChainConfig[] = [
     platformFeeRouterV2Address: "0x7BF89f4ae3c5Ff6296e10c742ED83dd836D75e22",
     liquidityFeeRouterAddress: "0x1422E1716CA79c7377A2FC604AD204d853f6a2d7",
     disperseAddress: "0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361",
-    explorerUrl: "https://robinhoodchain.blockscout.com",
     confirmations: 1,
     startBlock: 21708110n, // block BondingCurveUpgrade#LaunchFactory was deployed at
     // NFT launchpad — see frontend/config/chains.ts's comment on these.
@@ -92,15 +99,28 @@ const CHAIN_DEFS: ChainConfig[] = [
     nftFactoryAddress: "0x271baFcC798EAEe64F4FE3603A33261afe02570a",
     nftMarketplaceAddress: "0xb65dFEcFdB2658534eE0770CC25c7852152EF1AC",
     nftRevenueDistributorAddress: "0xC2773a6aA55aEaAfd465D5eDdb91Ec6c27Ed595C",
-    // TokenLocker (lock.hoodxchange.com) V3 — see frontend/config/chains.ts's
+    // TokenLocker (lock.ignition-x.com) V3 — see frontend/config/chains.ts's
     // comment on the same field. Mainnet's first and only deployment.
     tokenLockerAddress: "0x6c4365dBBAdc7dd4148603Df027d1C1EdC0fE2EF",
+    // TokenLockerV2 (v2/scripts/deployed-locker.robinhood.json), deployed at block 85782999.
+    tokenLockerV2Address: "0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d",
+  },
+  // Elysium: V2 on Uniswap V4 only. The V1 factory and fee routers are the zero address, so every V1 read is skipped
+  // (lib/v1Stack.ts) and launches come from the V2 pass. Start block: the first deployment transaction
+  // (v2/scripts/deployed.elysium.json).
+  {
+    ...identity("elysium"),
+    factoryAddress: "0x0000000000000000000000000000000000000000",
+    wethAddress: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+    platformFeeRouterV2Address: "0x0000000000000000000000000000000000000000",
+    liquidityFeeRouterAddress: "0x0000000000000000000000000000000000000000",
+    disperseAddress: "0x7db80640948252c7cd340790e1fc1c46fc79d2c0",
+    confirmations: 1,
+    startBlock: 4904178n,
+    tokenLockerV2Address: "0xf04413Db6acfE9d75ac42589Ff62b093b7d90675",
   },
   {
-    slug: "robinhood-testnet",
-    chainId: 46630,
-    name: "Robinhood Chain Testnet",
-    rpcUrl: "https://rpc.testnet.chain.robinhood.com",
+    ...identity("robinhood-testnet"),
     // Same caveat as mainnet above — must match production's live factory,
     // confirmed against the database directly, not this repo's own redeploys.
     factoryAddress: "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd",
@@ -108,7 +128,6 @@ const CHAIN_DEFS: ChainConfig[] = [
     platformFeeRouterV2Address: "0x2a250840f6204a581a34541249e635345aEA330B",
     liquidityFeeRouterAddress: "0x8D5b95E3C9cA9D20A0b78992c039E625bB0A17Ae",
     disperseAddress: "0x2f97b69b60c279C0BbaE5682352Dc2610882FB1c",
-    explorerUrl: "https://explorer.testnet.chain.robinhood.com",
     confirmations: 1,
     startBlock: 92309000n, // only used if this chain's row doesn't exist yet in prod — it does, so unused in practice
     // Phase 2 NFT launchpad — deployed via ignition/modules/DeployNFT.ts,
@@ -127,6 +146,21 @@ const CHAIN_DEFS: ChainConfig[] = [
     tokenLockerAddress: "0xb29382ba9208056bf9b2F64F64d5A7E1b0C24fC9",
   },
 ];
+
+// Every live registry chain must be configured here and vice versa (the indexer indexes live chains only).
+{
+  const live = REGISTRY.filter((c) => c.status === "live").map((c) => c.slug).sort().join(",");
+  const configured = CHAIN_DEFS.map((c) => c.slug).sort().join(",");
+  if (live !== configured) {
+    throw new Error(`chains.ts: live registry chains [${live}] do not match configured chains [${configured}]`);
+  }
+  for (const c of CHAIN_DEFS) {
+    const wrapped = REGISTRY.find((r) => r.slug === c.slug)?.wrappedNative;
+    if (wrapped?.toLowerCase() !== c.wethAddress.toLowerCase()) {
+      throw new Error(`chains.ts: ${c.slug} wethAddress ${c.wethAddress} does not match the registry's wrappedNative ${wrapped}`);
+    }
+  }
+}
 
 /**
  * Per-chain RPC override, from the environment.

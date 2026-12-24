@@ -61,7 +61,7 @@ export function CollectionPreview({
 
   return (
     <div className="space-y-3">
-      <div className="text-[11px] font-bold uppercase tracking-wider text-green">Preview</div>
+      <div className="text-[11px] font-bold uppercase tracking-wider text-ignite">Preview</div>
 
       {/* The collection card, as it appears on the browse page. */}
       <div className="rounded-panel border border-line bg-grad-panel overflow-hidden">
@@ -70,14 +70,14 @@ export function CollectionPreview({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={banner} alt="" className="w-full h-full object-cover" />
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-green/10 to-transparent" />
+            <div className="w-full h-full bg-gradient-to-br from-ignite/10 to-transparent" />
           )}
           <div className="absolute -bottom-6 left-4 w-14 h-14 rounded-xl overflow-hidden border-2 border-panel bg-bg-2 grid place-items-center">
             {cover ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={cover} alt="" className="w-full h-full object-cover" />
             ) : (
-              <span className="font-display font-black text-lg text-green">
+              <span className="font-display font-black text-lg text-ignite">
                 {(symbol || "?").slice(0, 2).toUpperCase()}
               </span>
             )}
@@ -86,7 +86,7 @@ export function CollectionPreview({
         <div className="pt-8 px-4 pb-4">
           <div className="font-display font-bold uppercase tracking-wide truncate">
             {name.trim() || "Untitled collection"}{" "}
-            {symbol.trim() && <span className="text-green text-sm font-mono normal-case">${symbol.trim()}</span>}
+            {symbol.trim() && <span className="text-ignite text-sm font-mono normal-case">${symbol.trim()}</span>}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted mt-1.5">
             <span>{maxSupply > 0 ? maxSupply.toLocaleString("en-US") : "—"} supply</span>

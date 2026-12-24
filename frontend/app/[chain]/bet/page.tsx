@@ -2,7 +2,7 @@
 
 // PROBETS — sports betting and prediction markets.
 //
-// Deliberately NOT in the platform's green palette: this is a separate product
+// Deliberately NOT in the platform's steel-and-blue palette: this is a separate product
 // with its own identity (navy / orange / gold, shield-and-chevron), so the
 // colours come from lib/probets/theme.ts rather than the shared tokens.
 //
@@ -118,7 +118,7 @@ export default function ProbetsPage() {
           </h1>
           <p className="text-sm mt-3 max-w-xl mx-auto" style={{ color: PB.ink }}>
             NFL and NCAA, settled from the scoreboard. Your balance is ETH: deposit ETH, USDG or any token launched on
-            HoodXchange and it becomes ETH you bet with and are paid in.
+            Ignition X and it becomes ETH you bet with and are paid in.
           </p>
         </div>
 

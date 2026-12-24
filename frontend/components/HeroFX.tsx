@@ -23,7 +23,7 @@ interface TrailPoint {
   l: number;
 }
 
-/// Continuous ambient motion for the hero: rising green embers plus an
+/// Continuous ambient motion for the hero: rising blue embers (the sparks off the logo's engine flame) plus an
 /// occasional arrow that fires across the frame trailing a glowing streak —
 /// ported from the original mockup's canvas #fx layer. Purely decorative
 /// (pointer-events-none), skipped entirely under prefers-reduced-motion.
@@ -68,7 +68,7 @@ export function HeroFX() {
     const frame = () => {
       ctx.clearRect(0, 0, width, height);
 
-      ctx.fillStyle = "#46E08A";
+      ctx.fillStyle = "#3AA8FF";
       for (const p of embers) {
         p.y -= p.d / height;
         p.tw += 0.05;
@@ -106,7 +106,7 @@ export function HeroFX() {
           continue;
         }
         ctx.globalAlpha = t.l * 0.8;
-        ctx.fillStyle = t.l > 0.6 ? "#8FF5BA" : "#46E08A";
+        ctx.fillStyle = t.l > 0.6 ? "#8FDCFF" : "#3AA8FF";
         ctx.beginPath();
         ctx.arc(t.x, t.y, t.l * 2.4, 0, 7);
         ctx.fill();
@@ -118,9 +118,9 @@ export function HeroFX() {
         ctx.save();
         ctx.translate(arrow.x, arrow.y);
         ctx.rotate(angle);
-        ctx.strokeStyle = "#D8F0E0";
+        ctx.strokeStyle = "#DDF1FF";
         ctx.lineWidth = 3;
-        ctx.shadowColor = "#46E08A";
+        ctx.shadowColor = "#3AA8FF";
         ctx.shadowBlur = 14;
         ctx.beginPath();
         ctx.moveTo(-20, 0);

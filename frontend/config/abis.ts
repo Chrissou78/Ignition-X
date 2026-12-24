@@ -483,7 +483,7 @@ export const nftRevenueDistributorAbi = [
   { type: "error", name: "IncorrectPayment", inputs: [] },
 ] as const;
 
-// --- Token Locker (lock.hoodxchange.com) ---
+// --- Token Locker (lock.ignition-x.com) ---
 // One fixed contract per chain, never redeployed per lock — see
 // contracts/TokenLocker.sol. `lock`'s `stakingPool` arg is optional
 // (address(0) = plain hold, no yield); when supplied it's verified
@@ -512,6 +512,16 @@ export const tokenLockerAbi = [
   { type: "error", name: "InvalidTrancheCount", inputs: [] },
   { type: "error", name: "ZeroInterval", inputs: [] },
   { type: "error", name: "AmountTooSmall", inputs: [] },
+  { type: "error", name: "ZeroAmount", inputs: [] },
+  { type: "error", name: "ZeroAddress", inputs: [] },
+  { type: "error", name: "UnlockInPast", inputs: [] },
+  { type: "error", name: "StakingPoolTokenMismatch", inputs: [] },
+  { type: "error", name: "NotLockOwner", inputs: [] },
+  { type: "error", name: "StillLocked", inputs: [] },
+  { type: "error", name: "AlreadyWithdrawn", inputs: [] },
+  { type: "error", name: "LockNotFound", inputs: [] },
+  { type: "error", name: "IncorrectLockFee", inputs: [] },
+  { type: "error", name: "FeeTransferFailed", inputs: [] },
   { type: "error", name: "ScheduleNotFound", inputs: [] },
   { type: "error", name: "NothingToClaim", inputs: [] },
   // Owner surface — Ownable2Step, same convention as feeLockerAbi/etc above.

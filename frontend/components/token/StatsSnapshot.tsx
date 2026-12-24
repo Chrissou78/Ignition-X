@@ -18,7 +18,8 @@ import { Camera, Check } from "lucide-react";
 const C = {
   bg: "#12161B",
   line: "#2A3138",
-  green: "#46E08A",
+  // Brand accent (the logo's blue) for the note line; green only for "up".
+  igniteLite: "#8FDCFF",
   greenLite: "#8FF5BA",
   cream: "#E6EAED",
   silver: "#C9D0D6",
@@ -104,7 +105,7 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
   g.fillStyle = C.silver;
   g.font = sans(13, 700);
   g.letterSpacing = "3px";
-  g.fillText((d.eyebrow ?? "HOODXCHANGE").toUpperCase(), PAD, 56);
+  g.fillText((d.eyebrow ?? "IGNITION X").toUpperCase(), PAD, 56);
   g.letterSpacing = "0px";
 
   g.fillStyle = C.cream;
@@ -121,7 +122,7 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
     y += 28;
   }
   if (d.note) {
-    g.fillStyle = C.greenLite;
+    g.fillStyle = C.igniteLite;
     g.font = sans(15, 600);
     g.fillText(d.note, PAD, y);
   }
@@ -149,7 +150,7 @@ function drawCard(d: SnapshotData): HTMLCanvasElement {
   g.textAlign = "right";
   g.fillStyle = C.silver;
   g.font = sans(13, 700);
-  g.fillText("hoodxchange.com", W - PAD, fy);
+  g.fillText("ignition-x.com", W - PAD, fy);
   g.textAlign = "left";
 
   return canvas;
@@ -212,7 +213,7 @@ export function StatsSnapshotButton({
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${(data.filename ?? "hoodxchange-stats").replace(/[^a-zA-Z0-9._-]+/g, "-")}.png`;
+        a.download = `${(data.filename ?? "ignitionx-stats").replace(/[^a-zA-Z0-9._-]+/g, "-")}.png`;
         a.click();
         URL.revokeObjectURL(url);
         setState("saved");

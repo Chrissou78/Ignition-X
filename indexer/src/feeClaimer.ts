@@ -1,8 +1,11 @@
 import "dotenv/config";
-import { createPublicClient, createWalletClient, http, parseAbi, formatEther } from "viem";
+import { createPublicClient, createWalletClient, parseAbi, formatEther } from "viem";
+import { rpcTransport } from "./lib/rpcTransport.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { chains, type ChainConfig } from "./config/chains.js";
 import { supabase } from "./lib/supabase.js";
+import { isZeroAddress } from "./lib/v1Stack.js";
+import { v2Deployments } from "./v2/generated.js";
 
 // Below this, the gas cost of claiming likely exceeds the reward recovered —
 // skip rather than burn the keeper wallet's gas on dust.
@@ -47,7 +50,11 @@ async function getLaunches(chainRowId: number) {
   const { data, error } = await supabase
     .from("launches")
     .select("token_address, position_id")
-    .eq("chain_id", chainRowId);
+    .eq("chain_id", chainRowId)
+    // V1 launches only: a V2 (Uniswap V4) launch has no pool contract and no
+    // FeeLocker position (BigInt(null) would throw below), and its fees are
+    // distributed by its own escrow, not claimed here.
+    .not("pool_address", "is", null);
   if (error) throw error;
   return data ?? [];
 }
@@ -60,6 +67,7 @@ async function claimFromFeeRouter(
   walletClient: ReturnType<typeof createWalletClient>,
   account: ReturnType<typeof privateKeyToAccount>
 ) {
+  if (isZeroAddress(routerAddress)) return; // a V2-only chain has no such router
   for (const token of tokens) {
     let amount: bigint;
     try {
@@ -103,6 +111,7 @@ async function claimDisperseFee(
   walletClient: ReturnType<typeof createWalletClient>,
   account: ReturnType<typeof privateKeyToAccount>
 ) {
+  if (isZeroAddress(cfg.disperseAddress)) return;
   let amount: bigint;
   try {
     amount = (await publicClient.readContract({
@@ -143,7 +152,7 @@ async function claimLaunchPositions(
   walletClient: ReturnType<typeof createWalletClient>,
   account: ReturnType<typeof privateKeyToAccount>
 ) {
-  if (launches.length === 0) return;
+  if (launches.length === 0 || isZeroAddress(cfg.factoryAddress)) return;
 
   // FeeLocker is deployed fresh per LaunchFactory instance — read it live off
   // the factory instead of hardcoding it, so this never drifts out of sync
@@ -227,9 +236,54 @@ async function claimLaunchPositions(
   }
 }
 
+// V2: the platform's 0.5% (and the snipe tax, in the launched token) accrues on the hook, per currency, and reaches the
+// fee wallet only when someone calls FeeEscrowV2.sweepPlatform(currency). Nothing did, so the fees sat on the hook
+// (0.6 ETH by 2026-10-28). The sweep is permissionless and pays only the escrow's fixed fee wallet.
+const v2HookAbi = parseAbi(["function platformOwed(address c) view returns (uint256)"]);
+const v2EscrowAbi = parseAbi(["function sweepPlatform(address c) external"]);
+
+async function sweepV2Platform(
+  cfg: ChainConfig,
+  tokens: `0x${string}`[],
+  publicClient: ReturnType<typeof createPublicClient>,
+  walletClient: ReturnType<typeof createWalletClient>,
+  account: ReturnType<typeof privateKeyToAccount>
+) {
+  const d = (v2Deployments as Record<number, { hook: `0x${string}`; escrow: `0x${string}`; pairs: readonly { symbol: string; address: string }[] }>)[cfg.chainId];
+  if (!d) return;
+  const currencies = new Map<string, string>();
+  for (const p of d.pairs) currencies.set(p.address.toLowerCase(), p.symbol);
+  for (const t of tokens) if (!currencies.has(t.toLowerCase())) currencies.set(t.toLowerCase(), t);
+
+  for (const [currency, label] of currencies) {
+    let owed: bigint;
+    try {
+      owed = (await publicClient.readContract({ address: d.hook, abi: v2HookAbi, functionName: "platformOwed", args: [currency as `0x${string}`] })) as bigint;
+    } catch (err) {
+      console.error(`[feeClaimer][${cfg.slug}] V2 platformOwed(${label}) read failed:`, err);
+      continue;
+    }
+    if (owed === 0n) continue;
+    // Native ETH keeps the dust threshold the other claims use; any other currency is swept when anything is owed
+    // (its value in ETH is not known here, and a sweep costs a fraction of a cent of gas on this chain).
+    if (currency === ZERO_ADDRESS.toLowerCase() && owed < MIN_CLAIM_WEI) {
+      console.log(`[feeClaimer][${cfg.slug}] V2 platform ETH: ${formatEther(owed)} owed, below threshold — skipping`);
+      continue;
+    }
+    console.log(`[feeClaimer][${cfg.slug}] V2 platform ${label}: sweeping ${owed} (raw units)`);
+    try {
+      const hash = await walletClient.writeContract({ address: d.escrow, abi: v2EscrowAbi, functionName: "sweepPlatform", args: [currency as `0x${string}`], account, chain: undefined });
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      console.log(`[feeClaimer][${cfg.slug}] V2 platform ${label}: sweep tx ${hash} status=${receipt.status}`);
+    } catch (err) {
+      console.error(`[feeClaimer][${cfg.slug}] V2 platform ${label}: sweep failed:`, err);
+    }
+  }
+}
+
 async function claimForChain(cfg: ChainConfig, account: ReturnType<typeof privateKeyToAccount>) {
-  const publicClient = createPublicClient({ transport: http(cfg.rpcUrl) });
-  const walletClient = createWalletClient({ account, transport: http(cfg.rpcUrl) });
+  const publicClient = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
+  const walletClient = createWalletClient({ account, transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
 
   const chainRowId = await getChainRowId(cfg.slug);
   const launches = chainRowId !== null ? await getLaunches(chainRowId) : [];
@@ -240,6 +294,7 @@ async function claimForChain(cfg: ChainConfig, account: ReturnType<typeof privat
   await claimFromFeeRouter("LiquidityFeeRouter", cfg.liquidityFeeRouterAddress, [...candidateTokens, ZERO_ADDRESS], publicClient, walletClient, account);
   await claimDisperseFee(cfg, publicClient, walletClient, account);
   await claimLaunchPositions(cfg, launches, publicClient, walletClient, account);
+  await sweepV2Platform(cfg, projectTokens, publicClient, walletClient, account);
 }
 
 export async function runFeeClaimer() {

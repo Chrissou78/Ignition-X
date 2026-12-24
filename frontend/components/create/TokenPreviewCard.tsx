@@ -11,6 +11,7 @@ import { PlatformIcon } from "@/components/icons/PlatformIcons";
 import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
 import { CUSTOM_SOCIAL_PLATFORM, type ExtraSocial } from "@/lib/socialPlatforms";
 import { FeeModePill } from "@/components/FeeModePill";
+import type { FeeMode } from "@/lib/feeModePill";
 import type { MainSocials } from "@/components/create/MainSocialFields";
 
 // One blob URL per picked file, not per render: the create page re-renders
@@ -38,8 +39,16 @@ function LinkChip({ children }: { children: React.ReactNode }) {
   );
 }
 
+function V2Pill({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center text-[11px] font-bold uppercase tracking-wide border rounded-full px-2.5 py-1 text-ignite border-ignite/45 bg-ignite/[0.08]">
+      {children}
+    </span>
+  );
+}
+
 export function TokenPreviewCard({
-  name, symbol, description, logoFile, bannerFile, socials, extraSocials, creatorFees,
+  name, symbol, description, logoFile, bannerFile, socials, extraSocials, creatorFees, feeMode, v2,
 }: {
   name: string;
   symbol: string;
@@ -49,6 +58,10 @@ export function TokenPreviewCard({
   socials: MainSocials;
   extraSocials: ExtraSocial[];
   creatorFees: boolean;
+  /** Overrides creatorFees for a V2 launch, whose base share can also go to a buy-back and burn. */
+  feeMode?: FeeMode;
+  /** Set on the V2 create page: the pills describe the V2 terms instead of V1's fee mode. */
+  v2?: { pairSymbol: string; baseDestLabel: string; taxBps: number; stealthMinutes: number };
 }) {
   const logo = useObjectUrl(logoFile);
   const banner = useObjectUrl(bannerFile);
@@ -80,18 +93,30 @@ export function TokenPreviewCard({
             {logo ? (
               <img src={logo} alt="" className="w-full h-full object-cover" />
             ) : (
-              <span className="text-3xl font-display font-bold text-green">{ticker.charAt(0) || "?"}</span>
+              <span className="text-3xl font-display font-bold text-ignite">{ticker.charAt(0) || "?"}</span>
             )}
           </div>
           <div className="mt-3 flex items-center gap-2 min-w-0">
             <div className={`font-display font-black text-xl leading-tight truncate min-w-0 ${name.trim() ? "" : "text-muted"}`}>
               {name.trim() || "Your token"}
             </div>
-            <span className="shrink-0">
-              <FeeModePill feeMode={creatorFees ? "creator" : "stakers"} size="md" />
-            </span>
+            {!v2 && (
+              <span className="shrink-0">
+                <FeeModePill feeMode={feeMode ?? (creatorFees ? "creator" : "stakers")} size="md" />
+              </span>
+            )}
           </div>
-          <div className={`text-[13px] font-mono font-bold mt-0.5 ${ticker ? "text-green" : "text-muted"}`}>
+          {v2 && (
+            // V2 terms as pills in the brand blue: the pair, where the base fee share goes, the creator tax
+            // when there is one, and the stealth window when set.
+            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+              <V2Pill>{v2.pairSymbol}</V2Pill>
+              <V2Pill>{v2.baseDestLabel}</V2Pill>
+              {v2.taxBps > 0 && <V2Pill>{v2.taxBps / 100}% tax</V2Pill>}
+              {v2.stealthMinutes > 0 && <V2Pill>Stealth {v2.stealthMinutes}m</V2Pill>}
+            </div>
+          )}
+          <div className={`text-[13px] font-mono font-bold mt-0.5 ${ticker ? "text-ignite" : "text-muted"}`}>
             ${ticker || "TICKER"}
           </div>
           <p className={`text-xs mt-3 leading-relaxed line-clamp-3 break-words ${description.trim() ? "text-cream/90" : "text-muted/70 italic"}`}>

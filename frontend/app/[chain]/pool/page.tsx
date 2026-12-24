@@ -8,7 +8,8 @@ import { useState, useMemo, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { Shield, Droplet, BarChart3, Target, Lock } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useAccount, useReadContract, useReadContracts, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useReadContract, useReadContracts, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { parseUnits, zeroAddress } from "viem";
 import { getChainConfig } from "@/config/chains";
 import { erc20Abi, factoryAbi, poolAbi, positionManagerAbi, liquidityFeeRouterAbi } from "@/config/abis";
@@ -18,7 +19,6 @@ import {
   amountsForLiquidityGivenOneSide,
 } from "@/lib/uniswapV4"; // pure tick math — protocol-agnostic despite the filename
 import { formatTokenAmount, formatInputAmount, formatNumber } from "@/lib/format";
-import { maybeClaimLpFees } from "@/lib/feeClaim";
 import { useLpPositions } from "@/hooks/useLpPositions";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
@@ -333,7 +333,7 @@ export default function PoolPage() {
   });
   const needsApproval = parsedProjectAmount > 0n && (erc20Allowance ?? 0n) < parsedProjectAmount;
 
-  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContract();
+  const { writeContract: approve, data: approveHash, isPending: isApproving } = useWriteContractOnChain();
   const { isSuccess: approveSuccess } = useWaitForTransactionReceipt({ hash: approveHash, query: { enabled: !!approveHash } });
   useEffect(() => { if (approveSuccess) refetchAllowance(); }, [approveSuccess]);
 
@@ -347,7 +347,7 @@ export default function PoolPage() {
   };
 
   // --- Initialize pool (if this tier doesn't exist yet) ---
-  const { writeContract: initPool, data: initHash, isPending: isInitializing } = useWriteContract();
+  const { writeContract: initPool, data: initHash, isPending: isInitializing } = useWriteContractOnChain();
   const { isSuccess: initSuccess } = useWaitForTransactionReceipt({ hash: initHash, query: { enabled: !!initHash } });
   useEffect(() => { if (initSuccess) refetchSlot0(); }, [initSuccess]);
 
@@ -365,14 +365,9 @@ export default function PoolPage() {
   };
 
   // --- Mint position (through the fee router, net-of-fee amounts) ---
-  const { writeContract: mint, data: mintHash, isPending: isMinting } = useWriteContract();
+  const { writeContract: mint, data: mintHash, isPending: isMinting } = useWriteContractOnChain();
   const { isLoading: isConfirmingMint, isSuccess: mintSuccess } = useWaitForTransactionReceipt({ hash: mintHash });
 
-  useEffect(() => {
-    if (mintSuccess && chainConfig && token0Addr && token1Addr) {
-      maybeClaimLpFees(chainConfig, token0Addr, token1Addr);
-    }
-  }, [mintSuccess, mintHash]);
 
   // Every position for this pair, any fee tier — not gated on poolExists for
   // the currently-selected tier, since a wallet could hold a position from a
@@ -496,7 +491,7 @@ export default function PoolPage() {
       <Nav activeChainSlug={chainConfig.slug} />
       <main className="max-w-lg mx-auto px-4 pt-28 pb-16 space-y-4">
         <div className="text-center mb-2">
-          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Advanced · V3 liquidity</div>
+          <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Advanced · V3 liquidity</div>
           <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">Provide Liquidity</h1>
           <p className="text-muted text-sm mt-2">
             Add concentrated or full-range liquidity to any token's Uniswap V3 pool on {chainConfig.name}.
@@ -541,7 +536,7 @@ export default function PoolPage() {
 
           {address && validProjectToken && !poolExists && (
             <div className="border border-line rounded-xl p-4 mb-4 space-y-3">
-              <p className="text-sm text-green-lite">No pool exists at this fee tier. Initialize it:</p>
+              <p className="text-sm text-ignite-lite">No pool exists at this fee tier. Initialize it:</p>
               <label className="text-sm text-muted block mb-1">
                 Starting price ({validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel})
               </label>
@@ -560,8 +555,8 @@ export default function PoolPage() {
             <>
               {currentPrice !== undefined && (
                 <p className="text-xs text-muted mb-3">
-                  Current price: <span className="text-green-lite">{formatNumber(currentPrice, 8)}</span> {validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel}
-                  {" · "}<span className="text-green-lite">{formatMc(currentPrice)}</span>
+                  Current price: <span className="text-ignite-lite">{formatNumber(currentPrice, 8)}</span> {validProjectToken.symbol} per {chainConfig.nativeCurrencyLabel}
+                  {" · "}<span className="text-ignite-lite">{formatMc(currentPrice)}</span>
                 </p>
               )}
 
@@ -783,8 +778,8 @@ export default function PoolPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-5 border-t border-line text-center">
             {TRUST_FEATURES.map((f, i) => (
               <div key={f.label}>
-                <f.icon className="mx-auto mb-1.5 text-green" size={20} strokeWidth={2} />
-                <div className="text-[11px] uppercase tracking-wide font-bold text-green-lite">{f.label}</div>
+                <f.icon className="mx-auto mb-1.5 text-ignite" size={20} strokeWidth={2} />
+                <div className="text-[11px] uppercase tracking-wide font-bold text-ignite-lite">{f.label}</div>
                 <div className="text-[11px] text-muted mt-0.5">{i === 3 ? `${f.sub} on ${chainConfig.name}` : f.sub}</div>
               </div>
             ))}

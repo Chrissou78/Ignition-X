@@ -14,12 +14,14 @@
 // type="password" input anywhere in the app — and it states so where both a
 // user and a scanner will encounter it.
 
+import { X_URL } from "@/lib/seo/jsonLd";
+
 export function SiteDisclaimer() {
   return (
     <footer className="border-t border-line mt-12 px-4 py-6 text-[11px] leading-relaxed text-muted">
       <div className="max-w-3xl mx-auto space-y-2">
         <p>
-          <span className="font-bold text-cream">HoodXchange is an independent project.</span>{" "}
+          <span className="font-bold text-cream">Ignition X is an independent project.</span>{" "}
           It is not affiliated with, endorsed by, sponsored by, or operated by Robinhood
           Markets, Inc. or any of its subsidiaries. &ldquo;Robinhood&rdquo; and
           &ldquo;Robinhood Chain&rdquo; identify the blockchain network this application
@@ -27,14 +29,19 @@ export function SiteDisclaimer() {
           respective owners and are used here only to identify that network.
         </p>
         <p>
-          HoodXchange has no user accounts and no login. It never asks for passwords,
+          Ignition X has no user accounts and no login. It never asks for passwords,
           account credentials, government identification, card or bank details, or
           recovery phrases. All activity happens through your own self-custodial wallet,
           which you control.
         </p>
         <p>
-          <a href="https://hoodxchange.com/disclaimer" className="text-gold-lite hover:text-gold underline">
+          <a href="https://ignition-x.com/disclaimer" className="text-gold-lite hover:text-gold underline">
             Full disclaimer and trademark notice
+          </a>
+        </p>
+        <p>
+          <a href={X_URL} target="_blank" rel="me noopener noreferrer" className="text-cream hover:text-gold-lite font-bold">
+            Follow Ignition X on X (@IgnitionXLP)
           </a>
         </p>
       </div>

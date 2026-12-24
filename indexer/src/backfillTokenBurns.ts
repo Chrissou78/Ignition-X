@@ -20,6 +20,7 @@
 import "dotenv/config";
 import { createPublicClient, http, getAddress, zeroAddress } from "viem";
 import { chains } from "./config/chains.js";
+import { requireV1Factory } from "./lib/v1Stack.js";
 import { supabase } from "./lib/supabase.js";
 import { erc20TransferEventAbi } from "./abis/events.js";
 
@@ -66,12 +67,17 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   const { data: launches } = await supabase
     .from("launches")
     .select("id, token_address, block_number")
-    .eq("chain_id", chainRow.id);
+    .eq("chain_id", chainRow.id)
+    // V1 launches only. A V2 buy-back's Transfer(escrow -> 0) would be recorded
+    // here as a spontaneous burn on top of the auto_claim row v2/ingest.ts
+    // writes from BoughtBackAndBurned; V2 burns come from that path alone.
+    .not("pool_address", "is", null);
   if (!launches || launches.length === 0) {
     console.log(`[${cfg.slug}] no launches yet, nothing to backfill`);
     return;
   }
 
+  requireV1Factory(cfg);
   const feeLockerAddress = (await client.readContract({
     address: cfg.factoryAddress,
     abi: [

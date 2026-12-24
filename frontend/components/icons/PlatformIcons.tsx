@@ -6,7 +6,7 @@
 // icons were decoration rather than information.
 //
 // Monochrome by construction: single-colour paths on `fill="currentColor"`, so
-// they inherit the muted/green hover states the surrounding link already sets
+// they inherit the muted/accent hover states the surrounding link already sets
 // and need no per-brand colour. Same shape and props as BrandIcons.tsx, which
 // these sit alongside.
 //

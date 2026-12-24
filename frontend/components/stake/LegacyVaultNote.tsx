@@ -10,7 +10,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { useAccount, useReadContract, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { creatorFeeVaultAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
 import { formatTokenAmount } from "@/lib/format";
@@ -41,7 +42,7 @@ export function LegacyVaultNote({
   const isCreator = Boolean(address && creator && address.toLowerCase() === creator.toLowerCase());
   const hasBanked = wethToCreator > 0n || tokenToCreator > 0n;
 
-  const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContract();
+  const { writeContract, data: hash, isPending, error: writeError, reset } = useWriteContractOnChain();
   const { isLoading: confirming, isSuccess } = useWaitForTransactionReceipt({ hash, query: { enabled: !!hash } });
   useEffect(() => {
     if (!isSuccess) return;

@@ -1,17 +1,21 @@
 import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { sqrtPriceX96ToPrice } from "@/lib/uniswapMath";
-import { ExtraSocial } from "@/lib/socialPlatforms";
+import { swapsByPoolFilter } from "@/lib/historyFilters";
+import { isV2Enabled } from "@/config/v2";
+import { callWithIncludeV2, isV2EnabledAnywhere, listFilter, withMigrationFallback } from "@/lib/v2/listing";
 
 export interface LaunchRow {
   id: number;
-  position_id: string;
+  // A V2 launch has no position NFT and no pool contract (a V4 pool is only a pool id inside the
+  // PoolManager), so these three are null for version 2 and always set for version 1.
+  position_id: string | null;
   token_address: string;
-  pool_address: string;
+  pool_address: string | null;
   creator: string;
   name: string;
   symbol: string;
-  nft_token_id: string;
+  nft_token_id: string | null;
   tx_hash: string;
   block_number: string;
   timestamp: string;
@@ -21,12 +25,40 @@ export interface LaunchRow {
   // this over re-deriving "graduated" from a live ethCollected reading.
   graduated: boolean;
   graduated_at: string | null;
+  // The indexer's running total behind `graduated` (apply_graduation_tracking): the ETH value the pool has
+  // collected, net of sells. For V2 it is the only graduation measure (a V4 pool has no WETH balance of its
+  // own to read), valued with the pair's reference-pool TWAP for a USDG or cbBTC pair. PostgREST returns the
+  // numeric as a number, or as a string when it is too precise for one; optional because not every query
+  // selects it.
+  eth_collected_running?: number | string | null;
   // Where this launch's LP fees go now (indexer-maintained; null until
   // indexed), and its community takeover if it had one — see
   // indexer/migrations/2026-10-02-launch-fee-mode-cto.sql.
   fee_mode: "stakers" | "creator" | null;
   cto_at: string | null;
   cto_reason: string | null;
+  // Ignition X V2 columns (indexer/migrations/2026-10-09-v2-launches.sql). `version` is 1 for every row the
+  // V1 indexer wrote; the rest are null on a V1 row and optional so a V1-only query that does not select
+  // them still type-checks. Amounts are decimal strings (uint256 does not fit a JS number).
+  version?: 1 | 2;
+  pool_id?: string | null;
+  pair_currency?: string | null;
+  pair_symbol?: string | null;
+  pair_decimals?: number | null;
+  token_is_currency0?: boolean | null;
+  tick_spacing?: number | null;
+  range_tick_lower?: number | null;
+  range_tick_upper?: number | null;
+  oracle_mean_tick?: number | null;
+  creator_tax_bps?: number | null;
+  // Dest enum: 0 = Stakers, 1 = Creator, 2 = Burn.
+  base_dest?: number | null;
+  tax_dest?: number | null;
+  stealth_until?: string | null;
+  staking_pool_address?: string | null;
+  creator_vault_address?: string | null;
+  first_buy_amount?: string | null;
+  first_buy_tokens_out?: string | null;
 }
 
 export interface CreatorRankRow {
@@ -35,10 +67,10 @@ export interface CreatorRankRow {
 }
 
 export async function getCreatorLeaderboard(chain: ChainUiConfig, limit = 20): Promise<CreatorRankRow[]> {
-  const { data, error } = await supabase.rpc("get_creator_leaderboard", {
-    p_chain_slug: chain.slug,
-    p_limit: limit,
-  });
+  const { data, error } = await callWithIncludeV2(
+    (extra) => supabase.rpc("get_creator_leaderboard", { p_chain_slug: chain.slug, p_limit: limit, ...extra }),
+    isV2EnabledAnywhere(),
+  );
   if (error) throw error;
   return data ?? [];
 }
@@ -98,38 +130,9 @@ export async function getToken(chain: ChainUiConfig, tokenAddress: string): Prom
   return data as TokenDetailRow | null;
 }
 
-export interface CreateMetadataInput {
-  chainId: number;
-  tokenAddress: string;
-  description?: string;
-  logoUrl?: string;
-  bannerUrl?: string;
-  websiteUrl?: string;
-  twitterUrl?: string;
-  telegramUrl?: string;
-  discordUrl?: string;
-  extraSocials?: ExtraSocial[];
-}
-
-export async function saveLaunchMetadata(input: CreateMetadataInput): Promise<void> {
-  const { error } = await supabase.from("launch_metadata").insert({
-    chain_id: input.chainId,
-    // Must match launches.token_address exactly (case-sensitive FK) — that
-    // column stores the checksummed (mixed-case) address from viem's
-    // getAddress(), so lowercasing here always violated the FK constraint
-    // and silently failed every metadata save for every token ever launched.
-    token_address: input.tokenAddress,
-    description: input.description || null,
-    logo_url: input.logoUrl || null,
-    banner_url: input.bannerUrl || null,
-    website_url: input.websiteUrl || null,
-    twitter_url: input.twitterUrl || null,
-    telegram_url: input.telegramUrl || null,
-    discord_url: input.discordUrl || null,
-    extra_socials: input.extraSocials ?? [],
-  });
-  if (error) throw error;
-}
+// There is no browser-side insert of launch_metadata any more: with the public key anyone could write a token's row
+// first (a phishing website, say) and the creator's own write would then fail. The row is created by
+// /api/launch-metadata/sync from the token's on-chain info; see lib/launchMetadata.ts.
 
 export async function uploadTokenMedia(file: File, tokenAddress: string, kind: "logo" | "banner"): Promise<string> {
   const formData = new FormData();
@@ -154,29 +157,41 @@ export interface SwapPoint {
   price: number;
 }
 
+/** PostgREST returns at most this many rows per request. */
+export const SWAP_HISTORY_LIMIT = 1000;
+
+/** A pool's trades in the last `hours`, oldest first, priced in WETH per project token. Read newest-first and capped:
+ *  `complete` is false when the cap was hit, i.e. the rows do not reach back to the start of the window, and the caller
+ *  must not draw them as the whole period. */
 export async function getSwapHistory(
+  chainRowId: number,
   poolAddress: string,
   projectTokenIsToken0: boolean,
   hours = 24
-): Promise<SwapPoint[]> {
+): Promise<{ points: SwapPoint[]; complete: boolean }> {
   const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
   const { data, error } = await supabase
     .from("swaps")
     .select("timestamp, sqrt_price_x96")
-    .eq("pool_address", poolAddress.toLowerCase())
+    .match(swapsByPoolFilter(chainRowId, poolAddress))
     .gte("timestamp", since)
-    // Chain order, not timestamp order — see lib/chainOrder.ts. A price
-    // series is only meaningful if consecutive points really are
-    // consecutive trades.
-    .order("block_number", { ascending: true })
-    .order("log_index", { ascending: true });
+    // Chain order, not timestamp order — see lib/chainOrder.ts. A price series is only meaningful if consecutive
+    // points really are consecutive trades. Newest first so the cap keeps the recent end.
+    .order("block_number", { ascending: false })
+    .order("log_index", { ascending: false })
+    .limit(SWAP_HISTORY_LIMIT);
 
   if (error) throw error;
-
-  return (data ?? []).map((row) => ({
-    timestamp: row.timestamp,
-    price: sqrtPriceX96ToPrice(BigInt(row.sqrt_price_x96), projectTokenIsToken0),
-  }));
+  const rows = data ?? [];
+  return {
+    points: rows
+      .map((row) => ({
+        timestamp: row.timestamp,
+        price: sqrtPriceX96ToPrice(BigInt(row.sqrt_price_x96), projectTokenIsToken0),
+      }))
+      .reverse(),
+    complete: rows.length < SWAP_HISTORY_LIMIT,
+  };
 }
 
 export interface AdSlot {
@@ -228,16 +243,28 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
   // being deleted or losing its indexed history. The admin's own project
   // list (/api/admin/projects) is a separate query that intentionally
   // shows everything, hidden or not, so it can be un-hidden.
-  const { data: rawLaunches, error } = await supabase
-    .from("launches")
-    .select("*, fee_locker_positions ( staking_pool_address ), hidden_launches ( launch_id )")
-    .eq("chain_id", chainId)
-    // Newest first by chain order. launches has no log_index (one row per
-    // launch transaction), so the row id is the tiebreaker — see
-    // lib/chainOrder.ts.
-    .order("block_number", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit);
+  //
+  // The table also holds Ignition X V2 rows, which the V2 indexer writes whether or not the site's V2 switch is
+  // on, so every list query goes through listFilter (lib/v2/listing.ts): with the switch off a V2 row is left
+  // out, with it on a launch still in its stealth window is. It sits before the limit so a page is never short
+  // of the rows the filter removed.
+  const query = (v2Enabled: boolean) =>
+    listFilter(
+      supabase
+        .from("launches")
+        .select("*, fee_locker_positions ( staking_pool_address ), hidden_launches ( launch_id )")
+        .eq("chain_id", chainId),
+      v2Enabled,
+      Date.now(),
+    )
+      // Newest first by chain order. launches has no log_index (one row per
+      // launch transaction), so the row id is the tiebreaker — see
+      // lib/chainOrder.ts.
+      .order("block_number", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit);
+
+  const { data: rawLaunches, error } = await withMigrationFallback(query, isV2Enabled(chain.chainId));
 
   if (error) throw error;
   const launches = (rawLaunches ?? []).filter((l) => !l.hidden_launches);
@@ -259,4 +286,25 @@ export async function getLaunches(chain: ChainUiConfig, limit = 100, knownChainI
     ...l,
     launch_metadata: metaByAddress.get(l.token_address) ?? null,
   }));
+}
+// The Ignition X V2 launch row for a token address, or null. The swap page asks this (only when the V2 switch is
+// on) so a V2 token, which trades in a Uniswap V4 pool the V3 router cannot see, is quoted and swapped through the
+// V4 path instead; the whole row, because that path builds the pool key from it. By address rather than from a
+// list, because a launch in its stealth window is left out of every list but is still reachable here, as on its
+// token page.
+export async function getV2LaunchByToken(
+  chain: ChainUiConfig,
+  tokenAddress: string,
+): Promise<LaunchRow | null> {
+  const { data: chainRow } = await supabase.from("chains").select("id").eq("slug", chain.slug).single();
+  if (!chainRow) return null;
+  const { data, error } = await supabase
+    .from("launches")
+    .select("*")
+    .eq("chain_id", chainRow.id)
+    .eq("version", 2)
+    .ilike("token_address", tokenAddress)
+    .maybeSingle();
+  if (error) throw error;
+  return data as LaunchRow | null;
 }

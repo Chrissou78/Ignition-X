@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
+import { isStaleBuildError, reloadOnStaleBuild } from "@/lib/staleBuild";
+
 // Temporary diagnostic boundary — Next.js's default error UI is just
 // "Application error: a client-side exception has occurred", which is
 // useless for tracking down a crash inside Telegram's webview (no easy
@@ -8,6 +11,11 @@
 // once the underlying Telegram/wallet-connect crash is actually fixed —
 // this is not something end users should ever see.
 export default function SwapError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  // A tab left open across a deploy: reload into the new build rather than show this (lib/staleBuild.ts).
+  useEffect(() => {
+    reloadOnStaleBuild(error);
+  }, [error]);
+  if (isStaleBuildError(error)) return <div className="min-h-screen bg-bg" />;
   return (
     <div className="min-h-screen bg-bg text-cream p-4 font-mono text-xs whitespace-pre-wrap break-words">
       <p className="text-red-400 font-bold mb-2">Swap page crashed — debug info below:</p>

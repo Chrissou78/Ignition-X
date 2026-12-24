@@ -7,48 +7,62 @@ import { ChevronDown } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useAccount, useChainId, useSwitchChain } from "wagmi";
 import { getChainConfig } from "@/config/chains";
+import { ChainPicker } from "@/components/ChainPicker";
+import { registryBySegment } from "@/lib/chainRegistry";
 import { MultiWalletButton } from "@/components/MultiWalletButton";
 import { FeatureLink } from "@/components/FeatureLink";
 import { useSubdomain } from "@/lib/subdomain-context";
 import { homeHref, docsHref } from "@/lib/routes";
 
-export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
-  const { isConnected } = useAccount();
-  const chainId = useChainId();
+/** `activeChainSlug` is the chain the nav links point at. `pageChainSlug` is the chain the page itself is about (what the
+ *  picker shows as selected and what the wallet hint compares against); it differs only on a coming-soon page, whose
+ *  links point at the default chain. */
+export function Nav({ activeChainSlug, pageChainSlug = activeChainSlug }: { activeChainSlug: string; pageChainSlug?: string }) {
+  const { isConnected, chainId: walletChainId, chain: walletChain } = useAccount();
+  const fallbackChainId = useChainId();
   const { switchChain } = useSwitchChain();
   const pathname = usePathname();
-  const lastSynced = useRef<string | null>(null);
   const subdomain = useSubdomain();
   const [mobileOpen, setMobileOpen] = useState(false);
   // At most one dropdown open at a time — null when none is. Two independent
   // booleans let both stand open at once and overlap each other.
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const menusRef = useRef<HTMLDivElement>(null);
-
-  // Every launchpad page is bound to one chain, so the wallet is pulled back
-  // to that chain rather than the page following the wallet — otherwise a
-  // wallet left on Arbitrum (e.g. after a cross-chain swap) silently makes
-  // every contract read/write on the page target the wrong network.
-  //
-  // Swap is the deliberate exception: its cross-chain mode (via LI.FI)
-  // switches networks as part of its own flow, so forcing it back mid-swap
-  // would fight the user (and the in-flight LI.FI execution itself).
+  // The header is fixed, so in-flow content starts underneath it. Its bar's height (which changes with the wallet
+  // button and the breakpoint) is published as --nav-h for anything that must sit just below it, such as the home
+  // page ticker. The bar alone is measured, not the whole header, so opening the mobile menu does not move the page.
+  const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isConnected) return;
-    if (subdomain === "swap" || pathname.includes("/swap")) return;
+    const el = barRef.current;
+    if (!el) return;
+    const publish = () => document.documentElement.style.setProperty("--nav-h", `${Math.ceil(el.getBoundingClientRect().height) + 1}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-    const target = getChainConfig(activeChainSlug);
-    if (!target || chainId === target.chainId) return;
-
-    // Only prompt once per wrong-chain state: if the user dismisses the
-    // wallet's switch dialog, chainId stays put and this effect would
-    // otherwise re-fire and re-prompt on every render.
-    const attemptKey = `${chainId}->${target.chainId}`;
-    if (lastSynced.current === attemptKey) return;
-    lastSynced.current = attemptKey;
-
-    switchChain?.({ chainId: target.chainId });
-  }, [chainId, isConnected, activeChainSlug, pathname, subdomain, switchChain]);
+  // The wallet is NOT switched on navigation: a page bound to one chain only reads that chain, and every write switches
+  // the wallet first (see the write paths). This is just a passive hint, shown when the wallet sits on another chain than
+  // the page. Swap is left alone (its cross-chain mode switches networks as part of its own flow), and so is a page whose
+  // chain is not live yet (there is nothing to switch to).
+  const pageChain = registryBySegment(pageChainSlug);
+  // The testnet is not in the wallet config (providers.tsx), so there is nothing to switch to there either.
+  const pageChainLive = pageChain?.status === "live" && !pageChain.isTestnet ? pageChain : undefined;
+  const connectedChainId = walletChainId ?? fallbackChainId;
+  const onSwap = subdomain === "swap" || pathname.includes("/swap");
+  const showWalletHint = isConnected && !onSwap && pageChainLive !== undefined && connectedChainId !== pageChainLive.chainId;
+  // A thin strip under the bar, not a button in it: beside the links, picker and wallet button there is no room at any
+  // width (the bar is capped at max-w-6xl). It sits inside the measured block, so the page still starts below the header.
+  const walletHintButton = showWalletHint ? (
+    <button
+      type="button"
+      onClick={() => switchChain({ chainId: pageChainLive.chainId })}
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2.5 py-1 text-xs font-semibold text-yellow-300 transition-colors hover:bg-yellow-500/20"
+    >
+      Wallet on {walletChain?.name ?? `chain ${connectedChainId}`} <span aria-hidden>·</span> Switch to {pageChainLive.shortName}
+    </button>
+  ) : null;
 
   useEffect(() => { setMobileOpen(false); setOpenMenu(null); }, [pathname]);
 
@@ -102,7 +116,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
       key: "tools",
       label: "Tools",
       items: [
-        { feature: "swap", label: "Swap" },
+        { feature: "swap", label: "Bridge" },
         { feature: "disperse", label: "Disperse" },
         { feature: "lock", label: "Locker" },
         { feature: "pool", label: "Pool" },
@@ -146,20 +160,21 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-b from-bg/95 to-bg/70 backdrop-blur-md border-b border-line">
+      <div ref={barRef}>
       <div className="max-w-6xl mx-auto flex items-center gap-3 sm:gap-6 px-4 sm:px-6 py-3">
         <a href={homeHref(activeChainSlug, subdomain)} className="flex items-center gap-2 sm:gap-2.5 font-black min-w-0">
           {/* The badge is cut out on transparency, so it sits on the board
               the way it does in the artwork: a drop shadow, not a halo. */}
           <Image
-            src="/hx-art/logo/hx-logo-256.webp"
-            alt="HoodXchange"
+            src="/brand/ignitionx-logo-256.webp"
+            alt="Ignition X"
             width={36}
             height={36}
             priority
             className="drop-shadow-[0_3px_6px_rgba(0,0,0,0.7)] w-[30px] h-[30px] sm:w-9 sm:h-9"
           />
           <span className="font-display text-base sm:text-xl uppercase tracking-wide whitespace-nowrap">
-            HOOD<span className="text-green">X</span>CHANGE
+            IGNITION <span className="text-ignite">X</span>
           </span>
           {activeChain?.isTestnet && (
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-400">
@@ -168,7 +183,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
           )}
         </a>
 
-        <nav className="hidden md:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
+        <nav className="hidden lg:flex items-center gap-5 text-sm font-semibold text-muted ml-4">
           <div className="flex items-center gap-5" ref={menusRef}>
             {visibleMenus.map((menu) => (
               <div key={menu.key} className="relative">
@@ -177,7 +192,7 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
                   onClick={() => setOpenMenu((v) => (v === menu.key ? null : menu.key))}
                   aria-expanded={openMenu === menu.key}
                   className={`inline-flex items-center gap-1 transition-colors hover:text-chrome ${
-                    openMenu === menu.key ? "text-green" : ""
+                    openMenu === menu.key ? "text-ignite" : ""
                   }`}
                 >
                   {menu.label}
@@ -209,9 +224,10 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
+          <ChainPicker pageChainSlug={pageChainSlug} className="hidden md:block" compactBelowXl />
           <MultiWalletButton />
           <button
-            className="md:hidden p-2 -mr-2"
+            className="lg:hidden p-2 -mr-2"
             aria-label="Toggle menu"
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
@@ -227,8 +243,14 @@ export function Nav({ activeChainSlug }: { activeChainSlug: string }) {
         </div>
       </div>
 
+      {walletHintButton && <div className="border-t border-line px-4 sm:px-6 py-1.5 flex justify-center">{walletHintButton}</div>}
+      </div>
+
       {mobileOpen && (
-        <nav className="md:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
+        <nav className="lg:hidden flex flex-col gap-4 px-6 py-4 border-t border-line text-sm font-semibold text-muted bg-bg">
+          <div className="md:hidden">
+            <ChainPicker pageChainSlug={pageChainSlug} menuAlign="left" />
+          </div>
           {/* Deliberately flat rather than nested collapsibles — on a phone an
               extra tap to reach Swap is worse than a slightly longer list.
               The headings keep the same grouping legible. */}

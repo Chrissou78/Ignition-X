@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAddress } from "viem";
 import { verifyAdmin } from "@/lib/adminAuth";
+import { adminListFilter } from "@/lib/v2/listing";
 import { probetsDb } from "@/lib/probets/db";
 import { MarketKind } from "@/lib/probets/types";
 import { bettingClosesAt } from "@/lib/probets/rules";
@@ -114,11 +115,13 @@ export async function POST(req: NextRequest) {
     const token = String(body?.token ?? "");
     if (!isAddress(token)) return NextResponse.json({ error: "Invalid token address" }, { status: 400 });
 
-    const { data: launch } = await probetsDb
-      .from("launches")
-      .select("symbol, name, graduated")
-      .ilike("token_address", token)
-      .maybeSingle();
+    // With V2 off a V2 token is not "launched here" yet (adminListFilter, lib/v2/listing.ts).
+    const { data: launch } = await adminListFilter(
+      probetsDb
+        .from("launches")
+        .select("symbol, name, graduated")
+        .ilike("token_address", token),
+    ).maybeSingle();
     if (!launch) return NextResponse.json({ error: "That token wasn't launched here." }, { status: 400 });
     if (launch.graduated) {
       return NextResponse.json({ error: `${launch.symbol} has already bonded — there's nothing left to ask.` }, { status: 400 });
@@ -148,10 +151,12 @@ export async function POST(req: NextRequest) {
     // checksummed (mixed-case) form — a pasted lowercase address would
     // silently match nothing. ilike per token is the case-insensitive
     // equivalent.
-    const { data: launches } = await probetsDb
-      .from("launches")
-      .select("token_address, symbol, graduated")
-      .or(tokens.map((t) => `token_address.ilike.${t}`).join(","));
+    const { data: launches } = await adminListFilter(
+      probetsDb
+        .from("launches")
+        .select("token_address, symbol, graduated")
+        .or(tokens.map((t) => `token_address.ilike.${t}`).join(",")),
+    );
 
     const found = new Map((launches ?? []).map((l: any) => [l.token_address.toLowerCase(), l]));
     const missing = tokens.filter((t) => !found.has(t.toLowerCase()));

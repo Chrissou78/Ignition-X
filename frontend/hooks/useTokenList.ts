@@ -5,6 +5,7 @@ import { isAddress } from "viem";
 import { wagmiConfig as config } from "@/app/providers";
 import { erc20Abi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
+import { chainConstants } from "@/config/chainConstants";
 import { getLaunches } from "@/lib/api";
 import { useCustomTokens } from "@/hooks/useCustomTokens";
 
@@ -20,19 +21,26 @@ export interface TokenListEntry {
 
 export const NATIVE_ETH_ADDRESS = "0xEeeeeEeeeEeEeeeEeeeeEEEeeeeEeeeeeeeEEeE" as const;
 
-// Real, on-chain, but obsolete — never our own `launches` table (this
-// deployment predates/bypassed it), just picked up by the explorer's
-// live top-tokens list since Blockscout doesn't flag it as scam. Excluded
-// regardless of which source (explorer, launches, custom) would otherwise
-// surface it.
-const OBSOLETE_TOKEN_ADDRESSES = new Set<string>([
-  "0xcddb2d9838b7edab2f04af4943a6efe42c2f9f49", // $Stag (StagWifHood) — abandoned first attempt, superseded by STAG at 0xcC142366735c882F7885d3c747db99e45E13E453
-]);
+// Per-chain tokens that are real and on-chain but obsolete (config/chainConstants.ts obsoleteTokens). They are picked up
+// by the explorer's live top-tokens list since Blockscout doesn't flag them as scam. Excluded regardless of which source
+// (explorer, launches, custom) would otherwise surface them.
+function isObsolete(chain: ChainUiConfig, addressLowerCase: string): boolean {
+  return chainConstants(chain.slug).obsoleteTokens.includes(addressLowerCase);
+}
+
+// The Blockscout API base for a chain, or null when its explorer is not a Blockscout one (or is not configured): the
+// explorer lookups below are then skipped, never pointed at another chain's explorer.
+function blockscoutBase(chain: ChainUiConfig): string | null {
+  const api = chainConstants(chain.slug).explorerApi;
+  return api?.kind === "blockscout" ? api.base : null;
+}
 
 async function fetchExplorerTokens(chain: ChainUiConfig): Promise<TokenListEntry[]> {
+  const base = blockscoutBase(chain);
+  if (!base) return [];
   try {
     const res = await fetch(
-      `${chain.explorerUrl}/api/v2/tokens?type=ERC-20&sort=circulating_market_cap&limit=25`
+      `${base}/api/v2/tokens?type=ERC-20&sort=circulating_market_cap&limit=25`
     );
     if (!res.ok) return [];
     const json = await res.json();
@@ -54,8 +62,10 @@ async function fetchExplorerTokenByAddress(
   chain: ChainUiConfig,
   addr: `0x${string}`
 ): Promise<TokenListEntry | null> {
+  const base = blockscoutBase(chain);
+  if (!base) return null;
   try {
-    const res = await fetch(`${chain.explorerUrl}/api/v2/tokens/${addr}`);
+    const res = await fetch(`${base}/api/v2/tokens/${addr}`);
     if (!res.ok) return null;
     const t = await res.json();
     if (!t?.symbol) return null;
@@ -88,8 +98,10 @@ async function fetchDexscreenerIcon(addr: string): Promise<string | undefined> {
 // NOTE: assumes Blockscout's documented v2 `/api/v2/search` shape; verify against
 // your deployment and adjust the item mapping below if the response differs.
 async function fetchExplorerSearch(chain: ChainUiConfig, query: string): Promise<TokenListEntry[]> {
+  const base = blockscoutBase(chain);
+  if (!base) return [];
   try {
-    const res = await fetch(`${chain.explorerUrl}/api/v2/search?q=${encodeURIComponent(query)}`);
+    const res = await fetch(`${base}/api/v2/search?q=${encodeURIComponent(query)}`);
     if (!res.ok) return [];
     const json = await res.json();
     return (json.items ?? [])
@@ -109,7 +121,10 @@ async function fetchExplorerSearch(chain: ChainUiConfig, query: string): Promise
 // Text-based lookup #2: Dexscreener's own search, which covers third-party-launchpad
 // tokens (e.g. anything from Noxa) that your own explorer may not have icons for,
 // as long as the token has an active tracked pair.
-async function fetchDexscreenerSearch(chainSlug: string, query: string): Promise<TokenListEntry[]> {
+async function fetchDexscreenerSearch(chain: ChainUiConfig, query: string): Promise<TokenListEntry[]> {
+  // DexScreener's own chain id for this chain; a chain it does not index has no results to filter to.
+  const dexChainId = chainConstants(chain.slug).dexscreenerSlug;
+  if (!dexChainId) return [];
   try {
     const res = await fetch(`https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(query)}`);
     if (!res.ok) return [];
@@ -117,7 +132,7 @@ async function fetchDexscreenerSearch(chainSlug: string, query: string): Promise
     const seen = new Set<string>();
     const out: TokenListEntry[] = [];
     for (const pair of json.pairs ?? []) {
-      if (pair.chainId !== chainSlug) continue;
+      if (pair.chainId !== dexChainId) continue;
       const addr = pair.baseToken?.address;
       if (!addr || seen.has(addr.toLowerCase())) continue;
       seen.add(addr.toLowerCase());
@@ -158,18 +173,18 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
     const merged: TokenListEntry[] = [];
     const pushUnique = (t: TokenListEntry) => {
       const key = t.address.toLowerCase();
-      if (seen.has(key) || OBSOLETE_TOKEN_ADDRESSES.has(key)) return;
+      if (seen.has(key) || isObsolete(chain, key)) return;
       seen.add(key);
       merged.push(t);
     };
 
     pushUnique({
-      address: NATIVE_ETH_ADDRESS, symbol: chain.nativeCurrencyLabel, name: "Ether",
-      decimals: 18, isNative: true, logoURI: "/icons/eth.svg",
+      address: NATIVE_ETH_ADDRESS, symbol: chain.nativeCurrencyLabel, name: chain.nativeCurrencyLabel === "ETH" ? "Ether" : chain.nativeCurrencyLabel,
+      decimals: 18, isNative: true, logoURI: chain.nativeCurrencyLabel === "ETH" ? "/icons/eth.svg" : undefined,
     });
     pushUnique({
-      address: chain.wethAddress, symbol: "WETH", name: "Wrapped ETH",
-      decimals: 18, logoURI: "/icons/weth.svg",
+      address: chain.wethAddress, symbol: `W${chain.nativeCurrencyLabel}`, name: `Wrapped ${chain.nativeCurrencyLabel}`,
+      decimals: 18, logoURI: chain.nativeCurrencyLabel === "ETH" ? "/icons/weth.svg" : undefined,
     });
     (explorerTokens ?? []).forEach(pushUnique);
     customTokens.forEach(pushUnique);
@@ -238,13 +253,13 @@ export function useTokenList(chain: ChainUiConfig | undefined) {
       if (!chain) return [];
       const [fromExplorer, fromDex] = await Promise.all([
         fetchExplorerSearch(chain, q),
-        fetchDexscreenerSearch(chain.slug, q),
+        fetchDexscreenerSearch(chain, q),
       ]);
       const seen = new Set<string>();
       const combined: TokenListEntry[] = [];
       [...fromExplorer, ...fromDex].forEach((t) => {
         const key = t.address.toLowerCase();
-        if (seen.has(key) || OBSOLETE_TOKEN_ADDRESSES.has(key)) return;
+        if (seen.has(key) || isObsolete(chain, key)) return;
         if (knownTokens.some((k) => k.address.toLowerCase() === key)) return; // already shown above
         seen.add(key);
         combined.push(t);

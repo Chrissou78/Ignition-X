@@ -1,11 +1,12 @@
 {
-  "name": "HoodXchange-frontend",
+  "name": "ignitionx-frontend",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:unit": "npx --yes tsx lib/chainRegistry.test.mts && npx --yes tsx lib/lifiOutcome.test.mts && npx --yes tsx lib/historyFilters.test.mts && npx --yes tsx lib/home/boardParams.test.mts && npx --yes tsx lib/home/feeRouting.test.mts && npx --yes tsx lib/home/filterLaunches.test.mts && npx --yes tsx lib/home/recentTrades.test.mts && npx --yes tsx lib/home/spotlight.test.mts && npx --yes tsx lib/seo/canonical.test.mts && npx --yes tsx lib/seo/jsonLd.test.mts && npx --yes tsx lib/seo/ogLogo.test.mts && npx --yes tsx lib/seo/pageMetadata.test.mts && npx --yes tsx lib/seo/robots.test.mts && npx --yes tsx lib/seo/sitemapEntries.test.mts && npx --yes tsx lib/seo/tokenSeo.test.mts && npx --yes tsx lib/resolveChain.test.mts && npx --yes tsx lib/seo/routeMetadata.test.mts && npx --yes tsx lib/chainSwitchHref.test.mts && npx --yes tsx config/chainConstants.test.mts && npx --yes tsx lib/v2/tokenPage.test.mts && npx --yes tsx lib/server/keeperLevel.test.mts && npx --yes tsx lib/v2/listStats.test.mts && npx --yes tsx lib/staleBuild.test.mts && npx --yes tsx lib/v2/swapPagePair.test.mts && npx --yes tsx lib/v2/hopEncode.test.mts && npx --yes tsx lib/swapRouting.test.mts && npx --yes tsx lib/launchExtrasSuffix.test.mts && npx --yes tsx lib/evmRpcProxy.test.mts"
   },
   "dependencies": {
     "@across-protocol/contracts": "^5.0.24",

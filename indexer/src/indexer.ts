@@ -1,6 +1,9 @@
 import "dotenv/config";
-import { createPublicClient, http, getAddress, zeroAddress, formatEther } from "viem";
+import { createPublicClient, getAddress, zeroAddress, formatEther, type Abi } from "viem";
 import { chains } from "./config/chains.js";
+import { REGISTRY } from "./config/chains.generated.js";
+import { selectChains } from "./lib/chainSelection.js";
+import { startStallWatchdog } from "./lib/stallWatchdog.js";
 import {
   factoryEventsAbi,
   feeLockerEventsAbi,
@@ -31,6 +34,15 @@ import { refreshHourlyStats } from "./hourlyStats.js";
 import { updateCandlesForSwap } from "./candles.js";
 import { backfillMissingLogos } from "./backfillLaunchMetadata.js";
 import { factoryChain, resolveFeeMode } from "./feeMode.js";
+import { isZeroAddress } from "./lib/v1Stack.js";
+import { isApplied, lockedRow, mergeRewards, subtractRewards } from "./v2/lockerRows.js";
+import { v2Abis } from "./v2/generated.js";
+import { guardV2Pass, runV2Pass, type V2PassFailures } from "./v2/ingest.js";
+import { reportSkippedV2Range } from "./v2/skipped.js";
+import { isRpcLimitError, isRpcRefusal, nextBlockSpan, nextPollDelay } from "./lib/pollBackoff.js";
+import { rpcTransport } from "./lib/rpcTransport.js";
+import { createLogCache } from "./lib/logCache.js";
+import { passLogSources } from "./passLogSources.js";
 
 // The classic "burn" address — not address(0), but a well-known unspendable
 // address some wallets/tools send tokens to as a manual burn instead of
@@ -40,7 +52,17 @@ import { factoryChain, resolveFeeMode } from "./feeMode.js";
 // token_burns upsert).
 const DEAD_ADDRESS = getAddress("0x000000000000000000000000000000000000dEaD");
 
-const POLL_INTERVAL_MS = 8000;
+// Pause between passes. 12 s by default (was 8 s): each pass is ~14 RPC
+// requests and the public RPC's Cloudflare challenges the server at ~90/min.
+// INDEXER_POLL_MS overrides it.
+const POLL_INTERVAL_MS = (() => {
+  const v = Number(process.env.INDEXER_POLL_MS);
+  return Number.isFinite(v) && v >= 1000 ? v : 12_000;
+})();
+const CATCH_UP_PAUSE_MS = 1000;
+const feeLockerCache = new Map<string, `0x${string}`>();
+// Blocks per pass per chain, adapted by the main loop (see nextBlockSpan).
+const blockSpan = new Map<string, bigint>();
 const MAX_BLOCK_RANGE = 5000n;
 // Must match frontend/lib/launchConstants.ts's GRADUATION_ETH_THRESHOLD
 // exactly — used here only to detect the sticky "graduated" crossing (see
@@ -60,6 +82,10 @@ const HOURLY_STATS_INTERVAL_MS = 3 * 60 * 1000;
 // failed save-metadata call self-heals within a few minutes instead of
 // sitting broken on the main page indefinitely.
 const LOGO_BACKFILL_INTERVAL_MS = 5 * 60 * 1000;
+// First runs of the RPC-heavy jobs after a (re)start, spaced out so a restart
+// is not a burst on the RPC: the fee claimer reads every launch's position.
+const LOGO_BACKFILL_BOOT_DELAY_MS = 60 * 1000;
+const FEE_CLAIM_BOOT_DELAY_MS = 2 * 60 * 1000;
 
 async function ensureChainRow(cfg: (typeof chains)[number]) {
   const { data: existing, error: selectError } = await supabase
@@ -95,26 +121,61 @@ async function ensureChainRow(cfg: (typeof chains)[number]) {
 // more attempts. See the retry cap in indexChain.
 const FEE_MODE_MAX_ATTEMPTS = 3;
 const feeModeFailures = new Map<string, { fromBlock: bigint; count: number }>();
+// The same cap for the V2 pass (see guardV2Pass in v2/ingest.ts).
+const v2PassFailures: V2PassFailures = new Map();
 
-async function indexChain(cfg: (typeof chains)[number]) {
-  const client = createPublicClient({ transport: http(cfg.rpcUrl) });
+/** One pass over the next block span. Returns true while the chain head is further than this pass reached. */
+async function indexChain(cfg: (typeof chains)[number]): Promise<boolean> {
+  const client = createPublicClient({ transport: rpcTransport(cfg.rpcUrl, cfg.chainId) });
+  // Each block read once per pass: a swap and its token transfers share a block, and every handler below
+  // reads the block's timestamp. On a busy catch-up range that was hundreds of repeated requests.
+  const blocks = new Map<bigint, ReturnType<typeof client.getBlock>>();
+  const getBlock = (n: bigint) => {
+    let p = blocks.get(n);
+    if (!p) {
+      p = client.getBlock({ blockNumber: n });
+      blocks.set(n, p);
+      p.catch(() => blocks.delete(n));
+    }
+    return p;
+  };
   const chainRow = await ensureChainRow(cfg);
 
   const latest = await client.getBlockNumber();
   const safeBlock = latest - BigInt(cfg.confirmations);
   let fromBlock = BigInt(chainRow.last_indexed_block) + 1n;
 
-  if (fromBlock > safeBlock) return;
+  if (fromBlock > safeBlock) return false;
 
-  const toBlock = fromBlock + MAX_BLOCK_RANGE < safeBlock ? fromBlock + MAX_BLOCK_RANGE : safeBlock;
+  const span = blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE;
+  const toBlock = fromBlock + span < safeBlock ? fromBlock + span : safeBlock;
 
-  // --- 1. New launches from the factory ---
-  const launchLogs = await client.getLogs({
-    address: cfg.factoryAddress,
-    events: factoryEventsAbi,
+  // --- 0. Every log this pass reads, fetched up front (lib/logCache.ts) ---
+  // Three eth_getLogs instead of ~15, each 2 s apart under the limiter. Every section below asks `getLogs`
+  // exactly as it asked client.getLogs; addresses the prefetch did not cover (a pool launched in this range,
+  // say) are fetched from the node there. A failed V1 prefetch fails the pass like a failed getLogs always has;
+  // the V2 sources are optional, so a V2-only failure falls back to direct reads inside guardV2Pass below.
+  const logCache = createLogCache(client);
+  await logCache.prefetch(
     fromBlock,
     toBlock,
-  });
+    await passLogSources(cfg, chainRow.id, supabase, { feeLockerAddress: feeLockerCache.get(cfg.slug), toBlock })
+  );
+  const getLogs = logCache.getLogs as typeof client.getLogs;
+
+  // A V2-only chain (no V1 factory, zero address in config/chains.ts) skips every V1 read: sections 1, 1b and 2,
+  // and the router scan in 3. Its launches all come from the V2 pass in section 10.
+  const hasV1Factory = !isZeroAddress(cfg.factoryAddress);
+
+  // --- 1. New launches from the factory ---
+  const launchLogs = hasV1Factory
+    ? await getLogs({
+        address: cfg.factoryAddress,
+        events: factoryEventsAbi,
+        fromBlock,
+        toBlock,
+      })
+    : [];
 
   // Tracks launches genuinely new in this pass (not just re-upserted) so
   // their LaunchToken/StakingPool can be auto-verified on Blockscout below —
@@ -125,7 +186,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     if (log.eventName !== "TokenLaunched") continue;
     const { positionId, token, creator, name, symbol, nftTokenId, pool } = log.args as any;
     const tokenAddress = getAddress(token);
-    const block = await client.getBlock({ blockNumber: log.blockNumber! });
+    const block = await getBlock(log.blockNumber!);
 
     const { data: existing } = await supabase
       .from("launches")
@@ -172,19 +233,24 @@ async function indexChain(cfg: (typeof chains)[number]) {
   }
 
   // --- 2. FeeLocker events ---
-  const feeLockerAddress = (await client.readContract({
-    address: cfg.factoryAddress,
-    abi: [
-      {
-        type: "function",
-        name: "feeLocker",
-        inputs: [],
-        outputs: [{ type: "address" }],
-        stateMutability: "view",
-      },
-    ],
-    functionName: "feeLocker",
-  })) as `0x${string}`;
+  // LaunchFactory.feeLocker is immutable: read it once per process, not every pass.
+  let feeLockerAddress = hasV1Factory ? feeLockerCache.get(cfg.slug) : zeroAddress;
+  if (!feeLockerAddress) {
+    feeLockerAddress = (await client.readContract({
+      address: cfg.factoryAddress,
+      abi: [
+        {
+          type: "function",
+          name: "feeLocker",
+          inputs: [],
+          outputs: [{ type: "address" }],
+          stateMutability: "view",
+        },
+      ],
+      functionName: "feeLocker",
+    })) as `0x${string}`;
+    feeLockerCache.set(cfg.slug, feeLockerAddress);
+  }
 
   // --- 1b. Fee mode: set at launch, changed by an admin switch or a CTO ---
   // Both events resolve the same way — read the live target and compare it
@@ -258,15 +324,17 @@ async function indexChain(cfg: (typeof chains)[number]) {
     feeModeFailures.delete(cfg.slug);
   }
 
-  const feeLockerLogs = await client.getLogs({
-    address: feeLockerAddress,
-    events: feeLockerEventsAbi,
-    fromBlock,
-    toBlock,
-  });
+  const feeLockerLogs = hasV1Factory
+    ? await getLogs({
+        address: feeLockerAddress,
+        events: feeLockerEventsAbi,
+        fromBlock,
+        toBlock,
+      })
+    : [];
 
   for (const log of feeLockerLogs) {
-    const block = await client.getBlock({ blockNumber: log.blockNumber! });
+    const block = await getBlock(log.blockNumber!);
 
     if (log.eventName === "PositionLocked") {
       const { positionId, stakingPool } = log.args as any;
@@ -275,6 +343,10 @@ async function indexChain(cfg: (typeof chains)[number]) {
         .select("id, creator")
         .eq("chain_id", chainRow.id)
         .eq("position_id", (positionId as bigint).toString())
+        // V1 launches only. A V2 row has no position (null never equals an
+        // id), so this is belt and braces: no V2 launch may ever answer for a
+        // V1 FeeLocker position.
+        .not("pool_address", "is", null)
         .maybeSingle();
       if (!launch) continue;
 
@@ -305,6 +377,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         .select("id, fee_locker_positions(id)")
         .eq("chain_id", chainRow.id)
         .eq("position_id", (positionId as bigint).toString())
+        .not("pool_address", "is", null)
         .maybeSingle();
 
       const feeLockerPosition = (launch as any)?.fee_locker_positions;
@@ -338,10 +411,17 @@ async function indexChain(cfg: (typeof chains)[number]) {
   }
 
   // --- 3. Swap events across every pool discovered so far ---
+  // V1 launches only: sections 3-5 watch V1 pool contracts, price against WETH
+  // by address order and scan these tokens' Transfers. A V2 launch (Uniswap
+  // V4) has no pool contract (pool_address is null) and is indexed, Transfers
+  // included, by v2/ingest.ts in section 10. Filtering on pool_address rather
+  // than launches.version keeps this query valid whether or not the V2
+  // migration has been applied yet.
   const { data: knownLaunches } = await supabase
     .from("launches")
     .select("id, pool_address, token_address")
-    .eq("chain_id", chainRow.id);
+    .eq("chain_id", chainRow.id)
+    .not("pool_address", "is", null);
 
   if (knownLaunches && knownLaunches.length > 0) {
     const poolAddresses = knownLaunches.map((l) => getAddress(l.pool_address) as `0x${string}`);
@@ -354,7 +434,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       knownLaunches.map((l) => [l.id, BigInt(getAddress(l.token_address)) < BigInt(cfg.wethAddress)])
     );
 
-    const swapLogs = await client.getLogs({
+    const swapLogs = await getLogs({
       address: poolAddresses,
       events: poolEventsAbi,
       fromBlock,
@@ -369,12 +449,14 @@ async function indexChain(cfg: (typeof chains)[number]) {
     // in the same tx when the router also liquidates its in-kind fee cut for
     // WETH — that second event isn't a trade at all and gets flagged via
     // is_fee_liquidation rather than attributed to any wallet.
-    const swapExecutedLogs = await client.getLogs({
-      address: cfg.platformFeeRouterV2Address,
-      events: platformFeeRouterEventsAbi,
-      fromBlock,
-      toBlock,
-    });
+    const swapExecutedLogs = isZeroAddress(cfg.platformFeeRouterV2Address)
+      ? []
+      : await getLogs({
+          address: cfg.platformFeeRouterV2Address,
+          events: platformFeeRouterEventsAbi,
+          fromBlock,
+          toBlock,
+        });
     const swapExecutedByTx = new Map<string, { user: string; grossOut: bigint; feeAmount: bigint }[]>();
     for (const log of swapExecutedLogs) {
       if (log.eventName !== "SwapExecuted") continue;
@@ -390,7 +472,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const launchId = poolToLaunchId.get(getAddress(log.address));
       if (!launchId) continue;
 
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       const a0 = amount0 as bigint;
       const a1 = amount1 as bigint;
@@ -503,7 +585,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       (feeLockerPositionRows ?? []).map((r) => [r.launch_id, r.id])
     );
 
-    const transferLogs = await client.getLogs({
+    const transferLogs = await getLogs({
       address: tokenAddresses,
       events: erc20TransferEventAbi,
       fromBlock,
@@ -538,9 +620,9 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const toAddr = getAddress(to);
       if (toAddr !== zeroAddress && toAddr !== DEAD_ADDRESS) continue;
 
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
-      const isAutoClaimBurn = getAddress(from) === feeLockerAddress;
+      const isAutoClaimBurn = hasV1Factory && getAddress(from) === feeLockerAddress;
       const feeLockerPositionId = isAutoClaimBurn
         ? launchToFeeLockerPositionId.get(launchId) ?? null
         : null;
@@ -589,7 +671,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     const stakingPoolAddresses = Array.from(stakingPoolToLaunchId.keys()) as `0x${string}`[];
 
     if (stakingPoolAddresses.length > 0) {
-      const stakingLogs = await client.getLogs({
+      const stakingLogs = await getLogs({
         address: stakingPoolAddresses,
         events: stakingPoolEventsAbi,
         fromBlock,
@@ -605,7 +687,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
           // window APY (see migrations/2026-08-06-staking-reward-events.sql),
           // not the per-wallet staked-balance ledger below.
           const { wethAmount, tokenToRewards, tokenToBonusReserve } = log.args as any;
-          const block = await client.getBlock({ blockNumber: log.blockNumber! });
+          const block = await getBlock(log.blockNumber!);
           const { error: rewardError } = await supabase.from("staking_reward_events").upsert(
             {
               chain_id: chainRow.id,
@@ -658,7 +740,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
   // Skipped entirely for a chain with no NFT contracts deployed yet
   // (nftFactoryAddress undefined) — see config/chains.ts.
   if (cfg.nftFactoryAddress) {
-    const collectionLaunchLogs = await client.getLogs({
+    const collectionLaunchLogs = await getLogs({
       address: cfg.nftFactoryAddress,
       events: nftFactoryEventsAbi,
       fromBlock,
@@ -671,7 +753,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       if (log.eventName !== "CollectionLaunched") continue;
       const { collection, creator, name, symbol, maxSupply, mintPrice } = log.args as any;
       const collectionAddress = getAddress(collection);
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       const { data: existing } = await supabase
         .from("nft_collections")
@@ -763,7 +845,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const collectionAddresses = knownCollections.map((c) => getAddress(c.collection_address) as `0x${string}`);
       const collectionAddressToId = new Map(knownCollections.map((c) => [getAddress(c.collection_address), c.id]));
 
-      const nftLogs = await client.getLogs({
+      const nftLogs = await getLogs({
         address: collectionAddresses,
         events: nftCollectionEventsAbi,
         fromBlock,
@@ -811,7 +893,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         const collectionId = collectionAddressToId.get(getAddress(log.address));
         if (!collectionId) continue;
 
-        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const block = await getBlock(log.blockNumber!);
         const toAddr = getAddress(to);
         const fromAddr = getAddress(from);
         const tokenIdStr = (tokenId as bigint).toString();
@@ -867,7 +949,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
       // --- Marketplace: listings/sales/offers, one fixed contract per chain ---
       if (cfg.nftMarketplaceAddress) {
-        const marketLogs = await client.getLogs({
+        const marketLogs = await getLogs({
           address: cfg.nftMarketplaceAddress,
           events: nftMarketplaceEventsAbi,
           fromBlock,
@@ -875,7 +957,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
         });
 
         for (const log of marketLogs) {
-          const block = await client.getBlock({ blockNumber: log.blockNumber! });
+          const block = await getBlock(log.blockNumber!);
 
           if (log.eventName === "Listed") {
             const { listingId, nftContract, tokenId, seller, price } = log.args as any;
@@ -1041,7 +1123,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
   // Skipped entirely for a chain with no MusicCampaignFactory deployed yet
   // (musicCampaignFactoryAddress undefined) — see config/chains.ts.
   if (cfg.musicCampaignFactoryAddress) {
-    const campaignCreatedLogs = await client.getLogs({
+    const campaignCreatedLogs = await getLogs({
       address: cfg.musicCampaignFactoryAddress,
       events: musicCampaignFactoryEventsAbi,
       fromBlock,
@@ -1053,7 +1135,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       const { artist, token, sale, distributor, name, revenueShareBps, agreementDocHash } = log.args as any;
       const tokenAddress = getAddress(token);
       const saleAddress = getAddress(sale);
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       // symbol/totalSupplyForSale/fundingGoal/deadline/platformFeeBps aren't
       // in the event itself — read them straight off the sale/token
@@ -1111,7 +1193,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
       // --- Sale events: invest/close/claim/refund/withdraw ---
       const saleAddresses = knownCampaigns.map((c) => getAddress(c.sale_address) as `0x${string}`);
-      const saleLogs = await client.getLogs({
+      const saleLogs = await getLogs({
         address: saleAddresses,
         events: musicRevenueSaleEventsAbi,
         fromBlock,
@@ -1121,7 +1203,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       for (const log of saleLogs) {
         const campaignId = saleAddressToCampaignId.get(getAddress(log.address));
         if (!campaignId) continue;
-        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const block = await getBlock(log.blockNumber!);
 
         if (log.eventName === "Invested") {
           const { investor, amountUsdg, tokenAllocation } = log.args as any;
@@ -1193,7 +1275,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
 
       // --- Distributor events: earnings deposits + pro-rata claims ---
       const distributorAddresses = knownCampaigns.map((c) => getAddress(c.distributor_address) as `0x${string}`);
-      const distributorLogs = await client.getLogs({
+      const distributorLogs = await getLogs({
         address: distributorAddresses,
         events: dividendDistributorEventsAbi,
         fromBlock,
@@ -1203,7 +1285,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
       for (const log of distributorLogs) {
         const campaignId = distributorAddressToCampaignId.get(getAddress(log.address));
         if (!campaignId) continue;
-        const block = await client.getBlock({ blockNumber: log.blockNumber! });
+        const block = await getBlock(log.blockNumber!);
 
         if (log.eventName === "DistributionCreated") {
           const { distributionId, paymentToken, amount, snapshotId, description } = log.args as any;
@@ -1265,12 +1347,12 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
   }
 
-  // --- 9. Token Locker (lock.hoodxchange.com) ---
+  // --- 9. Token Locker (lock.ignition-x.com) ---
   // Skipped entirely for a chain with no TokenLocker deployed yet
   // (tokenLockerAddress undefined) — same not-yet-deployed-on-this-chain
   // pattern as the NFT/Music RWA sections above.
   if (cfg.tokenLockerAddress) {
-    const lockerLogs = await client.getLogs({
+    const lockerLogs = await getLogs({
       address: cfg.tokenLockerAddress,
       events: tokenLockerEventsAbi,
       fromBlock,
@@ -1283,7 +1365,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
     // those same rows, so whichever lands first, the other fills in its own
     // columns. Resolved via the contract's own getScheduleLockIds rather than
     // inferring tranche ids from log ordering.
-    const vestingLogs = await client.getLogs({
+    const vestingLogs = await getLogs({
       address: cfg.tokenLockerAddress,
       events: tokenLockerVestingEventsAbi,
       fromBlock,
@@ -1307,6 +1389,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
             .from("token_locks")
             .update({ schedule_id: (scheduleId as bigint).toString(), schedule_index: i })
             .eq("chain_id", chainRow.id)
+            .eq("locker", getAddress(cfg.tokenLockerAddress))
             .eq("lock_id", lockIds[i].toString());
           if (error) console.error(`[${cfg.slug}] token_locks schedule tag error:`, error);
         }
@@ -1316,13 +1399,14 @@ async function indexChain(cfg: (typeof chains)[number]) {
     }
 
     for (const log of lockerLogs) {
-      const block = await client.getBlock({ blockNumber: log.blockNumber! });
+      const block = await getBlock(log.blockNumber!);
 
       if (log.eventName === "Locked") {
         const { lockId, token, owner, amount, unlockTime, stakingPool } = log.args as any;
         const { error } = await supabase.from("token_locks").upsert(
           {
             chain_id: chainRow.id,
+            locker: getAddress(cfg.tokenLockerAddress),
             lock_id: (lockId as bigint).toString(),
             token_address: getAddress(token),
             owner: getAddress(owner),
@@ -1333,7 +1417,7 @@ async function indexChain(cfg: (typeof chains)[number]) {
             lock_block_number: Number(log.blockNumber!),
             lock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
           },
-          { onConflict: "chain_id,lock_id" }
+          { onConflict: "chain_id,locker,lock_id" }
         );
         if (error) console.error(`[${cfg.slug}] token_locks upsert error:`, error);
       }
@@ -1353,21 +1437,123 @@ async function indexChain(cfg: (typeof chains)[number]) {
             unlock_timestamp: new Date(Number(block.timestamp) * 1000).toISOString(),
           })
           .eq("chain_id", chainRow.id)
+          .eq("locker", getAddress(cfg.tokenLockerAddress))
           .eq("lock_id", (lockId as bigint).toString());
         if (error) console.error(`[${cfg.slug}] token_locks unlock update error:`, error);
       }
     }
   }
 
-  // --- 10. Advance the checkpoint ---
+  // --- 9b. TokenLocker V2 (same table, its own locker address) ---
+  // rewards_claimed is what the owner actually received, per currency: the Unlocked / RewardsClaimed amounts,
+  // minus RewardOwed (a reward leg that failed to transfer; those events still report it in `rewards`), plus
+  // OwedPaid (that leg withdrawn later). Logs arrive in (block, logIndex) order, and the stored `__last` marker
+  // ("<block>:<logIndex>") makes re-running a block range a no-op for every event that already landed.
+  if (cfg.tokenLockerV2Address) {
+    const lockerV2 = getAddress(cfg.tokenLockerV2Address);
+    const logs = await getLogs({
+      address: lockerV2,
+      events: (v2Abis.tokenLockerV2 as unknown as Abi).filter(
+        (x: any) => x.type === "event" && ["Locked", "Unlocked", "RewardsClaimed", "RewardOwed", "OwedPaid", "VestingScheduleCreated"].includes(x.name),
+      ) as any,
+      fromBlock,
+      toBlock,
+    });
+    for (const log of logs as any[]) {
+      const block = await getBlock(log.blockNumber!);
+      const meta = { txHash: log.transactionHash!, blockNumber: log.blockNumber!, timestamp: block.timestamp };
+      if (log.eventName === "Locked") {
+        const { error } = await supabase.from("token_locks").upsert(lockedRow(chainRow.id, lockerV2, log.args, meta), { onConflict: "chain_id,locker,lock_id" });
+        // Not just logged: the cursor would move past this block and the lock's row would be missing for good (the
+        // Unlocked / RewardsClaimed updates below match no row). Throw so the pass fails and is retried; the upsert is idempotent.
+        if (error) {
+          throw new Error(`[${cfg.slug}] token_locks V2 Locked upsert for lock ${log.args.lockId.toString()} failed: ${error.message}`);
+        }
+      } else if (log.eventName === "VestingScheduleCreated") {
+        // A failed read here is not swallowed: the schedule's tranches would stay untagged for good once the cursor
+        // moves on, so the error propagates and the pass is retried (the tagging below is idempotent).
+        const ids = (await client.readContract({
+          address: lockerV2,
+          abi: v2Abis.tokenLockerV2 as unknown as Abi,
+          functionName: "getScheduleLockIds",
+          args: [log.args.scheduleId],
+        })) as bigint[];
+        for (let i = 0; i < ids.length; i++) {
+          const { error } = await supabase.from("token_locks")
+            .update({ schedule_id: log.args.scheduleId.toString(), schedule_index: i })
+            .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", ids[i].toString());
+          if (error) console.error(`[${cfg.slug}] token_locks V2 schedule tag error:`, error);
+        }
+      } else if (["Unlocked", "RewardsClaimed", "RewardOwed", "OwedPaid"].includes(log.eventName)) {
+        const lockIdStr = log.args.lockId.toString();
+        const { data: prev, error: readError } = await supabase.from("token_locks").select("rewards_claimed")
+          .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", lockIdStr).maybeSingle();
+        // supabase-js returns a failed read as { error } rather than throwing. Carrying on would treat the lock as
+        // having no balance and overwrite the accumulated rewards_claimed with just this event's amount, and the
+        // cursor would then move past it for good. Throw so the pass fails and is retried (every merge is idempotent
+        // through __last).
+        if (readError) {
+          throw new Error(`[${cfg.slug}] token_locks V2 ${log.eventName} for lock ${lockIdStr}: could not read rewards_claimed: ${readError.message}`);
+        }
+        const stored = (prev?.rewards_claimed as Record<string, string>) ?? {};
+        // A re-run of the same block range must not apply the same event twice.
+        if (isApplied(stored.__last, log.blockNumber, log.logIndex)) continue;
+        let rewards_claimed: Record<string, string>;
+        if (log.eventName === "RewardOwed") rewards_claimed = subtractRewards(stored, log.args.currency, log.args.amount);
+        else if (log.eventName === "OwedPaid") rewards_claimed = mergeRewards(stored, [log.args.currency], [log.args.amount]);
+        else rewards_claimed = mergeRewards(stored, log.args.currencies, log.args.rewards);
+        rewards_claimed.__last = `${log.blockNumber}:${log.logIndex}`;
+        const patch: Record<string, unknown> = { rewards_claimed };
+        if (log.eventName === "Unlocked") {
+          Object.assign(patch, {
+            withdrawn: true,
+            unlock_tx_hash: meta.txHash,
+            unlock_block_number: Number(meta.blockNumber),
+            unlock_timestamp: new Date(Number(meta.timestamp) * 1000).toISOString(),
+          });
+        }
+        const { error } = await supabase.from("token_locks").update(patch)
+          .eq("chain_id", chainRow.id).eq("locker", lockerV2).eq("lock_id", lockIdStr);
+        if (error) console.error(`[${cfg.slug}] token_locks V2 ${log.eventName} error:`, error);
+      }
+    }
+  }
+
+  // --- 10. Ignition X V2 (Uniswap V4 launches) ---
+  // Same block range as every V1 section above, under the same cursor. Off
+  // unless V2_ENABLED is exactly "true" for a chain with a V2 deployment, and
+  // then runV2Pass returns before making a single RPC or database call. A
+  // failure is rethrown, so the cursor stays put and the whole pass (every
+  // write of which is idempotent) is retried, until it has persisted for
+  // V2_MAX_ATTEMPTS attempts and V2_GIVE_UP_AFTER_MS: then guardV2Pass logs
+  // the range, records it in indexer_skipped_ranges, alerts the operator and
+  // lets the cursor advance, so a V2 failure that never clears cannot stop V1
+  // indexing for good (scripts/backfill-v2.ts heals the range).
+  await guardV2Pass(
+    v2PassFailures,
+    cfg.slug,
+    fromBlock,
+    toBlock,
+    // The V2 pass reads its logs through the same per-pass cache; every other call goes to the client as before.
+    () => runV2Pass(cfg.chainId, { client: { ...client, getLogs }, supabase, chainDbId: chainRow.id }, fromBlock, toBlock),
+    { onGiveUp: (skip) => reportSkippedV2Range(supabase, cfg.slug, chainRow.id, skip) }
+  );
+
+  // --- 11. Advance the checkpoint ---
   await supabase.from("chains").update({ last_indexed_block: toBlock.toString() }).eq("id", chainRow.id);
 
-  console.log(`[${cfg.slug}] indexed up to block ${toBlock}`);
+  const ls = logCache.stats;
+  console.log(
+    `[${cfg.slug}] indexed up to block ${toBlock} (getLogs: ${ls.prefetchRequests} prefetched, ${ls.served} answered from them, ${ls.direct} direct)`
+  );
+  return toBlock < safeBlock;
 }
 
 function scheduleFeeClaimer() {
   const tick = () => runFeeClaimer().catch((err) => console.error("[feeClaimer] run failed:", err));
-  tick(); // catch up immediately on boot rather than waiting up to 4h after a deploy
+  // Catch up soon after boot rather than waiting up to 4h after a deploy, but
+  // not in the same second as the first indexing pass.
+  setTimeout(tick, FEE_CLAIM_BOOT_DELAY_MS);
   setInterval(tick, FEE_CLAIM_INTERVAL_MS);
 }
 
@@ -1385,7 +1571,7 @@ function scheduleHourlyStats() {
 
 function scheduleLogoBackfill() {
   const tick = () => backfillMissingLogos().catch((err) => console.error("[backfillMissingLogos] run failed:", err));
-  tick();
+  setTimeout(tick, LOGO_BACKFILL_BOOT_DELAY_MS);
   setInterval(tick, LOGO_BACKFILL_INTERVAL_MS);
 }
 
@@ -1394,16 +1580,12 @@ function scheduleLogoBackfill() {
 // runs mainnet-only, since testnet activity would otherwise land in the same
 // tables the live site reads from, and burn RPC calls doing it. Unset means
 // "index everything in config/chains.ts", which is what local dev wants.
+// Only live registry chains are ever indexed: naming a coming-soon chain is
+// warned about and ignored (see lib/chainSelection.ts).
 const enabledChains = (() => {
-  const raw = process.env.INDEXER_CHAINS?.trim();
-  if (!raw) return chains;
-  const wanted = new Set(raw.split(",").map((s) => s.trim()).filter(Boolean));
-  const selected = chains.filter((c) => wanted.has(c.slug));
-  const unknown = [...wanted].filter((w) => !chains.some((c) => c.slug === w));
+  const { selected, notLive, unknown } = selectChains(process.env.INDEXER_CHAINS, chains, REGISTRY);
+  if (notLive.length) console.warn(`[config] INDEXER_CHAINS names chain(s) that are not live in the registry, ignored: ${notLive.join(", ")}`);
   if (unknown.length) console.warn(`[config] INDEXER_CHAINS lists unknown chain(s): ${unknown.join(", ")}`);
-  // An empty result almost certainly means a typo'd slug — indexing nothing
-  // silently would look identical to a healthy-but-idle process.
-  if (selected.length === 0) throw new Error(`INDEXER_CHAINS="${raw}" matched no known chain — check the slugs in config/chains.ts`);
   return selected;
 })();
 
@@ -1416,13 +1598,50 @@ async function main() {
   scheduleDailyStats();
   scheduleHourlyStats();
   scheduleLogoBackfill();
+  // Per chain: consecutive failed passes and when the next attempt is due.
+  // A failing chain backs off (see lib/pollBackoff.ts) instead of re-hitting
+  // the RPC every POLL_INTERVAL_MS; one good pass resets it.
+  const backoff = new Map<string, { failures: number; nextAt: number }>();
+  // When each chain last finished a pass. If one stops advancing for 15 minutes (a request that never settles freezes
+  // this loop), the watchdog exits and pm2 restarts the process, which resumes from the checkpoint.
+  const lastProgress = new Map(enabledChains.map((c) => [c.slug, Date.now()] as [string, number]));
+  startStallWatchdog(lastProgress, 15 * 60_000);
   while (true) {
+    // A chain still behind the head after a good pass goes again after a short breath instead of the full
+    // poll interval; the RPC limiter paces its requests either way.
+    let behind = false;
     await Promise.all(
-      enabledChains.map((cfg) =>
-        indexChain(cfg).catch((err) => console.error(`[${cfg.slug}] indexing error:`, err))
-      )
+      enabledChains.map(async (cfg) => {
+        const state = backoff.get(cfg.slug) ?? { failures: 0, nextAt: 0 };
+        if (Date.now() < state.nextAt) return;
+        try {
+          if (await indexChain(cfg)) behind = true;
+          lastProgress.set(cfg.slug, Date.now());
+          if (state.failures > 0) console.log(`[${cfg.slug}] RPC recovered after ${state.failures} failed pass(es)`);
+          backoff.set(cfg.slug, { failures: 0, nextAt: 0 });
+          blockSpan.set(cfg.slug, nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, false));
+        } catch (err) {
+          const failures = state.failures + 1;
+          const refused = isRpcRefusal(err);
+          // A request too large or too slow for the node (or the Etherscan fallback): narrow the span as for a refusal.
+          const limited = !refused && isRpcLimitError(err);
+          const delay = nextPollDelay(failures, refused);
+          // The full error once; after that one line per retry, so a Cloudflare
+          // challenge page is not dumped into the log every pass.
+          if (failures === 1) console.error(`[${cfg.slug}] indexing error:`, err);
+          else console.error(`[${cfg.slug}] indexing error (${failures} in a row): ${(err as any)?.shortMessage ?? (err as Error)?.message ?? err}`);
+          let spanNote = "";
+          if (refused || limited) {
+            const span = nextBlockSpan(blockSpan.get(cfg.slug) ?? MAX_BLOCK_RANGE, MAX_BLOCK_RANGE, true);
+            blockSpan.set(cfg.slug, span);
+            spanNote = `, next pass over ${span} blocks`;
+          }
+          console.error(`[${cfg.slug}] ${refused ? "RPC refused the request (403/429)" : limited ? "request too large or timed out" : "pass failed"}; next attempt in ${Math.round(delay / 1000)}s${spanNote}`);
+          backoff.set(cfg.slug, { failures, nextAt: Date.now() + delay });
+        }
+      })
     );
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+    await new Promise((r) => setTimeout(r, behind ? CATCH_UP_PAUSE_MS : POLL_INTERVAL_MS));
   }
 }
 

@@ -78,7 +78,10 @@ async function main() {
     const { data: launches } = await supabase
       .from("launches")
       .select("id, token_address")
-      .eq("chain_id", chainRow.id);
+      .eq("chain_id", chainRow.id)
+      // V1 launches only: replaying raw WETH-side amounts would overwrite a V2
+      // launch's running ETH value (kept by v2/ingest.ts) with nonsense.
+      .not("pool_address", "is", null);
     if (!launches || launches.length === 0) {
       console.log(`[${cfg.slug}] no launches yet, nothing to backfill`);
       continue;

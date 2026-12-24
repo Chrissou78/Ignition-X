@@ -1,6 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatUnits } from "viem";
 import { supabase } from "@/lib/supabase";
+import type { ChainUiConfig } from "@/config/chains";
+import { getChainRowId } from "@/lib/chainRowId";
+import { burnsFilter, requireChainRowId } from "@/lib/historyFilters";
 
 export interface BurnEvent {
   burner: string;
@@ -9,15 +12,17 @@ export interface BurnEvent {
   timestamp: string;
 }
 
-export function useBurnHistory(launchId: number | undefined) {
+export function useBurnHistory(chain: ChainUiConfig, launchId: number | undefined) {
+  const queryClient = useQueryClient();
   return useQuery<BurnEvent[]>({
-    queryKey: ["burnHistory", launchId],
+    queryKey: ["burnHistory", chain.slug, launchId],
     enabled: launchId !== undefined,
     queryFn: async () => {
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chain.slug), chain.slug);
       const { data, error } = await supabase
         .from("token_burns")
         .select("burner, amount, tx_hash, timestamp")
-        .eq("launch_id", launchId)
+        .match(burnsFilter(chainRowId, launchId as number))
         // Block timestamps are whole seconds and this chain mines several
         // blocks per second, so ordering on the timestamp leaves tied rows
         // in arbitrary order. See lib/chainOrder.ts.

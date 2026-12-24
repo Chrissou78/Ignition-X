@@ -11,7 +11,9 @@
 // Usage: npx hardhat run scripts/creatorFeePreflight.ts --network robinhoodTestnet
 import { network } from "hardhat";
 
-const CURRENT_FACTORY = process.env.CURRENT_FACTORY ?? "0x8D2b7C51402ea42456a5bd3F8a0A78655aFb8698";
+// Default is the testnet factory in frontend/config/chains.ts and indexer/src/config/chains.ts (0x0707...). It was
+// 0x8D2b7C51..., a LaunchFactory that has never launched anything; override with CURRENT_FACTORY for any other.
+const CURRENT_FACTORY = process.env.CURRENT_FACTORY ?? "0x0707bdA41A6AEFe96Bfd7050BCb64ab2d021DbEd";
 
 const { ethers } = await network.connect();
 const [signer] = await ethers.getSigners();

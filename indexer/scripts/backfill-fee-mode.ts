@@ -53,6 +53,9 @@ for (const cfg of chains) {
       .from("launches")
       .select("id, token_address, fee_mode, fee_locker_positions(staking_pool_address)")
       .eq("chain_id", chainRow.id)
+      // V1 launches only: a V2 launch's fee_mode comes from its own launch
+      // event and CTO (v2/ingest.ts), not from a V1 FeeLocker.
+      .not("pool_address", "is", null)
       .order("id")
       .range(from, from + PAGE - 1);
     if (error) throw error;

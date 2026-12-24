@@ -4,14 +4,17 @@ import { useQuery } from "@tanstack/react-query";
 import { ChainUiConfig } from "@/config/chains";
 import { LaunchListRow } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
+import { chainRowQueryKey, fetchChainRowId } from "@/lib/chainRowId";
 import { useLaunches } from "@/hooks/useLaunches";
 import { useTokenMarketCaps, MarketCapInfo } from "@/hooks/useTokenMarketCap";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useEthCollected } from "@/hooks/useEthCollected";
 import { useTrendingStats } from "@/hooks/useTrendingStats";
+import { useV2ListStats } from "@/hooks/v2/useV2ListStats";
 import { useRecentBuyFlashes } from "@/hooks/useRecentBuyFlashes";
-import { bondingPercent } from "@/lib/launchConstants";
+import { bondingPercent, graduationThreshold } from "@/lib/launchConstants";
 import { tickToPrice } from "@/lib/uniswapMath";
+import { v2ListBonding } from "@/lib/v2/tokenPage";
 
 export type LaunchStatus = "new" | "graduating" | "graduated" | null;
 
@@ -27,7 +30,7 @@ export interface EnrichedLaunch extends LaunchListRow {
   // Briefly true right after a real buy comes in for this launch — see
   // useRecentBuyFlashes.ts. Drives the card's highlight halo.
   isFlashing: boolean;
-  // All-time aggregates backing the KotH trending score (and the project
+  // All-time aggregates backing the Top Ignitor trending score (and the project
   // leaderboard) — see migrations/2026-08-05-launch-trending-stats.sql.
   // athMcapEth is in the same ETH-market-cap terms candles already use.
   totalVolumeWeth: number;
@@ -42,7 +45,7 @@ export interface EnrichedLaunch extends LaunchListRow {
   totalTrades7d: number;
   // 0-1, weighted average of each metric normalized against whatever the
   // platform's current highest value for that metric is — the basis for
-  // picking KotH and ranking the leaderboard. See KOTH_WEIGHTS.
+  // picking Top Ignitor and ranking the leaderboard. See TOP_IGNITOR_WEIGHTS.
   trendingScore: number;
 }
 
@@ -55,12 +58,12 @@ const GRADUATING_ETH_THRESHOLD = 2;
 const HOT_SWAP_THRESHOLD = 5;
 
 // What the crown is for. Half the score is the last seven days and half is
-// the lifetime record, so KotH is a contest a new launch can actually win
+// the lifetime record, so Top Ignitor is a contest a new launch can actually win
 // rather than a hall of fame the first big project holds forever.
 //
 // All-time trade COUNT is deliberately absent: it tracks all-time volume so
 // closely that including both just weights the same fact twice.
-const KOTH_WEIGHTS = {
+const TOP_IGNITOR_WEIGHTS = {
   volume7d: 0.3,
   trades7d: 0.2,
   volumeAllTime: 0.2,
@@ -75,11 +78,8 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   // getLaunches repeating the exact same chains-table lookup on every call
   // with no way for react-query to dedupe it against this cached copy.
   const chainRowQuery = useQuery({
-    queryKey: ["chainRow", chain?.slug],
-    queryFn: async () => {
-      const { data } = await supabase.from("chains").select("id").eq("slug", chain!.slug).single();
-      return data?.id as number | undefined;
-    },
+    queryKey: chainRowQueryKey(chain?.slug),
+    queryFn: () => fetchChainRowId(chain!.slug),
     enabled: !!chain,
     staleTime: Infinity,
   });
@@ -95,6 +95,9 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   const marketCaps = useTokenMarketCaps(chain, launches, wethUsdPrice);
   const ethCollectedMap = useEthCollected(chain, launches);
   const { data: trendingStats } = useTrendingStats(chainId);
+  // A V2 launch has no V3 pool, so its market cap and 24h change come from the indexer's candles instead (see
+  // lib/v2/listStats.ts). Empty, and no query sent, while V2 is off or the list has no V2 launch.
+  const { data: v2Stats } = useV2ListStats(chain, launches);
 
   const baselineQuery = useQuery({
     queryKey: ["baselineTicks", chainId],
@@ -145,12 +148,16 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
     // below).
     const withRawStats = launches.map((launch) => {
       const mc: MarketCapInfo | undefined = marketCaps.get(launch.token_address.toLowerCase());
+      const v2 = launch.version === 2 ? v2Stats?.get(launch.id) : undefined;
       const ethCollected = ethCollectedMap.get(launch.id) ?? null;
       // Pinned at 100 once sticky-graduated (see launch.graduated's own doc
       // comment) — the live pool balance ethCollected reads from is
       // reversible (net sells pull it back down), but the bonding curve
       // itself is a one-way, permanent milestone once crossed.
-      const bondingPct = launch.graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
+      // A V2 row has no pool balance to read: its figure is the indexer's running total over 4.2 ETH, the same
+      // progress the token page's bar shows (lib/v2/tokenPage.ts v2ListBonding). V1 rows are unchanged.
+      const v2Bonding = launch.version === 2 ? v2ListBonding(launch, GRADUATING_ETH_THRESHOLD, graduationThreshold(chain!.slug)) : null;
+      const bondingPct = v2Bonding ? v2Bonding.bondingPct : launch.graduated ? 100 : ethCollected !== null ? bondingPercent(ethCollected) : 0;
 
       const baselineTick = baselineQuery.data?.get(launch.id);
       let change24h: number | null = null;
@@ -171,18 +178,19 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       // "graduating"/"new" are fine to stay live; neither claims permanence.
       let status: LaunchStatus = null;
       if (launch.graduated) status = "graduated";
-      else if (ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
+      else if (v2Bonding ? v2Bonding.graduating : ethCollected !== null && ethCollected >= GRADUATING_ETH_THRESHOLD) status = "graduating";
       else if (ageHours <= NEW_THRESHOLD_HOURS) status = "new";
 
       const trend = trendingStats?.get(launch.id);
 
       return {
         ...launch,
-        marketCapUsd: mc?.marketCapUsd ?? null,
+        // For V2 the candle's ETH market cap is priced with the same ETH/USD the page already uses.
+        marketCapUsd: launch.version === 2 ? (v2 && wethUsdPrice ? v2.marketCapEth * wethUsdPrice : null) : (mc?.marketCapUsd ?? null),
         bondingPct,
         ethCollected,
         lastActivityAt,
-        change24h,
+        change24h: launch.version === 2 ? (v2?.change24h ?? null) : change24h,
         swapCount24h,
         status,
         isHot: swapCount24h >= HOT_SWAP_THRESHOLD,
@@ -196,7 +204,7 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
       };
     });
 
-    // Second pass: trendingScore — the KOTH_WEIGHTS blend, each metric
+    // Second pass: trendingScore — the TOP_IGNITOR_WEIGHTS blend, each metric
     // normalized against whichever launch currently has the highest value
     // for that one metric. A launch that's #1 on every metric scores 1.0;
     // one with no activity at all scores 0.
@@ -214,14 +222,14 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
 
     return withRawStats.map((l) => {
       const trendingScore =
-        (l.totalVolume7dWeth / maxVolume7d) * KOTH_WEIGHTS.volume7d +
-        (l.totalTrades7d / maxTrades7d) * KOTH_WEIGHTS.trades7d +
-        (l.totalVolumeWeth / maxVolume) * KOTH_WEIGHTS.volumeAllTime +
-        (l.athMcapEth / maxAth) * KOTH_WEIGHTS.athMcap +
-        (l.holderCount / maxHolders) * KOTH_WEIGHTS.holders;
+        (l.totalVolume7dWeth / maxVolume7d) * TOP_IGNITOR_WEIGHTS.volume7d +
+        (l.totalTrades7d / maxTrades7d) * TOP_IGNITOR_WEIGHTS.trades7d +
+        (l.totalVolumeWeth / maxVolume) * TOP_IGNITOR_WEIGHTS.volumeAllTime +
+        (l.athMcapEth / maxAth) * TOP_IGNITOR_WEIGHTS.athMcap +
+        (l.holderCount / maxHolders) * TOP_IGNITOR_WEIGHTS.holders;
       return { ...l, trendingScore, isFlashing: false };
     });
-  }, [launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats]);
+  }, [chain?.slug, launches, marketCaps, ethCollectedMap, baselineQuery.data, swapCountQuery.data, lastActivityQuery.data, trendingStats, v2Stats, wethUsdPrice]);
 
   // Kept separate from `enriched` above on purpose — a flash starting/
   // ending updates this on its own ~2.5s cadence per launch, and re-running
@@ -234,11 +242,12 @@ export function useLaunchesWithStats(chain: ChainUiConfig | undefined) {
   }, [enriched, flashingIds]);
 
   // Highest trendingScore wins — see the comment on its computation above
-  // for what goes into it (volume/trades/ATH mcap/holders, equal-weighted).
-  const kingOfTheHood = useMemo(() => {
+  // for what goes into it (volume/trades/ATH mcap/holders, weighted per
+  // TOP_IGNITOR_WEIGHTS — 7d volume counts most).
+  const topIgnitor = useMemo(() => {
     if (enrichedWithFlash.length === 0) return null;
     return [...enrichedWithFlash].sort((a, b) => b.trendingScore - a.trendingScore)[0];
   }, [enrichedWithFlash]);
 
-  return { launches: enrichedWithFlash, kingOfTheHood, isLoading, isError, wethUsdPrice };
+  return { launches: enrichedWithFlash, topIgnitor, isLoading, isError, wethUsdPrice };
 }

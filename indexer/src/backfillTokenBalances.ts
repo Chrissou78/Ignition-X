@@ -8,6 +8,7 @@
 import "dotenv/config";
 import { createPublicClient, http, getAddress } from "viem";
 import { chains } from "./config/chains.js";
+import { requireV1Factory } from "./lib/v1Stack.js";
 import { erc20TransferEventAbi } from "./abis/events.js";
 import { supabase } from "./lib/supabase.js";
 
@@ -50,7 +51,10 @@ async function backfillChain(cfg: (typeof chains)[number]) {
   const { data: launches } = await supabase
     .from("launches")
     .select("id, token_address, position_id, block_number")
-    .eq("chain_id", chainRow.id);
+    .eq("chain_id", chainRow.id)
+    // V1 launches only: the FeeLocker read below needs a position, which a V2
+    // launch does not have. V2 balances come from v2/ingest.ts and its backfill.
+    .not("pool_address", "is", null);
   if (!launches || launches.length === 0) {
     console.log(`[${cfg.slug}] no launches, nothing to backfill`);
     return;
@@ -60,6 +64,7 @@ async function backfillChain(cfg: (typeof chains)[number]) {
 
   // staking_pool_address backfill — read directly off FeeLocker rather than
   // re-scanning PositionLocked history, one view call per launch.
+  requireV1Factory(cfg);
   const feeLockerAddress = (await client.readContract({
     address: cfg.factoryAddress,
     abi: launchFactoryAbi,

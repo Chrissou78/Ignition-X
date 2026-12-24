@@ -5,12 +5,12 @@ import { useParams } from "next/navigation";
 import Script from "next/script";
 import { useTelegramWebApp } from "@/lib/telegram";
 import { ArrowUpDown } from "lucide-react";
-import { useAccount, useBalance, useDisconnect, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useBalance, useDisconnect, usePublicClient, useReadContract, useReadContracts, useSwitchChain, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { useSuiWallet } from "@/lib/suiWallet";
-import { parseUnits, formatUnits } from "viem";
+import { parseUnits, formatUnits, type Address } from "viem";
 import { useQuery } from "@tanstack/react-query";
 import type { ExtendedChain, Token as LifiToken } from "@lifi/types";
 import type { RouteExtended } from "@lifi/sdk";
@@ -18,13 +18,23 @@ import { getChainConfig } from "@/config/chains";
 import { erc20Abi, factoryAbi, poolAbi, platformFeeRouterV2Abi, wethAbi } from "@/config/abis";
 import { useTokenList, TokenListEntry, NATIVE_ETH_ADDRESS } from "@/hooks/useTokenList";
 import { useTokenBalance } from "@/hooks/useTokenBalance";
+import { useV2LaunchByToken } from "@/hooks/v2/useV2LaunchByToken";
+import { useV2Quote } from "@/hooks/v2/useV2Quote";
+import { useV2Swap } from "@/hooks/v2/useV2Swap";
+import { v4DirectSide, isLaunchPairCurrency } from "@/lib/v2/swapPagePair";
+import { quoteV4Hop } from "@/lib/v2/hopQuote";
+import { planV4Hop } from "@/lib/v2/hopEncode";
+import { getV2Chain } from "@/config/v2";
+import { tokenHref } from "@/lib/routes";
+import { isLocallyRouted } from "@/lib/swapRouting";
+import { useSubdomain } from "@/lib/subdomain-context";
 import { useTokenPrices } from "@/hooks/useTokenPrices";
 import { useLifiQuote } from "@/hooks/useLifiQuote";
 import { useLifiTokenList, balanceKey } from "@/hooks/useLifiTokenList";
 import { checkSecondHop, describeSecondHopBlock } from "@/lib/secondHopGuard";
 import { loadPendingRoute, clearPendingRoute } from "@/lib/lifiRoutePersistence";
 import { findRoute } from "@/lib/findRoute";
-import { maybeClaimSwapBridgeFees } from "@/lib/feeClaim";
+import { chainConstants } from "@/config/chainConstants";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Nav } from "@/components/Nav";
 import { Button } from "@/components/ui/Button";
@@ -37,8 +47,10 @@ import { LifiTokenSelect } from "@/components/swap/LifiTokenSelect";
 import { WalletStatus } from "@/components/swap/WalletStatus";
 import { MoonPayBuyPanel } from "@/components/swap/MoonPayBuyPanel";
 import { CrossChainProgress } from "@/components/swap/CrossChainProgress";
+import { routeOutcome, lifiScanUrl, type RouteOutcome } from "@/lib/lifiOutcome";
 import { SlippageSettings, useSlippage } from "@/components/swap/SlippageSettings";
 import { formatTokenAmount, formatNumber, formatInputAmount, formatUsd } from "@/lib/format";
+import { FEE, bpsToPercent } from "@/lib/home/feeRouting";
 
 const FEE_TIERS = [500, 3000, 10000] as const;
 const NATIVE_GAS_BUFFER = "0.0005"; // reserved so a native-ETH MAX click doesn't leave zero gas for the tx itself
@@ -51,13 +63,10 @@ const LIFI_SUI_CHAIN_ID = 9270000000000000;
 const LIFI_NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 // Extra intermediate tokens findRoute() will try as a second hop when no
-// direct pair exists. WETH is always tried first inside findRoute itself —
-// this list is only for chain-specific stable hubs beyond that (e.g. USDG,
-// which is what unlocks USDe on Robinhood chain since USDe only pairs with
-// USDG, never directly with WETH).
-const HUB_TOKENS: Record<string, `0x${string}`[]> = {
-  robinhood: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"], // USDG
-};
+// direct pair exists come from chainConstants(slug).hubTokens. WETH is always
+// tried first inside findRoute itself — that list is only for chain-specific
+// stable hubs beyond that (e.g. USDG on Robinhood chain, which is what unlocks
+// USDe since USDe only pairs with USDG, never directly with WETH).
 
 export default function SwapPage() {
   const { chain } = useParams<{ chain: string }>();
@@ -68,6 +77,7 @@ export default function SwapPage() {
   const { disconnect: disconnectEvm } = useDisconnect();
   const { slippage, setSlippage } = useSlippage();
   const { tokens: tokenList } = useTokenList(chainConfig);
+  const subdomain = useSubdomain();
 
   const nativeEntry = tokenList.find((t) => t.isNative) ?? null;
   const wethEntry = tokenList.find((t) => t.address.toLowerCase() === chainConfig?.wethAddress.toLowerCase()) ?? null;
@@ -114,6 +124,8 @@ export default function SwapPage() {
     setPendingResumeRoute(loadPendingRoute());
   }, []);
   const [bridgeNotice, setBridgeNotice] = useState<string | null>(null);
+  // A refunded, partial or failed transfer is reported as a warning with a link to LI.FI's explorer, never as "complete".
+  const [bridgeWarning, setBridgeWarning] = useState<{ text: string; link: string | null } | null>(null);
   // True only while genuinely waiting on the second (same-chain) swap after
   // a bridge lands as ETH — distinct from bridgeNotice itself, which is
   // also used for the "fully done, nothing left to confirm" case. Drives
@@ -153,9 +165,13 @@ export default function SwapPage() {
   // Our own router only exists on this chain — anything else (a different
   // source chain, a different destination chain, or even a same-chain swap
   // on some other chain entirely) has to go through LI.FI instead.
-  const useLifi = !!chainConfig && (fromChainId !== chainConfig.chainId || toChainId !== chainConfig.chainId);
-  const fromIsHere = !!chainConfig && fromChainId === chainConfig.chainId;
-  const toIsHere = !!chainConfig && toChainId === chainConfig.chainId;
+  // A chain without our V3 router (a V4-only chain such as Elysium) has no local routing at all: every swap there,
+  // same-chain included, goes through LI.FI with its token lists, exactly as a swap on a foreign chain does, and
+  // Ignition X launches trade on their own token pages (their V4 buy/sell panel).
+  const localRouting = isLocallyRouted(chainConfig);
+  const useLifi = !!chainConfig && (!localRouting || fromChainId !== chainConfig.chainId || toChainId !== chainConfig.chainId);
+  const fromIsHere = localRouting && fromChainId === chainConfig!.chainId;
+  const toIsHere = localRouting && toChainId === chainConfig!.chainId;
 
   // Sui <-> this chain has zero route candidates in either direction on
   // LI.FI (confirmed live: plain /quote AND the broader /advanced/routes
@@ -322,9 +338,25 @@ export default function SwapPage() {
     }
   };
 
+  // The message for a transfer that LI.FI finished without delivering what was asked (see lib/lifiOutcome.ts). Returns
+  // null when the route really completed.
+  const outcomeWarning = (o: RouteOutcome, sourceChainName: string, destChainName: string, symbol: string) => {
+    const link = o.sourceTxHash ? lifiScanUrl(o.sourceTxHash) : o.lastTxLink;
+    if (o.kind === "refunded")
+      return { link, text: `This swap was refunded: the bridge couldn't complete it, so your funds went back to your wallet on ${sourceChainName}. They may come back as the bridge's own token (often USDC or WETH) rather than the one you sent, and gas for the attempt isn't refunded. You can try again with a fresh quote.` };
+    if (o.kind === "partial")
+      return { link, text: `This swap arrived as a different token: the bridge delivered its own token on ${destChainName} instead of ${symbol}, which can happen when liquidity is short. Check your wallet on ${destChainName}; you can swap it into ${symbol} from this page.` };
+    if (o.kind === "failed")
+      return { link, text: `This swap didn't complete${o.detail ? `: ${o.detail}` : "."} Check your wallet on ${sourceChainName} before trying again.` };
+    if (o.kind === "pending")
+      return { link, text: "This swap is still being processed by the bridge. Follow it on LI.FI's explorer; the funds arrive or are refunded automatically." };
+    return null;
+  };
+
   const handleCrossChainSwap = async () => {
     if (!lifiQuote.quote || !chainConfig || !crossChainFromAddress) return;
     setBridgeNotice(null);
+    setBridgeWarning(null);
     setAwaitingSecondHop(false);
     setSecondHopRecipient(null);
     try {
@@ -333,6 +365,18 @@ export default function SwapPage() {
         const action = last?.execution?.actions?.[last.execution.actions.length - 1];
         setCcStatusText(action?.message ?? last?.execution?.status ?? null);
       });
+
+      const sourceChainName = lifiChains.find((c) => c.id === fromChainId)?.name ?? "the source chain";
+      const destName = lifiChains.find((c) => c.id === toChainId)?.name ?? "the destination chain";
+      const warning = outcomeWarning(routeOutcome(result), sourceChainName, destName, ccTokenOut?.symbol ?? tokenOut?.symbol ?? "the token you chose");
+      if (warning) {
+        // Nothing (or not the requested token) arrived: no "complete" message and no second swap set up on funds
+        // that are not there.
+        setBridgeWarning(warning);
+        lifiQuote.reset();
+        setCcStatusText(null);
+        return;
+      }
 
       if (toIsHere && nativeEntry) {
         // Only drop into same-chain mode when there's a real second leg left
@@ -386,6 +430,7 @@ export default function SwapPage() {
   const handleResumeSwap = async () => {
     if (!chainConfig || !pendingResumeRoute || !nativeEntry) return;
     setBridgeNotice(null);
+    setBridgeWarning(null);
     setAwaitingSecondHop(false);
     setSecondHopRecipient(null);
     try {
@@ -394,6 +439,19 @@ export default function SwapPage() {
         const action = last?.execution?.actions?.[last.execution.actions.length - 1];
         setCcStatusText(action?.message ?? last?.execution?.status ?? null);
       });
+
+      const resumeWarning = outcomeWarning(
+        routeOutcome(result),
+        lifiChains.find((c) => c.id === result.fromChainId)?.name ?? "the source chain",
+        lifiChains.find((c) => c.id === result.toChainId)?.name ?? "the destination chain",
+        result.toToken.symbol,
+      );
+      if (resumeWarning) {
+        setBridgeWarning(resumeWarning);
+        setPendingResumeRoute(null);
+        setCcStatusText(null);
+        return;
+      }
 
       const destIsHere = result.toChainId === chainConfig.chainId;
       if (destIsHere) {
@@ -540,21 +598,70 @@ export default function SwapPage() {
   ]);
 
   // --- Route discovery for the actual swap: direct pair OR multi-hop via
-  // WETH / HUB_TOKENS. This is what gates whether the Swap button is usable,
+  // WETH / the chain's hubTokens. This is what gates whether the Swap button is usable,
   // independent of whether a *direct* pool exists. ---
   const tokenInAddr = poolLookupAddress(tokenIn);
   const tokenOutAddr = poolLookupAddress(tokenOut);
 
+  // An Ignition X V2 launch lives in a Uniswap V4 pool that this page's V3 router cannot route through. Against
+  // its own pair currency (ETH, USDG or cbBTC) it is quoted and swapped here through the V4 path the token page
+  // uses (useV2Quote / useV2Swap); against anything else the page offers to switch the other side to that
+  // currency (lib/v2/swapPagePair.ts). Nothing changes for a V1 launch or any other token, and with the V2 switch
+  // off the lookups are never sent.
+  const { data: v2LaunchOut, isLoading: v2OutPending } = useV2LaunchByToken(chainConfig, tokenOut && !tokenOut.isNative ? tokenOut.address : undefined);
+  const { data: v2LaunchIn, isLoading: v2InPending } = useV2LaunchByToken(chainConfig, tokenIn && !tokenIn.isNative ? tokenIn.address : undefined);
+  const v2Launch = !useLifi ? (v2LaunchOut ?? v2LaunchIn ?? null) : null;
+  // Until the lookup has answered it is not known whether a V3 route is the right thing to look for, so the
+  // "No route found" message waits for it (the quote itself is only skipped for a confirmed V2 launch).
+  const v2LookupPending = !useLifi && (v2OutPending || v2InPending);
+  const v4Side = v4DirectSide(v2Launch, tokenIn, tokenOut);
+  const v4Quote = useV2Quote(v4Side ? v2Launch : null, chainConfig?.chainId, v4Side ?? "buy", v4Side ? parsedAmountIn : 0n);
+  // Against any other token: a V3 leg to or from the pair currency and the launch's V4 pool, in one router call
+  // (lib/v2/hopQuote.ts, lib/v2/hopEncode.ts).
+  const hopSide: "buy" | "sell" | null =
+    v2Launch && !v4Side && tokenIn && tokenOut
+      ? tokenOut.address.toLowerCase() === v2Launch.token_address.toLowerCase() ? "buy" : "sell"
+      : null;
+  const hopOther = hopSide === "buy" ? tokenIn : hopSide === "sell" ? tokenOut : null;
+  const v2Chain = chainConfig ? getV2Chain(chainConfig.chainId) : undefined;
+  const publicClient = usePublicClient({ chainId: chainConfig?.chainId });
+  const hopQuery = useQuery({
+    queryKey: ["v4Hop", chainConfig?.slug, v2Launch?.token_address, hopSide, hopOther?.address, parsedAmountIn.toString()],
+    queryFn: () =>
+      quoteV4Hop({
+        client: publicClient!, chain: chainConfig!, v2: v2Chain!, launch: v2Launch!, side: hopSide!,
+        other: { address: hopOther!.address as Address, isNative: !!hopOther!.isNative }, amountIn: parsedAmountIn,
+      }),
+    enabled: !!hopSide && !!hopOther && !!v2Chain && !!publicClient && !!chainConfig && parsedAmountIn > 0n,
+    staleTime: 10_000,
+    retry: 1,
+  });
+  // No V3 route between the other token and the pair currency: the page then offers the pair currency instead.
+  const hopNoRoute = !!hopSide && parsedAmountIn > 0n && hopQuery.isFetched && !hopQuery.isFetching && hopQuery.data === null;
+  const tradeSide = v4Side ?? (hopNoRoute ? null : hopSide);
+  // Set for any V2 launch trade this page sends: direct against its pair currency, or through a V3 leg.
+  const v4Launch = tradeSide ? v2Launch : null;
+  const trade = v4Side
+    ? { amountOut: v4Quote.amountOut, snipeBps: v4Quote.snipeBps, isFetching: v4Quote.isFetching, error: v4Quote.error as Error | null }
+    : { amountOut: hopQuery.data?.amountOut, snipeBps: hopQuery.data?.snipeBps ?? 0, isFetching: hopQuery.isFetching, error: hopQuery.error as Error | null };
+  const v4Swap = useV2Swap(v4Launch, chainConfig?.chainId);
+  const [v4Done, setV4Done] = useState<string | null>(null);
+  // A confirmation belongs to the swap it reports, not to the next amount or pair typed in.
+  useEffect(() => setV4Done(null), [amountIn, tokenIn, tokenOut]);
+  // The pair currency's own list entry, to offer as the other side when the chosen pair needs a hop.
+  const v2PairEntry = v2Launch && !v4Side ? tokenList.find((t) => isLaunchPairCurrency(v2Launch, t)) ?? null : null;
+
   const { data: route, isFetching: isRouting } = useQuery({
     queryKey: ["swapRoute", chainConfig?.slug, tokenInAddr, tokenOutAddr, parsedAmountIn.toString()],
-    queryFn: () => findRoute(chainConfig!, tokenInAddr!, tokenOutAddr!, parsedAmountIn, HUB_TOKENS[chainConfig!.slug] ?? []),
-    enabled: !!chainConfig && !!tokenInAddr && !!tokenOutAddr && !isWrapPair,
+    queryFn: () => findRoute(chainConfig!, tokenInAddr!, tokenOutAddr!, parsedAmountIn, chainConstants(chainConfig!.slug).hubTokens),
+    enabled: !!chainConfig && !!tokenInAddr && !!tokenOutAddr && !isWrapPair && !v2Launch,
     staleTime: 10_000,
   });
 
   const hasRoute = !!route;
   const isMultihop = (route?.hops.length ?? 0) > 2;
-  const grossOut = route?.amountOut ?? 0n;
+  // A V4 quote is already net of the pool's 1% fee and any creator tax (the Quoter runs the swap through the hook).
+  const grossOut = route ? route.amountOut : v4Launch ? (trade.amountOut ?? 0n) : 0n;
 
   // Cross-chain quotes landing on this chain always resolve to native ETH
   // (see handleGetCrossChainQuote) — when the user's actual destination
@@ -577,7 +684,7 @@ export default function SwapPage() {
   const { data: secondHopRoute, isFetching: isRoutingSecondHop } = useQuery({
     queryKey: ["crossChainSecondHop", chainConfig?.slug, tokenOut?.address, crossChainEthAmount.toString()],
     queryFn: () =>
-      findRoute(chainConfig!, chainConfig!.wethAddress, tokenOut!.address, crossChainEthAmount, HUB_TOKENS[chainConfig!.slug] ?? []),
+      findRoute(chainConfig!, chainConfig!.wethAddress, tokenOut!.address, crossChainEthAmount, chainConstants(chainConfig!.slug).hubTokens),
     enabled: !!chainConfig && useLifi && toIsHere && !!tokenOut && !tokenOut.isNative && crossChainEthAmount > 0n,
     staleTime: 10_000,
   });
@@ -590,7 +697,8 @@ export default function SwapPage() {
     query: { enabled: !!chainConfig?.platformFeeRouterV2Address && !isWrapPair },
   });
 
-  const platformFeeAmount = feeBps ? (grossOut * feeBps) / 10000n : 0n;
+  // The V3 router's platform fee is not charged on a V4 swap: the launch's hook takes its own fee.
+  const platformFeeAmount = feeBps && !v4Launch ? (grossOut * feeBps) / 10000n : 0n;
   const netOut = grossOut - platformFeeAmount;
   const minOut = netOut > 0n ? (netOut * BigInt(Math.floor((100 - slippage) * 100))) / 10000n : 0n;
 
@@ -633,7 +741,7 @@ export default function SwapPage() {
 
   const { data: feeRoute } = useQuery({
     queryKey: ["feeLiquidationRoute", chainConfig?.slug, tokenOutAddr, platformFeeAmount.toString()],
-    queryFn: () => findRoute(chainConfig!, tokenOutAddr!, chainConfig!.wethAddress, platformFeeAmount, HUB_TOKENS[chainConfig!.slug] ?? []),
+    queryFn: () => findRoute(chainConfig!, tokenOutAddr!, chainConfig!.wethAddress, platformFeeAmount, chainConstants(chainConfig!.slug).hubTokens),
     enabled: !!chainConfig && !!tokenOutAddr && !tokenOutIsWeth && platformFeeAmount > 0n && !isWrapPair,
     staleTime: 10_000,
   });
@@ -673,7 +781,10 @@ export default function SwapPage() {
 
   const amountInNum = parsedAmountIn && tokenIn ? Number(formatUnits(parsedAmountIn, tokenIn.decimals)) : 0;
 
-  const feeFraction = feeBps !== undefined ? Number(feeBps) / 10000 : 0;
+  // On a V4 swap the fee is the launch's own: the 1% LP fee plus its creator tax.
+  const feeFraction = v4Launch
+    ? (FEE.BASE_BPS + (v4Launch.creator_tax_bps ?? 0)) / 10000
+    : feeBps !== undefined ? Number(feeBps) / 10000 : 0;
   const slippageFraction = slippage / 100;
 
   // Single price anchor for the whole swap, instead of pricing "You pay" and
@@ -801,14 +912,6 @@ export default function SwapPage() {
   const { writeContract, data: hash, isPending, error: swapError } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
 
-  // PlatformFeeRouterV2 accrues its fee in-contract instead of forwarding it
-  // inline — nothing ever swept it to the treasury otherwise. Best-effort,
-  // every 10th swap (wrap/unwrap never touches the fee router at all).
-  useEffect(() => {
-    if (isSuccess && !isWrapPair && chainConfig && tokenOutAddr) {
-      maybeClaimSwapBridgeFees(chainConfig, tokenOutAddr as `0x${string}`);
-    }
-  }, [isSuccess, hash]);
 
   // Clears the "step 1 of 2 done, one more to go" state once that second
   // (same-chain) swap actually confirms — otherwise the highlighted button
@@ -883,6 +986,32 @@ export default function SwapPage() {
         args: [route.path, tokenIn.address, parsedAmountIn, minOut, feeLiquidationPath, 0n],
         chainId: chainConfig.chainId,
       });
+    }
+  };
+
+  // A V2 launch trade: against its pair currency one V4 swap, against any other token the V3 leg and the V4 pool
+  // in one Universal Router call (planV4Hop), each with the exact-amount Permit2 approvals an ERC-20 input needs
+  // (useV2Swap). minOut is the same slippage floor as a V3 swap's, checked on what reaches the wallet.
+  const handleV4Swap = async () => {
+    if (!tradeSide || !v4Launch || !tokenOut || minOut <= 0n) return;
+    setV4Done(null);
+    let hash: `0x${string}` | undefined;
+    if (v4Side) {
+      hash = await v4Swap[v4Side](parsedAmountIn, minOut);
+    } else {
+      const q = hopQuery.data;
+      if (!q || !v2Chain || !hopOther) return;
+      const plan = planV4Hop({
+        side: tradeSide, key: q.key, token: v4Launch.token_address as Address, pairCurrency: v4Launch.pair_currency as Address,
+        weth: v2Chain.weth, other: { address: hopOther.address as Address, isNative: !!hopOther.isNative },
+        v3Path: q.v3Path, amountIn: parsedAmountIn, minOut,
+      });
+      hash = await v4Swap.route(tradeSide, parsedAmountIn, minOut, plan);
+    }
+    if (hash) {
+      setV4Done(`Swap confirmed (${hash.slice(0, 10)}…).`);
+      refetchTokenInBalance();
+      refetchTokenOutBalance();
     }
   };
 
@@ -1035,12 +1164,12 @@ export default function SwapPage() {
 
         {!isTelegram && (
           <div className="text-center mb-2">
-            <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-green mb-2">Trade instantly</div>
+            <div className="text-[12px] font-bold uppercase tracking-[0.24em] text-ignite mb-2">Trade instantly</div>
             <h1 className="font-display font-black uppercase text-3xl md:text-4xl leading-[0.98]">
-              {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Swap"}
+              {isWrapPair ? (isWrapping ? "Wrap" : "Unwrap") : "Bridge"}
             </h1>
             <p className="text-muted text-sm mt-2">
-              Best route across every pool, wrap/unwrap and multi-hop handled automatically.
+              Bridge and swap across chains, with the best route found for you.
             </p>
           </div>
         )}
@@ -1054,7 +1183,7 @@ export default function SwapPage() {
               tab === "swap" ? "border-silver text-chrome bg-white/[0.06]" : "border-line text-muted hover:border-silver/50"
             }`}
           >
-            Swap
+            Bridge
           </button>
           <button
             onClick={() => setTab("buy")}
@@ -1075,7 +1204,7 @@ export default function SwapPage() {
             <CrossChainProgress route={pendingResumeRoute} />
             {lifiQuote.error && <p className="text-sm text-red-400">{lifiQuote.error}</p>}
             <div className="flex gap-2">
-              <Button variant="signal" onClick={handleResumeSwap} disabled={lifiQuote.executing}>
+              <Button variant="ignite" onClick={handleResumeSwap} disabled={lifiQuote.executing}>
                 {lifiQuote.executing ? ccStatusText || "Resuming..." : "Resume swap"}
               </Button>
               <Button variant="ghost" onClick={handleDismissPendingRoute} disabled={lifiQuote.executing}>
@@ -1346,6 +1475,12 @@ export default function SwapPage() {
 
           {!isWrapPair && <div className="mb-4"><SlippageSettings slippage={slippage} setSlippage={setSlippage} /></div>}
 
+          {!localRouting && chainConfig && (
+            <p className="text-xs text-muted mb-4">
+              Swaps on {chainConfig.name} are routed by LI.FI. Tokens launched on Ignition X trade on their own token page.
+            </p>
+          )}
+
           {useLifi && lifiQuote.quote && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>Route: {lifiQuote.quote.toolDetails?.name ?? lifiQuote.quote.tool}</div>
@@ -1368,6 +1503,17 @@ export default function SwapPage() {
 
           {useLifi && lifiQuote.route && <CrossChainProgress route={lifiQuote.route} />}
 
+          {bridgeWarning && (
+            <div role="alert" className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/40 rounded-lg p-3 mb-4">
+              <p className="font-bold">{bridgeWarning.text}</p>
+              {bridgeWarning.link && (
+                <a href={bridgeWarning.link} target="_blank" rel="noreferrer" className="inline-block mt-2 text-xs underline text-amber-200">
+                  See exactly what happened on LI.FI&apos;s explorer
+                </a>
+              )}
+            </div>
+          )}
+
           {bridgeNotice && (
             <p className="text-sm text-green-lite mb-4 font-bold">
               {awaitingSecondHop ? "✓ Step 1 of 2 done — " : "✓ "}
@@ -1376,7 +1522,7 @@ export default function SwapPage() {
           )}
 
           {!useLifi && routeLabel && (
-            <p className="text-xs text-green mb-2">Route: {routeLabel}</p>
+            <p className="text-xs text-ignite mb-2">Route: {routeLabel}</p>
           )}
 
           {!useLifi && rate !== null && tokenIn && tokenOut && (
@@ -1392,7 +1538,31 @@ export default function SwapPage() {
             </p>
           )}
 
-          {!useLifi && !isWrapPair && feeBps !== undefined && grossOut > 0n && (
+          {v4Launch && grossOut > 0n && (
+            <div className="text-xs text-muted mb-4 space-y-0.5">
+              <div>
+                Fees included in the quote: {bpsToPercent(FEE.BASE_BPS)} LP fee
+                {(v4Launch.creator_tax_bps ?? 0) > 0 && ` + ${bpsToPercent(v4Launch.creator_tax_bps ?? 0)} creator tax`}.{" "}
+                {v4Side ? "Uniswap V4 pool." : `Routed through ${v4Launch.pair_symbol ?? "its pair currency"}: a Uniswap V3 pool, then its V4 pool, in one transaction.`}
+              </div>
+              <div>
+                Min received: {formatTokenAmount(minOut, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
+                {usdMinOut && ` (${usdMinOut})`}
+              </div>
+            </div>
+          )}
+
+          {v4Launch && trade.snipeBps > 0 && (
+            <p className="text-xs text-down font-bold mb-3">
+              A snipe tax of {trade.snipeBps / 100}% applies in {v4Launch.symbol}&apos;s first seconds. Wait a moment, or buy on its token page.
+            </p>
+          )}
+
+          {v4Launch && trade.error && parsedAmountIn > 0n && !trade.isFetching && (
+            <p className="text-sm text-red-400 mb-4">Could not quote {v4Launch.symbol}: {trade.error.message.split("\n")[0]}</p>
+          )}
+
+          {!useLifi && !isWrapPair && !v4Launch && feeBps !== undefined && grossOut > 0n && (
             <div className="text-xs text-muted mb-4 space-y-0.5">
               <div>
                 Platform fee ({(Number(feeBps) / 100).toFixed(2)}%): {formatTokenAmount(platformFeeAmount, tokenOut?.decimals ?? 18, 6)} {tokenOut?.symbol}
@@ -1405,7 +1575,27 @@ export default function SwapPage() {
             </div>
           )}
 
-          {!useLifi && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && (
+          {v2Launch && !v4Launch && !(hopSide && !hopNoRoute) && chainConfig && (
+            <div className="rounded-xl border border-ignite/40 bg-ignite/[0.06] p-3 mb-4 text-sm text-cream/90 leading-relaxed">
+              <b className="text-ignite">{v2Launch.symbol}</b> trades in a Uniswap V4 pool against{" "}
+              <b>{v2PairEntry?.symbol ?? v2Launch.pair_symbol ?? "its pair currency"}</b>. Pick that as the other token to swap it here.
+              {v2PairEntry && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const launchIsOut = tokenOut?.address.toLowerCase() === v2Launch.token_address.toLowerCase();
+                    if (launchIsOut) setTokenIn(v2PairEntry);
+                    else setTokenOut(v2PairEntry);
+                  }}
+                  className="mt-2 block px-3 py-1 rounded-full text-xs font-bold border border-ignite/60 text-ignite hover:bg-ignite/[0.1] transition-colors"
+                >
+                  Use {v2PairEntry.symbol}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!useLifi && !isWrapPair && !hasRoute && !isRouting && tokenIn && tokenOut && !v2Launch && !v2LookupPending && (
             <p className="text-sm text-red-400 mb-4">No route found for this pair — no direct pool and no multi-hop path via WETH/USDG.</p>
           )}
 
@@ -1467,10 +1657,14 @@ export default function SwapPage() {
                 </p>
               </div>
             ) : (
-              <Button variant="signal" onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
-                {lifiQuote.executing ? ccStatusText || "Swapping..." : lifiQuote.loading ? "Refreshing quote..." : "Swap"}
+              <Button variant="ignite" onClick={handleCrossChainSwap} disabled={lifiQuote.executing || lifiQuote.loading}>
+                {lifiQuote.executing ? ccStatusText || "Bridging..." : lifiQuote.loading ? "Refreshing quote..." : "Bridge"}
               </Button>
             )
+          ) : v2Launch && !v4Launch && !(hopSide && !hopNoRoute) && chainConfig ? (
+            <Button variant="ignite" href={tokenHref(chainConfig.slug, v2Launch.token_address, subdomain)}>
+              Trade on its token page
+            </Button>
           ) : wrongNetwork ? (
             <div>
               <Button onClick={handleSwitchNetwork} disabled={isSwitchingChain}>
@@ -1481,6 +1675,18 @@ export default function SwapPage() {
                   ? "Confirm the network switch in your wallet…"
                   : "Your wallet is on a different network — we already asked it to switch, confirm the prompt or click above to retry."}
               </p>
+            </div>
+          ) : v4Launch ? (
+            <div>
+              <Button
+                variant="ignite"
+                onClick={handleV4Swap}
+                disabled={parsedAmountIn === 0n || trade.isFetching || !trade.amountOut || minOut <= 0n || trade.snipeBps > 0 || v4Swap.isPending}
+              >
+                {v4Swap.isPending ? `${v4Swap.step ?? "Swapping"}…` : trade.isFetching && parsedAmountIn > 0n ? "Quoting…" : "Swap"}
+              </Button>
+              {v4Swap.error && <p className="text-sm text-red-400 mt-2">{v4Swap.error}</p>}
+              {v4Done && <p className="text-green-lite text-sm mt-3">{v4Done}</p>}
             </div>
           ) : isWrapPair ? (
             <Button onClick={handleWrap} disabled={parsedAmountIn === 0n || isPending || isConfirming}>
@@ -1510,7 +1716,7 @@ export default function SwapPage() {
                 )
               )}
               <div className={awaitingSecondHop && !secondHopMessage && !isPending && !isConfirming ? "rounded-full ring-2 ring-amber-400 animate-pulse" : ""}>
-                <Button variant="signal" onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
+                <Button variant="ignite" onClick={handleSwap} disabled={!hasRoute || parsedAmountIn === 0n || isPending || isConfirming || !secondHopBlock.ok}>
                   {isPending || isConfirming ? "Swapping..." : awaitingSecondHop ? "Confirm swap 2 of 2" : "Swap"}
                 </Button>
               </div>

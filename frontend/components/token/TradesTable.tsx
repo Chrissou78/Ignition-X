@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ListFilter, X } from "lucide-react";
 import { useTradesHistory, TradeRow } from "@/hooks/useTradesHistory";
+import { useTradesWithOwn } from "@/hooks/useOwnActivity";
 import { ChainUiConfig } from "@/config/chains";
 import { DUST_TRADE_ETH_THRESHOLD } from "@/lib/launchConstants";
 import { SkeletonRows } from "@/components/ui/Skeleton";
@@ -23,7 +24,7 @@ function tradePriceEth(t: TradeRow): number | null {
 const TYPE_STYLE: Record<string, string> = {
   buy: "text-green-lite",
   sell: "text-red-400",
-  burn: "text-orange-400",
+  burn: "text-burn",
 };
 
 function shortAddr(addr: string | null | undefined) {
@@ -32,6 +33,13 @@ function shortAddr(addr: string | null | undefined) {
 }
 
 const PAGE_SIZE = 50;
+
+// A V2 trade's pair-token amount in that token's own precision: a 6-decimal stablecoin reads in cents, an
+// 18- or 8-decimal token (ETH, cbBTC) keeps enough places that a small trade is not shown as 0.
+function formatPairAmount(n: number, decimals: number): string {
+  if (decimals <= 6) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n < 0.01 ? n.toFixed(6) : n.toFixed(4);
+}
 
 type SortKey = "type" | "wallet" | "tokenAmount" | "price" | "ethAmount" | "timestamp";
 type SortDir = "asc" | "desc";
@@ -74,13 +82,14 @@ function SortableHeader({
 }
 
 function PnlCell({
-  label, eth, usd, tone, signed,
+  label, eth, usd, tone, signed, unit,
 }: {
   label: string;
   eth: number;
   usd?: number;
   tone: string;
   signed?: boolean;
+  unit: string;
 }) {
   // Sign is rendered explicitly and the magnitude taken as absolute, so a
   // negative net reads "-$500" rather than "$-500" (or, worse, losing the
@@ -93,12 +102,12 @@ function PnlCell({
       <div className={`font-mono font-bold ${tone}`}>
         {usd !== undefined
           ? `${sign}$${(abs * usd).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
-          : `${sign}${abs.toFixed(4)} ETH`}
+          : `${sign}${abs.toFixed(4)} ${unit}`}
       </div>
       {usd !== undefined && (
         <div className="text-[10px] text-muted font-mono">
           {sign}
-          {abs.toFixed(4)} ETH
+          {abs.toFixed(4)} {unit}
         </div>
       )}
     </div>
@@ -136,6 +145,8 @@ export function TradesTable({
   projectTokenIsToken0,
   symbol,
   wethUsdPrice,
+  v2,
+  tokenAddress,
 }: {
   chain: ChainUiConfig;
   launchId: number;
@@ -145,8 +156,21 @@ export function TradesTable({
   // the ETH/USD rate loads, in which case the summary shows ETH only
   // rather than blocking on it.
   wethUsdPrice?: number;
+  // Set for an Ignition X V2 launch: its swaps are read as V4 trades, the money column is in the pair's own
+  // token (with its decimals, never "ETH" for a USDG or cbBTC pair), and a snipe-tax column is added. The PnL
+  // summary stays in ETH value, which every V2 swap row carries.
+  v2?: { pairSymbol: string; pairDecimals: number; tokenIsCurrency0: boolean };
+  // The launched token: the connected wallet's own trades on it are listed from their receipts until indexed.
+  tokenAddress?: string;
 }) {
-  const { data: trades, isLoading } = useTradesHistory(launchId, projectTokenIsToken0);
+  const { data: indexedTrades, isLoading: indexedLoading } = useTradesHistory(
+    chain,
+    launchId,
+    projectTokenIsToken0,
+    v2 ? { tokenIsCurrency0: v2.tokenIsCurrency0, pairDecimals: v2.pairDecimals } : undefined
+  );
+  const trades = useTradesWithOwn(indexedTrades, chain.chainId, tokenAddress);
+  const isLoading = indexedLoading && trades === undefined;
   const [hideMicro, setHideMicro] = useState(true);
   const [walletFilter, setWalletFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("timestamp");
@@ -239,7 +263,7 @@ export function TradesTable({
     const usd = (eth: number) =>
       wethUsdPrice !== undefined
         ? `$${Math.abs(eth * wethUsdPrice).toLocaleString("en-US", { maximumFractionDigits: 2 })}`
-        : `${Math.abs(eth).toFixed(4)} ETH`;
+        : `${Math.abs(eth).toFixed(4)} ${chain.nativeCurrencyLabel}`;
     const qty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
     const sign = walletPnl.net > 0 ? "+" : walletPnl.net < 0 ? "-" : "";
 
@@ -253,12 +277,12 @@ export function TradesTable({
       filename: `${symbol}-${shortWallet(walletNeedle)}`,
       rows: [
         [
-          { label: "In (bought)", value: usd(walletPnl.ethIn), sub: `${walletPnl.ethIn.toFixed(4)} ETH`, tone: "down" as const },
-          { label: "Out (sold)", value: usd(walletPnl.ethOut), sub: `${walletPnl.ethOut.toFixed(4)} ETH`, tone: "up" as const },
+          { label: "In (bought)", value: usd(walletPnl.ethIn), sub: `${walletPnl.ethIn.toFixed(4)} ${chain.nativeCurrencyLabel}`, tone: "down" as const },
+          { label: "Out (sold)", value: usd(walletPnl.ethOut), sub: `${walletPnl.ethOut.toFixed(4)} ${chain.nativeCurrencyLabel}`, tone: "up" as const },
           {
             label: "Net",
             value: `${sign}${usd(walletPnl.net)}`,
-            sub: `${sign}${Math.abs(walletPnl.net).toFixed(4)} ETH`,
+            sub: `${sign}${Math.abs(walletPnl.net).toFixed(4)} ${chain.nativeCurrencyLabel}`,
             tone: walletPnl.net >= 0 ? ("up" as const) : ("down" as const),
           },
         ],
@@ -273,7 +297,7 @@ export function TradesTable({
         ],
       ],
     };
-  }, [walletPnl, walletNeedle, symbol, wethUsdPrice]);
+  }, [walletPnl, walletNeedle, symbol, wethUsdPrice, chain.nativeCurrencyLabel]);
 
   if (isLoading) return <SkeletonRows rows={5} />;
   if (!trades || trades.length === 0) return <p className="text-muted text-sm">No activity yet.</p>;
@@ -338,9 +362,9 @@ export function TradesTable({
           {/* Money first, then quantity. Two rows on the same three columns so
               in / out / net line up vertically and each pair reads together. */}
           <div className="grid grid-cols-3 gap-3 text-sm">
-            <PnlCell label="In (bought)" eth={walletPnl.ethIn} usd={wethUsdPrice} tone="text-down" />
-            <PnlCell label="Out (sold)" eth={walletPnl.ethOut} usd={wethUsdPrice} tone="text-green" />
-            <PnlCell label="Net" eth={walletPnl.net} usd={wethUsdPrice} tone={walletPnl.net >= 0 ? "text-green" : "text-down"} signed />
+            <PnlCell label="In (bought)" eth={walletPnl.ethIn} usd={wethUsdPrice} tone="text-down" unit={chain.nativeCurrencyLabel} />
+            <PnlCell label="Out (sold)" eth={walletPnl.ethOut} usd={wethUsdPrice} tone="text-green" unit={chain.nativeCurrencyLabel} />
+            <PnlCell label="Net" eth={walletPnl.net} usd={wethUsdPrice} tone={walletPnl.net >= 0 ? "text-green" : "text-down"} signed unit={chain.nativeCurrencyLabel} />
           </div>
 
           <div className="grid grid-cols-3 gap-3 text-sm mt-3 pt-3 border-t border-line/60">
@@ -376,19 +400,30 @@ export function TradesTable({
           <SortableHeader label="Type" sortKey="type" active={sortKey === "type"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label="Wallet" sortKey="wallet" active={sortKey === "wallet"} dir={sortDir} onClick={handleSort} />
           <SortableHeader label={`${symbol} Amount`} sortKey="tokenAmount" active={sortKey === "tokenAmount"} dir={sortDir} onClick={handleSort} align="right" />
-          <SortableHeader label={wethUsdPrice ? "Price ($)" : "Price (ETH)"} sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
-          <SortableHeader label="ETH" sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label={wethUsdPrice ? "Price ($)" : `Price (${chain.nativeCurrencyLabel})`} sortKey="price" active={sortKey === "price"} dir={sortDir} onClick={handleSort} align="right" />
+          <SortableHeader label={v2 ? v2.pairSymbol : chain.nativeCurrencyLabel} sortKey="ethAmount" active={sortKey === "ethAmount"} dir={sortDir} onClick={handleSort} align="right" />
+          {v2 && <th className="py-2 text-right" title="Tokens a buy in a launch's first three seconds paid as snipe tax">Snipe tax</th>}
           <SortableHeader label="Time" sortKey="timestamp" active={sortKey === "timestamp"} dir={sortDir} onClick={handleSort} align="right" />
           <th className="py-2 text-right">Tx</th>
         </tr>
       </thead>
       <tbody>
         {visibleTrades.length === 0 ? (
-          <tr><td colSpan={7} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
+          <tr><td colSpan={v2 ? 8 : 7} className="py-4 text-center text-muted text-sm">No trades match this wallet.</td></tr>
         ) : visibleTrades.map((t, i) => (
           <tr key={i} className="border-b border-line/50">
             <td className={`py-2 font-bold ${TYPE_STYLE[t.type]}`}>
-              {t.type === "burn" && t.source === "auto_claim" ? (
+              {t.type === "burn" && t.source === "auto_claim" && v2 ? (
+                <span
+                  className="inline-flex items-center gap-1"
+                  title="Bought back with this launch's fees by the Ignition X fee escrow and burned — not a holder-initiated burn."
+                >
+                  Buy-back burn
+                  <span className="text-[10px] font-normal text-muted border border-line rounded-full px-1.5 py-px normal-case">
+                    platform
+                  </span>
+                </span>
+              ) : t.type === "burn" && t.source === "auto_claim" ? (
                 <span
                   className="inline-flex items-center gap-1"
                   title="Automatic burn from this token's LP trading fees, via FeeLocker's collectAndDistribute — not a holder-initiated burn."
@@ -404,7 +439,7 @@ export function TradesTable({
             </td>
             <td className="py-2 font-mono text-muted">
               {t.type === "burn" && t.source === "auto_claim" ? (
-                <span title={t.wallet}>FeeLocker</span>
+                <span title={t.wallet}>{v2 ? "Fee escrow" : "FeeLocker"}</span>
               ) : (
                 <span className="inline-flex items-center gap-1">
                   {shortAddr(t.wallet)}
@@ -415,7 +450,7 @@ export function TradesTable({
                       onClick={() => setWalletFilter(t.wallet!)}
                       title="Filter trades by this wallet"
                       className={`inline-flex items-center transition-colors ${
-                        walletNeedle === t.wallet.toLowerCase() ? "text-green" : "text-muted hover:text-chrome"
+                        walletNeedle === t.wallet.toLowerCase() ? "text-ignite" : "text-muted hover:text-chrome"
                       }`}
                     >
                       <ListFilter size={11} />
@@ -435,14 +470,29 @@ export function TradesTable({
                 if (!wethUsdPrice) return inEth;
                 return (
                   <span
-                    title={`${inEth} ETH — converted at the current rate of $${wethUsdPrice.toLocaleString()}/ETH, not the rate at the time of the trade`}
+                    title={`${inEth} ${chain.nativeCurrencyLabel} — converted at the current rate of $${wethUsdPrice.toLocaleString()}/${chain.nativeCurrencyLabel}, not the rate at the time of the trade`}
                   >
                     {formatUsdPrice(p * wethUsdPrice)}
                   </span>
                 );
               })()}
             </td>
-            <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
+            {v2 ? (
+              <td className="py-2 text-right font-mono text-muted" title={t.ethAmount !== null ? `≈ ${t.ethAmount.toFixed(6)} ${chain.nativeCurrencyLabel}` : undefined}>
+                {t.pairAmount !== undefined ? formatPairAmount(t.pairAmount, v2.pairDecimals) : "—"}
+              </td>
+            ) : (
+              <td className="py-2 text-right font-mono text-muted">{t.ethAmount !== null ? t.ethAmount.toFixed(4) : "—"}</td>
+            )}
+            {v2 && (
+              <td className="py-2 text-right font-mono text-muted">
+                {t.snipeTaxTokens ? (
+                  <span className="text-down">{t.snipeTaxTokens.toLocaleString("en-US", { maximumFractionDigits: 0 })}</span>
+                ) : (
+                  "—"
+                )}
+              </td>
+            )}
             <td className="py-2 text-right text-muted text-xs whitespace-nowrap" title={`${new Date(t.timestamp).toLocaleString()} · block ${t.blockNumber ?? "?"}`}>
               {/* Date AND time — a bare time is ambiguous the moment the
                   list spans more than one day, which it almost always does.

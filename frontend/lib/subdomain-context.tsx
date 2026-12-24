@@ -2,7 +2,7 @@
 
 import { createContext, useContext, ReactNode } from "react";
 
-const SubdomainContext = createContext<string>("hoodxchange");
+const SubdomainContext = createContext<string>("ignitionx");
 
 export function SubdomainProvider({ subdomain, children }: { subdomain: string; children: ReactNode }) {
   return <SubdomainContext.Provider value={subdomain}>{children}</SubdomainContext.Provider>;

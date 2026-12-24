@@ -3,8 +3,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { useAccount, useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAccount, useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { Gift, Sprout, Flame } from "lucide-react";
 import { zeroAddress, formatUnits } from "viem";
 import { feeLockerAbi, launchFactoryAbi, stakingPoolAbi } from "@/config/abis";
@@ -13,6 +14,8 @@ import { Panel } from "@/components/ui/Panel";
 import { formatTokenAmount, formatNumber } from "@/lib/format";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
 import { supabase } from "@/lib/supabase";
+import { getChainRowId } from "@/lib/chainRowId";
+import { burnsFilter, requireChainRowId } from "@/lib/historyFilters";
 
 // FeeLocker.getPositionStats()'s totalTokenBurned/burnCount only reflect
 // burns the FeeLocker CONTRACT ITSELF executed (auto_claim, always to
@@ -22,16 +25,18 @@ import { supabase } from "@/lib/supabase";
 // indexer/src/indexer.ts's DEAD_ADDRESS check). Without this, "Total
 // burned"/"Burn events" undercounted real burns — confirmed live against
 // STAG's own token_burns rows.
-function useSpontaneousBurnTotals(launchId: number | undefined) {
+function useSpontaneousBurnTotals(chain: ChainUiConfig, launchId: number | undefined) {
+  const queryClient = useQueryClient();
   return useQuery<{ amount: bigint; count: number }>({
-    queryKey: ["spontaneousBurnTotals", launchId],
+    queryKey: ["spontaneousBurnTotals", chain.slug, launchId],
     enabled: launchId !== undefined,
     staleTime: 30_000,
     queryFn: async () => {
+      const chainRowId = requireChainRowId(await getChainRowId(queryClient, chain.slug), chain.slug);
       const { data, error } = await supabase
         .from("token_burns")
         .select("amount")
-        .eq("launch_id", launchId as number)
+        .match(burnsFilter(chainRowId, launchId as number))
         .eq("source", "spontaneous");
       if (error) throw error;
       const rows = data ?? [];
@@ -98,7 +103,7 @@ export function ClaimFeesPanel({
   // (StakingPool's auto-harvest). This button lets any visitor force it now
   // instead of waiting, same on-chain call the keeper itself makes.
   const { address } = useAccount();
-  const { writeContractAsync, isPending: isClaiming } = useWriteContract();
+  const { writeContractAsync, isPending: isClaiming } = useWriteContractOnChain();
   const [claimHash, setClaimHash] = useState<`0x${string}` | undefined>();
   const [claimError, setClaimError] = useState<string | null>(null);
   const { isLoading: isClaimConfirming, isSuccess: claimSucceeded } = useWaitForTransactionReceipt({ hash: claimHash });
@@ -147,7 +152,7 @@ export function ClaimFeesPanel({
       }
     : null;
 
-  const { data: spontaneousBurns } = useSpontaneousBurnTotals(launchId);
+  const { data: spontaneousBurns } = useSpontaneousBurnTotals(chain, launchId);
   // Combined total = FeeLocker's own auto_claim counter + spontaneous
   // dead-wallet burns the indexer tracked separately — see
   // useSpontaneousBurnTotals above for why neither source alone is complete.
@@ -182,7 +187,7 @@ export function ClaimFeesPanel({
           </div>
           <div className="flex h-3 rounded-full overflow-hidden border border-line">
             <div className="bg-grad-chrome" style={{ width: `${burnPct}%` }} />
-            <div className="bg-grad-green" style={{ width: `${100 - burnPct}%` }} />
+            <div className="bg-grad-ignite" style={{ width: `${100 - burnPct}%` }} />
           </div>
         </div>
       )}
@@ -192,8 +197,8 @@ export function ClaimFeesPanel({
             <span>WETH · staking vs. platform</span>
           </div>
           <div className="flex h-3 rounded-full overflow-hidden border border-line">
-            {/* Same colours as FeeSplitBand: rewards green, platform chrome. */}
-            <div className="bg-grad-green" style={{ width: `${wethStakingPct}%` }} />
+            {/* Fee split colours: rewards blue, platform chrome. */}
+            <div className="bg-grad-ignite" style={{ width: `${wethStakingPct}%` }} />
             <div className="bg-grad-chrome" style={{ width: `${100 - wethStakingPct}%` }} />
           </div>
         </div>

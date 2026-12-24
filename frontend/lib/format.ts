@@ -1,6 +1,6 @@
 import { formatUnits } from "viem";
 
-// Creators often type a bare domain (e.g. "hoodxchange.com") or an on-chain
+// Creators often type a bare domain (e.g. "ignition-x.com") or an on-chain
 // logo/banner URL can be missing its protocol — without this, the browser
 // resolves it as a path relative to the current page instead of an
 // external/CDN URL.

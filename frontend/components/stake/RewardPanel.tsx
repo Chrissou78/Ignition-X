@@ -19,8 +19,11 @@ import { ChainUiConfig } from "@/config/chains";
 import { supabase } from "@/lib/supabase";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { chooseRewardPanel, useLiveRewardTarget } from "@/hooks/useLiveRewardTarget";
+import { isV2Enabled } from "@/config/v2";
+import type { LaunchRow } from "@/lib/api";
+import { V2RewardPanels } from "@/components/v2/V2RewardPanels";
 
-export function RewardPanel({
+function V1RewardPanel({
   chain,
   launchId,
   tokenAddress,
@@ -98,4 +101,40 @@ export function RewardPanel({
       {vault && <LegacyVaultNote chain={chain} vault={vault} symbol={symbol} decimals={decimals} ctoAt={effectiveCtoAt} />}
     </>
   );
+}
+
+type V1RewardPanelProps = Parameters<typeof V1RewardPanel>[0];
+
+/**
+ * The one reward panel callers render. A V1 launch gets the V1 panel exactly as before. An Ignition X V2 launch
+ * has no FeeLocker position, no V1 staking pool and no V1 vault, so it must never reach the V1 hooks above (they
+ * read position_id, which is null for it): it is routed to the V2 panels here, before any of them mounts.
+ * The two are separate components, so neither has a conditional hook.
+ *
+ * With V2 off the panel is the V1 panel and nothing else (no extra query), except that a row known to be V2 shows
+ * nothing, since its V2 panels are off too. With V2 on, the row is taken from the caller or looked up once.
+ */
+export function RewardPanel(props: V1RewardPanelProps & { launchRow?: LaunchRow | null }) {
+  const { launchRow, ...v1 } = props;
+  if (!isV2Enabled(props.chain.chainId)) {
+    return launchRow?.version === 2 ? null : <V1RewardPanel {...v1} />;
+  }
+  return <VersionedRewardPanel {...props} />;
+}
+
+function VersionedRewardPanel(props: V1RewardPanelProps & { launchRow?: LaunchRow | null }) {
+  const { launchRow, ...v1 } = props;
+  const { data: fetched, isLoading } = useQuery({
+    queryKey: ["launchRowFull", props.launchId],
+    enabled: !launchRow,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data } = await supabase.from("launches").select("*").eq("id", props.launchId).maybeSingle();
+      return data as LaunchRow | null;
+    },
+  });
+  const row = launchRow ?? fetched;
+  if (!launchRow && isLoading) return <Skeleton className="mt-3 h-24 w-full rounded-panel" />;
+  if (row?.version === 2) return <V2RewardPanels row={row} chain={props.chain} onChange={props.onChange} />;
+  return <V1RewardPanel {...v1} />;
 }

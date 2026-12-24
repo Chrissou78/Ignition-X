@@ -4,11 +4,7 @@ export interface SwapPoint {
   price: number;
 }
 
-// GeckoTerminal's network slugs don't always match a chain's common name —
-// this is a small manual map you'll need to extend if you add more chains.
-const GECKOTERMINAL_NETWORK_SLUGS: Record<string, string> = {
-  robinhood: "robinhood",
-};
+import { chainConstants } from "../config/chainConstants";
 
 export async function getGeckoTerminalOhlcv(
   chainSlug: string,
@@ -18,7 +14,8 @@ export async function getGeckoTerminalOhlcv(
   aggregate = 1,
   limit = 100
 ): Promise<SwapPoint[]> {
-  const network = GECKOTERMINAL_NETWORK_SLUGS[chainSlug];
+  // GeckoTerminal's network ids don't always match a chain's common name; config/chainConstants.ts holds each chain's.
+  const network = chainConstants(chainSlug).geckoterminalNetwork;
   if (!network) return [];
 
   try {

@@ -7,15 +7,20 @@
 // read as "the new work didn't happen" when someone only ever checked one
 // of the two URLs. /admin/contracts now just redirects here.
 import { useEffect, useRef, useState } from "react";
-import { useAccount, useSignMessage, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useSignMessage, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { RewardModePanel } from "@/components/admin/RewardModePanel";
 import { CtoPanel } from "@/components/admin/CtoPanel";
+import { V2ProjectPanel } from "@/components/admin/V2ProjectPanel";
 import { RewardSettingsPanel } from "@/components/admin/RewardSettingsPanel";
+import { PendingOwnershipPanel } from "@/components/admin/PendingOwnershipPanel";
 import { parseEther } from "viem";
 import { Flame } from "lucide-react";
 import { getChainConfig } from "@/config/chains";
+import { liveChains } from "@/lib/chainRegistry";
 import { disperseAbi, feeLockerAbi, launchFactoryAbi, liquidityFeeRouterAbi, platformFeeRouterV2Abi, tokenLockerAbi } from "@/config/abis";
-import { buildAdminSignPayload, isPublicAdminWallet } from "@/lib/adminAuth";
+import { buildAdminSignPayload } from "@/lib/adminAuth";
+import { useIsAdminWallet } from "@/hooks/useIsAdminWallet";
 import { PageChrome } from "@/components/ui/PageChrome";
 import { Panel } from "@/components/ui/Panel";
 import { Button } from "@/components/ui/Button";
@@ -50,8 +55,14 @@ function fmtUsd(v: number | null | undefined): string | null {
 interface AdminProject {
   id: number;
   token_address: string;
-  position_id: number;
-  pool_address: string;
+  // Null for an Ignition X V2 launch (no FeeLocker position, no V3 pool).
+  position_id: number | null;
+  pool_address: string | null;
+  // Present only when V2 is enabled (the list selects them then): version 2 marks a V2 launch, whose takeover is
+  // run in the Safe, not from this page.
+  version?: 1 | 2;
+  pool_id?: string | null;
+  pair_symbol?: string | null;
   // Needed to deploy a CreatorFeeVault for an existing launch: the vault
   // is constructed with the wallet entitled to claim, and there is nothing
   // on-chain to derive it from after the fact.
@@ -84,6 +95,23 @@ interface FeeDiagnostic {
   verification: { token: boolean; stakingPool: boolean | null };
 }
 
+/** The admin lists' chain filter: every chain by default, or one live chain. */
+function AdminChainSelect({ value, onChange }: { value: string; onChange: (slug: string) => void }) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label="Filter by chain"
+      className="bg-transparent border border-line rounded px-2 py-1 text-xs text-cream"
+    >
+      <option value="all" className="bg-black">All chains</option>
+      {liveChains().map((c) => (
+        <option key={c.slug} value={c.slug} className="bg-black">{c.name}</option>
+      ))}
+    </select>
+  );
+}
+
 function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: string; timestamp: number }; onError: (msg: string) => void }) {
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [loadingList, setLoadingList] = useState(false);
@@ -96,11 +124,12 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
   const [ruggedReason, setRuggedReason] = useState("");
   const [ruggingBusy, setRuggingBusy] = useState(false);
   const [hidingBusy, setHidingBusy] = useState(false);
+  const [chainFilter, setChainFilter] = useState("all");
 
-  async function loadProjects() {
+  async function loadProjects(chainSlug: string = chainFilter) {
     setLoadingList(true);
     try {
-      const res = await apiPost<{ projects: AdminProject[] }>("/api/admin/projects", auth);
+      const res = await apiPost<{ projects: AdminProject[] }>("/api/admin/projects", { ...auth, chainSlug });
       setProjects(res.projects);
       setLoaded(true);
     } catch (err: any) {
@@ -135,6 +164,8 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
     setDiagnostic(null);
     setClaimResult(null);
     setRuggedReason("");
+    // The fee diagnostic reads a FeeLocker position, which a V2 launch does not have.
+    if (project.version === 2) return;
     await loadDiagnostic(project);
   }
 
@@ -221,9 +252,12 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
       <Panel>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Projects</h2>
-          <button onClick={loadProjects} className="text-xs text-green hover:underline">
-            {loadingList ? "Loading…" : "Refresh"}
-          </button>
+          <div className="flex items-center gap-3">
+            <AdminChainSelect value={chainFilter} onChange={(slug) => { setChainFilter(slug); setSelected(null); loadProjects(slug); }} />
+            <button onClick={() => loadProjects()} className="text-xs text-ignite hover:underline">
+              {loadingList ? "Loading…" : "Refresh"}
+            </button>
+          </div>
         </div>
         <div className="space-y-1 max-h-[70vh] overflow-y-auto">
           {projects.map((p) => (
@@ -266,25 +300,29 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted mb-3">Diagnostic</h2>
         {!selected && <p className="text-xs text-muted">Select a project on the left.</p>}
         {selected && loadingDetail && <p className="text-xs text-muted">Loading…</p>}
-        {selected && diagnostic && (
+        {selected && (diagnostic || selected.version === 2) && (
           <div className="space-y-4 text-sm">
             <div>
               <div className="font-bold text-cream mb-1">{selected.name} (${selected.symbol})</div>
               <div className="text-xs font-mono text-muted break-all">{selected.token_address}</div>
             </div>
 
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+            {selected.version === 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+              <V2ProjectPanel chain={getChainConfig(selected.chains.slug)!} project={selected} />
+            )}
+
+            {selected.version !== 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
               <RewardModePanel
                 chain={getChainConfig(selected.chains.slug)!}
                 tokenAddress={selected.token_address as `0x${string}`}
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
-                positionId={selected.position_id}
+                positionId={selected.position_id ?? undefined}
                 creator={selected.creator as `0x${string}` | undefined}
                 ctoAt={selected.cto_at}
               />
             )}
 
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+            {selected.version !== 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
               <CtoPanel
                 // Keyed by token so the form never carries one project's draft
                 // reason or links over to the next project selected.
@@ -292,7 +330,7 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 chain={getChainConfig(selected.chains.slug)!}
                 tokenAddress={selected.token_address as `0x${string}`}
                 poolAddress={selected.pool_address as `0x${string}` | undefined}
-                positionId={selected.position_id}
+                positionId={selected.position_id ?? undefined}
                 ctoAt={selected.cto_at}
                 onDone={(ctoAt) => {
                   setSelected({ ...selected, cto_at: ctoAt, fee_mode: "stakers" });
@@ -301,13 +339,14 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
               />
             )}
 
-            {selected.chains?.slug && getChainConfig(selected.chains.slug) && (
+            {selected.version !== 2 && selected.chains?.slug && getChainConfig(selected.chains.slug) && (
               <RewardSettingsPanel
                 chain={getChainConfig(selected.chains.slug)!}
                 tokenAddress={selected.token_address as `0x${string}`}
               />
             )}
 
+            {diagnostic && selected.version !== 2 && (<>
             <div className="flex gap-4 text-xs">
               <span className={diagnostic.verification.token ? "text-green-lite" : "text-red-400"}>
                 Token: {diagnostic.verification.token ? "verified" : "NOT verified"}
@@ -377,6 +416,8 @@ function ProjectsFolder({ auth, onError }: { auth: { wallet: string; signature: 
                 })()}
               </div>
             )}
+
+            </>)}
 
             <div className="border-t border-line pt-3 space-y-2">
               <div className="text-xs uppercase tracking-wide text-muted font-bold">Rug flag — shown publicly on the leaderboard</div>
@@ -499,7 +540,25 @@ interface TokenHolding {
   usd: number | null;
   explorerUrl: string | null;
 }
+interface KeeperRow {
+  chainName: string;
+  address: string;
+  balance: number | null;
+  symbol: string;
+  level: "ok" | "low" | "critical" | "unknown";
+  explorerUrl: string;
+  error: string | null;
+}
+
+const KEEPER_LEVEL_TEXT: Record<KeeperRow["level"], { label: string; cls: string }> = {
+  ok: { label: "OK", cls: "text-cream" },
+  low: { label: "Low — top up soon", cls: "text-amber-400" },
+  critical: { label: "Critical — fee sweeps will stop", cls: "text-down" },
+  unknown: { label: "Balance unavailable", cls: "text-muted" },
+};
+
 interface FeeWalletsSnapshot {
+  keeper?: KeeperRow[];
   robinhoodMultisig: {
     address: string;
     chain: string;
@@ -588,11 +647,13 @@ function displayValueToInputDefault(displayValue: string, kind: FieldKind): stri
 // was overlapping/clipping on anything narrower than a very wide card.
 function VariableRow({
   contract,
+  chainId,
   fieldKey,
   displayValue,
   onDone,
 }: {
   contract: ContractSnapshot;
+  chainId: number;
   fieldKey: string;
   displayValue: string;
   onDone: () => void;
@@ -601,7 +662,7 @@ function VariableRow({
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(() => displayValueToInputDefault(displayValue, def?.kind ?? "raw"));
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -621,6 +682,7 @@ function VariableRow({
         abi: ABI_BY_KEY[contract.key],
         functionName: def.setter,
         args: [arg],
+        chainId,
       });
       setTxHash(hash);
     } catch (err: any) {
@@ -644,7 +706,7 @@ function VariableRow({
             <span className="font-mono text-sm text-cream">{displayValue}</span>
           )}
           {def && (
-            <button onClick={() => setEditing(true)} className="text-[11px] text-green hover:underline shrink-0">
+            <button onClick={() => setEditing(true)} className="text-[11px] text-ignite hover:underline shrink-0">
               Edit
             </button>
           )}
@@ -659,7 +721,7 @@ function VariableRow({
           <button
             onClick={submit}
             disabled={isPending || waiting}
-            className="text-[11px] font-bold text-green hover:underline disabled:opacity-40 shrink-0"
+            className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40 shrink-0"
           >
             {isPending || waiting ? "Confirm…" : "Save"}
           </button>
@@ -676,6 +738,7 @@ function VariableRow({
 // FeeLocker's two bps distributions are set as pairs — dedicated editor.
 function FeeLockerBpsEditor({
   contract,
+  chainId,
   label,
   setter,
   fieldA,
@@ -683,6 +746,7 @@ function FeeLockerBpsEditor({
   onDone,
 }: {
   contract: ContractSnapshot;
+  chainId: number;
   label: string;
   setter: string;
   fieldA: string;
@@ -693,7 +757,7 @@ function FeeLockerBpsEditor({
   const [a, setA] = useState(() => contract.variables[fieldA]?.replace(/\s*bps$/, "") ?? "0");
   const [b, setB] = useState(() => contract.variables[fieldB]?.replace(/\s*bps$/, "") ?? "0");
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -711,6 +775,7 @@ function FeeLockerBpsEditor({
         abi: ABI_BY_KEY[contract.key],
         functionName: setter,
         args: [Number(a), Number(b)],
+        chainId,
       });
       setTxHash(hash);
     } catch (err: any) {
@@ -727,7 +792,7 @@ function FeeLockerBpsEditor({
             <span className="font-mono text-sm text-cream">
               {contract.variables[fieldA]} / {contract.variables[fieldB]}
             </span>
-            <button onClick={() => setEditing(true)} className="text-[11px] text-green hover:underline">
+            <button onClick={() => setEditing(true)} className="text-[11px] text-ignite hover:underline">
               Edit
             </button>
           </div>
@@ -736,7 +801,7 @@ function FeeLockerBpsEditor({
             <input value={a} onChange={(e) => setA(e.target.value)} className="w-20 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream" />
             <span className="text-muted text-xs">/</span>
             <input value={b} onChange={(e) => setB(e.target.value)} className="w-20 bg-black/30 border border-line rounded px-2 py-1 text-xs font-mono text-cream" />
-            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-green hover:underline disabled:opacity-40">
+            <button onClick={submit} disabled={isPending || waiting} className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40">
               {isPending || waiting ? "Confirm…" : "Save"}
             </button>
             <button onClick={() => setEditing(false)} className="text-[11px] text-muted hover:underline">
@@ -750,11 +815,11 @@ function FeeLockerBpsEditor({
   );
 }
 
-function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: ContractSnapshot; chainName: string; onDone: () => void }) {
+function RenounceOwnershipPanel({ contract, chainId, chainName, onDone }: { contract: ContractSnapshot; chainId: number; chainName: string; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
   const { isSuccess, isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
@@ -776,6 +841,7 @@ function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: Con
         abi: ABI_BY_KEY[contract.key],
         functionName: "renounceOwnership",
         args: [],
+        chainId,
       });
       setTxHash(hash);
     } catch (err: any) {
@@ -826,7 +892,7 @@ function RenounceOwnershipPanel({ contract, chainName, onDone }: { contract: Con
   );
 }
 
-function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug: string; chainName: string; contract: ContractSnapshot; onRefresh: () => void }) {
+function ContractCard({ chainSlug, chainId, chainName, contract, onRefresh }: { chainSlug: string; chainId: number; chainName: string; contract: ContractSnapshot; onRefresh: () => void }) {
   const explorerUrl = getChainConfig(chainSlug)?.explorerUrl;
   const isFeeLockerBps = contract.key === "feeLocker";
 
@@ -863,9 +929,10 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
       <div className="border-t border-line pt-2">
         {isFeeLockerBps ? (
           <>
-            <VariableRow contract={contract} fieldKey="platformRecipient" displayValue={contract.variables.platformRecipient} onDone={onRefresh} />
+            <VariableRow contract={contract} chainId={chainId} fieldKey="platformRecipient" displayValue={contract.variables.platformRecipient} onDone={onRefresh} />
             <FeeLockerBpsEditor
               contract={contract}
+              chainId={chainId}
               label="wethPlatformBps / wethStakingBps"
               setter="setWethDistribution"
               fieldA="wethPlatformBps"
@@ -874,6 +941,7 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
             />
             <FeeLockerBpsEditor
               contract={contract}
+              chainId={chainId}
               label="tokenBurnBps / tokenStakingBps"
               setter="setTokenDistribution"
               fieldA="tokenBurnBps"
@@ -883,12 +951,12 @@ function ContractCard({ chainSlug, chainName, contract, onRefresh }: { chainSlug
           </>
         ) : (
           Object.entries(contract.variables).map(([k, v]) => (
-            <VariableRow key={k} contract={contract} fieldKey={k} displayValue={v} onDone={onRefresh} />
+            <VariableRow key={k} contract={contract} chainId={chainId} fieldKey={k} displayValue={v} onDone={onRefresh} />
           ))
         )}
       </div>
 
-      <RenounceOwnershipPanel contract={contract} chainName={chainName} onDone={onRefresh} />
+      <RenounceOwnershipPanel contract={contract} chainId={chainId} chainName={chainName} onDone={onRefresh} />
     </Panel>
   );
 }
@@ -948,9 +1016,34 @@ function FeeWalletsPanel({ data, loading, onRefresh }: { data: FeeWalletsSnapsho
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Fee wallets</h2>
-        <button onClick={onRefresh} className="text-xs text-green hover:underline">{loading ? "Refreshing…" : "Refresh"}</button>
+        <button onClick={onRefresh} className="text-xs text-ignite hover:underline">{loading ? "Refreshing…" : "Refresh"}</button>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {data?.keeper?.map((k) => {
+          const lvl = KEEPER_LEVEL_TEXT[k.level];
+          return (
+            <Panel key={k.address} className="hover:-translate-y-0 lg:col-span-2">
+              <h3 className="font-bold text-cream mb-1">Keeper wallet (pays fee-sweep gas)</h3>
+              <div className="flex items-center gap-1 mb-3">
+                <a href={k.explorerUrl} target="_blank" rel="noreferrer" className="text-[11px] font-mono text-muted hover:text-chrome truncate">
+                  {k.address}
+                </a>
+                <CopyIconButton value={k.address} />
+              </div>
+              <div className="flex justify-between items-center text-sm gap-2">
+                <span className="text-muted">{k.chainName}</span>
+                <span className="text-right">
+                  <span className="font-mono text-cream">{k.balance !== null ? `${k.balance.toFixed(4)} ${k.symbol}` : "?"}</span>
+                  <span className={`ml-2 text-xs font-bold ${lvl.cls}`}>{lvl.label}</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-muted mt-2">
+                Sweeps fees into the multisig every 4 hours. Top it up with ETH when low; about 0.004 ETH lasts a month.
+              </p>
+              {k.error && <p className="text-[11px] text-down mt-1">{k.error}</p>}
+            </Panel>
+          );
+        })}
         <Panel className="hover:-translate-y-0">
           <h3 className="font-bold text-cream mb-1">Robinhood fees multisig</h3>
           {data ? (
@@ -1088,7 +1181,7 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
 
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Contracts</h2>
-        <button onClick={loadData} className="text-xs text-green hover:underline">
+        <button onClick={loadData} className="text-xs text-ignite hover:underline">
           {loading ? "Refreshing…" : "Refresh"}
         </button>
       </div>
@@ -1100,7 +1193,7 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
               instead. */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {chain.contracts.map((c) => (
-              <ContractCard key={c.key} chainSlug={chain.slug} chainName={chain.name} contract={c} onRefresh={loadData} />
+              <ContractCard key={c.key} chainSlug={chain.slug} chainId={chain.chainId} chainName={chain.name} contract={c} onRefresh={loadData} />
             ))}
           </div>
         </div>
@@ -1113,6 +1206,8 @@ function ContractsFolder({ auth, onError }: { auth: { wallet: string; signature:
 
 interface AdminKycApplication {
   id: number;
+  chainSlug: string | null;
+  chainName: string | null;
   walletAddress: string;
   level: number;
   status: string;
@@ -1140,11 +1235,12 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
   const [docUrls, setDocUrls] = useState<Record<number, string>>({});
   const [rejectReason, setRejectReason] = useState("");
   const [acting, setActing] = useState(false);
+  const [chainFilter, setChainFilter] = useState("all");
 
   async function loadApplications() {
     setLoading(true);
     try {
-      const res = await apiPost<{ applications: AdminKycApplication[] }>("/api/admin/kyc/applications", { ...auth, status: statusFilter });
+      const res = await apiPost<{ applications: AdminKycApplication[] }>("/api/admin/kyc/applications", { ...auth, status: statusFilter, chainSlug: chainFilter });
       setApplications(res.applications);
       setLoaded(true);
     } catch (err: any) {
@@ -1207,16 +1303,19 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
               </button>
             ))}
           </div>
-          <button onClick={() => { setLoaded(false); }} className="text-xs text-green hover:underline">
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
+          <div className="flex items-center gap-3">
+            <AdminChainSelect value={chainFilter} onChange={(slug) => { setChainFilter(slug); setSelected(null); setLoaded(false); }} />
+            <button onClick={() => { setLoaded(false); }} className="text-xs text-ignite hover:underline">
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
         </div>
         {applications.map((app) => (
-          <Panel key={app.id} className={`cursor-pointer ${selected?.id === app.id ? "border-green" : ""}`}>
+          <Panel key={app.id} className={`cursor-pointer ${selected?.id === app.id ? "border-ignite" : ""}`}>
             <div onClick={() => setSelected(app)}>
               <div className="flex justify-between items-baseline">
                 <span className="font-bold text-sm">{app.firstName} {app.lastName}</span>
-                <span className="text-[10px] uppercase text-muted">{LEVEL_LABELS[app.level]}</span>
+                <span className="text-[10px] uppercase text-muted">{app.chainName ?? "?"} · {LEVEL_LABELS[app.level]}</span>
               </div>
               <div className="text-[11px] text-muted font-mono">{short(app.walletAddress)}</div>
               <div className="text-[11px] text-muted">
@@ -1232,6 +1331,7 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
         <Panel className="space-y-3">
           <h3 className="font-bold text-sm">{selected.firstName} {selected.lastName}</h3>
           <div className="text-xs text-muted space-y-1">
+            <div>Chain: {selected.chainName ?? "?"}</div>
             <div>Wallet: <span className="font-mono">{selected.walletAddress}</span></div>
             <div>DOB: {selected.dateOfBirth}</div>
             <div>Email: {selected.email}</div>
@@ -1245,11 +1345,11 @@ function KYCFolder({ auth, onError }: { auth: { wallet: string; signature: strin
             {selected.documents.map((doc) => (
               <div key={doc.id} className="text-xs">
                 {docUrls[doc.id] ? (
-                  <a href={docUrls[doc.id]} target="_blank" rel="noreferrer" className="text-green hover:underline">
+                  <a href={docUrls[doc.id]} target="_blank" rel="noreferrer" className="text-ignite hover:underline">
                     {doc.document_type} ↗
                   </a>
                 ) : (
-                  <button onClick={() => viewDocument(doc.id)} className="text-green hover:underline">
+                  <button onClick={() => viewDocument(doc.id)} className="text-ignite hover:underline">
                     View {doc.document_type}
                   </button>
                 )}
@@ -1288,6 +1388,7 @@ type Folder = "projects" | "contracts" | "kyc";
 
 export default function AdminPage() {
   const { address, status } = useAccount();
+  const isAdmin = useIsAdminWallet(address);
   const { signMessageAsync } = useSignMessage();
 
   const [auth, setAuth] = useState<{ wallet: string; signature: string; timestamp: number } | null>(null);
@@ -1299,7 +1400,7 @@ export default function AdminPage() {
   const attemptedFor = useRef<string | null>(null);
 
   // Auto-authenticates a recognized admin wallet (checked client-side
-  // against NEXT_PUBLIC_ADMIN_WALLETS, a UX hint only) the moment it
+  // against the server's ADMIN_WALLETS, a UX hint only) the moment it
   // connects — no "Unlock" button to notice and click. The real security
   // boundary is unchanged: every folder's own API call still re-runs
   // verifyAdmin() server-side against the private ADMIN_WALLETS var, so a
@@ -1311,7 +1412,7 @@ export default function AdminPage() {
     // plain object restored from storage, and signing throws
     // "connector.getChainId is not a function".
     if (status !== "connected") return;
-    if (!address || !isPublicAdminWallet(address)) return;
+    if (!address || !isAdmin) return;
     if (auth?.wallet === address) return;
     if (attemptedFor.current === address) return;
     attemptedFor.current = address;
@@ -1328,19 +1429,22 @@ export default function AdminPage() {
         attemptedFor.current = null; // let a retry (e.g. after a rejected signature) try again
       }
     })();
-  }, [address, status, auth, signMessageAsync]);
+  }, [address, status, auth, signMessageAsync, isAdmin]);
 
   return (
     <PageChrome>
       <main className="max-w-6xl mx-auto px-4 pt-16 pb-16 space-y-6">
         <h1 className="font-display font-black uppercase text-2xl">Ops</h1>
 
+        {/* Before the ops sign-in: a wallet a contract was offered to can accept it without ops access. */}
+        <PendingOwnershipPanel />
+
         {!address ? (
           <Panel><ConnectWalletButton size="lg" /></Panel>
         ) : !auth ? (
           <Panel>
             <p className="text-sm text-muted mb-3">
-              {isPublicAdminWallet(address) ? "Confirming access…" : "This wallet doesn't have ops access."}
+              {isAdmin ? "Confirming access…" : "This wallet doesn't have ops access."}
             </p>
             {error && <p className="text-xs text-red-400">{error}</p>}
           </Panel>

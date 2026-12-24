@@ -21,7 +21,7 @@ export function CreatorServicesPanel() {
           <div key={service.id} className="border border-line rounded-panel bg-bg/40 p-4 flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
               <span className="font-bold">{service.name}</span>
-              <span className="text-xs font-mono text-green shrink-0">{service.price}</span>
+              <span className="text-xs font-mono text-ignite shrink-0">{service.price}</span>
             </div>
             <p className="text-xs text-muted flex-1">{service.description}</p>
             <a

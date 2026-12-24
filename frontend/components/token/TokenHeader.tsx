@@ -5,13 +5,16 @@ import Image from "next/image";
 import { useAccount, useSwitchChain, useWatchAsset } from "wagmi";
 import { Lock, Copy, Check, BadgeCheck, Globe, Link2, LineChart } from "lucide-react";
 import { FeeModePill, CtoTag } from "@/components/FeeModePill";
+import type { FeeMode } from "@/lib/feeModePill";
 import { ChainBadge } from "@/components/ChainBadge";
+import { getChainConfigByChainId } from "@/config/chains";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTokenAmount, withProtocol } from "@/lib/format";
 import { parseExtraSocials, platformLabel } from "@/lib/socialPlatforms";
 import { XIcon, TelegramIcon, DiscordIcon, MetaMaskIcon } from "@/components/icons/BrandIcons";
 import { CustomSocialIcon } from "@/components/icons/CustomSocialIcons";
 import { PlatformIcon } from "@/components/icons/PlatformIcons";
+import { TaxBadge, V2Badge, WhitelistBadge } from "@/components/v2/V2Badge";
 
 interface Metadata {
   description: string | null;
@@ -49,6 +52,7 @@ export function TokenHeader({
   dexUrl,
   moontok,
   decimals = 18,
+  v2,
 }: {
   name: string;
   symbol: string;
@@ -65,16 +69,20 @@ export function TokenHeader({
   dexPaid?: boolean;
   /** Where this token's LP fees go, and its community takeover if it had one.
    *  Shown beside Dex Paid so the three facts read as one set. */
-  feeMode?: "stakers" | "creator" | null;
+  feeMode?: FeeMode | null;
   ctoAt?: string | null;
   ctoReason?: string | null;
   /** Dexscreener page for this token. Only linked here, not on the cards —
-   *  TokenCard and KingOfTheHood wrap the whole card in an anchor, and an
+   *  TokenCard and TopIgnitor wrap the whole card in an anchor, and an
    *  anchor inside an anchor is invalid and makes the click ambiguous. */
   dexUrl?: string | null;
   moontok?: { listed: boolean; pair: string | null; url: string | null };
   decimals?: number;
+  /** Set for an Ignition X V2 launch: the V2 and pair badges, and the price in the pair's own unit when the
+   *  pair is not ETH (the `price` line above it stays in ETH, as on every other token). */
+  v2?: { pairSymbol: string; pricePair: number | null; ethSourceLabel?: string | null; creatorTaxBps?: number; whitelistCount?: number };
 }) {
+  const nativeLabel = getChainConfigByChainId(chainId)?.nativeCurrencyLabel ?? "ETH";
   const [copied, setCopied] = useState(false);
   const [addedToWallet, setAddedToWallet] = useState(false);
   const [addToWalletError, setAddToWalletError] = useState<string | null>(null);
@@ -187,7 +195,7 @@ export function TokenHeader({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <span className="text-3xl font-display font-bold text-green">{symbol.charAt(0)}</span>
+              <span className="text-3xl font-display font-bold text-ignite">{symbol.charAt(0)}</span>
             )}
           </div>
 
@@ -197,9 +205,12 @@ export function TokenHeader({
               <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide text-gold border border-gold/45 bg-gold/[0.07] rounded-full px-2.5 py-1">
                 <Lock size={11} /> LP Locked
               </span>
+              {v2 && <V2Badge pairSymbol={v2.pairSymbol} />}
+              {v2 && <TaxBadge bps={v2.creatorTaxBps ?? 0} />}
+              {v2 && <WhitelistBadge count={v2.whitelistCount ?? 0} />}
             </div>
             <div className="flex items-center gap-2 text-[13.5px] font-mono text-muted mt-1 flex-wrap">
-              <span className="text-green font-bold">${symbol}</span>
+              <span className="text-ignite font-bold">${symbol}</span>
               <span>·</span>
               <button onClick={handleCopy} className="hover:text-chrome transition-colors inline-flex items-center gap-1" title="Copy contract address">
                 {copied ? (
@@ -242,14 +253,14 @@ export function TokenHeader({
                       href={dexUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1 hover:border-silver transition-colors"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-ignite border border-ignite/45 bg-ignite/[0.08] rounded-full px-2.5 py-1 hover:border-silver transition-colors"
                       title="Enhanced Token Info has been paid for on Dexscreener — opens dexscreener.com"
                     >
                       <BadgeCheck size={12} /> Dex Paid
                     </a>
                   ) : (
                     <span
-                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-green border border-green/45 bg-green/[0.08] rounded-full px-2.5 py-1"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-ignite border border-ignite/45 bg-ignite/[0.08] rounded-full px-2.5 py-1"
                       title="Enhanced Token Info has been paid for on Dexscreener"
                     >
                       <BadgeCheck size={12} /> Dex Paid
@@ -281,7 +292,14 @@ export function TokenHeader({
             )}
             {price !== null && (
               <div className={`font-mono text-muted ${priceUsd !== null ? "text-xs" : "text-3xl font-bold text-cream"}`}>
-                {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} ETH
+                {price < 0.001 ? price.toExponential(3) : price.toFixed(6)} {nativeLabel}
+                {v2?.ethSourceLabel && <span className="text-[10px] text-muted/70"> ({v2.ethSourceLabel})</span>}
+              </div>
+            )}
+            {v2 && v2.pairSymbol !== nativeLabel && v2.pricePair !== null && (
+              <div className="font-mono text-muted text-xs">
+                {v2.pricePair < 0.001 ? v2.pricePair.toExponential(3) : v2.pricePair.toFixed(6)} {v2.pairSymbol}
+                <span className="text-[10px] text-muted/70"> (live pool)</span>
               </div>
             )}
             {change24h != null && (

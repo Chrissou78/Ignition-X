@@ -15,7 +15,8 @@
 "use client";
 
 import { useState } from "react";
-import { useReadContract, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useReadContract, useWaitForTransactionReceipt } from "wagmi";
+import { useWriteContractOnChain } from "@/hooks/useWriteOnChain";
 import { zeroAddress } from "viem";
 import { launchFactoryAbi, creatorFeeVaultAbi } from "@/config/abis";
 import { ChainUiConfig } from "@/config/chains";
@@ -42,7 +43,7 @@ export function RewardModePanel({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>();
-  const { writeContractAsync, isPending } = useWriteContract();
+  const { writeContractAsync, isPending } = useWriteContractOnChain();
   const { isLoading: waiting } = useWaitForTransactionReceipt({ hash: txHash });
 
   const { data: stakingPool, refetch: refetchPool } = useReadContract({
@@ -163,7 +164,7 @@ export function RewardModePanel({
             isCreatorMode
               ? "text-gold-lite border-gold/40 bg-gold/10"
               : isStakingMode
-                ? "text-green border-green/40 bg-green/10"
+                ? "text-ignite border-ignite/45 bg-ignite/[0.08]"
                 : "text-muted border-line"
           }`}
         >
@@ -215,7 +216,7 @@ export function RewardModePanel({
                 })
               )
             }
-            className="text-[11px] font-bold text-green hover:underline disabled:opacity-40"
+            className="text-[11px] font-bold text-ignite hover:underline disabled:opacity-40"
           >
             {busy ? "Confirm…" : `1. Deploy ${isCreatorMode ? "staking pool" : "creator vault"}`}
           </button>

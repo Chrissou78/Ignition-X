@@ -10,7 +10,7 @@
 // them safely, no custom serializer needed.
 import type { RouteExtended } from "@lifi/sdk";
 
-const STORAGE_KEY = "hoodxchange.lifi.pendingRoute";
+const STORAGE_KEY = "ignitionx.lifi.pendingRoute";
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 interface PersistedRoute {

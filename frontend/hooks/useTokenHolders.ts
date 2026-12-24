@@ -2,6 +2,12 @@ import { useEffect, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { PROJECT_SUPPLY } from "@/lib/launchConstants";
+import { chains } from "@/config/chains";
+
+// Every chain's Uniswap V4 PoolManager: it custodies all V4 pool tokens, so it is the launch's liquidity, never a
+// holder. get_token_holders excludes only Robinhood Chain's (hard-coded in the 2026-10-09 migration), which put
+// Elysium's pool at the top of its holders; dropping all of them here covers every chain whatever the migration.
+const POOL_MANAGERS = new Set(chains.map((c) => c.v4PoolManager.toLowerCase()).filter((a) => a !== "0x0000000000000000000000000000000000000000"));
 
 export interface HolderRow {
   address: string;
@@ -47,7 +53,7 @@ export function useTokenHolders(
           p_limit: n,
         });
         if (error) throw error;
-        return (data ?? []).map(mapHolderRow);
+        return (data ?? []).filter((r: { address: string }) => !POOL_MANAGERS.has(String(r.address).toLowerCase())).map(mapHolderRow);
       };
 
       // Small batch first for an instant first paint, same idea as
