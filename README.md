@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://ignition-x.com">
-    <img src="/../ignitionx/frontend/public/brand/ignitionx-banner-1600.webp" alt="Ignition X" width="100%">
+    <img src="https://github.com/Chrissou78/Ignition-X/raw/ignitionx/frontend/public/brand/ignitionx-banner-1600.webp" alt="Ignition X" width="100%">
   </a>
 </p>
 
@@ -149,8 +149,8 @@ Base, Arbitrum, Optimism, Unichain, Ethereum, BNB Smart Chain, Avalanche and Pol
 | `TokenLockerV2` | Locks tokens and liquidity positions | `0x56956E3A7dB5d13D890be9eDC934Ef5f3FFa675d` | `0xf04413Db6acfE9d75ac42589Ff62b093b7d90675` |
 | `DisperseFee` | Multi-wallet sends | `0x8D514Bd53F46c49C3EE906a3C234EFD419a3E361` | `0x7db80640948252c7cd340790e1fc1c46fc79d2c0` |
 
-The full deployment records are in [`v2/scripts`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/v2/scripts), and the site's addresses are in
-[`frontend/config/chains.ts`](https://github.com/Chrissou78/HoodXchange/blob/ignitionx/frontend/config/chains.ts).
+The full deployment records are in [`v2/scripts`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/v2/scripts), and the site's addresses are in
+[`frontend/config/chains.ts`](https://github.com/Chrissou78/Ignition-X/blob/ignitionx/frontend/config/chains.ts).
 
 ## Architecture
 
@@ -167,17 +167,17 @@ flowchart LR
 Trades, launches and claims go straight from the user's wallet to the contracts. The indexer reads contract
 events and stores the history behind the lists, charts and rankings.
 
-The current code is on the [`ignitionx`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx) branch; `main` is older.
+The current code is on the [`ignitionx`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx) branch; `main` is older.
 
 | Folder | Contents |
 |---|---|
-| [`frontend/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/frontend) | The site: Next.js 15, React 19, wagmi, viem and Tailwind CSS |
-| [`indexer/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/indexer) | Chain indexer, Telegram bot, Probets worker and database migrations |
-| [`v2/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/v2) | V2 contracts on Uniswap V4, in their own Hardhat project |
-| [`contracts/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/contracts) | V1 launchpad, staking, lockers, disperse, NFT and real-world asset contracts |
-| [`engine/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/engine) | Position engine for a perpetuals platform, in development |
-| [`config/chains/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/config/chains) | The chain registry shared by the site and the indexer |
-| [`docs/`](https://github.com/Chrissou78/HoodXchange/tree/ignitionx/docs) | Operating guides, designs and plans |
+| [`frontend/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/frontend) | The site: Next.js 15, React 19, wagmi, viem and Tailwind CSS |
+| [`indexer/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/indexer) | Chain indexer, Telegram bot, Probets worker and database migrations |
+| [`v2/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/v2) | V2 contracts on Uniswap V4, in their own Hardhat project |
+| [`contracts/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/contracts) | V1 launchpad, staking, lockers, disperse, NFT and real-world asset contracts |
+| [`engine/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/engine) | Position engine for a perpetuals platform, in development |
+| [`config/chains/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/config/chains) | The chain registry shared by the site and the indexer |
+| [`docs/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/docs) | Operating guides, designs and plans |
 
 ## Run it locally
 
@@ -186,8 +186,8 @@ You need Node.js 22 or later, and a Supabase project for the token lists, charts
 **1. Install the site**
 
 ```bash
-git clone -b ignitionx https://github.com/Chrissou78/HoodXchange.git
-cd HoodXchange/frontend
+git clone -b ignitionx https://github.com/Chrissou78/Ignition-X.git
+cd Ignition-X/frontend
 npm ci
 ```
 
@@ -240,10 +240,10 @@ Run each line from the repository root, after `npm ci` in that folder.
 ## More documentation
 
 - [User guide](https://ignition-x.com/docs): every feature, explained for users
-- [Deploying V2](https://github.com/Chrissou78/HoodXchange/blob/ignitionx/v2/README-deploy.md): rehearse, deploy, check and hand over ownership
-- [Adding a chain](https://github.com/Chrissou78/HoodXchange/blob/ignitionx/docs/multichain/adding-a-chain.md)
-- [Fee modes and community takeovers](https://github.com/Chrissou78/HoodXchange/blob/ignitionx/docs/fee-modes-and-cto.md)
-- [Running the Probets worker](https://github.com/Chrissou78/HoodXchange/blob/ignitionx/docs/probets-worker.md)
+- [Deploying V2](https://github.com/Chrissou78/Ignition-X/blob/ignitionx/v2/README-deploy.md): rehearse, deploy, check and hand over ownership
+- [Adding a chain](https://github.com/Chrissou78/Ignition-X/blob/ignitionx/docs/multichain/adding-a-chain.md)
+- [Fee modes and community takeovers](https://github.com/Chrissou78/Ignition-X/blob/ignitionx/docs/fee-modes-and-cto.md)
+- [Running the Probets worker](https://github.com/Chrissou78/Ignition-X/blob/ignitionx/docs/probets-worker.md)
 
 ---
 
