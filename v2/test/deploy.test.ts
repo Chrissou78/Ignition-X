@@ -373,7 +373,7 @@ describe("deployment scripts", () => {
       );
       expect(cmds[3]).to.equal(
         `npx hardhat verify blockscout --network offline --contract contracts/LaunchFactoryV2.sol:LaunchFactoryV2 ${c.LaunchFactoryV2.address} ` +
-          `${pmAddress} ${c.IgnitionXHook.address} ${c.FeeEscrowV2.address} ${c.TokenDeployerV2.address} ${testChain.weth} ${testChain.v3Factory} ${NATIVE} ${deployer.address}`,
+          `${pmAddress} ${c.IgnitionXHook.address} ${c.FeeEscrowV2.address} ${c.TokenDeployerV2.address} ${testChain.weth} ${testChain.v3Factory} ${NATIVE} ${deployer.address} ${testChain.creationFee} ${testChain.nativeTickLower}`,
       );
 
       // The operator's read-only check (scripts/check.ts) passes in full, and tells pending from accepted.
