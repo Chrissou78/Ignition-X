@@ -167,8 +167,6 @@ flowchart LR
 Trades, launches and claims go straight from the user's wallet to the contracts. The indexer reads contract
 events and stores the history behind the lists, charts and rankings.
 
-The current code is on the [`ignitionx`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx) branch; `main` is older.
-
 | Folder | Contents |
 |---|---|
 | [`frontend/`](https://github.com/Chrissou78/Ignition-X/tree/ignitionx/frontend) | The site: Next.js 15, React 19, wagmi, viem and Tailwind CSS |
